@@ -63,8 +63,8 @@ the bytes on the disk are not overwritten.
 | Editable up to | the same | 300 pages, 64 MB |
 
 - **Saving:** only Chromium-based browsers can write over the opened file. Others download a copy.
-- **Redaction** checks the marked areas. If an erased word also stands in a bookmark, a property or a
-  comment elsewhere, the report says so and leaves it to you.
+- **Redaction** checks the marked areas. If an erased word also stands in a bookmark, a property, a
+  comment or an accessibility tag elsewhere, the report says so and leaves it to you.
 - **Signatures you draw, type or photograph** are pictures. They prove nothing about who signed.
 - **Certificate signatures** carry no timestamp. Trust and revocation are judged only from
   certificates and lists you import or the PDF contains; nothing is looked up online.

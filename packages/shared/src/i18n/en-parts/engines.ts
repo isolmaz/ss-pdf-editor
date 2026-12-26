@@ -22,6 +22,7 @@ export const enginesPart = {
   'op.note.redact.copies.labels': 'The erased words also stand in {count} page label(s).',
   'op.note.redact.copies.articles': 'The erased words also stand in {count} article detail(s).',
   'op.note.redact.copies.properties': 'The erased words also stand in {count} document propert(ies).',
+  'op.note.redact.copies.tags': 'The erased words also stand in the text of {count} accessibility tag(s).',
   'op.note.redact.copies.comments':
     'The erased words also stand in {count} comment or form field value(s) outside the marks.',
   'op.note.redact.emptyMarks':

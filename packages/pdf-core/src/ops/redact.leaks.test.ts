@@ -527,6 +527,32 @@ describe('redactDocument: copies of the erased words outside the pages', () => {
     ]);
   });
 
+  it('names the tags of pages without a mark that repeat an erased word, each once', async () => {
+    const source = await build([TWO_LINES, TWO_LINES], (doc) => {
+      const text = (value: string): PDFObject => doc.newString(value);
+      const tree = doc.addObject({ Type: 'StructTreeRoot' });
+      const user = doc.addObject({ N: text('Client'), V: text('Secret client') });
+      const element = (page: number, entries: Record<string, unknown>): PDFObject =>
+        doc.addObject({ Type: 'StructElem', S: 'Table', P: tree, Pg: doc.findPage(page), ...entries });
+      tree.put('K', [
+        element(1, { A: { O: 'Table', Summary: text('Secret table') }, Alt: text('Secret again') }),
+        element(1, { A: [doc.addObject({ O: 'UserProperties', P: [3, user] }), 0] }),
+        element(1, { Alt: text('About 4711') }),
+        element(1, { A: { O: 'Table', Summary: text('Public') }, T: text('Public') }),
+        element(1, { K: 0 }),
+        // What the marked page's own tags said is erased with it, so it is no copy that is left.
+        element(0, { A: { O: 'Table', Summary: text('Secret too') } }),
+      ]);
+      doc.getTrailer().get('Root').put('StructTreeRoot', tree);
+    });
+    const outcome = await redactDocument(source, { ...BASE, marks: [SECRET_MARK] }, run);
+    expect(copies(outcome)).toEqual([
+      { kind: 'warning', key: 'op.note.redact.copies.tags', params: { count: 3 } },
+    ]);
+    // They are the user's to change.
+    expect(await decompressed(outcome.bytes)).toContain('Secret table');
+  });
+
   it('says nothing when no copy is left, or the marks covered no word worth looking for', async () => {
     const titled = (title: string) =>
       build([TWO_LINES], (doc) => {
