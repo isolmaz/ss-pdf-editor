@@ -828,6 +828,22 @@ describe('openFilesFromSurface', () => {
     expect(session.getSnapshot().tabs.map((tab) => tab.source.handle)).toEqual([undefined, undefined]);
   });
 
+  it('opens the files after one whose opening fails unexpectedly, and says which one failed', async () => {
+    openStore.set({ pendingHomeCommand: 'rotate' });
+    const broken = {
+      name: 'broken.pdf',
+      get size(): number {
+        throw new Error('unreadable');
+      },
+    } as unknown as File;
+
+    await Promise.all([actions().openFile(broken), actions().openFile(pdfFile('next.pdf'))]);
+
+    expect(session.getSnapshot().tabs.map((tab) => tab.name)).toEqual(['next.pdf']);
+    expect(notice()).toBe('broken.pdf: error.corrupt-document.message error.corrupt-document.hint');
+    expect(openStore.get()).toMatchObject({ queue: null, pendingHomeCommand: null });
+  });
+
   it('opens files dropped one after another in turn, though the first is still loading', async () => {
     let finish = (_: PdfDocumentHandle) => {};
     outside.openWithPdfjs.mockImplementationOnce(

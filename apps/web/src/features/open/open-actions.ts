@@ -125,9 +125,11 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
 
   /**
    * Handle `file` after the files already being opened: an open holds the busy gate until it
-   * settles. `open` resolves with what there is to say about its file, or `null`, and never
-   * rejects. The lines of every file in the queue share the one notice, by name as soon as there
-   * is more than one file, so the next file cannot erase what an earlier one had to say.
+   * settles. `open` resolves with what there is to say about its file, or `null`. When it fails
+   * unexpectedly the user is told so like of any other failure, and the next file still gets its
+   * turn: most surfaces that open a file have no promise to await. The lines of every file in the
+   * queue share the one notice, by name as soon as there is more than one file, so the next file
+   * cannot erase what an earlier one had to say.
    */
   function inTurn(file: File, open: () => Promise<string | null>): Promise<void> {
     const { queue } = openStore.get();
@@ -139,7 +141,13 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
     });
     openStore.set({ queue: { tail, fileCount, lines: queue?.lines ?? [] } });
     const run = async (): Promise<void> => {
-      const line = await open();
+      let line: string | null;
+      try {
+        line = await open();
+      } catch (error) {
+        dropHomeCommand();
+        line = failureLine(error, t, 'corrupt-document');
+      }
       // The queue is there until its last file is done, and this is one of them.
       const now = openStore.get().queue as OpenQueue;
       const lines = line === null ? now.lines : [...now.lines, { name: file.name, line }];
@@ -413,35 +421,20 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
     }
   }
 
-  /**
-   * The fire-and-forget way in.
-   *
-   * Four surfaces open a file — the picker, the drop zone, the home screen and the
-   * hidden input — and three of them have no promise to await, so `void openFile(...)`
-   * there would leave a rejection with nowhere to go: the browser's unhandled-rejection report is
-   * not a notice, and the user would see a document that simply does not open. One wrapper
-   * for the four, so the handling cannot be forgotten at one of them.
-   */
+  /** What a file of any kind becomes: a PDF opens, another format is converted, the rest is refused. */
   async function openAny(file: File, handle?: FileSystemFileHandle): Promise<string | null> {
-    try {
-      // A Word, Excel, HTML or text file is not refused: it is converted, and the PDF
-      // opens in its own tab (`pdf-core/ops/convert.ts`). A `.pdf` always opens as one.
-      if (!file.name.toLowerCase().endsWith('.pdf')) {
-        if (convertFormatOf(file.name) !== null || isImageName(file.name)) {
-          return await convertFile(file);
-        }
-        const kind = unsupportedDocumentKind(file.name);
-        if (kind !== null) {
-          // No document comes of this file, so a tool picked for it is dropped.
-          dropHomeCommand();
-          return t('convert.unsupported', { kind });
-        }
+    // A Word, Excel, HTML or text file is not refused: it is converted, and the PDF
+    // opens in its own tab (`pdf-core/ops/convert.ts`). A `.pdf` always opens as one.
+    if (!file.name.toLowerCase().endsWith('.pdf')) {
+      if (convertFormatOf(file.name) !== null || isImageName(file.name)) return convertFile(file);
+      const kind = unsupportedDocumentKind(file.name);
+      if (kind !== null) {
+        // No document comes of this file, so a tool picked for it is dropped.
+        dropHomeCommand();
+        return t('convert.unsupported', { kind });
       }
-      return await openPdf(file, handle);
-    } catch (error) {
-      dropHomeCommand();
-      return failureLine(error, t, 'corrupt-document');
     }
+    return openPdf(file, handle);
   }
 
   const openFile = (file: File, fileHandle?: FileSystemFileHandle, password?: string): Promise<void> =>
