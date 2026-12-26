@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
+import { reactCompiler } from './apps/web/react-compiler.ts';
 
 /**
  * Phosphor's icons as one file. The package's ES entry imports about 4,500 modules (an SSR, a
@@ -41,6 +42,8 @@ if (!existsSync(phosphorBundle) || !readFileSync(phosphorBundle).equals(readFile
  * instead of asserting them, and runs under `vitest.measure.config.ts`.
  */
 export default defineConfig({
+  // The components run as they ship, compiled (`apps/web/react-compiler.ts`).
+  plugins: [...reactCompiler()],
   resolve: { alias: [{ find: /^@phosphor-icons\/react$/, replacement: phosphorBundle }] },
   test: {
     server: { deps: { inline: [/@cloudflare\/kumo/] } },

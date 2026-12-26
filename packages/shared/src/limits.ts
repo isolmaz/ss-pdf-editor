@@ -15,7 +15,7 @@ export interface DocumentLimits {
   readonly warnPages?: number;
   readonly maxPages: number;
   readonly maxBytes: number;
-  /** Render cache budget in bytes (LRU ceiling). */
+  /** What the memory gauge measures the open documents against. Nothing is evicted at this size. */
   readonly renderCacheBytes: number;
   /** Above this the editor keeps opening but editing is disabled. */
   readonly viewingOnlyAbovePages?: number;
@@ -42,11 +42,12 @@ export const LIMITS: Record<DeviceTier, DocumentLimits> = {
 
 /**
  * Build size targets. `pnpm check:budgets` (`tools/check-build-budgets.mjs`) gates the
- * first-paint JavaScript against `firstPaintJsGzipBytes`; the per-asset number is measured by
+ * first-paint JavaScript, the largest language catalogue included, against
+ * `firstPaintJsGzipBytes`: the measured size and about 3 KiB of room. The per-asset number is measured by
  * hand. `limits.test.ts` pins the numbers.
  */
 export const BUILD_BUDGETS = {
-  firstPaintJsGzipBytes: 250 * 1024,
+  firstPaintJsGzipBytes: 318 * 1024,
   maxAssetBytes: 25 * MIB,
 } as const;
 

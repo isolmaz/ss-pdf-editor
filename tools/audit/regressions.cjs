@@ -410,7 +410,10 @@ function swHarness({
     });
     return { lifetimes, response: () => response };
   }
-  return { dispatch, cached, stale, foreign, deleted, requests, claims: () => claims };
+  const goOffline = () => {
+    online = false;
+  };
+  return { dispatch, cached, stale, foreign, deleted, requests, goOffline, claims: () => claims };
 }
 
 async function main() {
@@ -853,6 +856,39 @@ async function main() {
     },
   );
   await check(
+    'offline readiness names what is missing from the manifest this release was installed with',
+    async () => {
+      const plain = (value) => JSON.parse(JSON.stringify(value));
+      const h = swHarness();
+      await Promise.all(h.dispatch('install').lifetimes);
+      h.goOffline();
+      const offline = plain(await askWorker(h, { type: 'CHECK_READINESS' }));
+      assert.equal(offline.version, 'v1');
+      assert.equal(offline.matchesBuild, true);
+      assert.deepEqual(offline.capabilities.app, {
+        ready: false,
+        missing: ['/editor/assets/index-1.js', '/editor/assets/pdf-1.js'],
+      });
+      assert.deepEqual(offline.capabilities.core, { ready: true, missing: [] });
+      // A list that describes another release is not kept: this cache was not filled from it.
+      const waiting = swHarness();
+      swManifestVersion = 'v2';
+      try {
+        await askWorker(waiting, { type: 'CHECK_READINESS' });
+      } finally {
+        swManifestVersion = 'v1';
+      }
+      waiting.goOffline();
+      const unknown = plain(await askWorker(waiting, { type: 'CHECK_READINESS' }));
+      assert.deepEqual(unknown, {
+        type: 'READINESS_STATUS',
+        version: null,
+        matchesBuild: false,
+        capabilities: {},
+      });
+    },
+  );
+  await check(
     'a module retry is served from the cached engine and stored without the retry parameter',
     async () => {
       const engine = 'https://local.test/engines/mupdf/vabc/mupdf.js';
@@ -947,7 +983,7 @@ async function main() {
     }
   });
   await check(
-    'public/_headers: hashed editor assets and engines are immutable, shell and fonts are not',
+    'public/_headers: hashed editor assets and engines are immutable, and only pages refuse compression',
     async () => {
       const { pathToFileURL } = require('node:url');
       const { headersFor, parseHeadersFile } = await import(
@@ -956,20 +992,23 @@ async function main() {
       const sections = parseHeadersFile(fs.readFileSync(path.join(ROOT, 'public/_headers'), 'utf8'));
       const cache = (pathname) => headersFor(sections, pathname)['Cache-Control'];
       // One policy, not two joined: `! Cache-Control` removes what `/editor/*` set.
-      assert.equal(cache('/editor/assets/index-abc.js'), 'public, max-age=31536000, immutable, no-transform');
+      assert.equal(cache('/editor/assets/index-abc.js'), 'public, max-age=31536000, immutable');
       assert.equal(
         headersFor(sections, '/editor/assets/index-abc.js')['Cross-Origin-Embedder-Policy'],
         'require-corp',
       );
       assert.equal(cache('/editor/index.html'), 'no-transform, public, max-age=0, must-revalidate');
-      assert.equal(
-        cache('/engines/mupdf/v0123456789ab/mupdf.js'),
-        'no-transform, public, max-age=31536000, immutable',
-      );
-      assert.equal(
-        cache('/fonts/noto/NotoSans-Regular.ttf'),
-        'no-transform, public, max-age=0, must-revalidate',
-      );
+      assert.equal(cache('/engines/mupdf/v0123456789ab/mupdf.js'), 'public, max-age=31536000, immutable');
+      assert.equal(cache('/fonts/noto/NotoSans-Regular.ttf'), 'public, max-age=0, must-revalidate');
+      assert.equal(cache('/offline-manifest.json'), 'no-cache, no-store, must-revalidate');
+      // A host reads `no-transform` as "do not compress" too, so it stays off everything but the
+      // pages, where it is what keeps the host from adding its own scripts.
+      for (const file of ['/sw.js', '/theme-boot.js']) {
+        assert.doesNotMatch(cache(file), /no-transform/, file);
+      }
+      for (const page of ['/', '/en/', '/editor', '/editor/', '/404.html']) {
+        assert.match(cache(page), /no-transform/, page);
+      }
     },
   );
   await check('service-worker install caches the shell and its catalogues, only from the build', async () => {
@@ -1326,6 +1365,7 @@ async function main() {
       },
     });
     const engine = fresh(path.join(ROOT, 'packages/pdf-core/src/engines/tesseract.ts'));
+    const claim = engine.claimOcrWorkers([{ languages: ['eng'], quality: 'fast' }]);
     await engine.recognizePage({
       image: new Blob(['test']),
       scale: 1,
@@ -1334,7 +1374,7 @@ async function main() {
       signal: new AbortController().signal,
     });
     let done = false;
-    const pending = engine.terminateOcrWorkers().then(() => {
+    const pending = claim.release().then(() => {
       done = true;
     });
     await tick();
@@ -1584,7 +1624,7 @@ async function main() {
     // that stopped consulting the whole inventory would show up here as a delete it must not have made.
     const modules = persistenceModules();
     modules('persistence-store.ts').persistenceStore.set({
-      channel: { peerReferences: () => [] },
+      channel: { async forgetClosedWindows() {}, peerReferences: () => [] },
       draftStorage: {
         readDraftInventory: async () => inventory,
         async deleteDraft() {},
@@ -1648,7 +1688,7 @@ async function main() {
         h.run(h.tab.id);
         await h.bindings.draftWrites.current;
         assert.equal(h.deleted.length, 0);
-        assert.ok(h.notices.length > 0);
+        assert.deepEqual(h.notices, ['vault.copyUnchecked']);
       },
     );
   }
@@ -1657,6 +1697,7 @@ async function main() {
     h.run(h.tab.id);
     await h.bindings.draftWrites.current;
     assert.equal(h.deleted.includes(h.sourceKey), false);
+    assert.deepEqual(h.notices, []);
   });
   await check('discard deletes an unreferenced source and clears pending engine values', async () => {
     const h = discardHarness();

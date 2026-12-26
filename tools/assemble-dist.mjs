@@ -23,10 +23,11 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { createRequire } from 'node:module';
-import { dirname, join, relative, sep } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { catalogueChunks } from './catalogue-chunks.mjs';
 import { engineVersions, printReport, verifyAssets } from './fetch-engines.mjs';
+import { bundledPackages, licenceTexts, unlistedPackages } from './licence-texts.mjs';
 import { releaseVersion } from './release-version.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -116,30 +117,8 @@ const served = Object.fromEntries(
  * The interface catalogues, as the paths the build gave them. Each language is a chunk of
  * its own that the entry fetches at run time, so the worker's crawl of `index.html` never
  * sees one — and a shell reloaded offline without its catalogue paints raw message keys.
- * The chunk names are hashed, so they are read from the bundler's own record: the source
- * map whose `sources` holds a registered language's `i18n/<id>.ts`. A language with no
- * chunk is a failure, not an omission.
  */
-function catalogueChunks(dir) {
-  const registry = readFileSync(join(root, 'packages/shared/src/i18n/locales.ts'), 'utf8');
-  const ids = [...registry.matchAll(/\bid: '([a-z-]+)'/g)].map((match) => match[1]);
-  const found = new Map();
-  for (const name of readdirSync(dir)) {
-    if (!name.endsWith('.js.map')) continue;
-    for (const source of JSON.parse(readFileSync(join(dir, name), 'utf8')).sources ?? []) {
-      const id = /packages\/shared\/src\/i18n\/([a-z-]+)\.ts$/.exec(source)?.[1];
-      if (id !== undefined && ids.includes(id))
-        found.set(id, `/editor/assets/${name.slice(0, -'.map'.length)}`);
-    }
-  }
-  const missing = ids.filter((id) => !found.has(id));
-  if (ids.length === 0 || missing.length > 0) {
-    console.error(`assemble-dist: no catalogue chunk for ${missing.join(', ') || 'any language'}`);
-    process.exit(1);
-  }
-  return ids.map((id) => found.get(id));
-}
-const shell = catalogueChunks(join(root, 'apps/web/dist/assets'));
+const shell = catalogueChunks(join(root, 'apps/web/dist/assets')).map((name) => `/editor/assets/${name}`);
 
 /**
  * The editor's own code — the `app` capability: every file of the editor build the browser
@@ -204,195 +183,25 @@ if (!existsSync(licenceFile)) {
 copyFileSync(licenceFile, join(out, 'LICENSE'));
 
 /**
- * Every bundled licence text, copied into `dist/licenses/`.
+ * Every bundled licence text, copied into `dist/licenses/` (`tools/licence-texts.mjs` lists them).
  *
- * MIT, BSD, Apache-2.0, OFL-1.1 and AGPL-3.0 all require the notice to accompany the
- * copies that are distributed, and a minifier strips the comments that would otherwise
- * carry it. The sources are the **installed packages** — the same bytes the engines come
- * from — rather than the pin table: `tools/asset-pins.json` exists to guarantee the
- * *runtime* engine bytes, and mixing licence texts into it would blur what that gate
- * proves. Each entry names the package it came from, so the copy is checkable.
- *
- * A missing licence file is a hard failure. Shipping the code without its notice is the
- * one outcome this step exists to prevent.
+ * A missing licence file is a hard failure, and so is a package in the editor's bundle that has no
+ * entry in the list. Shipping the code without its notice is the one outcome this step exists to
+ * prevent. No source maps at all is a failure too: the audit would otherwise pass by seeing nothing.
  */
-const LICENCE_SOURCES = [
-  ['mupdf', 'mupdf/LICENSE'],
-  // PDF/A conversion (`pdf-core/ops/pdfa.ts`): Ghostscript compiled to WebAssembly.
-  ['@bentopdf/gs-wasm', '@bentopdf/gs-wasm/LICENSE'],
-  ['tesseract.js', 'tesseract.js/LICENSE.md'],
-  ['tesseract.js-core', 'tesseract.js-core/LICENSE'],
-  ['@fontsource/space-grotesk', '@fontsource/space-grotesk/LICENSE'],
-  ['@fontsource/dm-sans', '@fontsource/dm-sans/LICENSE'],
-  ['@fontsource/dancing-script', '@fontsource/dancing-script/LICENSE'],
-  ['@fontsource/great-vibes', '@fontsource/great-vibes/LICENSE'],
-  ['@expo-google-fonts/noto-sans', '@expo-google-fonts/noto-sans/LICENSE'],
-  ['@expo-google-fonts/noto-sans (font)', '@expo-google-fonts/noto-sans/LICENSE_FONT'],
-  // The OCR font catalog (`pdf-core/ops/ocr-font-catalog.ts`): open families a scanned page can be set in.
-  ['@expo-google-fonts/roboto', '@expo-google-fonts/roboto/LICENSE'],
-  ['@expo-google-fonts/roboto (font)', '@expo-google-fonts/roboto/LICENSE_FONT'],
-  ['@expo-google-fonts/open-sans', '@expo-google-fonts/open-sans/LICENSE'],
-  ['@expo-google-fonts/open-sans (font)', '@expo-google-fonts/open-sans/LICENSE_FONT'],
-  ['@expo-google-fonts/montserrat', '@expo-google-fonts/montserrat/LICENSE'],
-  ['@expo-google-fonts/montserrat (font)', '@expo-google-fonts/montserrat/LICENSE_FONT'],
-  ['@expo-google-fonts/inter', '@expo-google-fonts/inter/LICENSE'],
-  ['@expo-google-fonts/inter (font)', '@expo-google-fonts/inter/LICENSE_FONT'],
-  ['@expo-google-fonts/source-sans-3', '@expo-google-fonts/source-sans-3/LICENSE'],
-  ['@expo-google-fonts/source-sans-3 (font)', '@expo-google-fonts/source-sans-3/LICENSE_FONT'],
-  ['@expo-google-fonts/poppins', '@expo-google-fonts/poppins/LICENSE'],
-  ['@expo-google-fonts/poppins (font)', '@expo-google-fonts/poppins/LICENSE_FONT'],
-  ['@expo-google-fonts/merriweather', '@expo-google-fonts/merriweather/LICENSE'],
-  ['@expo-google-fonts/merriweather (font)', '@expo-google-fonts/merriweather/LICENSE_FONT'],
-  ['@expo-google-fonts/noto-serif', '@expo-google-fonts/noto-serif/LICENSE'],
-  ['@expo-google-fonts/noto-serif (font)', '@expo-google-fonts/noto-serif/LICENSE_FONT'],
-  ['@expo-google-fonts/roboto-mono', '@expo-google-fonts/roboto-mono/LICENSE'],
-  ['@expo-google-fonts/roboto-mono (font)', '@expo-google-fonts/roboto-mono/LICENSE_FONT'],
-  ['pdfjs-dist', 'pdfjs-dist/LICENSE'],
-  ['pkijs', 'pkijs/LICENSE'],
-  ['@noble/hashes', '@noble/hashes/LICENSE'],
-  ['asn1js', 'asn1js/LICENSE'],
-  ['bytestreamjs', 'bytestreamjs/LICENSE'],
-  ['pvtsutils', 'pvtsutils/LICENSE'],
-  ['pvutils', 'pvutils/LICENSE'],
-  ['react', 'react/LICENSE'],
-  ['react-dom', 'react-dom/LICENSE'],
-  ['scheduler', 'scheduler/LICENSE'],
-  ['use-sync-external-store', 'use-sync-external-store/LICENSE'],
-  ['@cloudflare/kumo', '@cloudflare/kumo/LICENSE'],
-  ['@phosphor-icons/react', '@phosphor-icons/react/LICENSE'],
-  // The converter to PDF (`pdf-core/ops/convert*.ts`): mammoth and what it bundles in.
-  ['mammoth', 'mammoth/LICENSE'],
-  ['lop', 'lop/LICENSE'],
-  ['option', 'option/LICENSE'],
-  ['underscore', 'underscore/LICENSE'],
-  ['xmlbuilder', 'xmlbuilder/LICENSE'],
-  ['dingbat-to-unicode', 'dingbat-to-unicode/LICENSE'],
-  ['base64-js', 'base64-js/LICENSE'],
-  ['@xmldom/xmldom', '@xmldom/xmldom/LICENSE'],
-  ['jszip', 'jszip/LICENSE.markdown'],
-  // jszip's browser build (`dist/jszip.min.js`) carries pako inside it, and says so in its header.
-  ['pako', 'pako/LICENSE'],
-];
-
-/**
- * The installed directory of a dependency, resolved the way Node does.
- *
- * pnpm keeps a flat store under `node_modules/.pnpm/<name>@<version>/node_modules/<name>`
- * and links only the packages a workspace actually declares, so a transitive dependency
- * (`pvtsutils`, `scheduler`) has no top-level link at all. Reading
- * `node_modules/<name>` would therefore report "not installed" for packages that are
- * installed and bundled. `require.resolve` walks the real resolution path from each
- * workspace that consumes the dependency, which is the only answer that matches what the
- * bundler actually pulls in.
- */
-function packageDir(name) {
-  const from = [
-    join(root, 'apps', 'web'),
-    join(root, 'packages', 'pdf-core'),
-    join(root, 'packages', 'pdf-ui'),
-    join(root, 'packages', 'pdf-model'),
-    join(root, 'packages', 'shared'),
-    root,
-  ];
-  for (const base of from) {
-    const require = createRequire(join(base, 'package.json'));
-    // `resolve('<name>/package.json')` is the direct answer, but a package may refuse
-    // that subpath in its `exports` map (`mupdf` does). Resolving the entry point and
-    // walking up to the directory that owns `package.json` works either way, because
-    // every entry point lives inside the package it belongs to.
-    try {
-      return dirname(require.resolve(`${name}/package.json`));
-    } catch {
-      // Fall through to the entry-point walk.
-    }
-    try {
-      let current = dirname(require.resolve(name));
-      for (let depth = 0; depth < 8; depth += 1) {
-        if (existsSync(join(current, 'package.json'))) return current;
-        const parent = dirname(current);
-        if (parent === current) break;
-        current = parent;
-      }
-    } catch {
-      // Not resolvable from this workspace; try the next one.
-    }
-  }
-  // A purely transitive dependency has no link to resolve through (`scheduler` arrives under
-  // `react-dom`, `bytestreamjs` under `pkijs`). pnpm's store names each package directory
-  // `<name>@<version>`, so the last resort is an exact-name scan of that store — still a
-  // real installed copy, never a download.
-  const store = join(root, 'node_modules', '.pnpm');
-  const flat = name.replace('/', '+');
-  if (existsSync(store)) {
-    const prefix = `${flat}@`;
-    const match = readdirSync(store)
-      .filter(
-        (entry) => entry === flat || entry.startsWith(prefix) || entry.startsWith(`${prefix.slice(0, -1)}_`),
-      )
-      .sort()
-      .pop();
-    if (match !== undefined) {
-      const candidate = join(store, match, 'node_modules', name);
-      if (existsSync(join(candidate, 'package.json'))) return candidate;
-    }
-  }
-  return null;
-}
-
 const licenceDir = join(out, 'licenses');
 mkdirSync(licenceDir, { recursive: true });
 const licenceIndex = [];
-const missingLicences = [];
-for (const [label, relative] of LICENCE_SOURCES) {
-  const packageName = label.replace(' (font)', '');
-  const base = packageDir(packageName);
-  if (base === null) {
-    missingLicences.push(`${label}: package not installed`);
-    continue;
-  }
-  const source = join(base, relative.slice(packageName.length + 1));
-  if (!existsSync(source)) {
-    missingLicences.push(`${label}: ${relative} not found in the package`);
-    continue;
-  }
-  const target = `${packageName.replace('@', '').replace('/', '-')}${relative.endsWith('LICENSE_FONT') ? '-font' : ''}.txt`;
-  copyFileSync(source, join(licenceDir, target));
-  licenceIndex.push({ component: label, file: `licenses/${target}` });
+const { texts, missing: missingLicences } = licenceTexts();
+for (const { component, source, target, notice } of texts) {
+  writeFileSync(join(licenceDir, target), `${notice}${readFileSync(source, 'utf8')}`);
+  licenceIndex.push({ component, file: `licenses/${target}` });
 }
-/**
- * Every npm package the editor bundle actually carries must have its text above. The
- * editor build writes source maps, and their `sources` name each package a chunk came
- * from — the bundler's own record, so a new transitive dependency (`@noble/hashes`
- * arrived under `pkijs` unnoticed) fails here instead of shipping without its notice.
- * No maps at all is a failure too: the audit would otherwise pass by seeing nothing.
- */
-function bundledPackages(dir) {
-  const names = new Set();
-  let maps = 0;
-  const walk = (current) => {
-    for (const entry of readdirSync(current, { withFileTypes: true })) {
-      const path = join(current, entry.name);
-      if (entry.isDirectory()) walk(path);
-      else if (entry.name.endsWith('.map')) {
-        maps += 1;
-        for (const source of JSON.parse(readFileSync(path, 'utf8')).sources ?? []) {
-          const match = /node_modules\/(?:\.pnpm\/[^/]+\/node_modules\/)?((?:@[^/]+\/)?[^/]+)/.exec(source);
-          if (match?.[1] !== undefined) names.add(match[1]);
-        }
-      }
-    }
-  };
-  walk(dir);
-  return { names, maps };
-}
-const licensed = new Set(LICENCE_SOURCES.map(([label]) => label.replace(' (font)', '')));
 const editorBundle = bundledPackages(join(root, 'apps/web/dist'));
 if (editorBundle.maps === 0)
   missingLicences.push('apps/web/dist: no source maps to audit the bundle against');
-for (const name of [...editorBundle.names].sort()) {
-  if (!licensed.has(name))
-    missingLicences.push(`${name}: bundled into the editor, no entry in LICENCE_SOURCES`);
-}
+for (const name of unlistedPackages(editorBundle.names))
+  missingLicences.push(`${name}: bundled into the editor, no entry in LICENCE_SOURCES`);
 if (missingLicences.length > 0) {
   console.error('assemble-dist: bundled licence texts are missing:');
   for (const entry of missingLicences) console.error(`  - ${entry}`);

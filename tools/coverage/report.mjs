@@ -4,8 +4,9 @@
  * the project's own sources (`packages/*\/src`, `apps/*\/src`; tests, fixture builders and
  * declarations out).
  *
- * 1. The unit suite runs under V8 coverage (`vitest.config.ts`), every source file counted,
- *    including the ones no unit test imports.
+ * 1. The unit suite runs under V8 coverage (`vitest.config.ts`) and without the React Compiler
+ *    (`COVERAGE_BUILD=1`, see `apps/web/react-compiler.ts`), every source file counted, including
+ *    the ones no unit test imports.
  * 2. The editor is built unminified and without the React Compiler (`COVERAGE_BUILD=1`, see
  *    `apps/web/vite.config.ts`) and assembled, and the Playwright suite runs against it with
  *    `E2E_COVERAGE` set: each page of a test records V8 coverage of `/editor/assets/*.js` and
@@ -151,14 +152,18 @@ function normalised(coverageMap) {
 
 /** Runs the unit suite under V8 coverage into `coverage/unit`; the error, or null. */
 function runUnitSuite() {
-  return run('the unit suite', [
-    'exec',
-    'vitest',
-    'run',
-    '--coverage',
-    '--coverage.reporter=json',
-    `--coverage.reportsDirectory=${relative(root, unitDir)}`,
-  ]);
+  return run(
+    'the unit suite',
+    [
+      'exec',
+      'vitest',
+      'run',
+      '--coverage',
+      '--coverage.reporter=json',
+      `--coverage.reportsDirectory=${relative(root, unitDir)}`,
+    ],
+    { COVERAGE_BUILD: '1' },
+  );
 }
 
 /** Runs `playwright test <args>` with the pages' coverage recorded into `coverage/e2e-v8`; the error, or null. */

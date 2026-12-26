@@ -44,6 +44,10 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+      # Known vulnerabilities in the `dependencies` of the workspace, transitive ones included. Shipped
+      # devDependencies are not covered: the Ghostscript build, the language packs and the fonts.
+      # Nor is the C code compiled into the MuPDF, Ghostscript and Tesseract engines.
+      - run: pnpm audit --prod
       - run: pnpm typecheck
       - run: pnpm check
       - run: pnpm check:docs

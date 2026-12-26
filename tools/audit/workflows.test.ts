@@ -47,6 +47,12 @@ describe('ci.yml', () => {
     expect(commandsOf(job('verify'))).toContain('node tools/hooks/guard.mjs tracked');
   });
 
+  it('scans the shipped dependencies for known vulnerabilities, in verify and in the local gate', () => {
+    expect(commandsOf(job('verify'))).toContain('pnpm audit --prod');
+    const { scripts } = JSON.parse(read('package.json')) as { scripts: Record<string, string> };
+    expect(scripts['ci:verify']?.split(' && ')).toContain('pnpm audit --prod');
+  });
+
   it('builds the production site once, in verify, and uploads what it assembled', () => {
     const builds = (id: string) =>
       commandsOf(job(id)).filter((command) => /^pnpm (build|assemble:dist)$/.test(command));
