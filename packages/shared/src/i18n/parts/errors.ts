@@ -56,7 +56,7 @@ export const errorsPart = {
   'error.data-file-invalid.message': 'Bu veri dosyası okunamadı.',
   'error.data-file-invalid.hint':
     'Dosya bozuk ya da başka türde. Bu uygulamadan veya başka bir PDF okuyucudan dışa aktarılmış bir veri dosyası seçin.',
-  'error.line-invalid.message': '{line}. satırda eşittir işaretinden önce bir ad yok.',
+  'error.line-invalid.message': '{line}. satır bir ad ve eşittir işaretiyle başlamalı.',
   'error.line-invalid.hint':
     'Her satıra tek bir kayıt yazın: ad=değer; hesaplamak için toplam = fiyat * adet.',
   'error.field-unknown.message': 'Formda bu adla bir alan yok: {names}',

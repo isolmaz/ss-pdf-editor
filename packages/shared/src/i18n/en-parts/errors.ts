@@ -50,7 +50,7 @@ export const errorsPart = {
   'error.data-file-invalid.message': 'This data file could not be read.',
   'error.data-file-invalid.hint':
     'It is damaged or of another kind. Pick a data file exported from this app or another PDF reader.',
-  'error.line-invalid.message': 'Line {line} has no name before an equals sign.',
+  'error.line-invalid.message': 'Line {line} must start with a name and an equals sign.',
   'error.line-invalid.hint':
     'Write one entry per line: name=value, or total = price * quantity to calculate.',
   'error.field-unknown.message': 'The form has no field with this name: {names}',
