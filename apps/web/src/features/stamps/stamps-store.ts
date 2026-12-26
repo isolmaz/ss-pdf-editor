@@ -44,21 +44,20 @@ export function forgetSavedSignature(id: string): void {
 /**
  * The dialog's "use": the dialog closes, and the signature joins the kept list when the user
  * asked for it. Nothing is kept for a picture (only a signature or initials are) or when the
- * session is sensitive (`canRemember` is `false`).
+ * session is sensitive (`canRemember` is `false`). `false`: it was to be kept and the browser did
+ * not keep it.
  */
-export function signatureChosen(source: StampSource, remember: boolean, canRemember: boolean): void {
-  stampsStore.set(
-    remember && source.role !== 'image' && canRemember
-      ? {
-          signatureOpen: false,
-          savedSignatures: rememberSignature({
-            id: crypto.randomUUID(),
-            role: source.role,
-            dataUrl: source.dataUrl,
-            width: source.pixelWidth,
-            height: source.pixelHeight,
-          }),
-        }
-      : { signatureOpen: false },
-  );
+export function signatureChosen(source: StampSource, remember: boolean, canRemember: boolean): boolean {
+  stampsStore.set({ signatureOpen: false });
+  if (!remember || source.role === 'image' || !canRemember) return true;
+  const id = crypto.randomUUID();
+  const savedSignatures = rememberSignature({
+    id,
+    role: source.role,
+    dataUrl: source.dataUrl,
+    width: source.pixelWidth,
+    height: source.pixelHeight,
+  });
+  stampsStore.set({ savedSignatures });
+  return savedSignatures.some((item) => item.id === id);
 }

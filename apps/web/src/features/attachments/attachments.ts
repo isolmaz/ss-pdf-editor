@@ -12,13 +12,15 @@ import type { OperationOutcome } from 'pdf-core';
 import { listPdfAttachments, readPdfAttachment } from 'pdf-core/attachments';
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import { type SessionStore, type SessionTab, workingPageCount } from 'pdf-model';
-import type { MessageKey, Translator } from 'pdf-shared';
+import { failureLine, type MessageKey, type Translator } from 'pdf-shared';
 import type { AttachmentRow } from 'pdf-ui';
 import { addAttachments, removeAttachments } from '../../lazy-ops';
+import { appendWarning, warningLine } from '../../notices';
 import { applyProducedBytes, downloadFiles, materializeBase } from '../../operations';
+import { type SaveStepDescription, stepWarnings, withStepWarnings } from '../../save-plan';
 import { showNotice } from '../core/core-store';
 import { documentContext } from '../core/document';
-import { failureLine, runGatedOperation } from '../core/gated-operation';
+import { runGatedOperation } from '../core/gated-operation';
 import { handleFor, swapHandle } from '../core/handles';
 
 /** What the shell still holds that the attachment handlers run on. */
@@ -126,13 +128,15 @@ export function createAttachmentActions(deps: AttachmentDeps): AttachmentActions
       deps,
       () => files.length > 0,
       async (tab, handle, signal) => {
-        const base = await materializeBase(documentContext(deps.session, deps.t, tab, handle), { signal });
+        const executed: SaveStepDescription[] = [];
+        const context = documentContext(deps.session, deps.t, tab, handle);
+        const base = await materializeBase(context, { signal }, executed);
         const payloads = await payloadsOf(files, (file) =>
           file.type.length === 0 ? 'application/octet-stream' : file.type,
         );
         const outcome = await addAttachments(base, payloads, { signal });
         const next = await applyProducedBytes(
-          documentContext(deps.session, deps.t, tab, handle),
+          context,
           outcome.bytes,
           workingPageCount(tab),
           { key: 'props.attach.added', params: { count: outcome.added.length } },
@@ -141,7 +145,12 @@ export function createAttachmentActions(deps: AttachmentDeps): AttachmentActions
           { signal },
         );
         swapHandle(deps.t, tab.id, next);
-        showNotice(t('props.attach.added', { count: outcome.added.length }));
+        showNotice(
+          appendWarning(
+            t('props.attach.added', { count: outcome.added.length }),
+            warningLine(stepWarnings(executed), t),
+          ),
+        );
       },
     );
   }
@@ -152,10 +161,12 @@ export function createAttachmentActions(deps: AttachmentDeps): AttachmentActions
       deps,
       () => true,
       async (tab, handle, signal) => {
-        const base = await materializeBase(documentContext(deps.session, deps.t, tab, handle), { signal });
+        const executed: SaveStepDescription[] = [];
+        const context = documentContext(deps.session, deps.t, tab, handle);
+        const base = await materializeBase(context, { signal }, executed);
         const outcome = await removeAttachments(base, [id], { signal });
         const next = await applyProducedBytes(
-          documentContext(deps.session, deps.t, tab, handle),
+          context,
           outcome.bytes,
           workingPageCount(tab),
           { key: 'props.attach.removed', params: { count: outcome.removed.length } },
@@ -165,9 +176,12 @@ export function createAttachmentActions(deps: AttachmentDeps): AttachmentActions
         );
         swapHandle(deps.t, tab.id, next);
         showNotice(
-          outcome.missing.length > 0
-            ? t('props.attach.missing', { count: outcome.missing.length })
-            : t('props.attach.removed', { count: outcome.removed.length }),
+          appendWarning(
+            outcome.missing.length > 0
+              ? t('props.attach.missing', { count: outcome.missing.length })
+              : t('props.attach.removed', { count: outcome.removed.length }),
+            warningLine(stepWarnings(executed), t),
+          ),
         );
       },
     );
@@ -199,7 +213,9 @@ export function createAttachmentActions(deps: AttachmentDeps): AttachmentActions
       deps,
       () => true,
       async (tab, handle, signal) => {
-        const bytes = await materializeBase(documentContext(deps.session, deps.t, tab, handle), { signal });
+        const executed: SaveStepDescription[] = [];
+        const context = documentContext(deps.session, deps.t, tab, handle);
+        const bytes = await materializeBase(context, { signal }, executed);
         const operation = { signal };
         let outcome: OperationOutcome;
         if (request.add !== undefined && request.add.length > 0) {
@@ -215,7 +231,13 @@ export function createAttachmentActions(deps: AttachmentDeps): AttachmentActions
         } else {
           return;
         }
-        await deps.applyWriterOutcome(tab, handle, outcome, 'panel.attachments', signal);
+        await deps.applyWriterOutcome(
+          tab,
+          handle,
+          withStepWarnings(outcome, executed),
+          'panel.attachments',
+          signal,
+        );
       },
     );
   }

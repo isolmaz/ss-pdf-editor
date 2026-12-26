@@ -4,13 +4,14 @@
  */
 
 import { readAnnotations } from 'pdf-core/ops/annotations';
-import { type JsonValue, type SessionStore, workingBytesKey } from 'pdf-model';
-import { ToolError, type Translator } from 'pdf-shared';
+import { type EngineValuesDraft, type JsonValue, type SessionStore, workingBytesKey } from 'pdf-model';
+import { failureLine, failureWords, type Translator } from 'pdf-shared';
 import type { ViewerApi } from 'pdf-ui/viewer';
-import { engineValuesNotices, failureNotices, noticeLine } from '../../notices';
+import { engineValuesNotices, noticeLine } from '../../notices';
 import { pendingOverlays } from '../../operations';
 import { heldEngineValues, releaseEngineValues } from '../annotations/annotations-store';
 import { showNotice, showNoticeIfEmpty } from '../core/core-store';
+import { readOnlyReason } from '../core/document';
 import { handleFor, handleInUse } from '../core/handles';
 import { existingInventoryRead, existingInventoryUnknown } from '../forms/forms-store';
 import { currentViewer, viewerChanged, zoomChanged } from './save-store';
@@ -60,8 +61,7 @@ export function viewerReady(host: ViewerHost, api: ViewerApi | null): void {
       // A failed read is unknown, not an empty document. Keep saved-mark edits
       // unavailable rather than normalizing against an invented empty inventory.
       existingInventoryUnknown();
-      const failure = error instanceof ToolError ? error : new ToolError('internal', { engine: 'pdfjs' });
-      showNotice(t(failure.messageKey));
+      showNotice(failureWords(error, t).message);
     });
   // A draft that carried engine-side edits applies them as soon as its document is
   // the one on screen; the tab stays dirty until a real save writes them.
@@ -90,8 +90,13 @@ export function viewerReady(host: ViewerHost, api: ViewerApi | null): void {
     .catch((error) => {
       if (currentViewer() !== api) return;
       // The delta stays staged: it is the only copy of edits the document cannot see.
-      showNotice(noticeLine(failureNotices(error, 'error.write-failed.message'), t));
+      showNotice(failureLine(error, t, 'write-failed'));
     });
+}
+
+/** The values in one order: a redraw puts the same ones into the engine's storage in another. */
+function inKeyOrder({ entries, dropped }: EngineValuesDraft): string {
+  return JSON.stringify([[...entries].sort((a, b) => (a.key < b.key ? -1 : 1)), dropped]);
 }
 
 /**
@@ -125,7 +130,7 @@ export async function checkpointEngineValues(session: SessionStore): Promise<boo
     return false;
   const overlays = pendingOverlays(latest);
   const previous = overlays.engineValues ?? { entries: [], dropped: 0 };
-  if (JSON.stringify(previous) === JSON.stringify(engineValues)) return false;
+  if (inKeyOrder(previous) === inKeyOrder(engineValues)) return false;
   // Each keystroke in a form field lands here; a burst of them is one undo step.
   session.setOverlays(tab.id, { ...overlays, engineValues } as unknown as JsonValue, 'ann.engineEdit', {
     coalesceWithinMs: 1500,
@@ -138,15 +143,18 @@ export async function checkpointEngineValues(session: SessionStore): Promise<boo
  * succeeds. A change that came from the annotation editor is taken over as a mark
  * at the same moment, because the engine holds it as an editable object and the
  * app needs the geometry in its own model before the next save.
+ *
+ * A document nothing can be written to takes no edits: an unsaved mark on its tab could never
+ * be cleared.
  */
 export function markActiveDirty(host: ViewerHost): void {
   const { session, t, takeEngineAnnotations } = host;
   const api = currentViewer();
   const tab = session.active;
   if (api === null || tab === null || api.document !== handleFor(tab.id)) return;
+  if (readOnlyReason(session) !== null) return;
   takeEngineAnnotations(api);
   void checkpointEngineValues(session).catch((error) => {
-    const failure = error instanceof ToolError ? error : new ToolError('internal', { engine: 'pdfjs' });
-    showNotice(t(failure.messageKey));
+    showNotice(failureWords(error, t).message);
   });
 }

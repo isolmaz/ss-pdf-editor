@@ -7,20 +7,13 @@
  */
 
 import { workingBytesKey } from 'pdf-model';
-import { ToolError } from 'pdf-shared';
+import { failureLine } from 'pdf-shared';
 import { markTargetKey } from 'pdf-ui/tools';
+import { appendWarning, warningLine } from '../../notices';
 import { applyProducedBytes, materializeBase } from '../../operations';
-import type { SaveStepDescription } from '../../save-plan';
-import {
-  beginOperation,
-  endOperation,
-  isBusy,
-  operationRunning,
-  refuseBusy,
-  setBusy,
-  showNotice,
-} from '../core/core-store';
-import { canEdit, documentContext } from '../core/document';
+import { type SaveStepDescription, stepWarnings } from '../../save-plan';
+import { beginOperation, endOperation, setBusy, showNotice } from '../core/core-store';
+import { documentContext, refuseEdit } from '../core/document';
 import { handleFor, swapHandle } from '../core/handles';
 import { selectAfterWrite } from '../selection/selection-store';
 import type { MarksHost, WriteFileAnnotation } from './host';
@@ -37,23 +30,18 @@ export function writeFileAnnotation(
   const { session, t } = host;
   const tab = session.active;
   const handle = tab === null ? null : (handleFor(tab.id) ?? null);
-  if (tab === null || handle === null) return false;
-  if (isBusy() || operationRunning() || !canEdit(session)) {
-    refuseBusy(t);
-    return false;
-  }
+  if (tab === null || handle === null || refuseEdit(session, t)) return false;
   const controller = beginOperation();
   setBusy(true);
   void (async () => {
     try {
       await host.checkpointEngineValues();
       const fresh = session.active;
-      if (
-        controller.signal.aborted ||
-        fresh?.id !== tab.id ||
-        workingBytesKey(fresh) !== workingBytesKey(tab)
-      )
+      if (controller.signal.aborted) return;
+      if (fresh?.id !== tab.id || workingBytesKey(fresh) !== workingBytesKey(tab)) {
+        showNotice(t('op.runDropped'));
         return;
+      }
       const before = editableOverlays(fresh);
       const context = documentContext(session, t, fresh, handle);
       const executedSteps: SaveStepDescription[] = [];
@@ -77,11 +65,10 @@ export function writeFileAnnotation(
       if (outcome.annotationId !== undefined && selectOnPage !== undefined) {
         selectAfterWrite(markTargetKey('existing', outcome.annotationId, selectOnPage));
       }
-      showNotice(done);
+      showNotice(appendWarning(done, warningLine(stepWarnings(executedSteps), t)));
     } catch (error) {
       if (controller.signal.aborted) return;
-      const failure = error instanceof ToolError ? error : new ToolError('internal', { engine: 'model' });
-      showNotice(`${t(failure.messageKey)} ${t(failure.hintKey)}`);
+      showNotice(failureLine(error, t));
     } finally {
       if (endOperation(controller)) setBusy(false);
     }

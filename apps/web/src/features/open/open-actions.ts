@@ -1,9 +1,10 @@
 /**
  * How a document comes in: a picked, dropped or reopened file, bytes another operation
- * produced, and a file in another format converted first.
+ * produced, and a file in another format converted first. Files open one at a time: one that
+ * arrives while another is loading waits for it (`inTurn`).
  *
  * The feature's own state is `open-store.ts`. What the shell still holds — the session, the
- * translator, the device tier, the busy gate's abort controller and the two viewer resets an
+ * translator, the device tier, the busy gate's abort controller and the viewer reset an
  * open performs — arrives as `OpenDeps`; the busy gate is read **at call time**.
  */
 
@@ -17,10 +18,9 @@ import {
   unsupportedDocumentKind,
 } from 'pdf-core/ops/convert-formats';
 import { type SessionStore, sha256Hex, sourceKeyFor } from 'pdf-model';
-import { checkDocumentLimits, type DeviceTier, ToolError, type Translator } from 'pdf-shared';
-import type { MarkedRedaction } from '../../annotation-interaction';
+import { checkDocumentLimits, type DeviceTier, failureLine, ToolError, type Translator } from 'pdf-shared';
 import { convertToPdf, imagesToPdf } from '../../lazy-ops';
-import { appendWarning, failureNotices, noticeLine, storedCopyWarning } from '../../notices';
+import { appendWarning, storedCopyWarning } from '../../notices';
 import { addRecentDocument, type RecentDocumentItem } from '../../recent';
 import { getRecentHandle, putRecentHandle, reopenFromHandle } from '../../recent-handles';
 import {
@@ -29,13 +29,13 @@ import {
   endOperation,
   isBusy,
   operationRunning,
-  refuseBusy,
   setBusy,
   showNotice,
 } from '../core/core-store';
 import { adoptHandle } from '../core/handles';
 import { restoreDraft } from '../persistence/draft-restore';
-import { draftStorage, sourceStored } from '../persistence/persistence-store';
+import { forgetDraft } from '../persistence/draft-vault';
+import { draftStorage, queueDraftWrite, sourceStored } from '../persistence/persistence-store';
 import {
   askPassword,
   beginOpening,
@@ -44,7 +44,11 @@ import {
   endOpening,
   hideStartScreen,
   lockTab,
+  type OpenLine,
+  type OpenQueue,
+  openStore,
 } from './open-store';
+import { hasDamagedIndex, pdfHeaderAt } from './pdf-bytes';
 
 /** What the shell still holds that the open handlers run on. */
 export interface OpenDeps {
@@ -53,8 +57,6 @@ export interface OpenDeps {
   readonly tier: DeviceTier;
   /** The viewer goes back to the first page of the document that just opened. */
   readonly setCurrentPage: (pageIndex: number) => void;
-  /** The redaction marks drawn on the previous document do not carry over. */
-  readonly setRedactionMarks: (marks: readonly MarkedRedaction[]) => void;
 }
 
 /**
@@ -82,6 +84,11 @@ export async function openAndFingerprint(
   }
   if (opened.status === 'fulfilled') await opened.value.destroy().catch(() => undefined);
   throw opened.status === 'rejected' ? opened.reason : (fingerprint as PromiseRejectedResult).reason;
+}
+
+/** The notice for a queue of `fileCount` files: a lone file's line as it is, else each line under its file's name. */
+function openNotice(fileCount: number, lines: readonly OpenLine[]): string {
+  return lines.map(({ name, line }) => (fileCount === 1 ? line : `${name}: ${line}`)).join(' ');
 }
 
 /** The open handlers, bound to the shell's deps. */
@@ -114,20 +121,91 @@ export interface OpenActions {
 }
 
 export function createOpenActions(deps: OpenDeps): OpenActions {
-  const { session, t, tier, setCurrentPage, setRedactionMarks } = deps;
+  const { session, t, tier, setCurrentPage } = deps;
 
-  async function openFile(file: File, fileHandle?: FileSystemFileHandle, password?: string): Promise<void> {
-    clearNotice();
-    if (isBusy()) {
-      // A tool picked on the home screen waits for this document; an open refused never
-      // brings it, so the tool must not run on whatever is opened next.
-      dropHomeCommand();
-      refuseBusy(t);
-      return;
+  /**
+   * Handle `file` after the files already being opened: an open holds the busy gate until it
+   * settles. `open` resolves with what there is to say about its file, or `null`, and never
+   * rejects. The lines of every file in the queue share the one notice, by name as soon as there
+   * is more than one file, so the next file cannot erase what an earlier one had to say.
+   */
+  function inTurn(file: File, open: () => Promise<string | null>): Promise<void> {
+    const { queue } = openStore.get();
+    if (queue === null) clearNotice();
+    const fileCount = (queue?.fileCount ?? 0) + 1;
+    let settle = (): void => undefined;
+    const tail = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    openStore.set({ queue: { tail, fileCount, lines: queue?.lines ?? [] } });
+    const run = async (): Promise<void> => {
+      const line = await open();
+      // The queue is there until its last file is done, and this is one of them.
+      const now = openStore.get().queue as OpenQueue;
+      const lines = line === null ? now.lines : [...now.lines, { name: file.name, line }];
+      if (line !== null) showNotice(openNotice(now.fileCount, lines));
+      openStore.set({ queue: now.tail === tail ? null : { ...now, lines } });
+      settle();
+    };
+    return queue === null ? run() : queue.tail.then(run);
+  }
+
+  /** Refuse `name` because something else holds the document. */
+  function refuseOpen(name: string): string {
+    // A tool picked on the home screen waits for this document; an open refused never
+    // brings it, so the tool must not run on whatever is opened next.
+    dropHomeCommand();
+    return t('open.refusedBusy', { name });
+  }
+
+  /**
+   * Keep a recovery copy of a tab that just opened, and the handle that reopens its file. A write
+   * that fails (storage full, OPFS unavailable) costs the copy, never the document: the resolved
+   * value is the sentence that says so. The tab can be closed or marked sensitive while the copy
+   * is written, and then nothing of it stays.
+   */
+  async function keepRecoveryCopy(
+    tabId: string,
+    sha256: string,
+    bytes: Uint8Array,
+    fileHandle?: FileSystemFileHandle,
+  ): Promise<string | null> {
+    try {
+      const sourceKey = sourceKeyFor(tabId, sha256);
+      await draftStorage().putSource(sourceKey, bytes);
+      sourceStored(tabId, sourceKey);
+      const tab = session.getSnapshot().tabs.find((item) => item.id === tabId);
+      if (tab === undefined || tab.sensitive) await queueDraftWrite(() => forgetDraft(session, tabId));
+      // A reference to the file, never its bytes.
+      else if (fileHandle !== undefined) await putRecentHandle(tabId, fileHandle);
+      return null;
+    } catch (error) {
+      return storedCopyWarning(error, t);
     }
+  }
+
+  /** Why the engine could not open `file`; `bytes` is `null` when they were never read. */
+  function openFailure(error: unknown, file: File, bytes: Uint8Array | null): string {
+    const known = error instanceof ToolError;
+    if (bytes === null && !known) return t('open.unreadable', { name: file.name });
+    const toolError = known ? error : new ToolError('corrupt-document', { engine: 'model' });
+    const line = failureLine(toolError, t);
+    if (bytes === null || toolError.code !== 'corrupt-document') return line;
+    if (bytes.length === 0) return t('open.empty');
+    return pdfHeaderAt(bytes) === -1 ? t('open.notPdf') : `${line} ${t('open.repairHint')}`;
+  }
+
+  /** Open `file` as a tab; resolves with what the user has to be told about it, if anything. */
+  async function openPdf(
+    file: File,
+    fileHandle?: FileSystemFileHandle,
+    password?: string,
+  ): Promise<string | null> {
+    if (isBusy()) return refuseOpen(file.name);
     const earlyVerdict = checkDocumentLimits(tier, 0, file.size);
     setBusy(true);
     beginOpening();
+    let bytes: Uint8Array | null = null;
     try {
       /**
        * The size gate runs **inside** the guarded block. Thrown before it, the
@@ -138,7 +216,7 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
       if (earlyVerdict.kind === 'blocked') {
         throw new ToolError('file-too-large', { engine: 'model' });
       }
-      const bytes = new Uint8Array(await file.arrayBuffer());
+      bytes = new Uint8Array(await file.arrayBuffer());
       // The fingerprint is independent of the open and only reads the bytes, so it
       // runs alongside the engine instead of after it: on a 130 MB document that is
       // a few hundred milliseconds off the path the user waits on.
@@ -162,10 +240,26 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
         ...(fileHandle === undefined ? {} : { handle: fileHandle }),
       });
       adoptHandle(tab.id, handle);
+      // The view is reset in the step that brings the new tab to the front: the user can go to
+      // another tab as soon as anything below awaits, and that tab's page and selection are its own.
+      // No zoom reset: the viewer reports the scale it draws the new document at (fit width).
+      setCurrentPage(0);
+      clearPageSelection();
+      hideStartScreen();
+      const lines: (string | null)[] = [];
       if (password !== undefined) {
         lockTab(tab.id, password);
-        showNotice(t('locked.banner'));
+        // A sensitive session is a document opened with its open password — the one the user had to
+        // type. A file that only an owner password restricts opens without one, so it has no secret
+        // to protect and gets a draft like any other.
+        session.setSensitive(tab.id, true);
+        lines.push(t('locked.banner'));
       }
+      if (fileVerdict.kind === 'warn') lines.push(t('limit.warn.pages'));
+      if (fileVerdict.kind === 'viewing-only') {
+        lines.push(t(fileVerdict.reason === 'pages' ? 'limit.viewingOnly.pages' : 'limit.viewingOnly.bytes'));
+      }
+      if (hasDamagedIndex(bytes)) lines.push(t('open.indexDamaged'));
       // A sensitive session leaves no trace on the device, and the recent entry is a trace:
       // its file name, size and page count are metadata the UI says is not kept.
       if (password === undefined) {
@@ -175,57 +269,26 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
           sizeBytes: file.size,
           pageCount: handle.pageCount,
         });
+        lines.push(await keepRecoveryCopy(tab.id, sha256, bytes, fileHandle));
       }
-      hideStartScreen();
-      let storageWarning: string | null = null;
-      // A sensitive session is a document opened with its open password — the one the user had to
-      // type. A file that only an owner password restricts opens without one, so it has no secret
-      // to protect and gets a draft like any other.
-      if (password !== undefined) session.setSensitive(tab.id, true);
-      else {
-        // The tab is registered: keeping a recovery copy is not part of opening. A write
-        // that fails (storage full, OPFS unavailable) costs the copy, never the
-        // document, and is reported as exactly that — not as an open failure below.
-        try {
-          const sourceKey = sourceKeyFor(tab.id, sha256);
-          await draftStorage().putSource(sourceKey, bytes);
-          sourceStored(tab.id, sourceKey);
-          // A reference to the file, never its bytes; a sensitive session keeps none.
-          if (fileHandle !== undefined) await putRecentHandle(tab.id, fileHandle);
-        } catch (error) {
-          storageWarning = storedCopyWarning(error, t);
-        }
-      }
-      setCurrentPage(0);
-      // No zoom reset here: the viewer reports the scale it draws the new document at
-      // (fit width), and a reset after the awaits above would overwrite that report.
-      clearPageSelection();
-      setRedactionMarks([]);
-      const limitNotice =
-        fileVerdict.kind === 'warn'
-          ? t('limit.warn.pages')
-          : fileVerdict.kind === 'viewing-only'
-            ? t(fileVerdict.reason === 'pages' ? 'limit.viewingOnly.pages' : 'limit.viewingOnly.bytes')
-            : null;
-      // One notice line: the limit and the storage warning say different things and both stay.
-      if (limitNotice !== null) showNotice(appendWarning(limitNotice, storageWarning));
-      else if (storageWarning !== null) showNotice(storageWarning);
+      // One notice line: what each of them says is different, and all of it stays.
+      return lines.filter((line) => line !== null).join(' ') || null;
     } catch (error) {
-      const toolError =
-        error instanceof ToolError ? error : new ToolError('corrupt-document', { engine: 'model' });
       // A protected file is a question, not a failure: ask for the password and open
       // the same file again with it.
-      if (toolError.code === 'password-required' || toolError.code === 'wrong-password') {
+      if (
+        error instanceof ToolError &&
+        (error.code === 'password-required' || error.code === 'wrong-password')
+      ) {
         askPassword({
           file,
           ...(fileHandle === undefined ? {} : { handle: fileHandle }),
-          incorrect: toolError.code === 'wrong-password',
+          incorrect: error.code === 'wrong-password',
         });
-        return;
+        return null;
       }
       dropHomeCommand();
-      const repairHint = toolError.code === 'corrupt-document' ? ` ${t('open.repairHint')}` : '';
-      showNotice(`${t(toolError.messageKey)} ${t(toolError.hintKey)}${repairHint}`);
+      return openFailure(error, file, bytes);
     } finally {
       endOpening();
       setBusy(false);
@@ -283,19 +346,9 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
         pageCount: handle.pageCount,
       });
     }
-    hideStartScreen();
-    let warning: string | null = null;
-    if (!sensitive) {
-      try {
-        const sourceKey = sourceKeyFor(tab.id, sha256);
-        await draftStorage().putSource(sourceKey, bytes);
-        sourceStored(tab.id, sourceKey);
-      } catch (error) {
-        warning = storedCopyWarning(error, t);
-      }
-    }
     setCurrentPage(0);
-    return warning;
+    hideStartScreen();
+    return sensitive ? null : keepRecoveryCopy(tab.id, sha256, bytes);
   }
 
   /**
@@ -303,17 +356,13 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
    * locale's paper, portrait — a spreadsheet landscape — and a 15 mm margin), then opened
    * as a new PDF tab. A picture is placed on a page of the same paper, as "Images to PDF"
    * would. The conversion's own notes say what it approximated; the File menu's
-   * "Convert to PDF" offers the same conversion with every option.
+   * "Convert to PDF" offers the same conversion with every option. It resolves with the line to
+   * show about the file, if any.
    */
-  async function convertAndOpen(file: File): Promise<void> {
+  async function convertFile(file: File): Promise<string | null> {
     const format = convertFormatOf(file.name);
-    if (format === null && !isImageName(file.name)) return;
-    clearNotice();
-    if (isBusy() || operationRunning()) {
-      dropHomeCommand();
-      refuseBusy(t);
-      return;
-    }
+    if (format === null && !isImageName(file.name)) return null;
+    if (isBusy() || operationRunning()) return refuseOpen(file.name);
     const controller = beginOperation();
     setBusy(true);
     beginOpening();
@@ -334,8 +383,7 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
           { signal: controller.signal },
         );
         const warning = await openProducedTab(pdfNameFor(file.name), pictures.bytes, controller.signal);
-        showNotice(appendWarning(t('convert.imageOpened'), warning));
-        return;
+        return appendWarning(t('convert.imageOpened'), warning);
       }
       const outcome = await convertToPdf(
         {
@@ -351,13 +399,14 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
       const caveats = outcome.report.notes
         .filter((item) => item.key !== 'op.note.convert.done')
         .map((item) => t(item.key, item.params));
-      showNotice(
-        appendWarning([t('convert.opened', { format: formatLabel(format) }), ...caveats].join(' '), warning),
+      return appendWarning(
+        [t('convert.opened', { format: formatLabel(format) }), ...caveats].join(' '),
+        warning,
       );
     } catch (error) {
       dropHomeCommand();
-      if (controller.signal.aborted) return;
-      showNotice(noticeLine(failureNotices(error, 'error.unsupported-format.message'), t));
+      if (controller.signal.aborted) return t('op.cancelled');
+      return failureLine(error, t, 'unsupported-format');
     } finally {
       endOpening();
       if (endOperation(controller)) setBusy(false);
@@ -373,43 +422,51 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
    * is not a notice, and the user saw a document that simply did not open. One wrapper
    * for the four, so the handling cannot be forgotten at one of them.
    */
-  async function openFromSurface(file: File, handle?: FileSystemFileHandle): Promise<void> {
+  async function openAny(file: File, handle?: FileSystemFileHandle): Promise<string | null> {
     try {
       // A Word, Excel, HTML or text file is not refused: it is converted, and the PDF
       // opens in its own tab (`pdf-core/ops/convert.ts`). A `.pdf` always opens as one.
       if (!file.name.toLowerCase().endsWith('.pdf')) {
         if (convertFormatOf(file.name) !== null || isImageName(file.name)) {
-          await convertAndOpen(file);
-          return;
+          return await convertFile(file);
         }
         const kind = unsupportedDocumentKind(file.name);
         if (kind !== null) {
           // No document comes of this file, so a tool picked for it is dropped.
           dropHomeCommand();
-          showNotice(t('convert.unsupported', { kind }));
-          return;
+          return t('convert.unsupported', { kind });
         }
       }
-      await openFile(file, handle);
+      return await openPdf(file, handle);
     } catch (error) {
       dropHomeCommand();
-      showNotice(noticeLine(failureNotices(error, 'error.corrupt-document.message'), t));
+      return failureLine(error, t, 'corrupt-document');
     }
   }
 
+  const openFile = (file: File, fileHandle?: FileSystemFileHandle, password?: string): Promise<void> =>
+    inTurn(file, () => openPdf(file, fileHandle, password));
+  const convertAndOpen = (file: File): Promise<void> => inTurn(file, () => convertFile(file));
+  const openFromSurface = (file: File, handle?: FileSystemFileHandle): Promise<void> =>
+    inTurn(file, () => openAny(file, handle));
+
   /**
    * Several files at once (a drop, a multi-file pick on the home screen): each opens in its
-   * own tab, one after the other, because an open holds the busy gate until it settles.
+   * own tab, one after the other.
    */
   async function openFilesFromSurface(
     files: readonly File[],
     fileHandles: readonly (FileSystemFileHandle | null)[] = [],
   ): Promise<void> {
-    for (const file of files) {
-      // Paired by name, not position: the drop's item list and file list are separate.
-      const handle = fileHandles.find((item) => item?.name === file.name) ?? undefined;
-      await openFromSurface(file, handle);
-    }
+    await Promise.all(
+      files.map((file) => {
+        // Paired by name, not position: the drop's item list and file list are separate. Files that
+        // share a name get no handle, because a Save through the other's would replace the wrong file.
+        const alone = files.every((other) => other === file || other.name !== file.name);
+        const handle = alone ? fileHandles.find((item) => item?.name === file.name) : undefined;
+        return openFromSurface(file, handle ?? undefined);
+      }),
+    );
   }
 
   /**
@@ -450,7 +507,15 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
       return;
     }
     if (picked === undefined) return;
-    const file = await picked.getFile();
+    let file: File;
+    try {
+      file = await picked.getFile();
+    } catch {
+      // Moved, deleted or locked since it was picked.
+      dropHomeCommand();
+      showNotice(t('open.unreadable', { name: picked.name }));
+      return;
+    }
     await openFromSurface(file, picked);
   }
 
@@ -510,7 +575,7 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
     } catch (error) {
       // The draft could not be read back: say so, then offer the picker so the
       // user can open the file itself.
-      showNotice(noticeLine(failureNotices(error, 'error.corrupt-document.message'), t));
+      showNotice(failureLine(error, t, 'corrupt-document'));
     }
     void openViaPicker();
   }

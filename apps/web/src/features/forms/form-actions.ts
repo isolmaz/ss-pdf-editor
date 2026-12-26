@@ -8,9 +8,11 @@
 import type { OperationOutcome } from 'pdf-core';
 import { fieldValueText } from 'pdf-core/ops/form-value';
 import { type SessionStore, workingPageCount } from 'pdf-model';
-import { ToolError, type Translator } from 'pdf-shared';
+import { failureLine, ToolError, type Translator } from 'pdf-shared';
 import { fillFormFields, inspectXfa } from '../../lazy-ops';
+import { appendWarning, warningLine } from '../../notices';
 import { applyProducedBytes, materializeBase } from '../../operations';
+import { type SaveStepDescription, withStepWarnings } from '../../save-plan';
 import {
   clearNotice,
   isBusy,
@@ -22,7 +24,7 @@ import {
   showNotice,
 } from '../core/core-store';
 import { documentContext } from '../core/document';
-import { failureLine, runGatedOperation } from '../core/gated-operation';
+import { runGatedOperation } from '../core/gated-operation';
 import { handleFor, swapHandle } from '../core/handles';
 import type { WriteFileAnnotation } from '../marks/host';
 import {
@@ -114,8 +116,9 @@ export async function fillField(name: string, value: string | boolean, host: For
   const current = currentForms(tab)?.fields?.find((field) => field.name === name);
   if (current !== undefined && fieldValueText(current.value) === String(value)) return;
   await runGatedOperation(t, async (signal) => {
-    const base = await materializeBase(documentContext(store, t, tab, handle), { signal });
-    const outcome = await fillFormFields(base, [{ name, value }], { signal });
+    const executed: SaveStepDescription[] = [];
+    const base = await materializeBase(documentContext(store, t, tab, handle), { signal }, executed);
+    const outcome = withStepWarnings(await fillFormFields(base, [{ name, value }], { signal }), executed);
     const next = await applyProducedBytes(
       documentContext(store, t, tab, handle),
       outcome.bytes,
@@ -126,7 +129,8 @@ export async function fillField(name: string, value: string | boolean, host: For
       { signal },
     );
     swapHandle(t, tab.id, next);
-    showNotice(t('op.result.applied', { label: t('panel.forms') }));
+    const warnings = outcome.report.notes.filter((entry) => entry.kind === 'warning');
+    showNotice(appendWarning(t('op.result.applied', { label: t('panel.forms') }), warningLine(warnings, t)));
   });
 }
 

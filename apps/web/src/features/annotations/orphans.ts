@@ -8,9 +8,10 @@
  */
 
 import { workingPageCount } from 'pdf-model';
-import { ToolError } from 'pdf-shared';
+import { failureLine } from 'pdf-shared';
+import { warningLine } from '../../notices';
 import { applyProducedBytes, materializeBase } from '../../operations';
-import type { SaveStepDescription } from '../../save-plan';
+import { type SaveStepDescription, stepWarnings } from '../../save-plan';
 import {
   beginOperation,
   endOperation,
@@ -82,10 +83,11 @@ async function materializeOrphanAnnotations(host: AnnotationHost): Promise<void>
       { signal: controller.signal },
     );
     swapHandle(t, tab.id, next);
+    const warning = warningLine(stepWarnings(executed), t);
+    if (warning !== null) showNotice(warning);
   } catch (error) {
     if (controller.signal.aborted) return;
-    const toolError = error instanceof ToolError ? error : new ToolError('internal', { engine: 'model' });
-    showNotice(`${t(toolError.messageKey)} ${t(toolError.hintKey)}`);
+    showNotice(failureLine(error, t));
   } finally {
     if (endOperation(controller)) {
       setBusy(false);

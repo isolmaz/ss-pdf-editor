@@ -18,8 +18,8 @@ import { type DocumentFacts, factsFailed, factsRead, factsReading } from './fact
 import { PropertiesFacts } from './PropertiesFacts';
 import { trustStore } from './trust-store';
 
-const files = vi.hoisted(() => ({ write: vi.fn() }));
-vi.mock('../../drafts', () => ({ readAppFile: vi.fn(), writeAppFile: files.write }));
+const files = vi.hoisted(() => ({ read: vi.fn(), write: vi.fn() }));
+vi.mock('../../drafts', () => ({ readAppFile: files.read, writeAppFile: files.write }));
 vi.mock('pdf-ui/panels', () => ({
   PropertiesPanel: (props: {
     fonts: readonly unknown[] | null;
@@ -74,12 +74,16 @@ vi.mock('pdf-ui/panels', () => ({
 }));
 
 const t = createTranslator('en');
-const rootA = await trustRootFrom(new Uint8Array([1, 2, 3]), 'Root A', 1);
-const rootB = await trustRootFrom(new Uint8Array([4, 5, 6]), 'Root B', 2);
+// Stored entries shorter than a certificate or a CRL are dropped on read.
+const der = (length: number, fill: number) => new Uint8Array(length).fill(fill);
+const rootA = await trustRootFrom(der(64, 1), 'Root A', 1);
+const rootB = await trustRootFrom(der(64, 2), 'Root B', 2);
 const summary = { thisUpdate: null, nextUpdate: null, revokedCount: 0, delta: false };
-const listA = await revocationListFrom(new Uint8Array([7, 8]), 'CRL A', summary, 1);
-const listB = await revocationListFrom(new Uint8Array([9, 10]), 'CRL B', summary, 2);
+const listA = await revocationListFrom(der(32, 7), 'CRL A', summary, 1);
+const listB = await revocationListFrom(der(32, 9), 'CRL B', summary, 2);
 const empty = trustStore.get();
+/** The settings directory of the origin. */
+const stored = new Map<string, unknown>();
 const tab = new SessionStore().openDocument({
   name: 'a.pdf',
   bytes: new Uint8Array([1]),
@@ -115,9 +119,20 @@ beforeEach(() => {
   factsReading();
   trustStore.set(empty);
   clearNotice();
-  files.write.mockReset().mockResolvedValue(undefined);
+  stored.clear();
+  files.read.mockReset().mockImplementation(async (name: string) => stored.get(name) ?? null);
+  files.write.mockReset().mockImplementation(async (name: string, value: unknown) => {
+    stored.set(name, value);
+  });
+  Object.defineProperty(navigator, 'locks', {
+    configurable: true,
+    value: { request: (_name: string, work: () => unknown) => work() },
+  });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  Reflect.deleteProperty(navigator, 'locks');
+});
 
 describe('PropertiesFacts', () => {
   it('shows the panel as loading until the facts of the tab are read, then what they hold', async () => {
@@ -137,6 +152,8 @@ describe('PropertiesFacts', () => {
   it('hands the panel the imported roots and lists, and stores what the user imports or removes', async () => {
     const user = userEvent.setup();
     trustStore.set({ roots: [rootA], lists: [listA] });
+    stored.set('trust-roots.json', { version: 1, roots: [rootA] });
+    stored.set('revocation-lists.json', { version: 1, lists: [listA] });
     view();
     expect(await screen.findByText('roots:Root A')).toBeTruthy();
     expect(screen.getByText('lists:CRL A')).toBeTruthy();

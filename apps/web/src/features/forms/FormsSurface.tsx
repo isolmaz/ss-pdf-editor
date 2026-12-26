@@ -5,12 +5,13 @@
 
 import type { OperationOutcome } from 'pdf-core';
 import type { SessionTab } from 'pdf-model';
-import type { Translator } from 'pdf-shared';
+import { failureLine, type Translator } from 'pdf-shared';
 import { FieldCandidateLayer, type FieldCandidateLayerProps } from 'pdf-ui/tools';
 import { Button } from 'pdf-ui/ui';
 import { lazy, Suspense } from 'react';
 import { downloadFiles } from '../../operations';
 import { useCore } from '../core/core-store';
+import { DialogBoundary } from '../shell/SurfaceBoundaries';
 import {
   candidateRemoved,
   candidateSelected,
@@ -191,9 +192,7 @@ export function FormsPanel({
       />
       {forms?.error !== undefined ? (
         <div role="alert" className="flex flex-col gap-2 p-2 text-xs text-kumo-danger">
-          <p>
-            {t(forms.error.messageKey)} {t(forms.error.hintKey)}
-          </p>
+          <p>{failureLine(forms.error, t)}</p>
           <Button variant="outline" onClick={retryInspection}>
             {t('inspection.retry')}
           </Button>
@@ -230,7 +229,7 @@ export function XfaFormDialogHost({
   const form = useForms((state) => state.xfaForm);
   if (form === null) return null;
   return (
-    <Suspense fallback={null}>
+    <DialogBoundary t={t} onClose={xfaFormClosed}>
       <XfaFormDialog
         t={t}
         bytes={form.bytes}
@@ -240,6 +239,6 @@ export function XfaFormDialogHost({
           downloadFiles([{ name: file.name, bytes: file.bytes, mime: file.mime }]);
         }}
       />
-    </Suspense>
+    </DialogBoundary>
   );
 }

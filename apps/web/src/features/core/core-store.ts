@@ -184,6 +184,13 @@ export function cancelOperation(): void {
   coreStore.get().operation?.abort();
 }
 
+/** Abort the operation holding the document, if one runs, and say why it stopped. */
+export function cancelOperationSaying(text: string): void {
+  if (!operationRunning()) return;
+  cancelOperation();
+  showNotice(text);
+}
+
 /** An engine handle was swapped (`handles.ts`): components that read it render again. */
 export function bumpHandleVersion(): void {
   coreStore.set((state) => ({ handleVersion: state.handleVersion + 1 }));

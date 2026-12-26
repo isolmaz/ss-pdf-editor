@@ -9,6 +9,7 @@ import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import type { OperationContext } from 'pdf-core/ops/types';
 import { SessionStore, type SessionTab } from 'pdf-model';
 import { createTranslator, ToolError } from 'pdf-shared';
+import { dialogById, type OperationDialogSpec } from 'pdf-ui/ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { adoptHandle, dropHandle } from '../core/handles';
 import { editableOverlays } from '../marks/overlays';
@@ -46,8 +47,51 @@ describe('createExportChoice', () => {
     choose(
       compressionLevel === undefined ? { kind: 'compressed' } : { kind: 'compressed', compressionLevel },
     );
-    expect(openDialog).toHaveBeenCalledWith('compress', presets);
+    expect(openDialog).toHaveBeenCalledWith('compress', presets, expect.any(Function));
     expect(exportActive).not.toHaveBeenCalled();
+  });
+
+  it('makes the compression a copy to download: it replaces nothing, so it asks for no confirmation', async () => {
+    choose({ kind: 'compressed', compressionLevel: 'low' });
+    const adapt = openDialog.mock.lastCall?.[2] as (spec: OperationDialogSpec) => OperationDialogSpec;
+    const spec = adapt((await dialogById('compress')) as OperationDialogSpec);
+    expect(spec).toMatchObject({
+      resultKind: 'download',
+      destructive: false,
+      confirmKey: 'export.downloadCompressed',
+    });
+
+    const bytes = new TextEncoder().encode(
+      [
+        '%PDF-1.4',
+        '1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj',
+        '2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj',
+        '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj',
+        'trailer<</Root 1 0 R/Size 4>>',
+      ].join('\n'),
+    );
+    const result = await spec.run(
+      { mode: 'structure', stripMetadata: false },
+      {
+        bytes,
+        pageCount: 1,
+        name: 'Report.PDF',
+        currentPage: 0,
+        selectedPages: [],
+        t: createTranslator('en'),
+        signal: new AbortController().signal,
+        onProgress: () => undefined,
+      },
+    );
+    expect(result.files).toHaveLength(1);
+    expect(result.files[0]?.name).toBe('Report-compressed.pdf');
+    expect(new TextDecoder().decode(result.files[0]?.bytes.slice(0, 5))).toBe('%PDF-');
+    expect(result.noticeKey).toBe('export.compressedDone');
+    expect(result.noticeParams).toEqual({
+      name: 'Report-compressed.pdf',
+      before: bytes.length,
+      after: result.files[0]?.bytes.length,
+    });
   });
 
   it('opens the images form starting from the format the dialog chose', () => {

@@ -4,7 +4,7 @@
  * a failure as a notice.
  */
 
-import { createTranslator, ToolError } from 'pdf-shared';
+import { createTranslator, failureLine, ToolError } from 'pdf-shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   beginOperation,
@@ -15,25 +15,12 @@ import {
   operationRunning,
   setBusy,
 } from './core-store';
-import { failureLine, runGatedOperation } from './gated-operation';
+import { runGatedOperation } from './gated-operation';
 
 const t = createTranslator('en');
 const notice = () => coreStore.get().notice;
 
 beforeEach(() => coreStore.set(initialCoreState()));
-
-describe('failureLine', () => {
-  it('words a tool error by its own message and hint', () => {
-    const error = new ToolError('write-failed', { engine: 'mupdf' });
-    expect(failureLine(error, t)).toBe(`${t('error.write-failed.message')} ${t('error.write-failed.hint')}`);
-  });
-
-  it('words anything else as an internal failure', () => {
-    expect(failureLine(new Error('boom'), t)).toBe(
-      `${t('error.internal.message')} ${t('error.internal.hint')}`,
-    );
-  });
-});
 
 describe('runGatedOperation', () => {
   it('holds the busy gate and a registered controller while the work runs, and releases both after', async () => {

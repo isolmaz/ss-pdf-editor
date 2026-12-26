@@ -4,11 +4,11 @@
  * it shows while running, after a failure or a cancel, and what the result step offers.
  */
 
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { OperationProgress, OperationReport } from 'pdf-core';
 import { createTranslator, ToolError } from 'pdf-shared';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OperationForm } from './OperationForm';
 import type {
   DialogParams,
@@ -80,6 +80,7 @@ function show(spec: OperationDialogSpec, overrides: Partial<OperationRunContext>
     onClose: vi.fn(),
     onResult: vi.fn<(result: OpRunResult) => void | Promise<void>>(),
     onRunningChange: vi.fn(),
+    onDropped: vi.fn(),
   };
   const form = (onResult: typeof handlers.onResult, changes: Partial<OperationRunContext> = overrides) => (
     <OperationForm
@@ -92,9 +93,10 @@ function show(spec: OperationDialogSpec, overrides: Partial<OperationRunContext>
       onResult={onResult}
     />
   );
-  const { rerender } = render(form(handlers.onResult));
+  const { rerender, unmount } = render(form(handlers.onResult));
   return {
     ...handlers,
+    unmount,
     hostChanged: (onResult: typeof handlers.onResult) => rerender(form(onResult)),
     contextChanged: (changes: Partial<OperationRunContext>) =>
       rerender(form(handlers.onResult, { ...overrides, ...changes })),
@@ -294,9 +296,8 @@ describe('OperationForm while running', () => {
     const probe = job();
     const { onRunningChange, onClose } = show(probe.spec);
     await click('Apply');
-    const [leave, stop] = screen.getAllByRole('button', { name: 'Cancel' });
-    expect(leave).toBeTruthy();
-    await userEvent.click(stop as HTMLElement);
+    // One way to stop while it runs: `click` fails when two buttons carry the name.
+    await click('Cancel');
 
     expect(probe.runs[0]?.context.signal.aborted).toBe(true);
     expect(screen.getByRole('status').textContent).toBe('Operation cancelled.');
@@ -308,13 +309,30 @@ describe('OperationForm while running', () => {
     expect(probe.runs).toHaveLength(2);
   });
 
-  it('cancels a running job when the dialog is left', async () => {
+  it('cancels a running job when the form goes away, and tells the host the run was dropped', async () => {
     const probe = job();
-    const { onClose } = show(probe.spec);
+    const { onDropped, onRunningChange, unmount } = show(probe.spec);
     await click('Apply');
-    await userEvent.click(screen.getAllByRole('button', { name: 'Cancel' })[0] as HTMLElement);
+    unmount();
     expect(probe.runs[0]?.context.signal.aborted).toBe(true);
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onDropped).toHaveBeenCalledTimes(1);
+    expect(onRunningChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it('applies nothing when Cancel is pressed behind work that has just finished', async () => {
+    const probe = job();
+    const { onResult } = show(probe.spec);
+    await click('Apply');
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    // The press waits behind the engine's last block of work and is handled right after it.
+    await act(async () => {
+      probe.resolve(clean);
+      await Promise.resolve().then(() => undefined);
+      fireEvent.click(cancel);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByRole('status').textContent).toBe('Operation cancelled.');
+    expect(onResult).not.toHaveBeenCalled();
   });
 });
 
@@ -336,6 +354,73 @@ describe('OperationForm after a failure', () => {
 
     await click('Apply');
     expect(probe.runs).toHaveLength(2);
+  });
+
+  describe('a refusal about one field', () => {
+    const scrolled = vi.fn<(this: Element, options?: unknown) => void>();
+    const original = Element.prototype.scrollIntoView;
+    beforeEach(() => {
+      scrolled.mockReset();
+      Element.prototype.scrollIntoView = scrolled;
+    });
+    afterEach(() => {
+      Element.prototype.scrollIntoView = original;
+    });
+
+    const fields: OperationDialogSpec['fields'] = [
+      { kind: 'text', id: 'first', labelKey: 'op.scope', defaultValue: 'plain' },
+      { kind: 'multiline', id: 'lines', labelKey: 'watermark.text', defaultValue: '' },
+      { kind: 'files', id: 'data', labelKey: 'form.dialog.file', accept: '.json', multiple: false },
+      { kind: 'text', id: 'extra', labelKey: 'stamp.format', defaultValue: '', advanced: true },
+    ];
+    it.each([
+      { field: 'first', named: () => screen.getByRole('textbox', { name: 'Page range' }) },
+      { field: 'lines', named: () => screen.getByRole('textbox', { name: 'Text' }) },
+      { field: 'data', named: () => document.querySelector('input[type="file"]') as HTMLElement },
+      { field: 'extra', named: () => screen.getByRole('textbox', { name: 'Format' }) },
+    ])('marks $field as wrong, says why there, focuses it and brings the alert into view', async (target) => {
+      const probe = job({ fields });
+      show(probe.spec);
+      await click('Apply');
+      probe.reject(new ToolError('text-empty', { engine: 'model', path: target.field }));
+      const alert = await screen.findByRole('alert');
+      const input = target.named();
+      expect(input.getAttribute('aria-invalid')).toBe('true');
+      const described = (input.getAttribute('aria-describedby') ?? '')
+        .split(' ')
+        .map((id) => document.getElementById(id)?.textContent ?? '');
+      expect(described).toContain('There is no text to put on the page.');
+      expect(document.activeElement).toBe(input);
+      expect(input.closest('details')?.open ?? true).toBe(true);
+      expect(scrolled.mock.contexts).toContain(alert);
+      // The field is wrong for what it held, not for good: the same values can run again.
+      expect((screen.getByRole('button', { name: 'Apply' }) as HTMLButtonElement).disabled).toBe(false);
+      expect(document.querySelectorAll('[aria-invalid="true"]')).toHaveLength(1);
+    });
+
+    it('takes the field from the dialog when the failure names none, and forgets it once it is changed', async () => {
+      const probe = job({ fields, refusalFields: { 'text-empty': 'lines' } });
+      show(probe.spec);
+      await click('Apply');
+      probe.reject(new ToolError('text-empty', { engine: 'model', path: 'request.elsewhere' }));
+      await screen.findByRole('alert');
+      const box = screen.getByRole('textbox', { name: 'Text' });
+      expect(document.activeElement).toBe(box);
+      await userEvent.type(screen.getByRole('textbox', { name: 'Page range' }), 'x');
+      expect(box.getAttribute('aria-invalid')).toBe('true');
+      await userEvent.type(box, 'x');
+      expect(box.getAttribute('aria-invalid')).not.toBe('true');
+    });
+
+    it('marks no field and moves no focus for a failure that is about none', async () => {
+      const probe = job({ fields });
+      show(probe.spec);
+      await click('Apply');
+      probe.reject(new ToolError('internal', { engine: 'model' }));
+      const alert = await screen.findByRole('alert');
+      expect(document.querySelector('[aria-invalid="true"]')).toBeNull();
+      expect(scrolled.mock.contexts).toContain(alert);
+    });
   });
 
   it('shows no diagnostic when the engine gave no text', async () => {
@@ -401,9 +486,30 @@ describe('OperationForm result step', () => {
     await review();
     expect(screen.queryByText('Processing…')).toBeNull();
     expect(onRunningChange).toHaveBeenLastCalledWith(false);
+    const failed = 'Something unexpected went wrong. Try again; report it if it keeps happening.';
+    expect(screen.getByRole('alert').textContent).toBe(failed);
 
     await click('Apply to document');
     expect(onResult).toHaveBeenCalledTimes(2);
+    expect((await screen.findByRole('alert')).textContent).toBe(failed);
+  });
+
+  it('says why the host could not take a reviewed result, and keeps it for another try', async () => {
+    const refused = new ToolError('measurement-refused', { engine: 'model', params: { page: 3 } });
+    const { onResult, onDropped, unmount } = await finished(warned, {}, () => Promise.reject(refused));
+    await review();
+    await click('Apply to document');
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'The measurement on page 3 cannot be saved.',
+    );
+
+    // The next try starts clean, and a result nobody took is still told as dropped.
+    onResult.mockImplementation(async () => undefined);
+    await click('Apply to document');
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(onResult).toHaveBeenCalledTimes(2);
+    unmount();
+    expect(onDropped).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the review for a result with a warning, and applies only through the one button', async () => {
@@ -417,10 +523,66 @@ describe('OperationForm result step', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it('ignores a press made before the review was on screen', async () => {
+    const { onResult } = await finished(warned);
+    await review();
+    const apply = screen.getByRole('button', { name: 'Apply to document' });
+    const early = new MouseEvent('click', { bubbles: true, cancelable: true });
+    Object.defineProperty(early, 'timeStamp', { value: 1 });
+    fireEvent(apply, early);
+    expect(onResult).not.toHaveBeenCalled();
+
+    await userEvent.click(apply);
+    expect(onResult).toHaveBeenCalledExactlyOnceWith(warned);
+  });
+
+  it('tells the host when the form goes away with a result nobody decided about', async () => {
+    const { onDropped, unmount } = await finished(warned);
+    await review();
+    unmount();
+    expect(onDropped).toHaveBeenCalledTimes(1);
+  });
+
+  it('says nothing was dropped when the result was applied, refused by the user or never asked for', async () => {
+    const applied = await finished(warned);
+    await review();
+    await click('Apply to document');
+    applied.unmount();
+    expect(applied.onDropped).not.toHaveBeenCalled();
+
+    const closed = await finished(warned);
+    await review();
+    await click('Close');
+    closed.unmount();
+    expect(closed.onDropped).not.toHaveBeenCalled();
+
+    const idle = show(job().spec);
+    idle.unmount();
+    expect(idle.onDropped).not.toHaveBeenCalled();
+  });
+
+  it('still counts the result as undecided when the host could not take it', async () => {
+    const { onDropped, unmount } = await finished(warned, {}, async () => undefined);
+    await review();
+    await click('Apply to document');
+    await waitFor(() => screen.getByRole('button', { name: 'Apply to document' }));
+    unmount();
+    expect(onDropped).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the review for a result that has no file to apply, since its report is the answer', async () => {
     const { onResult } = await finished({ files: [], report });
     await review();
     expect(onResult).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Apply to document' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
+  });
+
+  it('drops nothing when the form goes away with a result that has no file to apply', async () => {
+    const { onDropped, unmount } = await finished({ files: [], report });
+    await review();
+    unmount();
+    expect(onDropped).not.toHaveBeenCalled();
   });
 
   it('discards the result on Close', async () => {

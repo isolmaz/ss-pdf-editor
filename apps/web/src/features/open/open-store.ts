@@ -17,6 +17,20 @@ export interface PasswordPrompt {
   readonly incorrect: boolean;
 }
 
+/** What one file of an open had to say: a failure, a warning, a note on how it was opened. */
+export interface OpenLine {
+  readonly name: string;
+  readonly line: string;
+}
+
+/** The files being opened: one at a time, a later one waiting for the one before it. */
+export interface OpenQueue {
+  /** Settles when the last file in the queue has been handled. */
+  readonly tail: Promise<void>;
+  readonly fileCount: number;
+  readonly lines: readonly OpenLine[];
+}
+
 export interface OpenState {
   /** The start screen covers the editor (it always does while no document is open). */
   readonly showHomeScreen: boolean;
@@ -24,6 +38,12 @@ export interface OpenState {
   readonly opening: boolean;
   /** A protected file waiting for its open password, and whether the last one was refused. */
   readonly passwordPrompt: PasswordPrompt | null;
+  /** The protected files whose password is asked for after `passwordPrompt`'s, in order. */
+  readonly waitingPrompts: readonly PasswordPrompt[];
+  /** Counts the questions answered, so each question gets a fresh dialog. */
+  readonly promptsAnswered: number;
+  /** The open in progress, or `null` while no file is being opened. */
+  readonly queue: OpenQueue | null;
   /**
    * Tabs opened with a password, and that password — **in memory only**, never in a draft.
    * Such a tab is read-only: a protected file cannot be rewritten without dropping or
@@ -45,6 +65,9 @@ export const initialOpenState = (): OpenState => ({
   showHomeScreen: true,
   opening: false,
   passwordPrompt: null,
+  waitingPrompts: [],
+  promptsAnswered: 0,
+  queue: null,
   lockedTabs: new Map(),
   selectedPages: NO_PAGES,
   pendingHomeCommand: null,
@@ -76,13 +99,22 @@ export function endOpening(): void {
   openStore.set({ opening: false });
 }
 
-/** Ask for `file`'s open password; `incorrect` when the last one was refused. */
+/** Ask for `file`'s open password, after the questions already waiting; `incorrect` when the last one was refused. */
 export function askPassword(prompt: PasswordPrompt): void {
-  openStore.set({ passwordPrompt: prompt });
+  openStore.set((state) =>
+    state.passwordPrompt === null
+      ? { passwordPrompt: prompt }
+      : { waitingPrompts: [...state.waitingPrompts, prompt] },
+  );
 }
 
+/** The question on screen is answered or dismissed: the next one waiting takes its place. */
 export function dismissPasswordPrompt(): void {
-  openStore.set({ passwordPrompt: null });
+  openStore.set(({ waitingPrompts, promptsAnswered }) => ({
+    passwordPrompt: waitingPrompts[0] ?? null,
+    waitingPrompts: waitingPrompts.slice(1),
+    promptsAnswered: promptsAnswered + 1,
+  }));
 }
 
 /** `tabId` was opened with `password`: it stays read-only. */

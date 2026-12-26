@@ -6,10 +6,10 @@
 
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import { SessionStore, type SessionTab } from 'pdf-model';
-import { createTranslator, ToolError } from 'pdf-shared';
+import { createTranslator, failureLine, ToolError } from 'pdf-shared';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
-import { engineValuesNotices, failureNotices, noticeLine } from '../../notices';
+import { engineValuesNotices, noticeLine } from '../../notices';
 import {
   annotationsStore,
   heldEngineValues,
@@ -18,6 +18,7 @@ import {
 } from '../annotations/annotations-store';
 import { coreStore, initialCoreState } from '../core/core-store';
 import { formsStore, initialFormsState } from '../forms/forms-store';
+import { initialOpenState, lockTab, openStore } from '../open/open-store';
 import { initialSaveState, saveStore, viewerChanged } from './save-store';
 import { checkpointEngineValues, markActiveDirty, viewerReady } from './viewer-actions';
 
@@ -62,6 +63,7 @@ beforeEach(() => {
   coreStore.set(initialCoreState());
   saveStore.set(initialSaveState());
   formsStore.set(initialFormsState());
+  openStore.set(initialOpenState());
   annotationsStore.set(initialAnnotationsState());
   session = new SessionStore();
   tab = session.openDocument({ name: 'a.pdf', bytes: new Uint8Array([1]), sha256: 'a', pageCount: 1 });
@@ -229,9 +231,7 @@ describe('viewerReady', () => {
       viewerReady(host(), viewer.api);
       await settle();
       expect(heldEngineValues(tab.id)).toEqual(pending);
-      expect(coreStore.get().notice).toBe(
-        noticeLine(failureNotices(failure, 'error.write-failed.message'), t),
-      );
+      expect(coreStore.get().notice).toBe(failureLine(failure, t, 'write-failed'));
     });
 
     it('stays quiet about a rejection the viewer has already moved on from', async () => {
@@ -293,6 +293,16 @@ describe('checkpointEngineValues', () => {
     );
   });
 
+  it('records nothing when a redraw leaves the same values in the engine in another order', async () => {
+    const viewer = attach();
+    const [city, plan] = [...entries, { key: 'plan', value: 'Pro' }];
+    viewer.captureEngineValues.mockResolvedValue({ entries: [city, plan], dropped: 0 });
+    expect(await checkpointEngineValues(session)).toBe(true);
+
+    viewer.captureEngineValues.mockResolvedValue({ entries: [plan, city], dropped: 0 });
+    expect(await checkpointEngineValues(session)).toBe(false);
+  });
+
   it('records nothing when the engine holds nothing and nothing was recorded before', async () => {
     attach();
     expect(await checkpointEngineValues(session)).toBe(false);
@@ -350,6 +360,17 @@ describe('markActiveDirty', () => {
     markActiveDirty(host());
     expect(takeEngineAnnotations).not.toHaveBeenCalled();
     expect(viewer.captureEngineValues).not.toHaveBeenCalled();
+  });
+
+  it('ignores the engine in a protected document, which nothing can be written to', async () => {
+    const viewer = fakeViewer();
+    viewer.captureEngineValues.mockResolvedValue({ entries, dropped: 0 });
+    viewerChanged(viewer.api);
+    lockTab(tab.id, 'pw');
+    markActiveDirty(host());
+    await settle();
+    expect(takeEngineAnnotations).not.toHaveBeenCalled();
+    expect(session.active?.dirty).toBe(false);
   });
 
   it('takes the engine marks over and checkpoints the engine values', async () => {

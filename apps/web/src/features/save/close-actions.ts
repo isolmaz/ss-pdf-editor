@@ -27,7 +27,7 @@ export interface CloseHost {
   readonly session: SessionStore;
   /** The translator, read when a notice is worded so a language change in between is honoured. */
   readonly translator: { readonly current: Translator };
-  /** Delete what the vault keeps for `tabId`; `null` means the inventory was incomplete and nothing was deleted. */
+  /** Delete what the vault keeps for `tabId`; `null` means its draft went and a copy may stay, because the inventory was incomplete. */
   readonly forgetTabDraft: (tabId: string) => Promise<readonly string[] | null>;
 }
 
@@ -52,9 +52,9 @@ export function discardDocument(host: CloseHost, id: string): void {
       // The reference graph is read fresh and *whole*, not derived from
       // `readDrafts()`, which reports an unreadable or unlistable vault as “no
       // drafts” — the exact input that makes a shared source blob look unreferenced.
-      // An incomplete inventory deletes nothing and says so.
+      // With an incomplete inventory only the draft goes, and the notice says a copy may stay.
       const removed = await forgetTabDraft(id);
-      if (removed === null) showNotice(translator.current('vault.incomplete'));
+      if (removed === null) showNotice(translator.current('vault.copyUnchecked'));
     })
     .catch(() => showNotice(translator.current('error.write-failed.message')));
 }
@@ -71,7 +71,7 @@ export function closeTab(
   id: string,
 ): void {
   const { session, t, discardTab } = host;
-  if (isBusy() || operationRunning() || dialogsStore.get().dialogSpec !== null) {
+  if (isBusy() || operationRunning() || dialogsStore.get().dialogRunning) {
     refuseBusy(t);
     return;
   }

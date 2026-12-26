@@ -9,6 +9,7 @@
  */
 
 import type { PdfFontInfo, SignatureVerification } from 'pdf-core';
+import type { ProtectionPermissions } from 'pdf-core/ops/security';
 import { type SessionTab, workingBytesKey } from 'pdf-model';
 import type { ToolError } from 'pdf-shared';
 import type { AttachmentRow } from 'pdf-ui';
@@ -23,7 +24,10 @@ export interface DocumentFacts {
   readonly fonts: readonly PdfFontInfo[];
   readonly attachments: readonly AttachmentRow[];
   readonly signatures: readonly SignatureVerification[];
-  readonly security: { readonly encrypted: boolean; readonly permissions: readonly string[] };
+  readonly security: {
+    readonly encrypted: boolean;
+    readonly permissions: readonly (keyof ProtectionPermissions)[];
+  };
   /** The shown facts that could not be read and are empty here; empty when all were read. */
   readonly unread?: readonly UnreadFact[];
 }

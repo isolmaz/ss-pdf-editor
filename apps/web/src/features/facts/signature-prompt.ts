@@ -5,7 +5,7 @@
  * authorizes a later call or another tab.
  */
 
-import type { SignatureVerification } from 'pdf-core';
+import type { SignatureName } from 'pdf-model';
 import type { Translator } from 'pdf-shared';
 import { createStore, useStore } from '../store';
 
@@ -26,7 +26,7 @@ let decision: ((accepted: boolean) => void) | null = null;
  * otherwise the prompt opens and the promise settles when the user answers it.
  */
 export function confirmSignature(
-  signatures: readonly SignatureVerification[],
+  signatures: readonly SignatureName[],
   incremental: boolean,
   t: Translator,
 ): Promise<boolean> {

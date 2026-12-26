@@ -7,7 +7,8 @@ import { FilePdf, FolderOpen, GearSix, MagnifyingGlass } from '@phosphor-icons/r
 import { CONVERT_ACCEPT } from 'pdf-core/ops/convert-formats';
 import type { Translator } from 'pdf-shared';
 import { Button } from 'pdf-ui/ui';
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, useEffect } from 'react';
+import { DialogBoundary } from '../shell/SurfaceBoundaries';
 import { fileInput } from './open-actions';
 import { dismissPasswordPrompt, dropHomeCommand, hideStartScreen, useOpen } from './open-store';
 
@@ -95,23 +96,27 @@ export interface PasswordPromptHostProps {
 /** Mounted only while a protected file waits for its password. */
 export function PasswordPromptHost({ t, onSubmit }: PasswordPromptHostProps) {
   const prompt = useOpen((state) => state.passwordPrompt);
+  const promptsAnswered = useOpen((state) => state.promptsAnswered);
   if (prompt === null) return null;
+  const cancel = () => {
+    dropHomeCommand();
+    dismissPasswordPrompt();
+  };
   return (
-    <Suspense fallback={null}>
+    <DialogBoundary t={t} onClose={cancel}>
       <PasswordDialog
+        // The next file's question starts with an empty field.
+        key={promptsAnswered}
         t={t}
         name={prompt.file.name}
         incorrect={prompt.incorrect}
-        onCancel={() => {
-          dropHomeCommand();
-          dismissPasswordPrompt();
-        }}
+        onCancel={cancel}
         onSubmit={(password) => {
           dismissPasswordPrompt();
           onSubmit(prompt.file, prompt.handle, password);
         }}
       />
-    </Suspense>
+    </DialogBoundary>
   );
 }
 

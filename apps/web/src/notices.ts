@@ -117,19 +117,6 @@ export function engineValuesNotices(input: {
 }
 
 /**
- * A failure as the two sentences the product uses everywhere: a `ToolError`'s own
- * message and hint when it is one, and `fallback` only when the cause is not a
- * `ToolError` at all (the dictionary is the text, the engine message is
- * diagnostics). The fallback is a parameter because the honest sentence depends on the
- * path — a failed open, a failed draft write and a failed engine release are different
- * promises.
- */
-export function failureNotices(error: unknown, fallback: MessageKey): readonly NoticeDescriptor[] {
-  if (!isToolError(error)) return [{ key: fallback }];
-  return [{ key: error.messageKey }, { key: error.hintKey }];
-}
-
-/**
  * The sentence for a document that is open but whose recovery copy (the draft source in
  * the browser's storage, the recent-file reference) could not be written. The write is
  * not part of opening: the tab stays, and this is what the user is told — with the
@@ -160,6 +147,11 @@ export function appendWarning(line: string, warning: string | null): string {
   return warning === null ? line : `${line} ${warning}`;
 }
 
+/** The warnings of an action as one line for `appendWarning`, `null` when there are none. */
+export function warningLine(warnings: readonly NoticeDescriptor[], t: Translator): string | null {
+  return warnings.length === 0 ? null : noticeLine(warnings, t);
+}
+
 /** The descriptor for one fact, with the reason it is not clean. */
 function factNotice(check: FactCheck): NoticeFact {
   return {
@@ -178,7 +170,7 @@ function factNotice(check: FactCheck): NoticeFact {
  *
  * The verified group is always reported, because "the save was verified" is a claim
  * about specific checks and the user is entitled to see which. The declared group is
- * reported only when something is wrong with the rest, so an ordinary save is not
+ * reported only when there is one and something is wrong with the rest, so an ordinary save is not
  * buried under the list of facts the operation was allowed to touch. A fact whose
  * verdict is `failed` cannot appear here: that verdict throws instead
  * (`operations.ts` `verifyForWrite`).
@@ -193,7 +185,7 @@ export function verificationNotices(verification: WriteVerification): readonly N
     ...group('verified', 'verify.verified'),
     ...group('degraded', 'verify.degraded'),
     ...group('unsupported', 'verify.unsupported'),
-    ...(verification.state === 'verified'
+    ...(verification.state === 'verified' || verification.declared.length === 0
       ? []
       : [
           {

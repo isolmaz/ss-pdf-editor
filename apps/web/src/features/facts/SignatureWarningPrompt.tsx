@@ -1,5 +1,6 @@
 import type { Translator } from 'pdf-shared';
-import { lazy, Suspense } from 'react';
+import { lazy } from 'react';
+import { DialogBoundary } from '../shell/SurfaceBoundaries';
 import { useStore } from '../store';
 import { answerSignature, signaturePrompt } from './signature-prompt';
 
@@ -14,7 +15,7 @@ export function SignatureWarningPrompt({ t }: { readonly t: Translator }) {
   const warning = useStore(signaturePrompt, (state) => state.warning);
   if (warning === null) return null;
   return (
-    <Suspense fallback={null}>
+    <DialogBoundary t={t} onClose={() => answerSignature(false)}>
       <SignatureWarningDialog
         t={t}
         breaks={warning.breaks}
@@ -23,6 +24,6 @@ export function SignatureWarningPrompt({ t }: { readonly t: Translator }) {
         onCancel={() => answerSignature(false)}
         onContinue={() => answerSignature(true)}
       />
-    </Suspense>
+    </DialogBoundary>
   );
 }

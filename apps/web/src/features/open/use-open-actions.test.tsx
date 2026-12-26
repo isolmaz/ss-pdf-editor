@@ -13,7 +13,6 @@ const deps = (): OpenDeps => ({
   t: createTranslator('en'),
   tier: 'desktop',
   setCurrentPage: vi.fn(),
-  setRedactionMarks: vi.fn(),
 });
 
 describe('useOpenActions', () => {

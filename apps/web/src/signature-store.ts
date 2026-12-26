@@ -40,16 +40,17 @@ export function loadSavedSignatures(): SavedSignature[] {
   }
 }
 
+/** Write `items` and answer what the storage holds afterwards: the old list when it refused the write. */
 function store(items: readonly SavedSignature[]): SavedSignature[] {
-  const kept = items.slice(0, MAX_SAVED);
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(kept));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(items.slice(0, MAX_SAVED)));
   } catch {
-    // Quota or a disabled storage: the signature is still placed, only not remembered.
+    // Quota or a disabled storage: the caller sees it in the list.
   }
-  return kept;
+  return loadSavedSignatures();
 }
 
+/** Remember `signature`; the returned list does not hold it when it is too large or the storage refused it. */
 export function rememberSignature(signature: SavedSignature): SavedSignature[] {
   if (signature.dataUrl.length > MAX_DATA_URL) return loadSavedSignatures();
   const others = loadSavedSignatures().filter((item) => item.dataUrl !== signature.dataUrl);

@@ -7,9 +7,10 @@
  */
 
 import type { AnnotationDataResult } from 'pdf-core/ops/annotation-data';
+import type { AnnotationMark } from 'pdf-core/ops/annotations';
 import { workingPageCount } from 'pdf-model';
-import { ToolError } from 'pdf-shared';
-import { pendingOverlays } from '../../operations';
+import { failureLine } from 'pdf-shared';
+import { downloadFiles, pendingOverlays } from '../../operations';
 import { showNotice } from '../core/core-store';
 import { handleFor } from '../core/handles';
 import { writeAnnotations } from './annotation-marks';
@@ -27,20 +28,19 @@ const MEDIA_TYPES = {
 
 export type AnnotationDataFormat = keyof typeof MEDIA_TYPES;
 
-/** Hand `bytes` to the user as a download named `name`. */
-function download(bytes: Uint8Array, name: string, format: AnnotationDataFormat): void {
-  const blob = new Blob([bytes as unknown as BlobPart], { type: MEDIA_TYPES[format] });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = name;
-  anchor.click();
-  // Blob URLs are cleaned up right after the operation.
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+/**
+ * Export the active tab's review in `format`; an empty review is said, not written. The caller
+ * does not await this (a panel's button), so a failure ends here, as a notice.
+ */
+export async function exportAnnotationData(host: DataHost, format: AnnotationDataFormat): Promise<void> {
+  try {
+    await writeReview(host, format);
+  } catch (error) {
+    showNotice(failureLine(error, host.t));
+  }
 }
 
-/** Export the active tab's review in `format`; an empty review is said, not written. */
-export async function exportAnnotationData(host: DataHost, format: AnnotationDataFormat): Promise<void> {
+async function writeReview(host: DataHost, format: AnnotationDataFormat): Promise<void> {
   const { session, t } = host;
   const tab = session.active;
   if (tab === null) return;
@@ -105,8 +105,46 @@ export async function exportAnnotationData(host: DataHost, format: AnnotationDat
     bytes = data.serializeAnnotationsJson(marks, workingPageCount(tab));
     message = t('ann.data.exported', { count: marks.length, name });
   }
-  download(bytes, name, format);
+  downloadFiles([{ name, bytes, mime: MEDIA_TYPES[format] }]);
   showNotice(message);
+}
+
+/** How far apart, in points, two tools may write the same corner of one comment. */
+const SAME_PLACE = 1;
+
+/**
+ * Whether `mark` says nothing `known` does not: the same comment, by the same author, in the same
+ * place, with no answer the known one lacks. The names files give their comments cannot decide
+ * this: this app writes the object number there, and another file's comment may have the same one.
+ */
+function saysNothingNew(mark: AnnotationMark, known: AnnotationMark): boolean {
+  const corners = (item: AnnotationMark) => [...(item.rect ?? []), ...item.quads.flat()];
+  const there = corners(known);
+  return (
+    mark.kind === known.kind &&
+    mark.shape === known.shape &&
+    mark.pageIndex === known.pageIndex &&
+    mark.contents === known.contents &&
+    mark.author === known.author &&
+    corners(mark).every((value, index) => Math.abs(value - Number(there[index])) <= SAME_PLACE) &&
+    (mark.replies ?? []).every((reply) =>
+      known.replies?.some((item) => item.contents === reply.contents && item.author === reply.author),
+    ) &&
+    (mark.review === undefined || mark.review.state === known.review?.state)
+  );
+}
+
+/** `marks` without the comments the open file already carries, each of which excuses one mark. */
+async function withoutKnown(marks: readonly AnnotationMark[]): Promise<readonly AnnotationMark[]> {
+  const { parseXfdf, serializeXfdf } = await import('pdf-core/ops/annotation-xfdf');
+  // The file's comments through the same writer and reader, so both sides are described alike.
+  const own = serializeXfdf({ marks: [], existing: knownExistingAnnotations() ?? [], pageTop: () => null });
+  const known = [...(await parseXfdf(own.bytes)).marks];
+  return marks.filter((mark) => {
+    const at = known.findIndex((item) => saysNothingNew(mark, item));
+    if (at !== -1) known.splice(at, 1);
+    return at === -1;
+  });
 }
 
 /**
@@ -115,9 +153,14 @@ export async function exportAnnotationData(host: DataHost, format: AnnotationDat
  * name a file carries is not unique across documents — two imports of the same review, or an
  * import over a session that already holds the mark, would produce duplicate identities.
  * Duplicate ids break React keys and make one erase delete several marks.
+ *
+ * The comments belong to the tab that is active when the import starts: they go nowhere when the
+ * user is on another one by the time the file is read. A comment the PDF itself already carries
+ * is not added again.
  */
 export async function importAnnotationData(host: DataHost, file: File): Promise<void> {
   const { session, t } = host;
+  const target = session.active;
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
     // XFDF is XML; everything else this reads is JSON or FDF. The XML reader is loaded only
@@ -131,8 +174,16 @@ export async function importAnnotationData(host: DataHost, file: File): Promise<
     // A mark on a page this document does not have cannot be written, and one such mark in the
     // session would fail every save after it: it is counted as skipped here. With no tab there
     // is no document to hold the marks and nothing to check them against.
-    const target = session.active;
-    const parsed = target === null ? read : data.keepMarksOnPages(read, workingPageCount(target));
+    const onPages = target === null ? read : data.keepMarksOnPages(read, workingPageCount(target));
+    // Only a file from another tool, or the whole review, can hold the PDF's own comments; both are
+    // in PDF space. This app's JSON holds the session's marks alone.
+    const marks = onPages.space === 'app' ? onPages.marks : await withoutKnown(onPages.marks);
+    const parsed = { ...onPages, marks };
+    if (session.active?.id !== target?.id) {
+      showNotice(t('ann.data.otherDocument'));
+      return;
+    }
+    const alreadyThere = onPages.marks.length - marks.length;
     // Acrobat's comments are in PDF user space; the page's own top edge turns them into the
     // app's space. A page the viewer cannot measure is not guessed at: its comments are
     // counted as skipped instead of landing mirrored.
@@ -175,12 +226,11 @@ export async function importAnnotationData(host: DataHost, file: File): Promise<
       [
         t('ann.data.imported', { count: result.marks.length }),
         ...(answers === 0 ? [] : [t('ann.data.repliesImported', { count: answers })]),
+        ...(alreadyThere === 0 ? [] : [t('ann.data.alreadyThere', { count: alreadyThere })]),
         ...(result.skipped === 0 ? [] : [t('ann.data.importSkipped', { count: result.skipped })]),
       ].join(' '),
     );
   } catch (error) {
-    const toolError =
-      error instanceof ToolError ? error : new ToolError('unsupported-format', { engine: 'model' });
-    showNotice(`${t(toolError.messageKey)} ${t(toolError.hintKey)}`);
+    showNotice(failureLine(error, t, 'data-file-invalid'));
   }
 }

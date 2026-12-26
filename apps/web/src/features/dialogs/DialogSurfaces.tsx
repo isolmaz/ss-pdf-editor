@@ -8,10 +8,11 @@
 
 import type { Translator } from 'pdf-shared';
 import type { OperationRunContext, OpRunResult } from 'pdf-ui/ui';
-import { lazy, Suspense, useMemo } from 'react';
+import { lazy, useMemo } from 'react';
 import { downloadFiles } from '../../operations';
 import { SHELL_SHORTCUT_GROUPS } from '../../useShortcuts';
 import { showNotice } from '../core/core-store';
+import { DialogBoundary } from '../shell/SurfaceBoundaries';
 import { closeBatchDialog, closeStartDialog, reportClosed, useDialogs } from './dialogs-store';
 
 /**
@@ -61,9 +62,9 @@ export function StartDialogHost({ t, onResult }: StartDialogHostProps) {
   );
   if (startSpec === null) return null;
   return (
-    <Suspense fallback={null}>
+    <DialogBoundary t={t} onClose={closeStartDialog}>
       <StartDialog t={t} spec={startSpec} context={context} onClose={closeStartDialog} onResult={onResult} />
-    </Suspense>
+    </DialogBoundary>
   );
 }
 
@@ -72,9 +73,9 @@ export function ReportDialogHost({ t }: { readonly t: Translator }) {
   const reportView = useDialogs((state) => state.reportView);
   if (reportView === null) return null;
   return (
-    <Suspense fallback={null}>
+    <DialogBoundary t={t} onClose={reportClosed}>
       <ReportDialog t={t} title={reportView.title} report={reportView.report} onClose={reportClosed} />
-    </Suspense>
+    </DialogBoundary>
   );
 }
 
@@ -83,7 +84,7 @@ export function BatchDialogHost({ t }: { readonly t: Translator }) {
   const batchOpen = useDialogs((state) => state.batchOpen);
   if (!batchOpen) return null;
   return (
-    <Suspense fallback={null}>
+    <DialogBoundary t={t} onClose={closeBatchDialog}>
       <BatchDialog
         t={t}
         open={batchOpen}
@@ -91,7 +92,7 @@ export function BatchDialogHost({ t }: { readonly t: Translator }) {
         onDownload={downloadFiles}
         onNotice={showNotice}
       />
-    </Suspense>
+    </DialogBoundary>
   );
 }
 
@@ -105,8 +106,8 @@ export function ShortcutsDialogHost({ t, onClose }: ShortcutsDialogHostProps) {
   const shortcutsOpen = useDialogs((state) => state.shortcutsOpen);
   if (!shortcutsOpen) return null;
   return (
-    <Suspense fallback={null}>
+    <DialogBoundary t={t} onClose={onClose}>
       <ShortcutsDialog t={t} open={shortcutsOpen} groups={SHELL_SHORTCUT_GROUPS} onClose={onClose} />
-    </Suspense>
+    </DialogBoundary>
   );
 }

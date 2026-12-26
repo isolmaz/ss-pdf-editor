@@ -24,9 +24,10 @@ export interface SaveConflict {
 
 export interface SaveState {
   /**
-   * A save owns the document. Taken before the save's first `await` and released in its `finally`:
+   * A save or an export owns the document. Taken before its first `await` and released in its `finally`:
    * the file picker can stay open for minutes, and a second Save started meanwhile would run a
-   * second preparation and a second write against the same document.
+   * second preparation and a second write against the same document. The write is bound to its tab,
+   * so going to another tab does not cancel it while this is held.
    */
   readonly saveLock: boolean;
   /** The viewer API of the document on screen, replaced with every document; `null` before one loads. */

@@ -20,6 +20,7 @@ const calls = vi.hoisted(() => ({
   listPdfFonts: vi.fn(),
   verifySignatures: vi.fn(),
   inspectProtection: vi.fn(),
+  withSharedDocument: vi.fn(),
   listPdfAttachments: vi.fn(),
   readPdfAttachment: vi.fn(),
 }));
@@ -31,6 +32,7 @@ vi.mock('../../lazy-ops', () => ({
   listPdfFonts: calls.listPdfFonts,
   verifySignatures: calls.verifySignatures,
   inspectProtection: calls.inspectProtection,
+  withSharedDocument: calls.withSharedDocument,
 }));
 vi.mock('pdf-core/attachments', () => ({
   listPdfAttachments: calls.listPdfAttachments,
@@ -94,6 +96,7 @@ beforeEach(() => {
     encrypted: true,
     permissions: { print: true, copy: false, modify: true },
   });
+  calls.withSharedDocument.mockImplementation(async (_bytes: Uint8Array, run: () => unknown) => await run());
   calls.listPdfAttachments.mockResolvedValue([]);
   calls.readPdfAttachment.mockResolvedValue(new Uint8Array(0));
 });

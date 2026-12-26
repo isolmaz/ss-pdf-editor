@@ -7,12 +7,17 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createTranslator } from 'pdf-shared';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HomeHeader, OpenFileInput, PasswordPromptHost } from './OpenSurfaces';
 import { fileInput } from './open-actions';
 import { askPassword, initialOpenState, openStore } from './open-store';
 
 const t = createTranslator('en');
+
+// The dialog is a dynamic chunk: resolve it once up front so no test races the first import.
+beforeAll(async () => {
+  await import('pdf-ui/dialog');
+}, 120_000);
 
 beforeEach(() => {
   openStore.set(initialOpenState());
@@ -100,6 +105,21 @@ describe('PasswordPromptHost', () => {
     expect(onSubmit).toHaveBeenCalledWith(file, handle, 'secret');
     expect(openStore.get().passwordPrompt).toBeNull();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('asks for the next file’s password in an empty field of its own', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    askPassword({ file, incorrect: false });
+    askPassword({ file: new File(['y'], 'second.pdf'), incorrect: false });
+    render(<PasswordPromptHost t={t} onSubmit={onSubmit} />);
+
+    await user.type(await screen.findByLabelText(t('password.label')), 'secret');
+    await user.keyboard('{Enter}');
+
+    expect(await screen.findByText(/second\.pdf/)).toBeTruthy();
+    expect((screen.getByLabelText(t('password.label')) as HTMLInputElement).value).toBe('');
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith(file, undefined, 'secret');
   });
 
   it('cancelling closes the question and drops the tool that waited for the file', async () => {

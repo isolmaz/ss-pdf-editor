@@ -9,7 +9,7 @@ import type { AnnotationMark } from 'pdf-core';
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import { serializeAnnotationsJson } from 'pdf-core/ops/annotation-data';
 import { SessionStore } from 'pdf-model';
-import { createTranslator } from 'pdf-shared';
+import { createTranslator, ToolError } from 'pdf-shared';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pendingOverlays } from '../../operations';
@@ -263,6 +263,119 @@ describe('importing a review', () => {
     expect(marksOf().map((m) => m.id)).toEqual(['dup', 'fresh']);
   });
 
+  it('imports nothing into the document the user went to while the file was being read', async () => {
+    const slow = fileOf(serializeAnnotationsJson([mark('a')], 3));
+    const read = slow.arrayBuffer.bind(slow);
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    slow.arrayBuffer = async () => {
+      await gate;
+      return read();
+    };
+    const importing = importAnnotationData(host(), slow);
+    session.openDocument({ name: 'other.pdf', bytes: new Uint8Array([2]), sha256: 'other', pageCount: 3 });
+    release();
+    await importing;
+
+    for (const tab of session.getSnapshot().tabs) expect(pendingOverlays(tab).annotations).toEqual([]);
+    expect(notice()).toBe(t('ann.data.otherDocument'));
+  });
+
+  describe('an XFDF of the document’s own comments', () => {
+    const note = {
+      id: '7R',
+      pageIndex: 0,
+      subtype: 'Text',
+      rect: [10, 700, 30, 720],
+      contents: 'Saved note',
+      author: 'Bob',
+      marker: null,
+      modified: null,
+      kind: null,
+    };
+    const reply = { ...note, id: '8R', contents: 'Agreed', author: 'Ada', inReplyTo: '7R', replyType: 'R' };
+    const accepted = {
+      ...reply,
+      id: '11R',
+      contents: 'Accepted set by Ada',
+      state: 'Accepted',
+      stateModel: 'Review',
+    };
+    const box = { ...note, id: '9R', subtype: 'Square', contents: '', thickness: 1, color: '#ff0000' };
+    const marker = {
+      ...note,
+      id: '12R',
+      subtype: 'Highlight',
+      quadPoints: [10, 720, 30, 720, 10, 700, 30, 700],
+    };
+
+    /** The review of the open document, exported and handed back as a file. */
+    async function exported(comments: readonly unknown[]): Promise<File> {
+      existingAnnotationsRead(comments as never);
+      await exportAnnotationData(host(viewerWith()), 'xfdf');
+      return new File([(await downloads.at(-1)?.blob.arrayBuffer()) as ArrayBuffer], 'review.xfdf');
+    }
+
+    it('adds nothing the document already has, and says how many that were', async () => {
+      const file = await exported([note, reply, accepted, box, marker]);
+      await importAnnotationData(host(viewerWith()), file);
+      expect(marksOf()).toEqual([]);
+      expect(session.active?.dirty).toBe(false);
+      expect(notice()).toBe(
+        `${t('ann.data.imported', { count: 0 })} ${t('ann.data.alreadyThere', { count: 3 })}`,
+      );
+    });
+
+    it.each([
+      ['the text', { contents: 'Reworded' }],
+      ['the author', { author: 'Eve' }],
+      ['the place', { rect: [60, 700, 80, 720] }],
+      ['the page', { pageIndex: 1 }],
+      ['the kind', { subtype: 'FreeText' }],
+    ])('adds a comment that differs in %s', async (_, change) => {
+      const file = await exported([{ ...note, ...change }]);
+      existingAnnotationsRead([note] as never);
+      await importAnnotationData(host(viewerWith()), file);
+      expect(marksOf()).toHaveLength(1);
+    });
+
+    it('adds a comment that came back with an answer the document does not have', async () => {
+      const file = await exported([note, reply]);
+      existingAnnotationsRead([note] as never);
+      await importAnnotationData(host(viewerWith()), file);
+      expect(marksOf()).toHaveLength(1);
+      expect(marksOf()[0]?.replies?.map((item) => item.contents)).toEqual(['Agreed']);
+    });
+
+    it('adds a comment that came back with a review state the document does not have', async () => {
+      const file = await exported([note, accepted]);
+      existingAnnotationsRead([note] as never);
+      await importAnnotationData(host(viewerWith()), file);
+      expect(marksOf()[0]?.review?.state).toBe('Accepted');
+    });
+
+    it('adds a second comment that says the same in the same place as many times as the file has more', async () => {
+      const file = await exported([note, { ...note, id: '10R' }]);
+      existingAnnotationsRead([note] as never);
+      await importAnnotationData(host(viewerWith()), file);
+      expect(marksOf()).toHaveLength(1);
+    });
+  });
+
+  it('says so when the exporter’s code cannot be loaded', async () => {
+    writeAnnotations(session, [mark('a')]);
+    vi.doMock('pdf-core/ops/annotation-xfdf', () => {
+      throw new Error('offline');
+    });
+    await expect(exportAnnotationData(host(viewerWith()), 'xfdf')).resolves.toBeUndefined();
+    vi.doUnmock('pdf-core/ops/annotation-xfdf');
+    const failure = new ToolError('internal', { engine: 'model' });
+    expect(notice()).toBe(`${t(failure.messageKey)} ${t(failure.hintKey)}`);
+    expect(downloads).toEqual([]);
+  });
+
   const xfdf = (inner: string) =>
     `<?xml version="1.0" encoding="UTF-8"?><xfdf xmlns="http://ns.adobe.com/xfdf/"><annots>${inner}</annots></xfdf>`;
 
@@ -338,9 +451,9 @@ describe('importing a review', () => {
     expect(marksOf()).toEqual([]);
   });
 
-  it('answers an unexpected failure as an unsupported format, not a crash', async () => {
+  it('says that a file the disk does not give up could not be read', async () => {
     const unreadable = { arrayBuffer: () => Promise.reject(new Error('disk')) } as unknown as File;
     await importAnnotationData(host(), unreadable);
-    expect(notice()).toContain(t('error.unsupported-format.message'));
+    expect(notice()).toBe(`${t('error.data-file-invalid.message')} ${t('error.data-file-invalid.hint')}`);
   });
 });

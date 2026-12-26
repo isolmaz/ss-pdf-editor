@@ -76,12 +76,28 @@ describe('what does not start', () => {
     refused();
     coreStore.set({ operation: null });
     setEditable(world, false);
-    refused();
+    expect(writeFileAnnotation(world.host, label, write, 'done')).toBe(false);
+    expect(coreStore.get().notice).toBe(t('open.progress'));
     expect(write).not.toHaveBeenCalled();
   });
 });
 
 describe('a write that goes through', () => {
+  it('says which characters of a typed form value show as boxes', async () => {
+    mocks.materializeBase.mockImplementation(async (_context, _options, executed: unknown[]) => {
+      executed.push({
+        id: 'pdfjs.saveDocument',
+        engine: 'pdfjs',
+        warnings: [{ kind: 'warning', key: 'form.note.glyphsMissing', params: { chars: '中' } }],
+      });
+      return base;
+    });
+    writeFileAnnotation(world.host, label, write, 'Signature placed', 1);
+    await vi.waitFor(() =>
+      expect(notice()).toBe(`Signature placed ${t('form.note.glyphsMissing', { chars: '中' })}`),
+    );
+  });
+
   it('writes into the base without the pending marks and mounts the result with them', async () => {
     const checkpoint = deferred<boolean>();
     world.host.checkpointEngineValues.mockReturnValue(checkpoint.promise);
@@ -138,7 +154,7 @@ describe('a write that goes through', () => {
     expect(notice()).toBeNull();
   });
 
-  it('writes nothing when another tab became active during the checkpoint', async () => {
+  it('writes nothing, and says so, when another tab became active during the checkpoint', async () => {
     world.host.checkpointEngineValues.mockImplementation(async () => {
       world.session.openDocument({ name: 'b.pdf', bytes: new Uint8Array([4]), sha256: 'b', pageCount: 1 });
       return true;
@@ -146,9 +162,10 @@ describe('a write that goes through', () => {
     writeFileAnnotation(world.host, label, write, 'done');
     await vi.waitFor(() => expect(isBusy()).toBe(false));
     expect(write).not.toHaveBeenCalled();
+    expect(notice()).toBe(t('op.runDropped'));
   });
 
-  it('writes nothing when the bytes changed during the checkpoint', async () => {
+  it('writes nothing, and says so, when the bytes changed during the checkpoint', async () => {
     world.host.checkpointEngineValues.mockImplementation(async () => {
       world.session.applyOperation({
         tabId: world.tab.id,
@@ -164,7 +181,7 @@ describe('a write that goes through', () => {
     writeFileAnnotation(world.host, label, write, 'done');
     await vi.waitFor(() => expect(isBusy()).toBe(false));
     expect(write).not.toHaveBeenCalled();
-    expect(notice()).toBeNull();
+    expect(notice()).toBe(t('op.runDropped'));
   });
 
   it('says what went wrong when the write fails with a known error', async () => {
@@ -174,6 +191,15 @@ describe('a write that goes through', () => {
     const failure = new ToolError('write-failed', { engine: 'mupdf' });
     expect(notice()).toBe(`${t(failure.messageKey)} ${t(failure.hintKey)}`);
     expect(handleFor(world.tab.id)).toBe(world.handle);
+  });
+
+  it('names what the writer refused', async () => {
+    write.mockRejectedValue(new ToolError('glyph-missing', { engine: 'mupdf', params: { chars: 'Ω' } }));
+    writeFileAnnotation(world.host, label, write, 'done');
+    await vi.waitFor(() => expect(isBusy()).toBe(false));
+    expect(notice()).toBe(
+      `${t('error.glyph-missing.message', { chars: 'Ω' })} ${t('error.glyph-missing.hint')}`,
+    );
   });
 
   it('reports an unexpected failure as an internal error', async () => {

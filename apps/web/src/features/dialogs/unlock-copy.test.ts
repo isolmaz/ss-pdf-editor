@@ -39,8 +39,7 @@ const fakeHandle = () => ({ pageCount: 1, destroy: vi.fn(async () => undefined),
 let session: SessionStore;
 let storage: MemoryStorage;
 
-const opens = () =>
-  createOpenActions({ session, t, tier: 'desktop', setCurrentPage: vi.fn(), setRedactionMarks: vi.fn() });
+const opens = () => createOpenActions({ session, t, tier: 'desktop', setCurrentPage: vi.fn() });
 
 beforeEach(() => {
   vi.clearAllMocks();

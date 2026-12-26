@@ -22,11 +22,24 @@
  *  - **A delivery the host did not take falls back to the review.** `onResult` resolves when
  *    the host is done; a form that is still mounted then (another operation held the
  *    document, the write failed) shows the report and its button, so the result is not lost.
+ *  - **A refusal goes to the field it is about.** The field is marked wrong, says why and takes
+ *    the focus, and the alert is scrolled into view: it lies below a list that can be long.
+ *  - **The review's button takes only a press made on it.** It lies where the running form had
+ *    Cancel, so a press that waited behind the engine must not become "apply".
  */
 
 import { Meter } from '@cloudflare/kumo/components/meter';
-import { progressCounts, progressLabel, type Translator } from 'pdf-shared';
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { failureLine, progressCounts, progressLabel, type Translator } from 'pdf-shared';
+import {
+  type MouseEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Button } from '../components/Button';
 import { FieldList, fieldErrors, initialParams } from './fields';
 import { OperationReportPanel } from './ReportPanel';
@@ -38,7 +51,7 @@ import {
   type OpRunResult,
   RESULT_ACTIONS,
 } from './types';
-import { type OperationRunContext, useOperationRun } from './useOperationRun';
+import { type OperationFailure, type OperationRunContext, useOperationRun } from './useOperationRun';
 
 export interface OperationFormProps {
   readonly t: Translator;
@@ -50,19 +63,21 @@ export interface OperationFormProps {
    * object. A hand-written field list here is how `redactions` was dropped once.
    */
   readonly context: OperationRunContext;
-  /** Leaves without applying anything; a running job is cancelled first. */
+  /** Leaves without applying anything. A running form has no such way out: it offers Cancel, which stops the run. */
   readonly onClose: () => void;
   /**
    * Performs `spec.resultKind` with the produced files; the host owns the meaning. It
-   * returns when the delivery is over and must not reject: the form reads the end of the
-   * promise, not its outcome, and a host that took the result has closed the form by then.
+   * returns when the delivery is over: a host that took the result has closed the form by
+   * then, and a rejection is shown over the review, which stays for another try.
    */
   readonly onResult: (result: OpRunResult) => void | Promise<void>;
   /** The host's own title and description elements (the modal's are its accessible name). */
   readonly renderTitle: (text: string) => ReactNode;
   readonly renderIntro: (text: string) => ReactNode;
-  /** Told whenever a run starts or stops, so a modal host can refuse to close mid-run. */
+  /** Told whenever a run starts or stops, so a host can refuse to close what it runs on. */
   readonly onRunningChange?: (running: boolean) => void;
+  /** The form went away with a run in flight or a result nobody had decided about: both are gone. */
+  readonly onDropped?: () => void;
 }
 
 /**
@@ -91,6 +106,7 @@ export function OperationForm({
   renderTitle,
   renderIntro,
   onRunningChange,
+  onDropped,
 }: OperationFormProps) {
   const seeded = useMemo(() => contextValues(spec, context), [spec, context]);
   const [values, setValues] = useState<DialogParams>(() => ({ ...initialParams(spec.fields), ...seeded }));
@@ -124,9 +140,21 @@ export function OperationForm({
   const [confirming, setConfirming] = useState(false);
   const { status, progress, result, error, run, cancel } = useOperationRun();
   const footerRef = useRef<HTMLDivElement | null>(null);
+  const alertRef = useRef<HTMLDivElement | null>(null);
+  /** The failure whose field the user has changed since: that field is no longer marked. */
+  const [answered, setAnswered] = useState<OperationFailure | null>(null);
+  const refusal = useMemo(
+    () =>
+      error === null || error.field === null || error === answered
+        ? undefined
+        : { field: error.field, message: error.message },
+    [error, answered],
+  );
   /** The host ended its delivery and this form is still on screen: the result was not taken. */
   const [undelivered, setUndelivered] = useState(false);
   const deliveredRef = useRef<OpRunResult | null>(null);
+  /** Why the host could not take the result, as one line. */
+  const [deliveryError, setDeliveryError] = useState<string | null>(null);
 
   const running = status === 'running';
   const done = status === 'done' && result !== null;
@@ -136,17 +164,43 @@ export function OperationForm({
     Object.keys(fieldErrors(t, spec.fields, values, context.pageCount, context.selectedPages.length)).length >
     0;
 
+  const active = running || delivering;
   useEffect(() => {
-    onRunningChange?.(running || delivering);
-  }, [onRunningChange, running, delivering]);
+    if (!active) return;
+    onRunningChange?.(true);
+    return () => onRunningChange?.(false);
+  }, [onRunningChange, active]);
+
+  /** There is a run, or a result under review, that leaving the form would lose. */
+  const undecidedRef = useRef(false);
+  /** When the review came on screen, on the clock events are stamped with. */
+  const reviewShownRef = useRef(0);
+  useLayoutEffect(() => {
+    undecidedRef.current = running || (reviewing && result.files.length > 0);
+    if (reviewing) reviewShownRef.current = performance.now();
+  }, [running, reviewing, result]);
+  const droppedRef = useRef(onDropped);
+  useEffect(() => {
+    droppedRef.current = onDropped;
+  }, [onDropped]);
+  useEffect(
+    () => () => {
+      if (undecidedRef.current) droppedRef.current?.();
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!delivering || deliveredRef.current === result) return;
     deliveredRef.current = result;
     void Promise.resolve(onResult(result))
-      .catch(() => undefined)
+      .catch((cause: unknown) => setDeliveryError(failureLine(cause, t)))
       .then(() => setUndelivered(true));
-  }, [delivering, result, onResult]);
+  }, [delivering, result, onResult, t]);
+
+  useEffect(() => {
+    if (error !== null) alertRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [error]);
 
   // The destructive step is the only place the form moves focus on its own: the
   // consequence has just been announced, and the next Enter must not be the one that
@@ -161,15 +215,30 @@ export function OperationForm({
     run(spec, values, context);
   }, [context, run, spec, values]);
 
-  const change = useCallback((id: string, value: FieldValue) => {
-    setValues((previous) => ({ ...previous, [id]: value }));
-    setTouched((previous) => new Set(previous).add(id));
-  }, []);
+  const change = useCallback(
+    (id: string, value: FieldValue) => {
+      setValues((previous) => ({ ...previous, [id]: value }));
+      setTouched((previous) => new Set(previous).add(id));
+      if (id === error?.field) setAnswered(error);
+    },
+    [error],
+  );
 
-  const close = useCallback(() => {
-    cancel();
+  const close = () => {
+    undecidedRef.current = false;
     onClose();
-  }, [cancel, onClose]);
+  };
+
+  const applyReviewed = (event: MouseEvent, reviewed: OpRunResult) => {
+    if (event.timeStamp < reviewShownRef.current) return;
+    undecidedRef.current = false;
+    setDeliveryError(null);
+    void Promise.resolve(onResult(reviewed))
+      .catch((cause: unknown) => setDeliveryError(failureLine(cause, t)))
+      .then(() => {
+        undecidedRef.current = true;
+      });
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -187,13 +256,20 @@ export function OperationForm({
           <div className="min-h-0 flex-1 overflow-y-auto pe-1">
             <OperationReportPanel t={t} report={result.report} title={t('dialog.review')} />
           </div>
+          {deliveryError === null ? null : (
+            <p role="alert" className="shrink-0 text-xs text-kumo-danger">
+              {deliveryError}
+            </p>
+          )}
           <div className="flex shrink-0 justify-end gap-2 border-t border-kumo-line/40 pt-2">
             <Button variant="outline" onClick={close}>
               {t('op.close')}
             </Button>
-            <Button variant="primary" onClick={() => onResult(result)}>
-              {t(RESULT_ACTIONS[result.deliver ?? spec.resultKind])}
-            </Button>
+            {result.files.length === 0 ? null : (
+              <Button variant="primary" onClick={(event) => applyReviewed(event, result)}>
+                {t(RESULT_ACTIONS[result.deliver ?? spec.resultKind])}
+              </Button>
+            )}
           </div>
         </>
       ) : (
@@ -212,6 +288,7 @@ export function OperationForm({
                 pageCount={context.pageCount}
                 currentPage={context.currentPage}
                 selectedCount={context.selectedPages.length}
+                refusal={refusal}
               />
             )}
 
@@ -242,6 +319,7 @@ export function OperationForm({
 
             {error === null ? null : (
               <div
+                ref={alertRef}
                 role="alert"
                 className="flex flex-col gap-0.5 rounded-sm border border-kumo-line bg-kumo-tint px-2 py-1.5"
               >
@@ -274,14 +352,11 @@ export function OperationForm({
           </div>
 
           <div ref={footerRef} className="flex shrink-0 justify-end gap-2 border-t border-kumo-line/40 pt-2">
-            <Button variant="outline" onClick={close}>
-              {t('op.cancel')}
+            {/* While it runs there is one Cancel, and it stops the run. */}
+            <Button variant="outline" onClick={running ? cancel : close}>
+              {t(running ? 'progress.cancel' : 'op.cancel')}
             </Button>
-            {running ? (
-              <Button variant="outline" onClick={cancel}>
-                {t('progress.cancel')}
-              </Button>
-            ) : confirming ? (
+            {running ? null : confirming ? (
               <Button variant="destructive" onClick={start}>
                 {t('dialog.confirm.continue')}
               </Button>

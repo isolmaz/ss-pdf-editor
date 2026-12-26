@@ -32,6 +32,18 @@ const summary = { thisUpdate: null, nextUpdate: null, revokedCount: 0, delta: fa
 const listA = await revocationListFrom(der(32, 7), 'CRL A', summary, 1);
 const listB = await revocationListFrom(der(32, 9), 'CRL B', summary, 2);
 const empty = trustStore.get();
+/** The settings directory, as every window of the origin shares it. */
+const stored = new Map<string, unknown>();
+
+/** One lock for the origin, first come first served, as `navigator.locks` grants it. */
+let held: Promise<unknown> = Promise.resolve();
+const locks = {
+  request: (_name: string, work: () => Promise<unknown>) => {
+    const turn = held.then(work);
+    held = turn;
+    return turn;
+  },
+};
 
 function Loader({ translator = t }: { translator?: Translator }) {
   useStoredTrust(translator);
@@ -51,9 +63,18 @@ beforeEach(() => {
   clearNotice();
   files.read.mockReset();
   files.write.mockReset();
-  files.write.mockResolvedValue(undefined);
+  stored.clear();
+  files.read.mockImplementation(async (name: string) => stored.get(name) ?? null);
+  files.write.mockImplementation(async (name: string, value: unknown) => {
+    stored.set(name, value);
+  });
+  held = Promise.resolve();
+  vi.stubGlobal('navigator', { locks });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe('stored trust', () => {
   it('reads the stored roots and CRLs when the shell mounts', async () => {
@@ -137,7 +158,7 @@ describe('stored trust', () => {
 
 describe('trust roots', () => {
   it('imports roots, replaces one imported twice, stores the file and says how many arrived', async () => {
-    trustStore.set({ roots: [rootA], rootBytes: [der(64, 1)] });
+    stored.set('trust-roots.json', { version: 1, roots: [rootA] });
 
     await importTrustRoots([rootB, rootA], t);
 
@@ -166,6 +187,20 @@ describe('trust roots', () => {
     expect(trustStore.get().rootBytes).toEqual([der(64, 2)]);
     expect(files.write).toHaveBeenCalledWith('trust-roots.json', { version: 1, roots: [rootB] });
     expect(coreStore.get().notice).toBeNull();
+  });
+});
+
+describe('two windows', () => {
+  it('keep each other’s changes: a change is made to what the file holds, one window at a time', async () => {
+    vi.resetModules();
+    const other = await import('./trust-store');
+
+    await Promise.all([importTrustRoots([rootA], t), other.importTrustRoots([rootB], t)]);
+    await Promise.all([importRevocationLists([listA], t), other.importRevocationLists([listB], t)]);
+
+    expect(stored.get('trust-roots.json')).toEqual({ version: 1, roots: [rootA, rootB] });
+    expect(stored.get('revocation-lists.json')).toEqual({ version: 1, lists: [listA, listB] });
+    expect(other.trustStore.get().roots).toEqual([rootA, rootB]);
   });
 });
 
@@ -254,7 +289,10 @@ describe('a store the browser refuses to write', () => {
 describe('quick successive changes', () => {
   it('write one at a time, and each is derived from the state the one before it left', async () => {
     const first = Promise.withResolvers<void>();
-    files.write.mockReturnValueOnce(first.promise);
+    files.write.mockImplementationOnce(async (name: string, value: unknown) => {
+      await first.promise;
+      stored.set(name, value);
+    });
 
     const importing = importTrustRoots([rootA], t);
     const importingMore = importTrustRoots([rootB], t);

@@ -194,6 +194,16 @@ describe('openDialog', () => {
     expect(dialogsStore.get().startSpec).toBeNull();
   });
 
+  it('says so when a standalone operation’s code cannot be loaded', async () => {
+    mocks.isStandaloneDialog.mockReturnValue(true);
+    mocks.dialogById.mockRejectedValue(new ToolError('asset-offline', { engine: 'model' }));
+    openers().openDialog('merge');
+    await vi.waitFor(() =>
+      expect(notice()).toBe(failure(new ToolError('asset-offline', { engine: 'model' }))),
+    );
+    expect(dialogsStore.get().startSpec).toBeNull();
+  });
+
   it('refuses a standalone operation while another operation holds the gate', () => {
     setBusy(true);
     openers().openStart('merge');
@@ -236,6 +246,7 @@ describe('openDialog', () => {
       {
         signal: expect.any(AbortSignal),
       },
+      [],
     );
     expect(dialogsStore.get().dialogSpec).toBe(specs.get('compress'));
     expect(dialogsStore.get().dialogInput).toEqual({
@@ -269,6 +280,21 @@ describe('openDialog', () => {
     expect(dialogsStore.get().dialogSpec).toBe(specs.get('image-edit'));
   });
 
+  it('says which characters of a typed form value show as boxes in the bytes the run receives', async () => {
+    mocks.materializeBase.mockImplementation(async (_context, _options, executed: unknown[]) => {
+      executed.push({
+        id: 'pdfjs.saveDocument',
+        engine: 'pdfjs',
+        warnings: [{ kind: 'warning', key: 'form.note.glyphsMissing', params: { chars: '中' } }],
+      });
+      return bytes;
+    });
+    openers().openDialog('compress');
+    await settled();
+    expect(dialogsStore.get().dialogSpec).toBe(specs.get('compress'));
+    expect(notice()).toBe(t('form.note.glyphsMissing', { chars: '中' }));
+  });
+
   it('opens nothing when the tab was switched while the bytes were being frozen', async () => {
     const frozen = deferred<Uint8Array>();
     mocks.materializeBase.mockReturnValue(frozen.promise);
@@ -279,6 +305,7 @@ describe('openDialog', () => {
     expect(mocks.dialogById).not.toHaveBeenCalled();
     expect(dialogsStore.get().dialogSpec).toBeNull();
     expect(operationRunning()).toBe(false);
+    expect(notice()).toBe('op.runDropped');
   });
 
   it('opens nothing when the tab was closed while the bytes were being frozen', async () => {
@@ -330,6 +357,23 @@ describe('openDialog', () => {
     listing.resolve({ images: [] });
     await settled();
     expect(setImages).not.toHaveBeenCalled();
+    expect(dialogsStore.get().dialogSpec).toBeNull();
+  });
+
+  it('opens the dialog as the opener adapts it, and judges staged redaction marks by the adapted one', async () => {
+    const asDownload = (own: OperationDialogSpec): OperationDialogSpec => ({
+      ...own,
+      resultKind: 'download',
+    });
+    openers().openDialog('compress', undefined, asDownload);
+    await settled();
+    expect(dialogsStore.get().dialogSpec).toEqual({ ...specs.get('compress'), resultKind: 'download' });
+
+    dialogsStore.set(initialDialogsState());
+    mocks.pendingOverlays.mockReturnValue({ annotations: [], measures: [], redactions: [{ mark: {} }] });
+    openers().openDialog('compress', undefined, asDownload);
+    await settled();
+    expect(notice()).toBe(failure(new ToolError('pending-redactions', { engine: 'model' })));
     expect(dialogsStore.get().dialogSpec).toBeNull();
   });
 
@@ -489,11 +533,12 @@ describe('dialogResult', () => {
       'another tab is in front',
       () => session.openDocument({ name: 'b.pdf', bytes: new Uint8Array([2]), sha256: 'b', pageCount: 1 }),
     ],
-  ])('dismisses the dialog and writes nothing when %s', async (_name, change) => {
+  ])('dismisses the dialog, writes nothing and says so when %s', async (_name, change) => {
     openFrozen();
     change();
     await runs().dialogResult(result());
     expect(dialogsStore.get()).toMatchObject({ dialogSpec: null, dialogInput: null });
+    expect(notice()).toBe('op.runDropped');
     expect(mocks.applyProducedBytes).not.toHaveBeenCalled();
     expect(handleFor(tab.id)).not.toBe(produced);
     expect(busy()).toBe(false);
@@ -627,11 +672,11 @@ describe('dialogResult', () => {
       expect(dialogsStore.get().dialogSpec).toBeNull();
     });
 
-    it('still refuses a result whose tab is gone, before saying anything', async () => {
+    it('still drops a result whose tab is gone, saying that instead of the dialog’s sentence', async () => {
       openFrozen();
       session.closeTab(tab.id);
       await runs().dialogResult(result({ files: [], noticeKey: 'properties.noChange' }));
-      expect(notice()).toBeNull();
+      expect(notice()).toBe('op.runDropped');
       expect(dialogsStore.get().dialogSpec).toBeNull();
     });
   });
@@ -958,6 +1003,13 @@ describe('unlockActiveCopy', () => {
     expect(notice()).toBe(failure(error));
     expect(busy()).toBe(false);
     expect(resultsStore.get().progress).toBeNull();
+  });
+
+  it('names what the failure is about', async () => {
+    const error = new ToolError('glyph-missing', { engine: 'mupdf', params: { chars: 'Ω' } });
+    mocks.unlockDocument.mockRejectedValue(error);
+    await runs({ lockedTabs: locked() }).unlockActiveCopy();
+    expect(notice()).toBe(`${error.messageKey} {"chars":"Ω"} ${error.hintKey} {"chars":"Ω"}`);
   });
 
   it('says an unexpected failure was internal', async () => {

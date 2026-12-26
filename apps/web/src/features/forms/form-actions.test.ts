@@ -89,7 +89,11 @@ function failure(error: ToolError): string {
 }
 
 function outcome(changed = 2): OperationOutcome & { readonly changed: number } {
-  return { bytes: new Uint8Array([7]), report: { engine: 'mupdf', steps: ['form.fill'] }, changed } as never;
+  return {
+    bytes: new Uint8Array([7]),
+    report: { engine: 'mupdf', steps: ['form.fill'], notes: [] },
+    changed,
+  } as never;
 }
 
 function field(name: string, value: FormFieldInfo['value']): FormFieldInfo {
@@ -257,7 +261,7 @@ describe('fillField', () => {
     // The registered controller's signal reaches every step, so Cancel stops whichever is running.
     const signal = pdfCore.materializeBase.mock.calls[0]?.[1].signal;
     expect(signal).toBeInstanceOf(AbortSignal);
-    expect(pdfCore.materializeBase).toHaveBeenCalledWith({ store, t, tab, handle }, { signal });
+    expect(pdfCore.materializeBase).toHaveBeenCalledWith({ store, t, tab, handle }, { signal }, []);
     expect(pdfCore.fillFormFields).toHaveBeenCalledWith(base, [{ name: 'Name', value: 'Grace' }], { signal });
     expect(pdfCore.applyProducedBytes).toHaveBeenCalledWith(
       { store, t, tab, handle },
@@ -274,6 +278,32 @@ describe('fillField', () => {
       busy: false,
     });
     expect(operationRunning()).toBe(false);
+  });
+
+  it('says which characters of the value, and of one typed on the page before it, show as boxes', async () => {
+    inventory([field('Name', 'Ada')]);
+    pdfCore.materializeBase.mockImplementation(async (_context, _options, executed: unknown[]) => {
+      executed.push({
+        id: 'pdfjs.saveDocument',
+        engine: 'pdfjs',
+        warnings: [{ kind: 'warning', key: 'form.note.glyphsMissing', params: { chars: '中' } }],
+      });
+      return base;
+    });
+    const filled = outcome();
+    const note = { kind: 'warning', key: 'form.note.glyphsMissing', params: { chars: 'ع' } } as const;
+    pdfCore.fillFormFields.mockResolvedValue({
+      ...filled,
+      report: { ...filled.report, notes: [{ kind: 'preserved', key: 'form.note.structure' }, note] },
+    });
+    await fillField('Name', 'ع', host);
+    expect(coreStore.get().notice).toBe(
+      [
+        t('op.result.applied', { label: t('panel.forms') }),
+        t('form.note.glyphsMissing', { chars: '中' }),
+        t('form.note.glyphsMissing', { chars: 'ع' }),
+      ].join(' '),
+    );
   });
 
   it('is stopped by Cancel: nothing is journaled and the stop is not reported as a failure', async () => {

@@ -138,6 +138,19 @@ describe('sweepOrphanAnnotations', () => {
     expect(orphanSweepInFlight()).toBeNull();
   });
 
+  it('says which characters of a typed form value show as boxes in the version it mounts', async () => {
+    mocks.materializeBase.mockImplementation(async (_context, _options, executed: unknown[]) => {
+      executed.push({
+        id: 'pdfjs.saveDocument',
+        engine: 'pdfjs',
+        warnings: [{ kind: 'warning', key: 'form.note.glyphsMissing', params: { chars: '中' } }],
+      });
+      return bytes;
+    });
+    await sweepOrphanAnnotations(host());
+    expect(notice()).toBe(t('form.note.glyphsMissing', { chars: '中' }));
+  });
+
   it('names pdfjs as the engine when no step ran', async () => {
     mocks.materializeBase.mockResolvedValue(bytes);
     await sweepOrphanAnnotations(host());

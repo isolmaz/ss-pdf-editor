@@ -91,14 +91,16 @@ describe('saved signatures', () => {
     expect(loadSavedSignatures().map((item) => item.id)).toEqual(['ok', 'ok2']);
   });
 
-  it('still returns the list when the storage refuses the write, and when it is missing entirely', () => {
+  it('returns what the storage holds when it refuses the write, and when it is missing entirely', () => {
+    rememberSignature(signature('kept'));
     failWrites = true;
-    expect(rememberSignature(signature('a')).map((item) => item.id)).toEqual(['a']);
-    expect(loadSavedSignatures()).toEqual([]); // not remembered, not thrown
+    expect(rememberSignature(signature('a')).map((item) => item.id)).toEqual(['kept']);
+    // The entry comes back with the next page load, so the list must not say it is gone.
+    expect(forgetSignature('kept').map((item) => item.id)).toEqual(['kept']);
 
     vi.unstubAllGlobals();
     vi.stubGlobal('localStorage', undefined);
     expect(loadSavedSignatures()).toEqual([]);
-    expect(rememberSignature(signature('b')).map((item) => item.id)).toEqual(['b']);
+    expect(rememberSignature(signature('b'))).toEqual([]);
   });
 });

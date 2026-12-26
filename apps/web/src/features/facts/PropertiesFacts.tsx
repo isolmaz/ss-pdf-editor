@@ -1,5 +1,5 @@
 import type { SessionTab } from 'pdf-model';
-import type { Translator } from 'pdf-shared';
+import { failureLine, type Translator } from 'pdf-shared';
 import { Button } from 'pdf-ui/ui';
 import { lazy, Suspense } from 'react';
 import { useCurrentFacts, useCurrentFactsError } from './facts-store';
@@ -59,9 +59,7 @@ export function PropertiesFacts({
     >
       {error !== null ? (
         <div role="alert" className="flex flex-col gap-2 p-2 text-xs text-kumo-danger">
-          <p>
-            {t(error.messageKey)} {t(error.hintKey)}
-          </p>
+          <p>{failureLine(error, t)}</p>
           <Button variant="outline" onClick={onRetry}>
             {t('inspection.retry')}
           </Button>
