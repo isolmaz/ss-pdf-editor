@@ -765,7 +765,7 @@ function lineEndLimit(page: TextPage, block: TextBlock, line: TextLine, right: n
   const obstacle = rightObstacle(page, block, line, right);
   if (obstacle !== null) return Math.max(right, obstacle - size / 2);
   if (line === block.lines.at(-1) || tableLike(block)) {
-    return Math.max(right, block.rect[2], page.width - PAGE_MARGIN_PT);
+    return Math.max(right, block.rect[2], (page.x ?? 0) + page.width - PAGE_MARGIN_PT);
   }
   return Math.max(right, block.rect[2]) + LINE_OVERRUN_PT;
 }

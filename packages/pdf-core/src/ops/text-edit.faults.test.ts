@@ -109,4 +109,27 @@ describe('applyTextEdit verification', () => {
       details: { engineMessage: 'page 0: erased text is still searchable: “Eskisatir”' },
     });
   });
+
+  it('refuses a surviving copy of the erased text also when the new lines spell it again', async () => {
+    const [line] = request.insert[0]?.lines ?? [];
+    if (line === undefined) throw new Error('the request has no line');
+    const rewrapped = {
+      ...request,
+      insert: [
+        {
+          pageIndex: 0,
+          lines: [
+            { ...line, text: 'Yeni Eski' },
+            { ...line, text: 'satir', y: 116 },
+          ],
+        },
+      ],
+    };
+    await expect(applyTextEdit(await page(), rewrapped, run)).resolves.toBeDefined();
+    state.reader = withExtraRun('Eski satir', 300, 20);
+    await expect(applyTextEdit(await page(), rewrapped, run)).rejects.toMatchObject({
+      code: 'verification-failed',
+      details: { engineMessage: 'page 0: erased text is still searchable: “Eskisatir”' },
+    });
+  });
 });

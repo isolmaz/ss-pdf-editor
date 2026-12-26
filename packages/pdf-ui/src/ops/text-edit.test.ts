@@ -1,5 +1,6 @@
 import { ToolError } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { DialogParams } from '../dialogs/types';
 import {
   pageTextsOf,
   removeFontOrigin,
@@ -121,6 +122,55 @@ describe('textEditDialog', () => {
     const [first] = await pageTextsOf(result.files[0]?.bytes ?? new Uint8Array());
     expect(first).toContain('Changed');
     expect(first).toContain('Far block below');
+  });
+
+  it('shows the size and line spacing with two decimals at most, and edits with the exact ones', async () => {
+    const bytes = await textPdf([['Old paragraph here', 'second line stays']]);
+    const selected = await textEditSelection(bytes);
+    const textEdit = {
+      ...selected,
+      block: {
+        ...selected.block,
+        style: { ...selected.block.style, fontSize: 12.494999885559082, leading: 14.993999862670897 },
+      },
+    };
+    const initial = textEditDialog.initialValues?.(await runContext(bytes, { textEdit }));
+    expect([initial?.fontSize, initial?.leading]).toEqual([12.49, 14.99]);
+
+    const drawnSize = async (params: DialogParams) => {
+      const result = await runDialog(textEditDialog, params, bytes, { textEdit });
+      return (await textEditSelection(result.files[0]?.bytes ?? new Uint8Array())).block.style.fontSize;
+    };
+    expect(await drawnSize({ ...initial, text: 'Same size' })).toBeCloseTo(12.495, 3);
+    expect(await drawnSize({ ...initial, text: 'Typed size', fontSize: 12.4 })).toBeCloseTo(12.4, 3);
+  });
+
+  it('warns that the text runs over what is below it, and not when it finds room beside', async () => {
+    const bytes = await textPdf([['Short head', '', 'The text below keeps its place']]);
+    const textEdit = await textEditSelection(bytes);
+    expect(textEdit.block.text).toBe('Short head');
+    const keysFor = async (text: string) => {
+      const params = { text, fontSize: 12, leading: 14 };
+      const result = await runDialog(textEditDialog, params, bytes, { textEdit });
+      return result.report.notes.filter((entry) => entry.kind === 'warning').map((entry) => entry.key);
+    };
+    const sentence = 'A sentence far longer than the short heading that stood here before it';
+    expect(await keysFor(sentence)).toEqual([]);
+    expect(await keysFor(Array.from({ length: 6 }, () => sentence).join(' '))).toEqual([
+      'op.note.textEdit.overflow',
+    ]);
+  });
+
+  it('refuses text that runs off the bottom of the page, saying so', async () => {
+    const bytes = await textPdf([['Short head']]);
+    const textEdit = await textEditSelection(bytes);
+    const run = runDialog(
+      textEditDialog,
+      { text: 'Far too many words for one page '.repeat(400), fontSize: 14, leading: 16 },
+      bytes,
+      { textEdit },
+    );
+    await expect(run).rejects.toMatchObject({ code: 'text-overflow' });
   });
 
   it('refuses to run without a pointed block', async () => {

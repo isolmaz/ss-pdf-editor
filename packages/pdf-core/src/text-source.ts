@@ -19,7 +19,7 @@
  * space with a top-left origin**, `[x0, y0, x1, y1]` ascending, unit = point, `y`
  * counting down (`packages/pdf-text-engine/src/types.ts`, `ops/types.ts > PageRect`).
  * MuPDF reports in *rotated page space* (origin at the page box's top-left corner
- * after `/Rotate`, `y` down), so every value crosses one explicit conversion; the
+ * after `/Rotate`, `y` down, `/UserUnit` times larger), so every value crosses one explicit conversion; the
  * forward table it inverts, and that table in words, are on `toUserX`/`toUserY`.
  *
  * The two axes are not alike, and that is the one contract every reader and writer of
@@ -61,7 +61,7 @@ import {
 } from 'pdf-text-engine';
 import { metricsFor } from 'pdf-text-engine/fonts';
 import { NOTO_ASSETS } from './assets';
-import { loadMupdf, mapMupdfError, openPdf } from './engines/mupdf';
+import { loadMupdf, mapMupdfError, normaliseUserUnit, openPdf, type UserBox } from './engines/mupdf';
 import { openWithPdfjs } from './engines/pdfjs-handle';
 import { pageGeometry } from './ops/stamp';
 import { type OperationContext, throwIfAborted } from './ops/types';
@@ -96,17 +96,9 @@ export const TEXT_FONT_CANDIDATES: readonly FontCandidate[] = TEXT_FACES;
 /** The page's `/Rotate` as quarter turns (the model's own vocabulary). */
 type Rotation = 0 | 90 | 180 | 270;
 
-/** The unrotated page box in PDF user space: `/CropBox`, falling back to `/MediaBox`. */
-interface PageBox {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
-
 /** Everything MuPDF answers for one page, before the colour pass. */
 interface MeasuredPage {
-  readonly box: PageBox;
+  readonly box: UserBox;
   readonly rotation: Rotation;
   readonly blocks: readonly BlockInput[];
   /** Per block index, the colour most of its glyphs were drawn with; a block of whitespace only is absent. */
@@ -159,6 +151,7 @@ export async function readPageText(
   throwIfAborted(context.signal);
   return {
     pageIndex,
+    x: page.box.x,
     width: page.box.width,
     height: page.box.height,
     rotation: page.rotation,
@@ -177,7 +170,8 @@ export async function readDocumentText(
   bytes: Uint8Array,
   pages: readonly number[],
   context: OperationContext,
-  onPage?: (done: number, total: number) => void,
+  /** Called after each page; what it returns is awaited, so a caller can give the event loop a turn. */
+  onPage?: (done: number, total: number) => unknown,
 ): Promise<readonly PageTextInput[]> {
   throwIfAborted(context.signal);
   const mupdf = await loadMupdf();
@@ -191,13 +185,14 @@ export async function readDocumentText(
       const page = readMupdfPage(doc, pageIndex, geometry.box, geometry.rotation);
       read.push({
         pageIndex,
+        x: page.box.x,
         width: page.box.width,
         height: page.box.height,
         rotation: page.rotation,
         blocks: page.blocks,
         colors: page.colors,
       });
-      onPage?.(read.length, pages.length);
+      await onPage?.(read.length, pages.length);
     }
     return read;
   } finally {
@@ -211,7 +206,7 @@ export async function readDocumentText(
  * `mapMupdfError`, and an abort keeps the shape `throwIfAborted` gave it: a cancelled
  * read is the caller's own cancellation, not an engine fault to be re-labelled.
  */
-function readMupdfPage(doc: PDFDocument, pageIndex: number, box: PageBox, rotation: Rotation): MeasuredPage {
+function readMupdfPage(doc: PDFDocument, pageIndex: number, box: UserBox, rotation: Rotation): MeasuredPage {
   try {
     const page = doc.loadPage(pageIndex);
     try {
@@ -242,7 +237,7 @@ function isAbort(error: unknown): error is Error {
  * entry through `resolved()` (`engines/mupdf-write.ts`), so a page without a
  * `/CropBox` falls back to its `/MediaBox` instead.
  */
-function readGeometry(doc: PDFDocument, pageIndex: number): { box: PageBox; rotation: Rotation } {
+function readGeometry(doc: PDFDocument, pageIndex: number): { box: UserBox; rotation: Rotation } {
   const count = doc.countPages();
   if (!Number.isInteger(pageIndex) || pageIndex < 0 || pageIndex >= count) {
     throw new ToolError('range-invalid', {
@@ -252,8 +247,11 @@ function readGeometry(doc: PDFDocument, pageIndex: number): { box: PageBox; rota
     });
   }
   try {
-    const geometry = pageGeometry(doc.findPage(pageIndex));
-    return { box: geometry.box, rotation: geometry.rotation };
+    const page = doc.findPage(pageIndex);
+    const { box, rotation } = pageGeometry(page);
+    const unit = page.get('UserUnit');
+    const userUnit = normaliseUserUnit(unit.isNumber() ? unit.asNumber() : undefined);
+    return { box: { ...box, userUnit }, rotation };
   } catch (error) {
     throw mapMupdfError(error, 'readPageText');
   }
@@ -273,8 +271,8 @@ const STRUCTURED_TEXT_FLAGS = 'preserve-whitespace';
  *
  * MuPDF reports every callback's geometry in **page space** — the displayed page, its
  * origin at the page box's top-left corner after `/Rotate`, `u` rightwards and `v`
- * downwards — so each character's quad and baseline origin, and the line and block
- * boxes, are converted here and nowhere else.
+ * downwards, times the page's `/UserUnit` — so each character's quad and baseline origin,
+ * and the line and block boxes, are converted here and nowhere else.
  *
  * Every block and line the walk reports holds at least one character (MuPDF opens a
  * line with its first glyph; a text object with nothing to draw reports no block at
@@ -287,7 +285,7 @@ const STRUCTURED_TEXT_FLAGS = 'preserve-whitespace';
  */
 function readBlocks(
   page: MupdfPage,
-  box: PageBox,
+  box: UserBox,
   rotation: Rotation,
 ): { readonly blocks: readonly BlockInput[]; readonly colors: Readonly<Record<number, string>> } {
   const blocks: BlockInput[] = [];
@@ -337,7 +335,7 @@ function readBlocks(
             [quad[6], quad[7]],
           ]),
           origin: at,
-          size,
+          size: size / box.userUnit,
           fontName: font.getName(),
           color: fill,
         });
@@ -364,7 +362,7 @@ function readBlocks(
  * glyph at all four quarter turns on a box that does not start at the origin.
  * Block grouping itself may differ by rotation.
  */
-function toUserX(box: PageBox, rotation: Rotation, u: number, v: number): number {
+function toUserX(box: UserBox, rotation: Rotation, u: number, v: number): number {
   switch (rotation) {
     case 90:
       return box.x + v;
@@ -389,7 +387,7 @@ function toUserX(box: PageBox, rotation: Rotation, u: number, v: number): number
  *   rotation 180:  y = box.height − v
  *   rotation 270:  y = u
  */
-function toUserY(box: PageBox, rotation: Rotation, u: number, v: number): number {
+function toUserY(box: UserBox, rotation: Rotation, u: number, v: number): number {
   switch (rotation) {
     case 90:
       return box.height - u;
@@ -414,14 +412,13 @@ type Corner = readonly [number, number];
  * upper-left is no longer the smallest `x`), and it keeps the quad's own shape out of
  * the model: the engine's `CharInput.quad` is a box, not a quad.
  */
-function cornersToUserRect(box: PageBox, rotation: Rotation, corners: readonly Corner[]): Rect {
+function cornersToUserRect(box: UserBox, rotation: Rotation, corners: readonly Corner[]): Rect {
   let minX = Number.POSITIVE_INFINITY;
   let minY = Number.POSITIVE_INFINITY;
   let maxX = Number.NEGATIVE_INFINITY;
   let maxY = Number.NEGATIVE_INFINITY;
   for (const [u, v] of corners) {
-    const x = toUserX(box, rotation, u, v);
-    const y = toUserY(box, rotation, u, v);
+    const [x, y] = pointToUser(box, rotation, [u, v]);
     minX = Math.min(minX, x);
     minY = Math.min(minY, y);
     maxX = Math.max(maxX, x);
@@ -430,9 +427,10 @@ function cornersToUserRect(box: PageBox, rotation: Rotation, corners: readonly C
   return [minX, minY, maxX, maxY];
 }
 
-/** A page-space baseline origin → the same point in the app's page space. */
-function pointToUser(box: PageBox, rotation: Rotation, [u, v]: Corner): Corner {
-  return [toUserX(box, rotation, u, v), toUserY(box, rotation, u, v)];
+/** A page-space point → the same point in the app's page space, which has no `/UserUnit` in it. */
+function pointToUser(box: UserBox, rotation: Rotation, [u, v]: Corner): Corner {
+  const [x, y] = [u / box.userUnit, v / box.userUnit];
+  return [toUserX(box, rotation, x, y), toUserY(box, rotation, x, y)];
 }
 
 /**

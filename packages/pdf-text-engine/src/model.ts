@@ -134,7 +134,7 @@ interface StyleFacts {
  * block in the result has at least one line and a non-empty rect.
  */
 export function buildTextPage(input: PageTextInput): TextPage {
-  const { pageIndex, width, height, rotation, blocks } = input;
+  const { pageIndex, x = 0, width, height, rotation, blocks } = input;
   if (!Number.isInteger(pageIndex) || pageIndex < 0) {
     throw new ToolError('range-invalid', { engine: ENGINE, engineMessage: `pageIndex ${pageIndex}` });
   }
@@ -156,6 +156,7 @@ export function buildTextPage(input: PageTextInput): TextPage {
   const merged = mergeParagraphBlocks(built);
   return {
     pageIndex,
+    x,
     width,
     height,
     rotation,

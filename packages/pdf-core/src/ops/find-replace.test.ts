@@ -1256,16 +1256,21 @@ describe('documentFaces', () => {
  * from the origin — with `Alpha quick fox` at user-space (120, 500) and `Beta line below` at
  * (120, 400) in 12 pt Helvetica: baselines 100 and 200 below the box's top edge.
  */
-async function croppedPage(): Promise<Uint8Array> {
+async function croppedPage(
+  page: { readonly rotate?: 0 | 90 | 180 | 270; readonly userUnit?: number; readonly box?: number[] } = {},
+): Promise<Uint8Array> {
   const mupdf = await loadMupdf();
   const doc = new mupdf.PDFDocument();
   const helvetica = doc.addSimpleFont(new mupdf.Font('Helvetica'), 'Latin');
+  const box = page.box ?? [100, 200, 400, 600];
+  const [left = 0, , , top = 0] = box;
   const content = [
-    'BT /F 12 Tf 1 0 0 1 120 500 Tm (Alpha quick fox) Tj ET',
-    'BT /F 12 Tf 1 0 0 1 120 400 Tm (Beta line below) Tj ET',
+    `BT /F 12 Tf 1 0 0 1 ${left + 20} ${top - 100} Tm (Alpha quick fox) Tj ET`,
+    `BT /F 12 Tf 1 0 0 1 ${left + 20} ${top - 200} Tm (Beta line below) Tj ET`,
   ].join('\n');
-  doc.insertPage(0, doc.addPage([0, 0, 612, 792], 0, { Font: { F: helvetica } }, content));
-  doc.findPage(0).put('CropBox', [100, 200, 400, 600]);
+  doc.insertPage(0, doc.addPage([0, 0, 612, 792], page.rotate ?? 0, { Font: { F: helvetica } }, content));
+  doc.findPage(0).put('CropBox', box);
+  if (page.userUnit !== undefined) doc.findPage(0).put('UserUnit', page.userUnit);
   const bytes = new Uint8Array(doc.saveToBuffer('compress').asUint8Array());
   doc.destroy();
   return bytes;
@@ -1313,5 +1318,37 @@ describe('findReplace on a page box that does not start at the origin', () => {
     // reader would have drawn it 200 pt lower — and the line below has not moved.
     for (const entry of upper) expect(Math.abs(entry.y - 100)).toBeLessThanOrEqual(1);
     for (const entry of lower) expect(Math.abs(entry.y - 200)).toBeLessThanOrEqual(1);
+  });
+
+  it.each([0, 90, 180, 270] as const)(
+    'replaces a word at the same place and size on a page with /UserUnit 2 at /Rotate %i',
+    async (rotate) => {
+      const search = query({ find: 'quick', replace: 'slow', matchCase: true });
+      const plain = await findReplace(await croppedPage({ rotate }), search, run);
+      const scaled = await findReplace(await croppedPage({ rotate, userUnit: 2 }), search, run);
+      expect([plain.replaced, scaled.replaced]).toEqual([1, 1]);
+      expect(await streamLines(scaled.bytes)).toEqual(['Alpha slow fox', 'Beta line below']);
+      // Displayed space is twice user space on the scaled page.
+      const [expected, actual] = [await baselines(plain.bytes), await baselines(scaled.bytes)];
+      expect(actual.map((entry) => entry.text)).toEqual(expected.map((entry) => entry.text));
+      for (const [index, entry] of actual.entries()) {
+        expect(Math.abs(entry.x - 2 * (expected[index]?.x ?? Number.NaN))).toBeLessThanOrEqual(1);
+        expect(Math.abs(entry.y - 2 * (expected[index]?.y ?? Number.NaN))).toBeLessThanOrEqual(1);
+      }
+    },
+  );
+
+  it('moves a lengthened line as far to the right as on the same page at the origin', async () => {
+    const search = query({ find: 'quick', replace: 'really very quick and rather clever', matchCase: true });
+    const atOrigin = await findReplace(await croppedPage({ box: [0, 0, 300, 400] }), search, run);
+    const cropped = await findReplace(await croppedPage(), search, run);
+    const expected = await baselines(atOrigin.bytes);
+    expect(new Set(expected.map((entry) => Math.round(entry.y)))).toEqual(new Set([100, 200]));
+    const actual = await baselines(cropped.bytes);
+    expect(actual.map((entry) => entry.text)).toEqual(expected.map((entry) => entry.text));
+    for (const [index, entry] of actual.entries()) {
+      expect(entry.x).toBeCloseTo(expected[index]?.x ?? Number.NaN, 1);
+      expect(entry.y).toBeCloseTo(expected[index]?.y ?? Number.NaN, 1);
+    }
   });
 });

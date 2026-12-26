@@ -119,7 +119,7 @@ export async function ocrDocument(
     });
   }
   if (options.languages.length === 0) {
-    throw new ToolError('unsupported', {
+    throw new ToolError('ocr-language-empty', {
       engine: 'tesseract',
       engineMessage: 'no OCR language selected',
     });
@@ -239,7 +239,7 @@ export async function ocrDocument(
       });
     }
 
-    if (totalWords === 0 && skipped === 0) {
+    if (totalWords === 0 && skipped < targets.length) {
       throw new ToolError('unsupported', {
         engine: 'tesseract',
         engineMessage: 'no words recognized on the selected pages',
@@ -452,8 +452,11 @@ export async function writeOcrLayer(
         // per-word baseline).
         const start = layer.toPdfPoint(word.x0, word.y1);
         const end = layer.toPdfPoint(word.x1, word.y1);
+        const top = layer.toPdfPoint(word.x0, word.y0);
         const radians = Math.atan2(end[1] - start[1], end[0] - start[0]);
-        const size = Math.max(MIN_WORD_SIZE, word.y1 - word.y0);
+        // Measured between the mapped corners, in the units the page draws in: the viewport the
+        // box was read in is `/UserUnit` times larger.
+        const size = Math.max(MIN_WORD_SIZE, Math.hypot(top[0] - start[0], top[1] - start[1]));
         const native = font.covers(word.text);
         if (!native && glyphlessKey === null) {
           glyphless ??= embedGlyphless(doc);
@@ -462,7 +465,7 @@ export async function writeOcrLayer(
         const face = native || glyphless === null ? font : glyphless;
         const text = native ? word.text : visualOrder(word.text);
         const natural = face.widthOfTextAtSize(text, size);
-        const target = word.x1 - word.x0;
+        const target = Math.hypot(end[0] - start[0], end[1] - start[1]);
         // Squeeze the run to the measured box width: the glyph height stays the box
         // height, only the horizontal advance is scaled, which is what keeps a word
         // selection aligned with the pixels underneath instead of overflowing the cell.

@@ -33,8 +33,6 @@ interface Script {
   events: string[];
   /** The worker claims the run made, and how often each was released. */
   claims: Array<{ requests: unknown; released: number }>;
-  /** Calls of the drop-every-pool reset, which an operation must never make. */
-  poolResets: number;
 }
 const script: Script = {
   results: [],
@@ -47,7 +45,6 @@ const script: Script = {
   renders: [],
   events: [],
   claims: [],
-  poolResets: 0,
 };
 
 vi.mock('../engines/tesseract', async (importOriginal) => {
@@ -68,10 +65,6 @@ vi.mock('../engines/tesseract', async (importOriginal) => {
           await claim.release();
         },
       };
-    },
-    terminateOcrWorkers: async () => {
-      script.poolResets += 1;
-      await actual.terminateOcrWorkers();
     },
     recognizePage: async (input: RecognizeInput) => {
       script.events.push('recognize');
@@ -225,7 +218,6 @@ beforeEach(() => {
   script.renders = [];
   script.events = [];
   script.claims = [];
-  script.poolResets = 0;
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -240,7 +232,7 @@ describe('ocrDocument options', () => {
 
   it('refuses an empty language list and an empty page list before asking whether a pack exists', async () => {
     expect((await failureOf(ocrDocument(document(), options({ languages: [] }), run))).code).toBe(
-      'unsupported',
+      'ocr-language-empty',
     );
     expect((await failureOf(ocrDocument(document(), options({ pages: [] }), run))).code).toBe(
       'selection-empty',
@@ -390,8 +382,6 @@ describe('ocrDocument run', () => {
       ocrDocument(document(), options({ pages: [1] }), { signal: controller.signal }),
     ).rejects.toMatchObject({ name: 'AbortError' });
     expect(script.claims.map((claim) => claim.released)).toEqual([1, 1, 1]);
-    // Another operation's workers are not this run's to terminate.
-    expect(script.poolResets).toBe(0);
   });
 
   it('skips pages that already carry text, and says so', async () => {
@@ -454,6 +444,12 @@ describe('ocrDocument run', () => {
     script.results = [{ words: [], confidence: 0 }];
     const failure = await failureOf(ocrDocument(document(), options(), run));
     expect(failure.code).toBe('unsupported');
+    expect(failure.details.engineMessage).toBe('no words recognized on the selected pages');
+  });
+
+  it('fails when nothing was recognized on the pages it read, even if it skipped others', async () => {
+    script.results = [{ words: [], confidence: 0 }];
+    const failure = await failureOf(ocrDocument(document(), options({ pages: [0, 1] }), run));
     expect(failure.details.engineMessage).toBe('no words recognized on the selected pages');
   });
 

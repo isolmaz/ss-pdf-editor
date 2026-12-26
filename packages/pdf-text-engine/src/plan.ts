@@ -28,7 +28,9 @@ import { FALLBACK_FONT_CANDIDATE } from './fonts';
 import { measureLineWidth, reflowBlock } from './reflow';
 import type {
   FontMetrics,
+  LaidOutLine,
   Rect,
+  ReflowResult,
   TextAlign,
   TextBlock,
   TextEditErase,
@@ -63,7 +65,9 @@ const MIN_ERASE_EXTENT_PT = 0.1;
  * A `replacement` that is empty (or whitespace only) deletes the block: the request
  * carries the erase and no insert at all. Otherwise the replacement is reflowed
  * inside the block's own box (`ReflowOptions.box` overrides it) and inserted line by
- * line. `intent.font` absent → the built-in Noto Sans fallback, i.e. `4e`'s expected
+ * line. Text that would run over the block below, or into the page's bottom margin, first takes the
+ * free width beside the block; `overflow` is set when that is not enough, or when the caller's own
+ * box is too small. `intent.font` absent → the built-in Noto Sans fallback, i.e. `4e`'s expected
  * substitution; `metrics` must be that same face's table (see `TextEditIntent.font`).
  *
  * A justified block carries its stretch in `words`: every line of it gets the per-word
@@ -76,7 +80,10 @@ const MIN_ERASE_EXTENT_PT = 0.1;
  * the writer's report wants — because a justified line's laid-out width is the box's
  * width, which is geometry rather than text measurement.
  */
-export function planTextEdit(intent: TextEditIntent, metrics: FontMetrics): TextEditRequest {
+export function planTextEdit(
+  intent: TextEditIntent,
+  metrics: FontMetrics,
+): TextEditRequest & { readonly overflow?: true } {
   const page = intent.page;
   const block = page.blocks.find((candidate) => candidate.id === intent.blockId);
   if (block === undefined) {
@@ -91,22 +98,32 @@ export function planTextEdit(intent: TextEditIntent, metrics: FontMetrics): Text
   const erase: TextEditErase[] = rects.length === 0 ? [] : [{ pageIndex: page.pageIndex, rects }];
   if (intent.replacement.trim() === '') return { erase, insert: [], fonts: {} };
   const align = intent.options?.align ?? block.align;
-  const box =
-    intent.options?.box ??
-    fittedBox(
-      block,
-      page,
-      intent.replacement,
-      intent.options?.fontSize ?? block.style.fontSize,
-      align,
+  const size = intent.options?.fontSize ?? block.style.fontSize;
+  const layout = (box: Rect): ReflowResult =>
+    reflowBlock(
+      // `align` last: an explicit `undefined` in the caller's options must not undo the
+      // block's own alignment.
+      { block, text: intent.replacement, options: { ...intent.options, box, align } },
       metrics,
     );
-  const reflow = reflowBlock(
-    // `align` last: an explicit `undefined` in the caller's options must not undo the
-    // block's own alignment.
-    { block, text: intent.replacement, options: { ...intent.options, box, align } },
-    metrics,
-  );
+  const chosen = intent.options?.box ?? null;
+  let box = chosen ?? fittedBox(block, page, intent.replacement, size, align, metrics);
+  let reflow = layout(box);
+  let overflow = reflow.overflow;
+  if (chosen === null) {
+    // The free width beside the block is used before its lines run over what is below it,
+    // and only as much of it as that takes.
+    while (reflow.overflow || !endsAbove(reflow, lowestBaseline(block, page, box, size))) {
+      const wider = widened(box, align, size, block, page);
+      if (wider === null) {
+        overflow = true;
+        break;
+      }
+      box = wider;
+      reflow = layout(box);
+      overflow = false;
+    }
+  }
   const lines: TextEditInsertLine[] = reflow.lines.map((line) => ({
     text: line.text,
     // The line's own start x already carries alignment and justification start.
@@ -126,7 +143,8 @@ export function planTextEdit(intent: TextEditIntent, metrics: FontMetrics): Text
     words: align === 'justify' ? line.words : undefined,
   }));
   const insert: TextEditInsert[] = [{ pageIndex: page.pageIndex, lines }];
-  return { erase, insert, fonts: { [font.id]: font.filePath } };
+  const request = { erase, insert, fonts: { [font.id]: font.filePath } };
+  return overflow ? { ...request, overflow } : request;
 }
 
 /**
@@ -135,6 +153,78 @@ export function planTextEdit(intent: TextEditIntent, metrics: FontMetrics): Text
  * than Helvetica), never enough to turn a column into a page-wide line.
  */
 const MAX_WIDEN_RATIO = 1.25;
+
+/** Free edge of the page the widened text keeps clear, in points: half an inch. */
+const PAGE_MARGIN_PT = 36;
+
+/** How far below its last baseline a line's descenders reach, as a share of its size. */
+const DESCENT_RATIO = 0.3;
+
+/** Whether the last line of `reflow` stands on or above the `floor` baseline. */
+function endsAbove(reflow: ReflowResult, floor: number): boolean {
+  // A replacement with any text in it has a line.
+  return (reflow.lines.at(-1) as LaidOutLine).baseline <= floor;
+}
+
+/**
+ * The lowest baseline text in `box` can have without touching the next block below or the page's
+ * bottom margin. Never above the block's own last baseline (and the shift another face's ascent
+ * gives it): text that takes no more lines than before takes no more room either.
+ */
+function lowestBaseline(block: TextBlock, page: TextEditIntent['page'], box: Rect, size: number): number {
+  const last = Math.max(...block.lines.map((line) => line.baseline));
+  let limit = page.height - PAGE_MARGIN_PT;
+  for (const other of page.blocks) {
+    // Single-spaced blocks overlap by their ascent and descent, so "below" is measured from the baseline.
+    if (other === block || other.rect[1] < last - size * DESCENT_RATIO) continue;
+    if (other.rect[2] <= box[0] || other.rect[0] >= box[2]) continue;
+    limit = Math.min(limit, other.rect[1] - size * DESCENT_RATIO);
+  }
+  return Math.max(limit, last + size * DESCENT_RATIO);
+}
+
+/**
+ * The room on each side of the block: the page edge, or the nearest block that shares a
+ * band of its height.
+ */
+function sideLimits(block: TextBlock, page: TextEditIntent['page']): readonly [number, number] {
+  const [x0, y0, x1, y1] = block.rect;
+  let left = page.x ?? 0;
+  let right = left + page.width;
+  for (const other of page.blocks) {
+    if (other === block || other.rect[3] <= y0 || other.rect[1] >= y1) continue;
+    if (other.rect[0] >= x1) right = Math.min(right, other.rect[0] - ERASE_PAD_PT);
+    if (other.rect[2] <= x0) left = Math.max(left, other.rect[2] + ERASE_PAD_PT);
+  }
+  return [left, right];
+}
+
+/**
+ * `box` one step wider on the side its alignment leaves free, or `null` when the block beside
+ * it or the page margin leaves no room.
+ */
+function widened(
+  box: Rect,
+  align: TextAlign,
+  step: number,
+  block: TextBlock,
+  page: TextEditIntent['page'],
+): Rect | null {
+  const [leftLimit, rightLimit] = sideLimits(block, page);
+  const edge = page.x ?? 0;
+  const roomLeft = box[0] - Math.max(leftLimit, edge + PAGE_MARGIN_PT);
+  const roomRight = Math.min(rightLimit, edge + page.width - PAGE_MARGIN_PT) - box[2];
+  const room = align === 'right' ? roomLeft : align === 'center' ? Math.min(roomLeft, roomRight) : roomRight;
+  // Less than a tenth of a point changes no line break.
+  if (room < 0.1) return null;
+  const grow = Math.min(step, room);
+  return [
+    align === 'right' || align === 'center' ? box[0] - grow : box[0],
+    box[1],
+    align === 'right' ? box[2] : box[2] + grow,
+    box[3],
+  ];
+}
 
 /**
  * The reflow box: the block's own, widened so every line the reader kept on one line
@@ -148,9 +238,8 @@ const MAX_WIDEN_RATIO = 1.25;
  * both for centred), but never past the page edge, never into a block beside it, and
  * never by more than {@link MAX_WIDEN_RATIO}: a line past that really is longer than the
  * line and wraps, inside the box the other lines widened. Its height stays free, as the
- * derived box's.
- *
- * `null` keeps the derived box: nothing needed widening, or there was no room.
+ * derived box's. The box keeps the block's width when nothing needs widening, or there
+ * is no room.
  */
 function fittedBox(
   block: TextBlock,
@@ -159,8 +248,9 @@ function fittedBox(
   fontSize: number,
   align: TextAlign,
   metrics: FontMetrics,
-): Rect | null {
-  const [x0, y0, x1, y1] = block.rect;
+): Rect {
+  const [x0, y0, x1] = block.rect;
+  const own: Rect = [x0, y0, x1, Number.POSITIVE_INFINITY];
   const width = x1 - x0;
   // A line past the widening limit really is longer than the line and wraps in the
   // widened box; it does not take the widening away from the lines that only need it.
@@ -173,16 +263,8 @@ function fittedBox(
       .map((line) => measureLineWidth(line, fontSize, metrics))
       .filter((lineWidth) => lineWidth <= width * MAX_WIDEN_RATIO),
   );
-  if (needed <= width) return null;
-  // The room on each side: the page edge, or the nearest block that shares a band of
-  // this block's height.
-  let leftLimit = 0;
-  let rightLimit = page.width;
-  for (const other of page.blocks) {
-    if (other === block || other.rect[3] <= y0 || other.rect[1] >= y1) continue;
-    if (other.rect[0] >= x1) rightLimit = Math.min(rightLimit, other.rect[0] - ERASE_PAD_PT);
-    if (other.rect[2] <= x0) leftLimit = Math.max(leftLimit, other.rect[2] + ERASE_PAD_PT);
-  }
+  if (needed <= width) return own;
+  const [leftLimit, rightLimit] = sideLimits(block, page);
   const grow = needed - width;
   let left = x0;
   let right = x1;
@@ -191,7 +273,7 @@ function fittedBox(
     left = x0 - grow / 2;
     right = x1 + grow / 2;
   } else right = x1 + grow;
-  if (left < leftLimit || right > rightLimit) return null;
+  if (left < leftLimit || right > rightLimit) return own;
   return [left, y0, right, Number.POSITIVE_INFINITY];
 }
 

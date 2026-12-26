@@ -130,6 +130,24 @@ type TesseractModule = typeof import('tesseract.js');
 let tesseractModule: Promise<TesseractModule> | null = null;
 
 /**
+ * Delete the models the worker's own IndexedDB store holds (`idb-keyval`'s defaults, one
+ * `./tur.traineddata` per language). No worker reads or writes it (`cacheMethod: 'none'` in
+ * `createWorkerEntry`), so a model in it is only 2–23 MB of the user's disk. Other pages of the
+ * origin may keep keys of their own there: only the models go, and no database is created.
+ */
+async function deleteStoredModels(): Promise<void> {
+  const databases = await indexedDB.databases();
+  if (!databases.some((database) => database.name === 'keyval-store')) return;
+  const request = indexedDB.open('keyval-store');
+  request.onsuccess = () => {
+    const transaction = request.result.transaction('keyval', 'readwrite');
+    const store = transaction.objectStore('keyval');
+    for (const code of OCR_LANGUAGE_CODES_ALL) store.delete(`./${code}.traineddata`);
+    transaction.oncomplete = () => request.result.close();
+  };
+}
+
+/**
  * The engine comes from our own pinned asset, not from the bundle. That is the
  * same rule the worker, the core and the language packs already follow, and it is
  * what keeps this module's module-scope order intact: bundled, tesseract's own
@@ -143,6 +161,8 @@ let tesseractModule: Promise<TesseractModule> | null = null;
  */
 export function loadTesseract(): Promise<TesseractModule> {
   if (tesseractModule !== null) return tesseractModule;
+  // Housekeeping: a browser that refuses it still recognizes text.
+  deleteStoredModels().catch(() => undefined);
   const attempt = import(/* @vite-ignore */ TESSERACT_ASSETS.module).then(
     (module: { readonly default?: TesseractModule }) => module.default ?? (module as TesseractModule),
   );
@@ -376,6 +396,10 @@ async function createWorkerEntry(
     corePath: TESSERACT_ASSETS.core,
     langPath: quality === 'fast' ? TESSERACT_ASSETS.fastLangPath : TESSERACT_ASSETS.bestLangPath,
     gzip: true,
+    // The worker's own cache names a model by its language alone, so one quality would answer for
+    // the other and a new pack would never be read. The packs' addresses carry quality and
+    // version, and the browser and the service worker cache them by address.
+    cacheMethod: 'none',
     logger: (message) => forwardProgress(message, entry.onProgress),
   });
   return entry;
@@ -454,10 +478,10 @@ async function releaseWorker(entry: WorkerEntry): Promise<void> {
   }
 }
 
-/** Close a pool whoever holds it: its waiting callers are sent away, its workers terminated and forgotten. */
+/** Close a pool nobody holds: its waiting callers are sent away, its workers terminated and forgotten. */
 async function closePool(pool: Pool): Promise<void> {
   pool.closed = true;
-  if (pools.get(pool.key) === pool) pools.delete(pool.key);
+  pools.delete(pool.key);
   for (const resume of pool.waiting.splice(0)) resume();
   // Workers still starting are waited for, then terminated with the rest.
   await Promise.allSettled(pool.starting);
@@ -471,15 +495,6 @@ async function closePool(pool: Pool): Promise<void> {
   );
   pool.workers.clear();
   pool.idle.length = 0;
-}
-
-/**
- * Drop every pool, whatever claims it — the reset of a test run or a shutdown. An operation
- * does not call this: it lets go of its own share through its claim (`claimOcrWorkers`), which
- * leaves the pools other operations still hold alone.
- */
-export async function terminateOcrWorkers(): Promise<void> {
-  await Promise.all([...pools.values()].map(closePool));
 }
 
 /**

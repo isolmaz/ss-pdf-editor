@@ -2,7 +2,7 @@
 
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import type { SessionStore, SessionTab } from 'pdf-model';
-import { ToolError, type Translator } from 'pdf-shared';
+import { failureLine, type Translator } from 'pdf-shared';
 import { useEffect } from 'react';
 import { materializeBase } from '../../operations';
 import { selectTool, showNotice, useCore } from '../core/core-store';
@@ -37,8 +37,7 @@ export function useTextToolBytes(
       } catch (error) {
         if (cancelled) return;
         textToolBytesFrozen(null);
-        const toolError = error instanceof ToolError ? error : new ToolError('internal', { engine: 'model' });
-        showNotice(`${t(toolError.messageKey)} ${t(toolError.hintKey)}`);
+        showNotice(failureLine(error, t));
         selectTool('select');
       }
     })();

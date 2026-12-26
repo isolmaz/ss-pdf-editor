@@ -8,8 +8,9 @@
 
 import { ToolError } from 'pdf-shared';
 import type { LoggerMessage } from 'tesseract.js';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TESSERACT_ASSETS } from '../assets';
+import type { OcrLanguageCode } from './tesseract';
 
 interface FakeWorker {
   recognize: (image: unknown, options: unknown, output: unknown) => Promise<unknown>;
@@ -98,8 +99,29 @@ function input(overrides: Partial<Parameters<typeof engine.recognizePage>[0]> = 
   };
 }
 
+/** The claims a test made, let go of before the next one starts. */
+let claims: Array<ReturnType<typeof engine.claimOcrWorkers>> = [];
+
+function claimWorkers(requests: Parameters<typeof engine.claimOcrWorkers>[0]) {
+  const claim = engine.claimOcrWorkers(requests);
+  claims.push(claim);
+  return claim;
+}
+
+/** Close every pool a worker was started for: the last claim on a pool closes it. */
+async function dropPools(): Promise<void> {
+  claimWorkers(
+    state.created.map(({ languages, options }) => ({
+      languages: languages as OcrLanguageCode[],
+      quality: options.langPath === TESSERACT_ASSETS.fastLangPath ? 'fast' : 'best',
+    })),
+  );
+  await Promise.all(claims.map((claim) => claim.release()));
+  claims = [];
+}
+
 beforeEach(async () => {
-  await engine.terminateOcrWorkers();
+  await dropPools();
   state.created = [];
   state.workers = [];
   state.nextCreate = [];
@@ -147,6 +169,9 @@ describe('recognizePage', () => {
       corePath: TESSERACT_ASSETS.core,
       langPath: TESSERACT_ASSETS.fastLangPath,
       gzip: true,
+      // The worker's own store names a model by language alone: with it, the first quality
+      // loaded answers for both, and a new language pack never replaces the stored one.
+      cacheMethod: 'none',
     });
     expect(state.workers[0]?.recognize).toEqual([
       { image, recognizeOptions: {}, output: { blocks: true, text: false, hocr: false, tsv: false } },
@@ -432,7 +457,7 @@ describe('a pool of workers', () => {
   };
 
   it('starts as many workers as it is allowed for pages read side by side, and a page beyond them waits for one', async () => {
-    engine.claimOcrWorkers([{ languages: ['tur'], quality: 'fast', workers: 2 }]);
+    claimWorkers([{ languages: ['tur'], quality: 'fast', workers: 2 }]);
     const { releases } = reads(3);
     const pages = [
       engine.recognizePage(input()),
@@ -454,7 +479,7 @@ describe('a pool of workers', () => {
   });
 
   it('keeps a pool for each language set and quality, and allows more than one worker only to the set it was asked for', async () => {
-    engine.claimOcrWorkers([{ languages: ['tur'], quality: 'fast', workers: 2 }]);
+    claimWorkers([{ languages: ['tur'], quality: 'fast', workers: 2 }]);
     const { releases } = reads(1);
     const pages = [
       engine.recognizePage(input({ languages: ['tur'] })),
@@ -475,7 +500,7 @@ describe('a pool of workers', () => {
   });
 
   it('keeps every worker a cancelled waiter would have taken for the waiter behind it', async () => {
-    engine.claimOcrWorkers([{ languages: ['tur'], quality: 'fast', workers: 1 }]);
+    claimWorkers([{ languages: ['tur'], quality: 'fast', workers: 1 }]);
     const { releases } = reads(1);
     const busy = engine.recognizePage(input());
     await vi.waitFor(() => expect(releases).toHaveLength(1));
@@ -494,7 +519,7 @@ describe('a pool of workers', () => {
   });
 
   it('allows no more than three workers to a set', async () => {
-    engine.claimOcrWorkers([{ languages: ['tur'], quality: 'fast', workers: 50 }]);
+    claimWorkers([{ languages: ['tur'], quality: 'fast', workers: 50 }]);
     const { releases } = reads(1);
     const pages = Array.from({ length: 5 }, () => engine.recognizePage(input()));
     await vi.waitFor(() => expect(releases).toHaveLength(3));
@@ -508,7 +533,7 @@ describe('a pool of workers', () => {
   });
 
   it('puts a cancelled read’s worker out of the pool and lets the next page start one in its place', async () => {
-    engine.claimOcrWorkers([{ languages: ['tur'], quality: 'fast', workers: 1 }]);
+    claimWorkers([{ languages: ['tur'], quality: 'fast', workers: 1 }]);
     const { releases } = reads(2);
     const controller = new AbortController();
     const cancelled = engine.recognizePage(input({ signal: controller.signal }));
@@ -524,7 +549,7 @@ describe('a pool of workers', () => {
   });
 
   it('sends a waiter away that is cancelled after it was woken but before it could take the freed place, which a newcomer took', async () => {
-    engine.claimOcrWorkers([{ languages: ['tur'], quality: 'fast', workers: 1 }]);
+    claimWorkers([{ languages: ['tur'], quality: 'fast', workers: 1 }]);
     const { releases } = reads(2);
     const owner = new AbortController();
     const reading = engine.recognizePage(input({ signal: owner.signal }));
@@ -544,12 +569,13 @@ describe('a pool of workers', () => {
     expect(state.created).toHaveLength(2);
   });
 
-  it('terminates the worker of a read cancelled after the pools were dropped, without a pool to leave', async () => {
+  it('terminates the worker of a read cancelled after its pool was closed, without a pool to leave', async () => {
+    const claim = claimWorkers([{ languages: ['tur'], quality: 'fast' }]);
     const controller = new AbortController();
     state.recognize = () => new Promise(() => undefined);
     const running = engine.recognizePage(input({ signal: controller.signal }));
     await vi.waitFor(() => expect(state.workers[0]?.recognize).toHaveLength(1));
-    await engine.terminateOcrWorkers();
+    await claim.release();
     expect(state.workers[0]?.terminated).toBe(1);
     controller.abort();
     await expect(running).rejects.toMatchObject({ name: 'AbortError' });
@@ -557,7 +583,7 @@ describe('a pool of workers', () => {
   });
 
   it('stops a page waiting for a worker when it is cancelled, without touching the workers', async () => {
-    engine.claimOcrWorkers([{ languages: ['tur'], quality: 'fast', workers: 1 }]);
+    claimWorkers([{ languages: ['tur'], quality: 'fast', workers: 1 }]);
     const { releases } = reads(1);
     const busy = engine.recognizePage(input());
     await vi.waitFor(() => expect(releases).toHaveLength(1));
@@ -581,7 +607,7 @@ describe('a pool of workers', () => {
     const wordOf = (signal: AbortSignal) =>
       engine.recognizeWord({ image, languages: ['tur'], quality: 'fast', signal });
     for (const wordFirst of [false, true]) {
-      await engine.terminateOcrWorkers();
+      await dropPools();
       state.created = [];
       let finish: () => void = () => undefined;
       state.nextCreate = [
@@ -610,7 +636,7 @@ describe('a pool of workers', () => {
   });
 
   it('terminates what is running, what is free and what is still starting, and sends the waiting pages away', async () => {
-    engine.claimOcrWorkers([{ languages: ['tur'], quality: 'fast', workers: 3 }]);
+    const claim = claimWorkers([{ languages: ['tur'], quality: 'fast', workers: 3 }]);
     const { releases } = reads(1);
     const first = engine.recognizePage(input());
     const second = engine.recognizePage(input());
@@ -625,7 +651,7 @@ describe('a pool of workers', () => {
     const third = engine.recognizePage(input());
     await vi.waitFor(() => expect(state.created).toHaveLength(3));
     const waiting = engine.recognizePage(input());
-    const ending = engine.terminateOcrWorkers();
+    const ending = claim.release();
     finish();
     await ending;
     await expect(waiting).rejects.toMatchObject({ name: 'AbortError' });
@@ -702,7 +728,7 @@ describe('a worker that failed', () => {
   });
 
   it('hands its place to a page that was waiting for it', async () => {
-    engine.claimOcrWorkers([{ languages: ['tur'], quality: 'fast', workers: 1 }]);
+    claimWorkers([{ languages: ['tur'], quality: 'fast', workers: 1 }]);
     let reads = 0;
     const crash = Promise.withResolvers<unknown>();
     const answer = pageOf([{ text: 'Bekleyen', bbox: [0, 0, 2, 2] }]);
@@ -784,8 +810,8 @@ describe('claims on the worker pools', () => {
   };
 
   it('keeps the workers another operation is reading with when one operation lets go', async () => {
-    const first = engine.claimOcrWorkers(tur);
-    const second = engine.claimOcrWorkers(tur);
+    const first = claimWorkers(tur);
+    const second = claimWorkers(tur);
     const releases = held();
     const reading = engine.recognizePage(input());
     await vi.waitFor(() => expect(releases).toHaveLength(1));
@@ -805,11 +831,11 @@ describe('claims on the worker pools', () => {
   });
 
   it('lets an operation take back only the pools nobody else holds', async () => {
-    const mine = engine.claimOcrWorkers([
+    const mine = claimWorkers([
       { languages: ['tur'], quality: 'fast' },
       { languages: ['eng'], quality: 'best' },
     ]);
-    const theirs = engine.claimOcrWorkers([{ languages: ['tur'], quality: 'fast' }]);
+    const theirs = claimWorkers([{ languages: ['tur'], quality: 'fast' }]);
     await engine.recognizePage(input({ languages: ['tur'] }));
     await engine.recognizePage(input({ languages: ['eng'], quality: 'best' }));
     await mine.release();
@@ -823,7 +849,7 @@ describe('claims on the worker pools', () => {
   });
 
   it('resolves only once the workers it took back are terminated, and does nothing the second time', async () => {
-    const claim = engine.claimOcrWorkers(tur);
+    const claim = claimWorkers(tur);
     await engine.recognizePage(input());
     const gate = Promise.withResolvers<void>();
     state.terminateGate = gate.promise;
@@ -844,8 +870,8 @@ describe('claims on the worker pools', () => {
 
   it('gives a pool as many workers as the largest request of the operations holding it', async () => {
     const turkish = { languages: ['tur' as const], quality: 'fast' as const };
-    const small = engine.claimOcrWorkers([{ ...turkish, workers: 1 }]);
-    const large = engine.claimOcrWorkers([{ ...turkish, workers: 2 }]);
+    const small = claimWorkers([{ ...turkish, workers: 1 }]);
+    const large = claimWorkers([{ ...turkish, workers: 2 }]);
     const releases = held();
     const pages = [engine.recognizePage(input()), engine.recognizePage(input())];
     await vi.waitFor(() => expect(releases).toHaveLength(2));
@@ -859,11 +885,31 @@ describe('claims on the worker pools', () => {
     expect(state.workers.map((worker) => worker.terminated)).toEqual([1, 1]);
   });
 
+  it('waits for every worker it closes, ignoring one that never started or dies on terminate', async () => {
+    const claim = claimWorkers([
+      { languages: ['tur'], quality: 'fast' },
+      { languages: ['eng'], quality: 'fast' },
+      { languages: ['deu'], quality: 'best' },
+    ]);
+    await engine.recognizePage(input({ languages: ['tur'] }));
+    await engine.recognizePage(input({ languages: ['eng'] }));
+    state.nextCreate = [async () => Promise.reject(new Error('start failed'))];
+    const failing = engine.recognizePage(input({ languages: ['deu'], quality: 'best' }));
+    state.terminateError = new Error('already dead');
+    await claim.release();
+    await failing.catch(() => undefined);
+    expect(state.workers.map((worker) => worker.terminated)).toEqual([1, 1]);
+    // Everything was dropped: the next page starts a worker again.
+    state.terminateError = undefined;
+    await engine.recognizePage(input({ languages: ['tur'] }));
+    expect(state.created).toHaveLength(4);
+  });
+
   it('starts a pool afresh for an operation that claims one the last holder has let go of', async () => {
-    const first = engine.claimOcrWorkers(tur);
+    const first = claimWorkers(tur);
     await engine.recognizePage(input());
     await first.release();
-    const second = engine.claimOcrWorkers(tur);
+    const second = claimWorkers(tur);
     await engine.recognizePage(input());
     expect(state.created).toHaveLength(2);
     // A late second release by the first operation does not touch the pool the second one holds.
@@ -871,15 +917,6 @@ describe('claims on the worker pools', () => {
     expect(state.workers.map((worker) => worker.terminated)).toEqual([1, 0]);
     await second.release();
     expect(state.workers.map((worker) => worker.terminated)).toEqual([1, 1]);
-  });
-
-  it('is cleared by terminateOcrWorkers, whoever still holds the pool', async () => {
-    const claim = engine.claimOcrWorkers(tur);
-    await engine.recognizePage(input());
-    await engine.terminateOcrWorkers();
-    expect(state.workers.map((worker) => worker.terminated)).toEqual([1]);
-    await claim.release();
-    expect(state.workers.map((worker) => worker.terminated)).toEqual([1]);
   });
 });
 
@@ -890,23 +927,6 @@ describe('mapTesseractError', () => {
     expect(mapped.code).toBe('ocr-language-missing');
     expect(mapped.details.engineMessage).toBe('recognize: traineddata is damaged');
     expect(mapped.cause).toBe(cause);
-  });
-});
-
-describe('terminateOcrWorkers', () => {
-  it('terminates every cached worker and waits for it, ignoring workers that never started or die on terminate', async () => {
-    await engine.recognizePage(input({ languages: ['tur'] }));
-    await engine.recognizePage(input({ languages: ['eng'] }));
-    state.nextCreate = [async () => Promise.reject(new Error('start failed'))];
-    const failing = engine.recognizePage(input({ languages: ['deu'], quality: 'best' }));
-    state.terminateError = new Error('already dead');
-    await engine.terminateOcrWorkers();
-    await failing.catch(() => undefined);
-    expect(state.workers.map((worker) => worker.terminated)).toEqual([1, 1]);
-    // Everything was dropped: the next page starts a worker again.
-    state.terminateError = undefined;
-    await engine.recognizePage(input({ languages: ['tur'] }));
-    expect(state.created).toHaveLength(4);
   });
 });
 
@@ -978,5 +998,67 @@ describe('isOcrLanguageAvailable', () => {
     expect(await engine.isOcrLanguageAvailable('tur', 'fast')).toBe(true);
     expect(await engine.isOcrLanguageAvailable('eng', 'fast')).toBe(false);
     vi.unstubAllGlobals();
+  });
+});
+
+describe('models the worker stored under their language alone', () => {
+  /** IndexedDB with one `keyval` store per database, as far as deleting keys needs it. */
+  function indexedDbOf(databases: Map<string, Map<string, unknown>>) {
+    const opened: string[] = [];
+    let closed = 0;
+    const api = {
+      databases: async () => [...databases.keys()].map((name) => ({ name, version: 1 })),
+      open: (name: string) => {
+        opened.push(name);
+        const request: { result?: unknown; onsuccess?: () => void } = {};
+        queueMicrotask(() => {
+          request.result = {
+            close: () => {
+              closed += 1;
+            },
+            transaction: () => {
+              const transaction: { oncomplete?: () => void; objectStore: () => unknown } = {
+                objectStore: () => ({ delete: (key: string) => databases.get(name)?.delete(key) }),
+              };
+              queueMicrotask(() => transaction.oncomplete?.());
+              return transaction;
+            },
+          };
+          request.onsuccess?.();
+        });
+        return request;
+      },
+    };
+    return { api, opened, closed: () => closed };
+  }
+
+  /** The adapter as a new session loads it. */
+  async function newSession(databases: Map<string, Map<string, unknown>>) {
+    const db = indexedDbOf(databases);
+    vi.stubGlobal('indexedDB', db.api);
+    vi.resetModules();
+    const fresh = await import('./tesseract');
+    await fresh.recognizePage(input());
+    return db;
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('are deleted when recognition first starts, and only they are', async () => {
+    const stored = new Map<string, unknown>([
+      ['./tur.traineddata', 'model'],
+      ['./chi_sim.traineddata', 'model'],
+      ['of another page', 'kept'],
+    ]);
+    const db = await newSession(new Map([['keyval-store', stored]]));
+    await vi.waitFor(() => expect(db.closed()).toBe(1));
+    expect([...stored.keys()]).toEqual(['of another page']);
+  });
+
+  it('are not looked for in a database that does not exist, so none is created', async () => {
+    const db = await newSession(new Map([['pdf-editor-recent', new Map()]]));
+    expect(db.opened).toEqual([]);
   });
 });

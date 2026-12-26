@@ -14,13 +14,13 @@
  * instead of the paragraph the user clicked.
  */
 
-import type { OperationReport, OutputFile } from 'pdf-core';
+import { note, type OperationReport, type OutputFile } from 'pdf-core';
 import { applyTextEdit } from 'pdf-core/ops/text-edit';
 import { TEXT_FONT_FILES } from 'pdf-core/text-source';
 import { ToolError } from 'pdf-shared';
 import type { FontCandidate, TextPage } from 'pdf-text-engine';
 import { matchFont, planTextEdit } from 'pdf-text-engine';
-import type { DialogParams, OperationDialogSpec, OpRunContext } from '../dialogs/types';
+import type { DialogParams, FieldValue, OperationDialogSpec, OpRunContext } from '../dialogs/types';
 
 /** The face the user asked for, or the best match for the block's own style. */
 function faceFor(
@@ -48,6 +48,13 @@ function withColor(page: TextPage, blockId: string, color: string): TextPage {
   };
 }
 
+/** A size as the form shows it: two decimals, which is as fine as a user can tell apart. */
+const shown = (value: number): number => Math.round(value * 100) / 100;
+
+/** The size to set: the block's exact one while the field still shows it, else the typed one. */
+const sizeOf = (field: FieldValue | undefined, own: number): number =>
+  field === undefined || field === shown(own) ? own : Number(field);
+
 export const textEditDialog: OperationDialogSpec = {
   id: 'text-edit',
   titleKey: 'textedit.title',
@@ -66,8 +73,8 @@ export const textEditDialog: OperationDialogSpec = {
     return {
       text: selection.block.text,
       align: selection.block.align,
-      fontSize: selection.block.style.fontSize,
-      leading: selection.block.style.leading,
+      fontSize: shown(selection.block.style.fontSize),
+      leading: shown(selection.block.style.leading),
       color: selection.block.style.color,
     };
   },
@@ -143,8 +150,8 @@ export const textEditDialog: OperationDialogSpec = {
     }
     const text = String(params.text ?? '').trim();
     const align = String(params.align ?? selection.block.align);
-    const fontSize = Number(params.fontSize ?? selection.block.style.fontSize);
-    const leading = Number(params.leading ?? selection.block.style.leading);
+    const fontSize = sizeOf(params.fontSize, selection.block.style.fontSize);
+    const leading = sizeOf(params.leading, selection.block.style.leading);
     const color = String(params.color ?? selection.block.style.color);
     const hyphenate = params.hyphenate === true;
     const face = faceFor(String(params.font ?? 'auto'), selection, text);
@@ -172,6 +179,15 @@ export const textEditDialog: OperationDialogSpec = {
       },
       metrics,
     );
+    const lines = request.insert[0]?.lines ?? [];
+    // A line below the page is drawn where nobody can see it.
+    if (lines.some((line) => line.y >= selection.model.height)) {
+      throw new ToolError('text-overflow', {
+        engine: 'pdf-text-engine',
+        pageIndex: selection.pageIndex,
+        engineMessage: `${lines.length} lines run below the page`,
+      });
+    }
     // The writer fetches the font from our own origin; the id → path map is
     // the served catalogue, never a third-party URL.
     const outcome = await applyTextEdit(
@@ -182,7 +198,14 @@ export const textEditDialog: OperationDialogSpec = {
         onProgress: context.onProgress,
       },
     );
-    const report: OperationReport = outcome.report;
+    // A warning holds the result for review, so the user reads it before anything is applied.
+    const report: OperationReport =
+      request.overflow === true
+        ? {
+            ...outcome.report,
+            notes: [...outcome.report.notes, note('warning', 'op.note.textEdit.overflow')],
+          }
+        : outcome.report;
     const files: readonly OutputFile[] = [
       { name: context.name, bytes: outcome.bytes, mime: 'application/pdf' },
     ];
@@ -190,7 +213,7 @@ export const textEditDialog: OperationDialogSpec = {
       files,
       report,
       noticeKey: 'textedit.done',
-      noticeParams: { count: request.insert[0]?.lines.length ?? 0 },
+      noticeParams: { count: lines.length },
     };
   },
 };

@@ -268,7 +268,7 @@ describe('readPageText', () => {
  * 12 pt Helvetica. Whatever the rotation, that glyph is 40 pt right of the box's left edge
  * and 100 pt below its top edge (600 − 500).
  */
-async function croppedPage(rotate: 0 | 90 | 180 | 270): Promise<Uint8Array> {
+async function croppedPage(rotate: 0 | 90 | 180 | 270, userUnit?: number): Promise<Uint8Array> {
   const mupdf = await loadMupdf();
   const doc = new mupdf.PDFDocument();
   const helvetica = doc.addSimpleFont(new mupdf.Font('Helvetica'), 'Latin');
@@ -277,6 +277,7 @@ async function croppedPage(rotate: 0 | 90 | 180 | 270): Promise<Uint8Array> {
     doc.addPage([0, 0, 612, 792], rotate, { Font: { F: helvetica } }, 'BT /F 12 Tf 140 500 Td (Hi) Tj ET'),
   );
   doc.findPage(0).put('CropBox', [100, 200, 400, 600]);
+  if (userUnit !== undefined) doc.findPage(0).put('UserUnit', userUnit);
   const bytes = new Uint8Array(doc.saveToBuffer('compress').asUint8Array());
   doc.destroy();
   return bytes;
@@ -306,6 +307,30 @@ describe('readPageText: a page box that does not start at the origin', () => {
       expect(quad[1]).toBeLessThan(100);
       expect(quad[3]).toBeGreaterThan(100);
       expect(quad[3]).toBeLessThan(110);
+    },
+  );
+
+  it.each([0, 90, 180, 270] as const)(
+    'reads a page with /UserUnit in user-space units at /Rotate %i: every box, origin and size as without it',
+    async (rotate) => {
+      const plain = await readPageText(await croppedPage(rotate), 0, run);
+      const scaled = await readPageText(await croppedPage(rotate, 2), 0, run);
+      expect(scaled.blocks).toHaveLength(1);
+      const numbers = (page: typeof plain) =>
+        page.blocks.flatMap((block) => [
+          ...block.quad,
+          ...block.lines.flatMap((line) => [
+            ...line.quad,
+            line.baseline,
+            ...line.chars.flatMap((char) => [...char.quad, ...char.origin, char.size]),
+          ]),
+        ]);
+      const [expected, actual] = [numbers(plain), numbers(scaled)];
+      expect(actual).toHaveLength(expected.length);
+      for (const [index, value] of actual.entries()) {
+        expect(value).toBeCloseTo(expected[index] ?? Number.NaN, 2);
+      }
+      expect([scaled.width, scaled.height, scaled.x]).toEqual([300, 400, 100]);
     },
   );
 

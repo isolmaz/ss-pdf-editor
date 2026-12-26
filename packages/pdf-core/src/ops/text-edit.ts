@@ -66,7 +66,6 @@ import {
 } from '../engines/doc-fonts';
 import {
   loadMupdf,
-  MUPDF_FULL_SAVE_OPTIONS,
   type Mupdf,
   mapMupdfError,
   openPdf,
@@ -83,6 +82,7 @@ import {
   appendPageContent,
   type EmbeddedFace,
   embedFontFile,
+  MUPDF_REWRITE_OPTIONS,
   pdfNumber as num,
   openForWrite,
   producerKeptNote,
@@ -501,7 +501,7 @@ async function eraseStage(
         done: 0,
         total: 1,
       });
-      produced = savePdf(doc, MUPDF_FULL_SAVE_OPTIONS);
+      produced = savePdf(doc, MUPDF_REWRITE_OPTIONS);
     }
   } catch (error) {
     throw mapMupdfError(error, 'text-edit/erase');
@@ -1027,7 +1027,19 @@ async function verifyPages(
       // The lines this operation drew are subtracted first: a replacement that
       // contains the old text (`2024` → `2024–2025`) puts the needle back on purpose.
       const before = searchableText(page.before);
-      const drawn = work.lines.map((line) => searchableText(line.text));
+      // Lines that follow one another in the page's text are counted as one, because the
+      // old text may run on from one new line into the next when it wraps elsewhere.
+      const drawn: string[] = [];
+      let run = '';
+      for (const line of work.lines) {
+        const own = searchableText(line.text);
+        if (text.includes(run + own)) run += own;
+        else {
+          drawn.push(run);
+          run = own;
+        }
+      }
+      drawn.push(run);
       for (const needle of page.covered) {
         const wanted = searchableText(needle);
         if (wanted === '') continue;
@@ -1035,7 +1047,7 @@ async function verifyPages(
         const occurrencesAfter = Math.max(
           0,
           countOccurrences(text, wanted) -
-            drawn.reduce((sum, line) => sum + countOccurrences(line, wanted), 0),
+            drawn.reduce((sum, part) => sum + countOccurrences(part, wanted), 0),
         );
         if (occurrencesAfter === 0 || (occurrencesBefore > 1 && occurrencesAfter < occurrencesBefore)) {
           removed.push(needle);

@@ -340,3 +340,106 @@ describe('planTextEdit box fitting and justification', () => {
     }
   });
 });
+
+describe('planTextEdit for text longer than the block', () => {
+  const LONG = 'a sentence that is several times longer than the few words it stands in for on this page';
+  const planOf = (
+    blocks: readonly TextBlock[],
+    replacement: string,
+    options: { align?: 'left' | 'right' | 'center' | 'justify'; fontSize?: number } = {},
+    page: TextPage = pageOf(...blocks),
+  ) => planTextEdit({ page, blockId: 'b0', replacement, options }, ORIGINAL);
+  const linesOf = (request: ReturnType<typeof planOf>) => request.insert[0]?.lines ?? [];
+  const last = (request: ReturnType<typeof planOf>) => linesOf(request).at(-1)?.y ?? Number.NaN;
+  const heading = (x = 72) => block('b0', ['Short head'], x, 100);
+  const below = (top: number, x = 72) => block('b1', ['The text below keeps its place'], x, top);
+
+  it('runs into the free width beside the block before it wraps over the block below', () => {
+    // 60 pt wide; 88 glyphs of 6 pt need 528 pt, and 487 pt stand free up to the page margin.
+    const request = planOf([heading(), below(140)], LONG);
+    expect(linesOf(request)).toHaveLength(2);
+    expect(last(request)).toBeLessThan(140);
+    for (const line of linesOf(request)) expect(line.x + (line.width ?? 0)).toBeLessThanOrEqual(595 - 36);
+    expect(request.overflow).toBeUndefined();
+  });
+
+  it('widens only as far as it has to', () => {
+    // Four lines fit above the block below: 88 glyphs of 6 pt on them are about 130 pt wide, not 487.
+    const request = planOf([heading(), below(190)], LONG);
+    expect(linesOf(request)).toHaveLength(4);
+    for (const line of linesOf(request)) expect(line.width ?? 0).toBeLessThan(170);
+    expect(request.overflow).toBeUndefined();
+  });
+
+  it('keeps the width of the block when what is below leaves the lines their room', () => {
+    const request = planOf([heading(), below(700)], LONG);
+    for (const line of linesOf(request)) expect(line.width ?? 0).toBeLessThanOrEqual(60 + 0.25);
+    expect(request.overflow).toBeUndefined();
+  });
+
+  it.each([
+    ['right', 400, 460],
+    ['center', 250, 310],
+  ] as const)('grows %s-aligned text on the side its alignment leaves free', (align, left, right) => {
+    const request = planOf([heading(left), below(140, left)], LONG, { align });
+    expect(linesOf(request).length).toBeLessThanOrEqual(2);
+    const widest = Math.max(...linesOf(request).map((line) => line.width ?? 0));
+    for (const line of linesOf(request)) {
+      const end = line.x + (line.width ?? 0);
+      if (align === 'right') expect(end).toBeCloseTo(right, 6);
+      else expect((line.x + end) / 2).toBeCloseTo((left + right) / 2, 6);
+    }
+    expect(widest).toBeGreaterThan(200);
+    expect(request.overflow).toBeUndefined();
+  });
+
+  it('counts the free width from the left edge of a page that does not start at 0', () => {
+    const blocks = [heading(372), below(140, 372)];
+    const request = planOf(blocks, LONG, {}, { ...pageOf(...blocks), x: 300 });
+    const atOrigin = planOf([heading(), below(140)], LONG);
+    expect(linesOf(request).map((line) => line.text)).toEqual(linesOf(atOrigin).map((line) => line.text));
+  });
+
+  it('says so when the text runs over the block below even at the full free width', () => {
+    const beside = block('b2', ['Beside'], 140, 100);
+    const request = planOf([heading(), below(125), beside], LONG);
+    expect(request.overflow).toBe(true);
+    for (const line of linesOf(request)) expect(line.x + (line.width ?? 0)).toBeLessThan(140);
+  });
+
+  it('says so when the text runs into the bottom margin of the page', () => {
+    const low = block('b0', ['Short head'], 72, 780);
+    expect(planOf([low], `${LONG} ${LONG}`).overflow).toBe(true);
+    expect(planOf([low], 'Other head').overflow).toBeUndefined();
+  });
+
+  it('says so when a word is wider than the page leaves room for', () => {
+    expect(planOf([heading()], 'x'.repeat(90)).overflow).toBe(true);
+    // A word that fits beside the block's old text is drawn whole.
+    expect(linesOf(planOf([heading()], 'x'.repeat(40)))).toHaveLength(1);
+    expect(planOf([heading()], 'x'.repeat(40)).overflow).toBeUndefined();
+  });
+
+  it('takes a single-spaced block under the text as below it, although their boxes overlap', () => {
+    // The last baseline is 109.6 and its box ends at 112.
+    const request = planOf([heading(), below(110.5)], LONG);
+    expect(linesOf(request).length).toBeLessThan(3);
+    expect(request.overflow).toBe(true);
+  });
+
+  it('does not count a block beside the text, or one that touches its last line already, as below it', () => {
+    const tight = block('b1', ['The text below keeps its place'], 72, 112);
+    const aside = block('b2', ['Aside'], 500, 113);
+    const request = planOf([heading(), tight, aside], 'Other head');
+    expect(linesOf(request)).toHaveLength(1);
+    expect(request.overflow).toBeUndefined();
+  });
+
+  it('leaves a box the caller chose as it is', () => {
+    const page = pageOf(heading(), below(125));
+    const box: Rect = [72, 100, 132, 122];
+    const request = planTextEdit({ page, blockId: 'b0', replacement: LONG, options: { box } }, ORIGINAL);
+    for (const line of request.insert[0]?.lines ?? []) expect(line.width ?? 0).toBeLessThanOrEqual(60.25);
+    expect(request.overflow).toBe(true);
+  });
+});
