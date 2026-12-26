@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 /**
- * The redaction layer: a drag over the page becomes one rectangle in unrotated page points,
- * both corners converted by the viewer's own mapping; a click, a stray drag, a drag the
- * viewer cannot place, a drag another pointer interrupts or one the browser cancels produces none.
+ * The redaction layer: a drag over the page, or a click on each of two corners, becomes one
+ * rectangle in unrotated page points, both corners converted by the viewer's own mapping; a single
+ * click, a drag the viewer cannot place, a drag another pointer interrupts or one the browser
+ * cancels produces none.
  */
 
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -18,12 +19,25 @@ afterEach(cleanup);
 const viewer = {
   pointToPage: (clientX: number, clientY: number) =>
     clientY > 900 ? null : { pageIndex: clientX >= 500 ? 1 : 0, x: clientX - 100, y: clientY - 50 },
+  pageGeometry: () => ({ x: 0, y: 0, width: 400, height: 850, rotation: 0 }),
+  pageRect: () => ({ x: 100, y: 50, width: 400, height: 850 }),
+  containerRect: () => ({ x: 0, y: 0, width: 1000, height: 1000 }),
 } as unknown as ViewerApi;
 
 function show(onDone?: () => void) {
   const onMark = vi.fn();
   const { container } = render(
-    <RedactionLayer t={createTranslator('en')} viewer={viewer} onMark={onMark} onDone={onDone} />,
+    <div data-testid="pane">
+      <div data-viewer-overlay="">
+        <RedactionLayer
+          t={createTranslator('en')}
+          viewer={viewer}
+          currentPage={0}
+          onMark={onMark}
+          onDone={onDone}
+        />
+      </div>
+    </div>,
   );
   const layer = container.querySelector<HTMLElement>('[data-redaction-layer]') as HTMLElement;
   // The layer starts 30 px right of and 20 px below the client origin.
@@ -214,5 +228,81 @@ describe('RedactionLayer', () => {
   it('keeps a finger that draws from scrolling the page', () => {
     const { layer } = show();
     expect(layer.classList.contains('touch-none')).toBe(true);
+  });
+});
+
+describe('without dragging', () => {
+  const click = (layer: HTMLElement, clientX: number, clientY: number, pointerId = 1) => {
+    fireEvent.pointerDown(layer, { button: 0, pointerId, clientX, clientY });
+    fireEvent.pointerUp(layer, { button: 0, pointerId, clientX, clientY });
+  };
+
+  it('marks the area between two clicked corners, and shows the box between the clicks', () => {
+    const onDone = vi.fn();
+    const { layer, onMark } = show(onDone);
+    click(layer, 200, 150);
+    expect(onDone).not.toHaveBeenCalled();
+    fireEvent.pointerMove(layer, { pointerId: 1, clientX: 260, clientY: 180 });
+    expect(previewOf(layer)?.style.cssText).toBe('left: 170px; top: 130px; width: 60px; height: 30px;');
+    click(layer, 300, 250);
+    expect(onMark).toHaveBeenCalledExactlyOnceWith({
+      pageIndex: 0,
+      space: 'app-v1',
+      rect: [100, 100, 200, 200],
+    });
+    expect(onDone).toHaveBeenCalledOnce();
+    expect(previewOf(layer)).toBeNull();
+  });
+
+  it('takes two taps, each a pointer of its own', () => {
+    const { layer, onMark } = show();
+    click(layer, 200, 150, 4);
+    click(layer, 300, 250, 5);
+    expect(onMark).toHaveBeenCalledOnce();
+  });
+
+  it('starts again on another page, and drops the first corner on Escape', () => {
+    const { layer, onMark } = show();
+    click(layer, 200, 150);
+    click(layer, 600, 250);
+    expect(onMark).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(previewOf(layer)).toBeNull();
+    click(layer, 700, 350);
+    expect(onMark).not.toHaveBeenCalled();
+    click(layer, 750, 400);
+    expect(onMark).toHaveBeenCalledExactlyOnceWith({
+      pageIndex: 1,
+      space: 'app-v1',
+      rect: [600, 300, 650, 350],
+    });
+  });
+
+  it('marks an area in the middle of the visible part of the page on Enter', async () => {
+    const onDone = vi.fn();
+    const { onMark } = show(onDone);
+    // The page covers 100…500 by 50…900; the pane shows it down to y = 450.
+    screen.getByTestId('pane').getBoundingClientRect = () => new DOMRect(0, 0, 1000, 450);
+    await userEvent.setup().keyboard('{Enter}');
+    expect(onMark).toHaveBeenCalledExactlyOnceWith({
+      pageIndex: 0,
+      space: 'app-v1',
+      rect: [128, 164, 272, 236],
+    });
+    expect(onDone).toHaveBeenCalledOnce();
+  });
+
+  it('marks nothing on another key, or when none of the page shows', async () => {
+    const { onMark } = show();
+    screen.getByTestId('pane').getBoundingClientRect = () => new DOMRect(0, 950, 1000, 50);
+    await userEvent.setup().keyboard('a{Enter}');
+    expect(onMark).not.toHaveBeenCalled();
+  });
+
+  it('marks from the keyboard when the app asks for nothing afterwards', async () => {
+    const { onMark } = show();
+    screen.getByTestId('pane').getBoundingClientRect = () => new DOMRect(0, 0, 1000, 1000);
+    await userEvent.setup().keyboard('{Enter}');
+    expect(onMark).toHaveBeenCalledOnce();
   });
 });

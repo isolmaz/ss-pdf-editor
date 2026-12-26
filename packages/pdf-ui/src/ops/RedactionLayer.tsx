@@ -13,14 +13,17 @@
  * the finished mark to the app. It never touches the document (state
  * changes go through the model).
  *
- * A drawn box smaller than `MIN_MARK_SIZE` points is discarded: a click is not a
- * redaction mark, and a 1-pixel mark would erase nothing while looking like it did.
+ * A drawn box smaller than `MIN_MARK_SIZE` is no redaction mark: a 1-pixel mark would erase
+ * nothing while looking like it did. Such a click places the box's first corner instead, and a
+ * click on the opposite corner finishes it. Enter marks a box in the middle of the visible part
+ * of the page, for the keyboard.
  */
 
 import type { RedactRect } from 'pdf-core';
 import type { Translator } from 'pdf-shared';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ViewerApi } from '../viewer/PdfViewerPane';
+import { KEYBOARD_BOX, type MarkPoint, placesMark, visibleMiddle } from './mark-interaction';
 
 /** Below this (in CSS pixels) a drag is a click, not a rectangle. */
 const MIN_MARK_SIZE = 6;
@@ -28,6 +31,8 @@ const MIN_MARK_SIZE = 6;
 export interface RedactionLayerProps {
   readonly t: Translator;
   readonly viewer: ViewerApi;
+  /** The page a box marked from the keyboard goes on (0-based). */
+  readonly currentPage: number;
   /** A finished rectangle, in unrotated page points with a top-left origin. */
   readonly onMark: (mark: RedactRect) => void;
   /** Called after a mark so the app can leave the tool (mirrors Acrobat's one-shot marking). */
@@ -36,53 +41,75 @@ export interface RedactionLayerProps {
 
 interface DragState {
   readonly pointerId: number;
-  readonly startX: number;
-  readonly startY: number;
-  currentX: number;
-  currentY: number;
+  /**
+   * The button is down. `false` once a click placed the first corner: the box then follows the
+   * pointer until the click that places the opposite one.
+   */
+  readonly held: boolean;
+  /** The first corner on its page; `null` when the press landed off every page. */
+  readonly start: ReturnType<ViewerApi['pointToPage']>;
+  /** The same corner in the layer's own pixels, which a scroll between two clicks leaves alone. */
+  readonly corner: MarkPoint;
 }
 
-export function RedactionLayer({ t, viewer, onMark, onDone }: RedactionLayerProps) {
-  const dragRef = useRef<DragState | null>(null);
-  const [preview, setPreview] = useState<{
-    readonly left: number;
-    readonly top: number;
-    readonly width: number;
-    readonly height: number;
-  } | null>(null);
+/** Where the pointer is, in the layer's own pixels. */
+function layerPoint(event: React.PointerEvent<HTMLDivElement>): MarkPoint {
+  const bounds = event.currentTarget.getBoundingClientRect();
+  return { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+}
 
-  const onPointerDown = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return;
-    const bounds = event.currentTarget.getBoundingClientRect();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    dragRef.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      currentX: event.clientX,
-      currentY: event.clientY,
-    };
-    setPreview({
-      left: event.clientX - bounds.left,
-      top: event.clientY - bounds.top,
-      width: 0,
-      height: 0,
-    });
-  }, []);
+/** The box between two corners, placed with CSS. */
+function boxBetween(from: MarkPoint, to: MarkPoint) {
+  return {
+    left: Math.min(from.x, to.x),
+    top: Math.min(from.y, to.y),
+    width: Math.abs(to.x - from.x),
+    height: Math.abs(to.y - from.y),
+  };
+}
+
+/** The mark between two opposite corners in page points. */
+function redactionMark(pageIndex: number, from: MarkPoint, to: MarkPoint): RedactRect {
+  return {
+    pageIndex,
+    space: 'app-v1',
+    rect: [Math.min(from.x, to.x), Math.min(from.y, to.y), Math.max(from.x, to.x), Math.max(from.y, to.y)],
+  };
+}
+
+export function RedactionLayer({ t, viewer, currentPage, onMark, onDone }: RedactionLayerProps) {
+  const layerRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<DragState | null>(null);
+  const [preview, setPreview] = useState<ReturnType<typeof boxBetween> | null>(null);
+
+  const onPointerDown = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      const waiting = dragRef.current;
+      if (event.button !== 0 || waiting?.held === true) return;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      const at = layerPoint(event);
+      const point = viewer.pointToPage(event.clientX, event.clientY);
+      // The press after a first corner places the opposite one; on another page it is a new first corner.
+      const first =
+        waiting !== null && waiting.start?.pageIndex === point?.pageIndex
+          ? waiting
+          : { start: point, corner: at };
+      dragRef.current = {
+        pointerId: event.pointerId,
+        held: true,
+        start: first.start,
+        corner: first.corner,
+      };
+      setPreview(boxBetween(first.corner, at));
+    },
+    [viewer],
+  );
 
   const onPointerMove = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
     // Another pointer (a second finger, a pen beside the mouse) is not this drag's.
     if (drag === null || drag.pointerId !== event.pointerId) return;
-    const bounds = event.currentTarget.getBoundingClientRect();
-    drag.currentX = event.clientX;
-    drag.currentY = event.clientY;
-    setPreview({
-      left: Math.min(drag.startX, drag.currentX) - bounds.left,
-      top: Math.min(drag.startY, drag.currentY) - bounds.top,
-      width: Math.abs(drag.currentX - drag.startX),
-      height: Math.abs(drag.currentY - drag.startY),
-    });
+    setPreview(boxBetween(drag.corner, layerPoint(event)));
   }, []);
 
   /**
@@ -92,7 +119,7 @@ export function RedactionLayer({ t, viewer, onMark, onDone }: RedactionLayerProp
    */
   const endDrag = useCallback((event: React.PointerEvent<HTMLDivElement>): DragState | null => {
     const drag = dragRef.current;
-    if (drag === null || drag.pointerId !== event.pointerId) return null;
+    if (drag === null || !drag.held || drag.pointerId !== event.pointerId) return null;
     dragRef.current = null;
     setPreview(null);
     if (event.currentTarget.hasPointerCapture(drag.pointerId)) {
@@ -113,35 +140,47 @@ export function RedactionLayer({ t, viewer, onMark, onDone }: RedactionLayerProp
     (event: React.PointerEvent<HTMLDivElement>) => {
       const drag = endDrag(event);
       if (drag === null) return;
-      const width = Math.abs(drag.currentX - drag.startX);
-      const height = Math.abs(drag.currentY - drag.startY);
-      if (width < MIN_MARK_SIZE || height < MIN_MARK_SIZE) return;
-
-      // Both corners go through the viewer's own mapping, so the rectangle is
-      // correct even when the page is rotated or the drag crosses a page boundary
-      // (in which case the start corner's page wins and the far corner is clamped
-      // by the engine's own bounds check later).
-      const start = viewer.pointToPage(drag.startX, drag.startY);
-      const end = viewer.pointToPage(drag.currentX, drag.currentY);
+      // Both corners go through the viewer's own mapping, so the rectangle is correct even
+      // when the page is rotated. A box that leaves its page is no mark.
+      const end = viewer.pointToPage(event.clientX, event.clientY);
+      const { start } = drag;
       if (start === null || end === null || start.pageIndex !== end.pageIndex) return;
-      const mark: RedactRect = {
-        pageIndex: start.pageIndex,
-        space: 'app-v1',
-        rect: [
-          Math.min(start.x, end.x),
-          Math.min(start.y, end.y),
-          Math.max(start.x, end.x),
-          Math.max(start.y, end.y),
-        ],
-      };
-      onMark(mark);
+      const box = boxBetween(drag.corner, layerPoint(event));
+      if (box.width < MIN_MARK_SIZE || box.height < MIN_MARK_SIZE) {
+        // A click placed the first corner: the box waits for the opposite one.
+        dragRef.current = { ...drag, held: false };
+        setPreview(box);
+        return;
+      }
+      onMark(redactionMark(start.pageIndex, start, end));
       onDone?.();
     },
     [endDrag, onDone, onMark, viewer],
   );
 
+  // Enter marks a box on the page being read; Escape drops a first corner.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        dragRef.current = null;
+        setPreview(null);
+        return;
+      }
+      const layer = layerRef.current as HTMLDivElement;
+      if (!placesMark(event, layer)) return;
+      const middle = visibleMiddle(viewer, currentPage, layer, KEYBOARD_BOX);
+      if (middle === null) return;
+      event.preventDefault();
+      onMark(redactionMark(currentPage, ...middle));
+      onDone?.();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [currentPage, onDone, onMark, viewer]);
+
   return (
     <div
+      ref={layerRef}
       // The layer covers the laid-out pages but only intercepts the pointer while the
       // tool is armed — the parent renders it conditionally, so reaching here always
       // means "drawing". The viewer's overlay host is inert (`pointer-events: none` is
@@ -149,10 +188,10 @@ export function RedactionLayer({ t, viewer, onMark, onDone }: RedactionLayerProp
       // finger dragging over it draws; without it the browser scrolls the document and
       // cancels the pointer a few pixels in.
       //
-      // No role: this is a drawing surface for a pointer, not a widget with a keyboard
-      // model of its own, and `application` promises one (it asks assistive tech to hand
-      // over every key) on a box that cannot even take focus. The tool's name is announced
-      // by the status below, as `AnnotationLayer` does for its own tools.
+      // No role: this is a drawing surface for a pointer (Enter is heard on the window), and
+      // `application` promises a widget with keys of its own (it asks assistive tech to hand over
+      // every key) on a box that cannot even take focus. The tool's name is announced by the
+      // status below, as `AnnotationLayer` does for its own tools.
       className="pointer-events-auto absolute inset-0 z-20 cursor-crosshair touch-none"
       data-redaction-layer=""
       onPointerDown={onPointerDown}

@@ -12,6 +12,7 @@ import { loadMupdf } from '../engines/mupdf';
 import { PRODUCER_LINE } from './metadata';
 import { type RedactOptions, type RedactRect, redactDocument, verifyRedaction } from './redact';
 import {
+  addLink,
   addNote,
   addPatternText,
   addSoftMaskText,
@@ -79,7 +80,12 @@ describe('redactDocument', () => {
       },
     );
     expect(await pageTexts(outcome.bytes)).toEqual(['Public line']);
-    expect(outcome.verification).toEqual({ marksCleared: true, remaining: [], paintText: [] });
+    expect(outcome.verification).toEqual({
+      marksCleared: true,
+      remaining: [],
+      paintText: [],
+      imagesLeft: [],
+    });
     expect(events).toEqual([
       'op.progress.redact:1/1',
       'op.progress.redact.save:0/1',
@@ -87,13 +93,7 @@ describe('redactDocument', () => {
     ]);
     expect(outcome.report).toMatchObject({
       engine: 'mupdf',
-      steps: [
-        'open',
-        'annotate(Redact)',
-        'applyRedactions',
-        'save(garbage=compact,compress,clean)',
-        'verify',
-      ],
+      steps: ['open', 'annotate(Redact)', 'applyRedactions', 'save(garbage,compress)', 'verify'],
       inputBytes: source.byteLength,
       outputBytes: outcome.bytes.byteLength,
       incremental: false,
@@ -147,7 +147,7 @@ describe('redactDocument', () => {
     expect(outcome.report.notes).toContainEqual({
       kind: 'warning',
       key: 'op.note.redact.emptyMarks',
-      params: { pages: '0' },
+      params: { pages: '1' },
     });
     expect(await pageTexts(outcome.bytes)).toEqual(['Public line Secret 4711', 'Public line']);
   });
@@ -239,6 +239,66 @@ describe('redactDocument', () => {
       { signal: abortsAtRead(99) },
     );
     expect(finished.verification.marksCleared).toBe(true);
+  });
+
+  it('lets the browser in before every page and stops at a Cancel in between, leaving the input as it was', async () => {
+    const source = await build(Array.from({ length: 6 }, () => TWO_LINES));
+    const before = source.slice();
+    const marks = Array.from({ length: 6 }, (_, page) => mark(SECRET_MARK.rect, page));
+
+    const controller = new AbortController();
+    const done: (number | undefined)[] = [];
+    const running = redactDocument(
+      source,
+      { ...BASE, marks },
+      {
+        signal: controller.signal,
+        onProgress: (entry) => {
+          done.push(entry.done);
+          // A click that lands while the first page is worked on is only heard between two pages.
+          if (entry.done === 1) setTimeout(() => controller.abort(), 0);
+        },
+      },
+    );
+    await expect(running).rejects.toMatchObject({ code: 'aborted' });
+    expect(done.length).toBeLessThan(4);
+    expect(source).toEqual(before);
+
+    const checking = new AbortController();
+    setTimeout(() => checking.abort(), 0);
+    await expect(verifyRedaction(source, marks, checking.signal)).rejects.toMatchObject({ code: 'aborted' });
+  });
+
+  it('clears every Info entry but the producer line: custom keys and dates are document content too', async () => {
+    const source = await build([TWO_LINES], (doc) => {
+      doc.getTrailer().put(
+        'Info',
+        doc.addObject({
+          Title: doc.newString('Title'),
+          Company: doc.newString('SECRETCO'),
+          'Client number': doc.newString('4711-SECRET'),
+          CreationDate: doc.newString('D:20200101000000Z'),
+          ModDate: doc.newString('D:20200102000000Z'),
+          Producer: doc.newString('Some Producer 1.0'),
+        }),
+      );
+    });
+    const infoOf = (bytes: Uint8Array) =>
+      inProduced(bytes, (doc) => {
+        const entries: Record<string, string> = {};
+        doc
+          .getTrailer()
+          .get('Info')
+          .forEach((value, key) => {
+            entries[String(key)] = value.asString();
+          });
+        return entries;
+      });
+    expect(Object.keys(await infoOf(source))).toHaveLength(6);
+
+    const outcome = await redactDocument(source, { ...BASE, cleanMetadata: true, marks: [SECRET_MARK] }, run);
+    expect(await infoOf(outcome.bytes)).toEqual({ Producer: PRODUCER_LINE });
+    expect(outcome.report.notes).toContainEqual({ kind: 'lost', key: 'op.note.redact.metadataCleared' });
   });
 
   it('clears the content-bearing Info keys and an indirect XMP packet but keeps the producer line', async () => {
@@ -380,7 +440,12 @@ describe('redactDocument: page boxes written with their corners the other way ro
     });
     const outcome = await redactDocument(source, { ...BASE, marks: [SECRET_MARK] }, run);
     expect(await pageTexts(outcome.bytes)).toEqual(['Public line']);
-    expect(outcome.verification).toEqual({ marksCleared: true, remaining: [], paintText: [] });
+    expect(outcome.verification).toEqual({
+      marksCleared: true,
+      remaining: [],
+      paintText: [],
+      imagesLeft: [],
+    });
   });
 
   it('measures the marks from the top and left of a /CropBox that lists the upper corner first', async () => {
@@ -477,7 +542,12 @@ describe('redactDocument: annotations and form fields under a mark', () => {
     }
     for (const kept of [OUTSIDE_VALUE, OUTSIDE_NOTE, OUTSIDE_LINK]) expect(forensic).toContain(kept);
 
-    expect(outcome.verification).toEqual({ marksCleared: true, remaining: [], paintText: [] });
+    expect(outcome.verification).toEqual({
+      marksCleared: true,
+      remaining: [],
+      paintText: [],
+      imagesLeft: [],
+    });
     expect(outcome.report.steps).toContain('clean(annotations+fields)');
     expect(outcome.report.notes).toContainEqual({
       kind: 'lost',
@@ -487,7 +557,30 @@ describe('redactDocument: annotations and form fields under a mark', () => {
     expect(outcome.report.notes).toContainEqual({
       kind: 'lost',
       key: 'op.note.redact.annotationsRemoved',
-      params: { count: 1 },
+      params: { count: 2 },
+    });
+  });
+
+  it('counts every annotation that went, the kinds the engine deletes itself included', async () => {
+    const source = await build([TWO_LINES], (doc) => {
+      const freeText = doc.addObject({
+        Type: 'Annot',
+        Subtype: 'FreeText',
+        Rect: [60, 292, 150, 312],
+        Contents: doc.newString('BOXED'),
+        DA: doc.newString('/Helv 10 Tf 0 g'),
+      });
+      const note = addNote(doc, { contents: NOTE_SECRET, rect: [160, 292, 180, 312] });
+      const outside = addNote(doc, { contents: OUTSIDE_NOTE, rect: [210, 100, 230, 120] });
+      listOnPage(doc, [freeText, addLink(doc, LINK_SECRET, [60, 296, 190, 308]), note.note, outside.note]);
+    });
+    const outcome = await redactDocument(source, { ...BASE, marks: [SECRET_MARK] }, run);
+    const gone = (await annotationsOf(source)).length - (await annotationsOf(outcome.bytes)).length;
+    expect(gone).toBe(3);
+    expect(outcome.report.notes).toContainEqual({
+      kind: 'lost',
+      key: 'op.note.redact.annotationsRemoved',
+      params: { count: gone },
     });
   });
 
@@ -499,6 +592,86 @@ describe('redactDocument: annotations and form fields under a mark', () => {
       expect(await fieldNames(outcome.bytes), `rotation ${rotate}`).toEqual(['otherfield']);
     }
   });
+
+  it.each([
+    { rotate: 90, icon: [100, 124, 124, 148] },
+    { rotate: 180, icon: [76, 124, 100, 148] },
+    { rotate: 270, icon: [76, 100, 100, 124] },
+  ] as const)(
+    'removes a note whose icon or /Rect is marked on a page turned by $rotate, where the two lie apart',
+    async ({ rotate, icon }) => {
+      const RECT = [100, 100, 124, 124] as const;
+      const page = (turn: 0 | 90 | 180 | 270) =>
+        build([{ ...TWO_LINES, rotate: turn }], (doc) => {
+          const note = addNote(doc, { contents: NOTE_SECRET, rect: RECT });
+          const square = doc.addObject({ Type: 'Annot', Subtype: 'Square', Rect: [...RECT] });
+          listOnPage(doc, [note.note, square]);
+        });
+      /** Inside `box` (user space, 500 pt page), clear of whatever only shares an edge with it. */
+      const inside = (box: readonly [number, number, number, number]) =>
+        mark([box[0] + 4, 500 - box[3] + 4, box[2] - 4, 500 - box[1] - 4]);
+      const kinds = async (bytes: Uint8Array) => (await annotationsOf(bytes)).map((entry) => entry.subtype);
+      const source = await page(rotate);
+
+      expect((await verifyRedaction(source, [inside(icon)])).remaining).toEqual([0]);
+      const overIcon = await redactDocument(source, { ...BASE, marks: [inside(icon)] }, run);
+      // Only a note is drawn beside its rectangle: the square stays.
+      expect(await kinds(overIcon.bytes)).toEqual(['Square']);
+      expect(await decompressed(overIcon.bytes)).not.toContain(NOTE_SECRET);
+
+      const overRect = await redactDocument(source, { ...BASE, marks: [inside(RECT)] }, run);
+      expect(await kinds(overRect.bytes)).toEqual([]);
+
+      const upright = await redactDocument(await page(0), { ...BASE, marks: [inside(icon)] }, run);
+      expect(await kinds(upright.bytes)).toEqual(['Text', 'Square']);
+    },
+  );
+
+  it.each([
+    { rotate: 0, icon: [100, 200, 120, 230] },
+    { rotate: 90, icon: [100, 230, 130, 250] },
+    { rotate: 180, icon: [80, 230, 100, 260] },
+    { rotate: 270, icon: [70, 210, 100, 230] },
+  ] as const)(
+    'takes the popup and the replies of a note along when its icon is marked on a cropped page turned by $rotate',
+    async ({ rotate, icon }) => {
+      const source = await build([{ ...TWO_LINES, rotate }], (doc) => {
+        doc.findPage(0).put('CropBox', [30, 40, 350, 450]);
+        const { note, popup } = addNote(doc, {
+          contents: NOTE_SECRET,
+          rect: [100, 200, 120, 230],
+          popupRect: [250, 300, 340, 360],
+        });
+        popup?.put('Contents', doc.newString('POPUPSECRET'));
+        const reply = addNote(doc, { contents: 'REPLYSECRET', rect: [300, 60, 320, 80], replyTo: note });
+        const answer = addNote(doc, {
+          contents: 'ANSWERSECRET',
+          rect: [300, 90, 320, 110],
+          replyTo: reply.note,
+        });
+        const other = addNote(doc, { contents: OUTSIDE_NOTE, rect: [200, 60, 220, 80] });
+        listOnPage(doc, [note, popup as PDFObject, reply.note, answer.note, other.note]);
+      });
+      // Counted down from the top of the crop box, user y 450.
+      const onIcon = mark([icon[0] + 4, 450 - icon[3] + 4, icon[2] - 4, 450 - icon[1] - 4]);
+      expect((await verifyRedaction(source, [onIcon])).remaining).toEqual([0]);
+
+      const outcome = await redactDocument(source, { ...BASE, marks: [onIcon] }, run);
+
+      expect((await annotationsOf(outcome.bytes)).map((entry) => entry.contents)).toEqual([OUTSIDE_NOTE]);
+      const forensic = await decompressed(outcome.bytes);
+      for (const secret of [NOTE_SECRET, 'POPUPSECRET', 'REPLYSECRET', 'ANSWERSECRET']) {
+        expect(forensic, secret).not.toContain(secret);
+      }
+      // The note and its two replies; a popup window is part of its note.
+      expect(outcome.report.notes).toContainEqual({
+        kind: 'lost',
+        key: 'op.note.redact.annotationsRemoved',
+        params: { count: 3 },
+      });
+      expect(outcome.report.notes.some((entry) => entry.key === 'op.note.redact.emptyMarks')).toBe(false);
+    },
+  );
 
   it('counts a rectangle that shares area with a mark, whichever corners it names, and not one that only touches it', async () => {
     const source = await build([TWO_LINES], (doc) => {
@@ -866,7 +1039,7 @@ describe('redactDocument: annotations and form fields under a mark', () => {
     expect(overNothing.report.notes).toContainEqual({
       kind: 'warning',
       key: 'op.note.redact.emptyMarks',
-      params: { pages: '0' },
+      params: { pages: '1' },
     });
     expect(overNothing.report.steps).not.toContain('clean(annotations+fields)');
     expect(overNothing.report.notes.some((entry) => entry.key === 'op.note.redact.fieldsRemoved')).toBe(
@@ -901,7 +1074,12 @@ describe('redactDocument: a static XFA form', () => {
       });
       expect(kept, layout).toEqual({ xfaGone: true, fields: 1 });
       expect(outcome.report.notes, layout).toContainEqual({ kind: 'lost', key: 'op.note.redact.xfaDropped' });
-      expect(outcome.verification, layout).toEqual({ marksCleared: true, remaining: [], paintText: [] });
+      expect(outcome.verification, layout).toEqual({
+        marksCleared: true,
+        remaining: [],
+        paintText: [],
+        imagesLeft: [],
+      });
     }
   });
 
@@ -935,11 +1113,13 @@ describe('verifyRedaction', () => {
       marksCleared: false,
       remaining: [1],
       paintText: [],
+      imagesLeft: [],
     });
     expect(await verifyRedaction(source, [mark([300, 10, 390, 40], 0)])).toEqual({
       marksCleared: true,
       remaining: [],
       paintText: [],
+      imagesLeft: [],
     });
   });
 
@@ -951,17 +1131,20 @@ describe('verifyRedaction', () => {
       marksCleared: false,
       remaining: [0],
       paintText: [],
+      imagesLeft: [],
     });
     expect(await verifyRedaction(source, [mark([165, 190, 200, 205])])).toEqual({
       marksCleared: false,
       remaining: [0],
       paintText: [],
+      imagesLeft: [],
     });
     // Over nothing at all on page 1, and on a page that carries no annotations.
     expect(await verifyRedaction(source, [mark([300, 10, 390, 40]), mark([130, 190, 155, 205], 1)])).toEqual({
       marksCleared: true,
       remaining: [],
       paintText: [],
+      imagesLeft: [],
     });
   });
 
@@ -974,6 +1157,7 @@ describe('verifyRedaction', () => {
       marksCleared: true,
       remaining: [],
       paintText: [],
+      imagesLeft: [],
     });
   });
 
@@ -984,11 +1168,13 @@ describe('verifyRedaction', () => {
       marksCleared: true,
       remaining: [],
       paintText: [],
+      imagesLeft: [],
     });
     expect(await verifyRedaction(source, [mark([40, 185, 58, 210])])).toEqual({
       marksCleared: false,
       remaining: [0],
       paintText: [],
+      imagesLeft: [],
     });
   });
 
@@ -1000,11 +1186,13 @@ describe('verifyRedaction', () => {
       marksCleared: false,
       remaining: [-1, 3],
       paintText: [],
+      imagesLeft: [],
     });
     expect(await verifyRedaction(rotated, [SECRET_MARK])).toEqual({
       marksCleared: false,
       remaining: [0],
       paintText: [],
+      imagesLeft: [],
     });
   });
 
@@ -1024,6 +1212,7 @@ describe('verifyRedaction', () => {
       marksCleared: true,
       remaining: [],
       paintText: [],
+      imagesLeft: [],
     });
   });
 
@@ -1045,17 +1234,20 @@ describe('verifyRedaction', () => {
       marksCleared: true,
       remaining: [],
       paintText: [],
+      imagesLeft: [],
     });
     expect(await verifyRedaction(source, [mark(NOWHERE.rect, 1), NOWHERE])).toEqual({
       marksCleared: false,
       remaining: [],
       paintText: [1],
+      imagesLeft: [],
     });
     const masked = await build([TWO_LINES], (doc) => addSoftMaskText(doc));
     expect(await verifyRedaction(masked, [NOWHERE])).toEqual({
       marksCleared: false,
       remaining: [],
       paintText: [0],
+      imagesLeft: [],
     });
   });
 
@@ -1101,6 +1293,7 @@ describe('verifyRedaction', () => {
         marksCleared: false,
         remaining: [],
         paintText: [0],
+        imagesLeft: [],
       });
     }
   });
@@ -1158,6 +1351,7 @@ describe('verifyRedaction', () => {
         marksCleared: true,
         remaining: [],
         paintText: [],
+        imagesLeft: [],
       });
     }
   });
@@ -1170,6 +1364,7 @@ describe('verifyRedaction', () => {
       marksCleared: false,
       remaining: [],
       paintText: [0],
+      imagesLeft: [],
     });
   });
 

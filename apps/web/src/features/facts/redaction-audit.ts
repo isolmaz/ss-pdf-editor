@@ -44,6 +44,21 @@ export interface RedactionAuditRun {
 }
 
 /**
+ * The shortest word searched on its own. A sequence of three bytes turns up by chance in the
+ * compressed data of a large file; four hardly ever do.
+ */
+const WORD_LENGTH = 4;
+
+/**
+ * What the audit searches for: each erased run as a whole, and each of its longer words, because a
+ * bookmark or a title seldom repeats a whole line of the page.
+ */
+function searchTerms(runs: readonly string[]): readonly string[] {
+  const words = runs.flatMap((run) => run.match(/[\p{L}\p{M}\p{N}]+/gu) ?? []);
+  return [...new Set([...runs, ...words.filter((word) => word.length >= WORD_LENGTH)])];
+}
+
+/**
  * Audit the active document. It holds the document like every other operation, so Cancel stops
  * it and a second press is refused; every failure is a notice, never a throw.
  */
@@ -57,7 +72,7 @@ export async function runRedactionAudit({ store, t, erasedTerms }: RedactionAudi
       const bytes = await materializeBase({ store, t, tab, handle }, { signal });
       /**
        * The needles are the words the user erased: what the applied redactions removed plus
-       * whatever the marks still pending cover. An empty list is not silently treated as
+       * whatever the marks still pending cover, whole and word by word. An empty list is not silently treated as
        * "nothing to find" — the notice below reports how many terms the scan actually had.
        */
       const pending = await redactionNeedles(
@@ -65,7 +80,7 @@ export async function runRedactionAudit({ store, t, erasedTerms }: RedactionAudi
         pendingOverlays(tab).redactions.map((item) => item.mark),
         { signal },
       );
-      const needles = [...new Set([...erasedTerms(tab.id), ...pending])];
+      const needles = searchTerms([...erasedTerms(tab.id), ...pending]);
       const audit = await auditRedactedDocument(bytes, needles, signal);
       redactionAuditStore.set({ report: { workingId: tab.working.id, audit } });
       showNotice(

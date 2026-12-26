@@ -10,6 +10,7 @@ import { Button, RedactionLayer, RedactionPanel } from 'pdf-ui/ui';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import type { MarkedRedaction } from '../../annotation-interaction';
 import { selectTool, toggleTool, useCore } from '../core/core-store';
+import { useSave } from '../save/save-store';
 import { useMarks } from './marks-store';
 import { writeRedactions } from './redaction';
 
@@ -29,11 +30,13 @@ export function RedactionMarkLayer({
   readonly enabled: boolean;
 }) {
   const armed = useCore((state) => state.canvasTool === 'redact');
+  const currentPage = useSave((state) => state.currentPage);
   if (!armed || !enabled) return null;
   return (
     <RedactionLayer
       t={t}
       viewer={viewer}
+      currentPage={currentPage}
       onMark={(mark) => writeRedactions(session, (marks) => [...marks, { id: crypto.randomUUID(), mark }])}
       onDone={() => selectTool('select')}
     />

@@ -105,6 +105,19 @@ describe('runRedactionAudit', () => {
     );
   });
 
+  it('searches for each longer word of an erased line as well, since a title repeats a name and not the line', async () => {
+    const { store } = openSession();
+    ops.redactionNeedles.mockResolvedValue(['Ayşe-Şen (4711)']);
+
+    await runRedactionAudit({ store, t, erasedTerms: () => ['Name ZEBRAQUARTZ of XY', '***'] });
+
+    expect(ops.auditRedactedDocument).toHaveBeenCalledWith(
+      bytes,
+      ['Name ZEBRAQUARTZ of XY', '***', 'Ayşe-Şen (4711)', 'Name', 'ZEBRAQUARTZ', 'Ayşe', '4711'],
+      expect.any(AbortSignal),
+    );
+  });
+
   it('announces residual content instead of the term count', async () => {
     const { store } = openSession();
     ops.auditRedactedDocument.mockResolvedValue(residual);
