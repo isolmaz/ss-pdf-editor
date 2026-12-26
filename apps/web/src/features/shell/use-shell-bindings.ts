@@ -11,7 +11,6 @@ import { useMemo } from 'react';
 import { useShellShortcuts } from '../../useShortcuts';
 import { pressTool, toggleLeftDock, toggleRightDock } from '../core/core-store';
 import { canEdit } from '../core/document';
-import { openExportDialog } from '../export/export-store';
 import { toggleReading } from '../reading/reading-store';
 import { currentViewer, saveStore } from '../save/save-store';
 import type { ShellActions } from './shell-actions';
@@ -42,6 +41,7 @@ export function useShellBindings({ session, actions }: ShellBindingHost): void {
   const {
     openViaPicker,
     saveActive,
+    exportActive,
     deleteMarkSelection,
     openPrint,
     stepHistoryNow,
@@ -53,7 +53,7 @@ export function useShellBindings({ session, actions }: ShellBindingHost): void {
       () => ({
         open: () => void openViaPicker(),
         save: () => void saveActive(),
-        exportDocument: () => openExportDialog(),
+        exportDocument: () => void exportActive(),
         // The whole common selection, across every mark family, and only when there is
         // one: the key is not swallowed to mean nothing.
         deleteSelection: deleteMarkSelection,
@@ -95,6 +95,7 @@ export function useShellBindings({ session, actions }: ShellBindingHost): void {
       }),
       [
         deleteMarkSelection,
+        exportActive,
         openDialog,
         openPrint,
         openViaPicker,

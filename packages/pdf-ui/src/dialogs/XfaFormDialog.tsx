@@ -22,7 +22,7 @@ import { Dialog } from '@cloudflare/kumo/components/dialog';
 import { openWithPdfjs, type PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import type { OperationOutcome } from 'pdf-core/ops/types';
 import { exportXfaData, finishXfaFill } from 'pdf-core/ops/xfa-form';
-import { ToolError, type Translator, toToolError } from 'pdf-shared';
+import { failureLine, ToolError, type Translator } from 'pdf-shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button';
 
@@ -115,8 +115,7 @@ export function XfaFormDialog({ t, bytes, onClose, onSave, onExport }: XfaFormDi
         setPhase('ready');
       } catch (error) {
         if (disposed) return;
-        const toolError = toToolError(error, 'pdfjs');
-        setFailure(`${tRef.current(toolError.messageKey)} ${tRef.current(toolError.hintKey)}`);
+        setFailure(failureLine(error, tRef.current));
         setPhase('failed');
       }
     })();
@@ -153,8 +152,7 @@ export function XfaFormDialog({ t, bytes, onClose, onSave, onExport }: XfaFormDi
     } catch (error) {
       // A save the user walked away from has nobody to tell.
       if (controller.signal.aborted) return;
-      const toolError = toToolError(error, 'pdfjs');
-      setStatus(`${t(toolError.messageKey)} ${t(toolError.hintKey)}`);
+      setStatus(failureLine(error, t));
     } finally {
       // The save button is disabled while `busy`, so no second save can have replaced this one.
       saveRef.current = null;
@@ -181,8 +179,7 @@ export function XfaFormDialog({ t, bytes, onClose, onSave, onExport }: XfaFormDi
       onExport(exported);
       setStatus(t('xfa.note.exported', { count: exported.values }));
     } catch (error) {
-      const toolError = toToolError(error, 'pdfjs');
-      setStatus(`${t(toolError.messageKey)} ${t(toolError.hintKey)}`);
+      setStatus(failureLine(error, t));
     } finally {
       setBusy(false);
     }

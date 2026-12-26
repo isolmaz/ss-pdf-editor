@@ -18,22 +18,29 @@ function must<T>(value: T | undefined): T {
   return value;
 }
 
+/** Whether the scanner's chunk can be fetched. */
+const scannerChunk = vi.hoisted(() => ({ missing: false }));
 // The camera scanner is a heavy lazy chunk of its own (detector, warp, video): a stand-in with the
 // same two exits stands where it would open, so what the field does with its pages is what is tested.
 vi.mock('../scan/ScanDialog', () => ({
-  ScanDialog: ({ onPages, onClose }: { onPages: (files: readonly File[]) => void; onClose: () => void }) => (
-    <div role="dialog" aria-label="scanner">
-      <button
-        type="button"
-        onClick={() => onPages([new File(['p1'], 'scan-1.png'), new File(['p2'], 'scan-2.png')])}
-      >
-        use scanned
-      </button>
-      <button type="button" onClick={onClose}>
-        close scanner
-      </button>
-    </div>
-  ),
+  get ScanDialog() {
+    if (scannerChunk.missing) {
+      throw new TypeError('Failed to fetch dynamically imported module: /editor/assets/ScanDialog-1.js');
+    }
+    return ({ onPages, onClose }: { onPages: (files: readonly File[]) => void; onClose: () => void }) => (
+      <div role="dialog" aria-label="scanner">
+        <button
+          type="button"
+          onClick={() => onPages([new File(['p1'], 'scan-1.png'), new File(['p2'], 'scan-2.png')])}
+        >
+          use scanned
+        </button>
+        <button type="button" onClick={onClose}>
+          close scanner
+        </button>
+      </div>
+    );
+  },
 }));
 
 const t = createTranslator('en');
@@ -641,6 +648,28 @@ describe('FieldList scan field', () => {
     await userEvent.click(screen.getByRole('button', { name: t('scan.field.clear') }));
     expect(onChange).toHaveBeenLastCalledWith('sc', []);
     expect(screen.getByText(t('scan.field.none'))).toBeTruthy();
+  });
+
+  it('says why the scanner did not open and keeps the form when its code cannot be loaded', async () => {
+    scannerChunk.missing = true;
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    try {
+      const { onChange } = show([scan]);
+      await userEvent.click(screen.getByRole('button', { name: t('scan.field.open') }));
+      expect((await screen.findByRole('alert')).textContent).toBe(
+        `${t('error.asset-offline.message')} ${t('error.asset-offline.hint')}`,
+      );
+      expect(onChange).not.toHaveBeenCalled();
+
+      // The next press tries again, and the reason goes with the attempt.
+      scannerChunk.missing = false;
+      await userEvent.click(screen.getByRole('button', { name: t('scan.field.open') }));
+      expect(await screen.findByRole('dialog', { name: 'scanner' })).toBeTruthy();
+      expect(screen.queryByRole('alert')).toBeNull();
+    } finally {
+      scannerChunk.missing = false;
+      Reflect.deleteProperty(navigator, 'onLine');
+    }
   });
 
   it('closes the scanner without changing what the field holds', async () => {

@@ -26,7 +26,7 @@ import {
 } from 'pdf-core/ops/pdfa-check';
 import type { OperationContext } from 'pdf-core/ops/types';
 import type { MessageKey, Translator } from 'pdf-shared';
-import { toToolError } from 'pdf-shared';
+import { failureWords, type ToolError, toToolError } from 'pdf-shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button';
 import { PanelLoading, PanelMessage } from './PanelParts';
@@ -60,7 +60,7 @@ function clauseOf(rule: PdfARuleResult, part: PdfAPart): string {
 interface PanelState {
   readonly report: PdfACheckReport | null;
   readonly busy: boolean;
-  readonly failure: MessageKey | null;
+  readonly failure: ToolError | null;
 }
 
 const INITIAL: PanelState = { report: null, busy: false, failure: null };
@@ -94,8 +94,8 @@ export function PdfAPanel({ t, read, onConvert, onNotice }: PdfAPanelProps) {
     } catch (error) {
       if (!alive.current) return;
       const failure = toToolError(error, 'ui');
-      setState((current) => ({ ...current, busy: false, failure: failure.messageKey }));
-      handlers.current.onNotice?.(handlers.current.t(failure.messageKey));
+      setState((current) => ({ ...current, busy: false, failure }));
+      handlers.current.onNotice?.(failureWords(failure, handlers.current.t).message);
     } finally {
       controller.abort();
     }
@@ -133,7 +133,7 @@ export function PdfAPanel({ t, read, onConvert, onNotice }: PdfAPanelProps) {
         </label>
       </div>
 
-      {state.failure !== null ? <PanelMessage text={t(state.failure)} /> : null}
+      {state.failure !== null ? <PanelMessage text={failureWords(state.failure, t).message} /> : null}
 
       <div className="min-h-0 flex-1 overflow-y-auto p-1">
         {state.busy && report === null ? <PanelLoading /> : null}

@@ -12,7 +12,7 @@ import userEvent from '@testing-library/user-event';
 import { createTranslator, loadLocale } from 'pdf-shared';
 import type { ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ErrorBoundary, failureText, RootBoundary } from './recovery';
+import { ErrorBoundary, RootBoundary } from './recovery';
 
 const en = createTranslator('en');
 
@@ -74,26 +74,10 @@ describe('ErrorBoundary', () => {
   });
 });
 
-describe('failureText', () => {
-  it('says what happened and what to do, in the translator’s language', () => {
-    setOnLine(false);
-    const chunk = new TypeError('Failed to fetch dynamically imported module: /editor/assets/x-1.js');
-    expect(failureText(chunk, en)).toBe(
-      `${en('error.asset-offline.message')} ${en('error.asset-offline.hint')}`,
-    );
-    setOnLine(true);
-    expect(failureText(chunk, en)).toBe(`${en('error.asset-stale.message')} ${en('error.asset-stale.hint')}`);
-    expect(failureText(new Error('kaboom'), en)).toBe(
-      `${en('error.internal.message')} ${en('error.internal.hint')}`,
-    );
-    expect(failureText(new Error('kaboom'), en)).not.toContain('kaboom');
-  });
-});
-
 describe('RootBoundary', () => {
   it('shows the app while it renders', () => {
     render(
-      <RootBoundary onCrash={vi.fn()}>
+      <RootBoundary onCrash={vi.fn()} unsaved={() => []}>
         <p>the app</p>
       </RootBoundary>,
     );
@@ -105,7 +89,7 @@ describe('RootBoundary', () => {
     setOnLine(true);
     const onCrash = vi.fn();
     render(
-      <RootBoundary onCrash={onCrash}>
+      <RootBoundary onCrash={onCrash} unsaved={() => []}>
         <Throws error={new TypeError('Failed to fetch dynamically imported module: /editor/assets/x-1.js')} />
       </RootBoundary>,
     );
@@ -127,7 +111,7 @@ describe('RootBoundary', () => {
     await loadLocale('tr');
     const tr = createTranslator('tr');
     render(
-      <RootBoundary onCrash={vi.fn()}>
+      <RootBoundary onCrash={vi.fn()} unsaved={() => []}>
         <Throws error={new Error('render bug')} />
       </RootBoundary>,
     );
@@ -135,5 +119,42 @@ describe('RootBoundary', () => {
     expect(alert.textContent).toContain(tr('recovery.title'));
     expect(alert.textContent).toContain(tr('error.internal.message'));
     expect(screen.getByRole('button', { name: tr('recovery.reload') })).toBeTruthy();
+  });
+
+  it('downloads each document no file holds, once per press, and says what became of it', async () => {
+    const first = Promise.withResolvers<void>();
+    const report = vi.fn(() => first.promise);
+    const unsaved = [
+      { name: 'report.pdf', unappliedRedactions: false, download: report },
+      { name: 'secret.pdf', unappliedRedactions: true, download: vi.fn(async () => undefined) },
+      { name: 'plan.pdf', unappliedRedactions: false, download: vi.fn().mockRejectedValue(new Error('no')) },
+    ];
+    render(
+      <RootBoundary onCrash={vi.fn()} unsaved={() => unsaved}>
+        <Throws error={new Error('render bug')} />
+      </RootBoundary>,
+    );
+    const save = screen.getByRole('button', { name: en('recovery.save') });
+    await userEvent.click(save);
+    expect(save.getAttribute('aria-disabled')).toBe('true');
+    await userEvent.click(save);
+    expect(report).toHaveBeenCalledTimes(1);
+
+    first.resolve();
+    await vi.waitFor(() => expect(save.getAttribute('aria-disabled')).toBe('false'));
+    const alert = screen.getByRole('alert').textContent;
+    expect(alert).toContain(en('recovery.saved', { name: 'report.pdf' }));
+    expect(alert).toContain(en('recovery.redactions', { name: 'secret.pdf' }));
+    expect(alert).not.toContain(en('recovery.redactions', { name: 'report.pdf' }));
+    expect(alert).toContain(`plan.pdf: ${en('error.internal.message')}`);
+  });
+
+  it('offers no download when every document is in a file', () => {
+    render(
+      <RootBoundary onCrash={vi.fn()} unsaved={() => []}>
+        <Throws error={new Error('render bug')} />
+      </RootBoundary>,
+    );
+    expect(screen.queryByRole('button', { name: en('recovery.save') })).toBeNull();
   });
 });

@@ -226,6 +226,16 @@ describe('HomeScreen recent list', () => {
     expect(screen.getByText(t('home.noStarred'))).toBeTruthy();
   });
 
+  it('follows a list that was emptied from Settings or another window', () => {
+    seed();
+    const { container, unmount } = render(screenFor());
+    expect(names(container)).toHaveLength(3);
+    saveRecentDocuments([]);
+    act(() => void window.dispatchEvent(new Event('storage')));
+    expect(names(container)).toEqual([]);
+    unmount();
+  });
+
   it('removes one entry and forgets its file handle', async () => {
     seed();
     const user = userEvent.setup();
@@ -317,5 +327,14 @@ describe('HomeScreen tools tab', () => {
     expect(await screen.findByText('the tool grid')).toBeTruthy();
     expect(screen.queryByRole('status')).toBeNull();
     expect(grid.loads).toBe(1);
+  });
+});
+
+describe('HomeScreen file input on the tools tab', () => {
+  it('leaves no unnamed file field in the tab order where its drop zone is not shown', async () => {
+    const { container } = render(screenFor());
+    expect(container.querySelector('input[type="file"]')).not.toBeNull();
+    await userEvent.click(screen.getByRole('tab', { name: t('home.tab.tools') }));
+    expect(container.querySelector('input[type="file"]')).toBeNull();
   });
 });

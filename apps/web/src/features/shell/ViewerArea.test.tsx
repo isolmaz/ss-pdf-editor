@@ -36,6 +36,7 @@ vi.mock('pdf-ui/viewer', async () => {
       document: { id: string };
       documentKey: string | undefined;
       handTool: boolean;
+      formsLocked: boolean;
       onReady: (api: unknown) => void;
       onDocumentReleased: (handle: unknown) => void;
       onCurrentPageChange: (page: number) => void;
@@ -52,6 +53,7 @@ vi.mock('pdf-ui/viewer', async () => {
           'data-document': props.document.id,
           'data-key': String(props.documentKey),
           'data-hand': String(props.handTool),
+          'data-forms-locked': String(props.formsLocked),
         },
         createElement('button', { type: 'button', onClick: () => props.onReady({ ready: true }) }, 'ready'),
         createElement('button', { type: 'button', onClick: () => props.onReady(null) }, 'unready'),
@@ -428,6 +430,19 @@ describe('ViewerArea', () => {
     expect(attribute('redaction layer', 'data-enabled')).toBe('true');
     act(() => lockTab(tab.id, 'secret'));
     expect(attribute('redaction layer', 'data-enabled')).toBe('false');
+  });
+
+  it('takes no input in the form fields of a document that cannot be saved, protected or viewing-only', () => {
+    const tab = openTab();
+    const first = mount();
+    expect(attribute('viewer pane', 'data-forms-locked')).toBe('false');
+    act(() => lockTab(tab.id, 'secret'));
+    expect(attribute('viewer pane', 'data-forms-locked')).toBe('true');
+    first.unmount();
+
+    openTab(301);
+    mount('mobile');
+    expect(attribute('viewer pane', 'data-forms-locked')).toBe('true');
   });
 
   it('refuses redaction marks on a viewing-only document', () => {

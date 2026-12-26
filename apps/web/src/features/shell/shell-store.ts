@@ -9,6 +9,8 @@ import { createStore, type Equality, useStore } from '../store';
 export interface ShellState {
   /** The command palette is open. */
   readonly paletteOpen: boolean;
+  /** What had the focus when the palette opened: where the user is once it closes. */
+  readonly paletteTrigger: HTMLElement | null;
   /** Language, theme, interface mode, privacy and offline preferences — one dialog. */
   readonly settingsOpen: boolean;
   /** The tab whose name is being edited in the header, or `null`. */
@@ -17,6 +19,7 @@ export interface ShellState {
 
 export const initialShellState = (): ShellState => ({
   paletteOpen: false,
+  paletteTrigger: null,
   settingsOpen: false,
   renamingId: null,
 });
@@ -30,7 +33,9 @@ export function useShell<T>(selector: (state: ShellState) => T, equality?: Equal
 
 /** Open the palette from a surface that is not a gesture of the canvas (a header or home button). */
 export function openPalette(): void {
-  shellStore.set({ paletteOpen: true });
+  // Opened over itself (its own shortcut), it keeps the place it was opened from.
+  if (shellStore.get().paletteOpen) return;
+  shellStore.set({ paletteOpen: true, paletteTrigger: document.activeElement as HTMLElement });
 }
 
 /**

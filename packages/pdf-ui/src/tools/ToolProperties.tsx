@@ -32,7 +32,7 @@
 import type { Icon } from '@phosphor-icons/react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp } from '@phosphor-icons/react';
 import type { MessageKey, Translator } from 'pdf-shared';
-import { useState } from 'react';
+import { type FocusEvent, useEffect, useRef, useState } from 'react';
 import { Tooltip } from '../components/Tooltip';
 
 /** The canvas tools the shell can arm (`ToolChrome`'s buttons plus the menus). */
@@ -269,6 +269,38 @@ function FontSizeField({
   );
 }
 
+/** What names a control, across the re-renders that may replace its element. */
+const nameOf = (control: Element) => control.getAttribute('aria-label') ?? control.textContent;
+
+/**
+ * A disabled control cannot hold the focus, and the strip is disabled while an operation on the
+ * selection runs: once it is enabled again the control that had the focus gets it back, unless the
+ * user has moved on meanwhile.
+ */
+function useFocusAcrossDisabled(disabled: boolean) {
+  const strip = useRef<HTMLFieldSetElement>(null);
+  const focused = useRef<string | null>(null);
+  useEffect(() => {
+    const name = focused.current;
+    if (disabled || name === null) return;
+    focused.current = null;
+    if (document.activeElement !== document.body) return;
+    const controls = (strip.current as HTMLFieldSetElement).querySelectorAll<HTMLElement>(
+      'button, input, select',
+    );
+    [...controls].find((control) => nameOf(control) === name)?.focus();
+  }, [disabled]);
+  return {
+    ref: strip,
+    onFocus: (event: FocusEvent<HTMLFieldSetElement>) => {
+      focused.current = nameOf(event.target);
+    },
+    onBlur: (event: FocusEvent<HTMLFieldSetElement>) => {
+      if (!event.currentTarget.disabled) focused.current = null;
+    },
+  };
+}
+
 export function ToolProperties({
   t,
   tool,
@@ -301,9 +333,10 @@ export function ToolProperties({
   const showSelection = selectedCount > 0;
   const hint = TOOL_HINTS[tool];
   const markup = MARKUP_LOOKS.some((look) => look.tool === tool);
+  const focus = useFocusAcrossDisabled(disabled === true);
 
   return (
-    <fieldset className={PANEL_CLASS} aria-label={t('panel.toolSettings')} disabled={disabled}>
+    <fieldset {...focus} className={PANEL_CLASS} aria-label={t('panel.toolSettings')} disabled={disabled}>
       {hint === undefined || selectedCount > 0 ? null : (
         <span className="pe-1 text-kumo-subtle">{t(hint)}</span>
       )}

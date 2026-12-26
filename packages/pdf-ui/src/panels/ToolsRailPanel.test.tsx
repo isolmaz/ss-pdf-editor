@@ -168,9 +168,13 @@ const REPORT = {
   engine: 'mupdf' as const,
   incremental: true,
   steps: [],
-  notes: [],
+  // A warning, so that the result is read before it is applied.
+  notes: [{ kind: 'warning' as const, key: 'op.note.stamp.noPrint' as const }],
 };
-const RESULT: OpRunResult = { files: [], report: REPORT };
+const RESULT: OpRunResult = {
+  files: [{ name: 'a.pdf', bytes: new Uint8Array(), mime: 'application/pdf' }],
+  report: REPORT,
+};
 
 const SPEC: OperationDialogSpec = {
   id: 'probe',
@@ -209,6 +213,42 @@ describe('ToolsRailPanel: the inline runner', () => {
     expect(onBackToTools).toHaveBeenCalledTimes(2);
   });
 
+  it('puts the focus on the open tool’s title, and back on the tool’s row once it is closed', async () => {
+    const at = (spec: OperationDialogSpec | null) => (
+      <ToolsRailPanel t={t} activeSpec={spec} context={CONTEXT} onBackToTools={vi.fn()} />
+    );
+    const titled = (id: string, titleKey: OperationDialogSpec['titleKey']) => ({ ...SPEC, id, titleKey });
+    const user = userEvent.setup();
+    const { rerender } = render(at(null));
+    expect(document.activeElement).toBe(document.body);
+    rerender(at(titled('split', 'split.title')));
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Split document' }));
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    rerender(at(null));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Split document' }));
+
+    // The watermark's group is folded: the panel's first control stands in for its row.
+    rerender(at(titled('watermark', 'watermark.title')));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    rerender(at(null));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Organize pages' }));
+  });
+
+  it('leaves the focus where the user put it while a tool opens or closes', () => {
+    const at = (spec: OperationDialogSpec | null) => (
+      <>
+        <button type="button">elsewhere</button>
+        <ToolsRailPanel t={t} activeSpec={spec} context={CONTEXT} />
+      </>
+    );
+    const { rerender } = render(at(SPEC));
+    const elsewhere = screen.getByRole('button', { name: 'elsewhere' });
+    elsewhere.focus();
+    rerender(at(null));
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
   it('runs the tool and hands its result to the shell', async () => {
     const { user, onResult, onBackToTools } = show({ activeSpec: SPEC, context: CONTEXT });
     await user.click(screen.getByRole('button', { name: 'Download' }));
@@ -216,6 +256,18 @@ describe('ToolsRailPanel: the inline runner', () => {
     expect(onResult).toHaveBeenCalledExactlyOnceWith(RESULT);
     // Going back as well would cancel the apply that has just started.
     expect(onBackToTools).not.toHaveBeenCalled();
+  });
+
+  it('tells the shell while the tool runs, and that the run was dropped when the panel goes away', async () => {
+    const onRunningChange = vi.fn();
+    const onRunDropped = vi.fn();
+    const spec: OperationDialogSpec = { ...SPEC, run: () => new Promise(() => undefined) };
+    const { user } = show({ activeSpec: spec, context: CONTEXT, onRunningChange, onRunDropped });
+    await user.click(screen.getByRole('button', { name: 'Download' }));
+    expect(onRunningChange).toHaveBeenLastCalledWith(true);
+    cleanup();
+    expect(onRunningChange).toHaveBeenLastCalledWith(false);
+    expect(onRunDropped).toHaveBeenCalledOnce();
   });
 
   it('keeps the tool open as the reader moves on: a field seeded from the page follows it until it is edited', async () => {

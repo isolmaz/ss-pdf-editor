@@ -5,7 +5,7 @@
  * clamped to the writer's bounds, and offers the selection actions the shell wired.
  */
 
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createTranslator } from 'pdf-shared';
 import { useState } from 'react';
@@ -52,16 +52,16 @@ describe('the sentence for what the pointer does now', () => {
     ['select', 'Click or drag to select marks.'],
     ['hand', 'Drag the page to scroll.'],
     ['text', 'Click the paragraph you want to edit.'],
-    ['freetext', 'Click where the text goes; click outside or press Ctrl+Enter when done.'],
+    ['freetext', 'Click where the text goes or press Enter; click outside or press Ctrl+Enter when done.'],
     ['highlight', 'Select text and release, or paint freehand.'],
     ['underline', 'Select text and release.'],
     ['strikeout', 'Select text and release.'],
     ['squiggly', 'Select text and release.'],
     ['ink', 'Hold and draw.'],
-    ['shapes', 'Drag to draw the shape.'],
-    ['note', 'Click where the note goes.'],
-    ['link', 'Drag the area the link covers.'],
-    ['redact', 'Drag over the area to remove; Apply removes it permanently.'],
+    ['shapes', 'Drag, click two corners or press Enter to draw the shape.'],
+    ['note', 'Click where the note goes or press Enter.'],
+    ['link', 'Drag, click two corners or press Enter to set the area the link covers.'],
+    ['redact', 'Drag, click two corners or press Enter to mark an area; Apply removes it permanently.'],
     ['stamp', 'Click on the page to place it; press Esc to cancel.'],
   ])('%s: "%s"', (tool, sentence) => {
     show(tool);
@@ -380,5 +380,64 @@ describe('the selection', () => {
       [-5, 0],
       [5, 0],
     ]);
+  });
+});
+
+describe('the focus while an operation on the selection runs', () => {
+  const at = (disabled: boolean) => (
+    <>
+      <button type="button">elsewhere</button>
+      <ToolProperties
+        t={t}
+        tool="select"
+        color="#ff0000"
+        opacity={1}
+        thickness={1}
+        shape="square"
+        selectedCount={1}
+        disabled={disabled}
+        onColor={vi.fn()}
+        onOpacity={vi.fn()}
+        onThickness={vi.fn()}
+        onShape={vi.fn()}
+        onMoveSelection={vi.fn()}
+      />
+    </>
+  );
+  const right = () => screen.getByRole('button', { name: 'Move right (5 pt)' });
+  /** What a browser does to the focus of a control that becomes disabled: it goes to the page. */
+  const dropFocus = () => act(() => (document.activeElement as HTMLElement).blur());
+
+  it('comes back to the control that started it', async () => {
+    const { rerender } = render(at(false));
+    await userEvent.click(right());
+    rerender(at(true));
+    dropFocus();
+    rerender(at(false));
+    expect(document.activeElement).toBe(right());
+  });
+
+  it('stays where the user went meanwhile, and does not come back later', async () => {
+    const { rerender } = render(at(false));
+    await userEvent.click(right());
+    rerender(at(true));
+    const elsewhere = screen.getByRole('button', { name: 'elsewhere' });
+    await userEvent.click(elsewhere);
+    rerender(at(false));
+    expect(document.activeElement).toBe(elsewhere);
+
+    rerender(at(true));
+    dropFocus();
+    rerender(at(false));
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('is not given to a control the user had already left', async () => {
+    const { rerender } = render(at(false));
+    await userEvent.click(right());
+    dropFocus();
+    rerender(at(true));
+    rerender(at(false));
+    expect(document.activeElement).toBe(document.body);
   });
 });

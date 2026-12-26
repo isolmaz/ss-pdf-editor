@@ -6,7 +6,7 @@
  * than with the shell. The specs are not small — field tables, page-scope
  * handling, per-mode previews — and none of them is needed to paint the editor,
  * so keeping them out of the entry graph is what holds the first-paint budget
- * (≤ 250 KiB gzip) while still shipping fifteen capabilities.
+ * while still shipping fifteen capabilities.
  *
  * The map is the single source of truth for "which dialogs exist": the shell's dialog
  * actions (`apps/web/src/features/dialogs/dialog-actions.ts`) ask for one by id, and an

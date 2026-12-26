@@ -15,12 +15,12 @@
  * every control carries a name that includes the attachment it acts on, and each of
  * them is a real `<button>` so the focus ring and keyboard behaviour come from Kumo.
  *
- * `security.permissions` arrives **display-ready** from the host (the operation layer
- * owns the permission vocabulary); this panel never guesses a translation key from a
- * string it was handed.
+ * `security.permissions` arrives as the operation layer's own names, and each has its words in
+ * `PERMISSION_KEYS`: a permission added there does not compile here until it is named.
  */
 
 import type { PdfFontInfo } from 'pdf-core/ops/pdf-fonts';
+import type { ProtectionPermissions } from 'pdf-core/ops/security';
 import type {
   RevocationCertCheck,
   SignatureCoverage,
@@ -54,7 +54,11 @@ export interface PropertiesPanelProps {
   readonly fonts: readonly PdfFontInfo[] | null;
   readonly attachments: readonly AttachmentRow[];
   readonly signatures: readonly SignatureVerification[];
-  readonly security: { readonly encrypted: boolean; readonly permissions: readonly string[] } | null;
+  readonly security: {
+    readonly encrypted: boolean;
+    /** What the document grants. */
+    readonly permissions: readonly (keyof ProtectionPermissions)[];
+  } | null;
   readonly loading?: boolean;
   readonly disabled?: boolean;
   readonly onRemoveAttachment?: (id: string) => void;
@@ -241,6 +245,17 @@ const COVERAGE_TONE: Record<SignatureCoverage, string> = {
   'covers-whole-document': 'text-kumo-success',
   'covers-partial': 'text-kumo-warning',
   unknown: 'text-kumo-subtle',
+};
+
+const PERMISSION_KEYS: Readonly<Record<keyof ProtectionPermissions, MessageKey>> = {
+  print: 'security.permission.print',
+  printHighQuality: 'security.permission.printHq',
+  copy: 'security.permission.copy',
+  modify: 'security.permission.modify',
+  annotate: 'security.permission.annotate',
+  form: 'security.permission.form',
+  assemble: 'security.permission.assemble',
+  accessibility: 'security.permission.accessibility',
 };
 
 const HEADING_CLASS = 'text-xs font-semibold text-kumo-subtle';
@@ -725,7 +740,7 @@ export function PropertiesPanel({
                       key={permission}
                       className="rounded-sm bg-kumo-tint px-1.5 py-0.5 text-[11px] text-kumo-default"
                     >
-                      {permission}
+                      {t(PERMISSION_KEYS[permission])}
                     </li>
                   ))}
                 </ul>

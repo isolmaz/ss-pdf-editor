@@ -122,6 +122,7 @@ export function ViewerArea({ session, tier, t, actions }: ViewerAreaProps) {
         documentKey={activeTab?.id}
         t={t}
         handTool={canvasTool === 'hand'}
+        formsLocked={locked || viewingOnly}
         onReady={actions.onReady}
         onDocumentReleased={actions.onDocumentReleased}
         onCurrentPageChange={setCurrentPage}
@@ -158,6 +159,7 @@ export function ViewerArea({ session, tier, t, actions }: ViewerAreaProps) {
               <AnnotationLayer
                 t={t}
                 viewer={viewer}
+                currentPage={currentPage}
                 layout={layout}
                 tool={canEdit ? annotationLayerTool : null}
                 marks={visibleMarks.annotations}

@@ -18,7 +18,7 @@ import {
 import { useAnnotationActions, useSettleNativeEditors } from './features/annotations/use-annotation-actions';
 import { createAttachmentActions } from './features/attachments/attachments';
 import { useCommentReview } from './features/comments/review';
-import { cancelOperation, setInterfaceMode, useCore } from './features/core/core-store';
+import { cancelOperationSaying, setInterfaceMode, useCore } from './features/core/core-store';
 import { deviceTier } from './features/core/document';
 import { releaseHandle } from './features/core/handles';
 import { useCompactViewport } from './features/core/viewport';
@@ -137,13 +137,16 @@ export function App({ store }: AppProps) {
   const annotationAuthor = useAnnotationAuthor();
 
   /** Switch the interface mode; a dialog the simple mode hides must not stay open behind the filter. */
-  const changeMode = useCallback((next: InterfaceMode) => {
-    setInterfaceMode(next);
-    if (next === 'simple') {
-      cancelOperation();
-      dismissOperationDialog();
-    }
-  }, []);
+  const changeMode = useCallback(
+    (next: InterfaceMode) => {
+      setInterfaceMode(next);
+      if (next === 'simple') {
+        cancelOperationSaying(t('op.cancelled'));
+        dismissOperationDialog();
+      }
+    },
+    [t],
+  );
 
   /** Print and Snapshot are refused while a redaction mark is unapplied (`features/marks/redaction.ts`). */
   const refuseUnappliedRedactions = useCallback(
@@ -160,8 +163,13 @@ export function App({ store }: AppProps) {
   /** The persistence callbacks: the work is in `features/persistence`, and these bind it to the shell's session and device tier. */
   const forgetTabDraft = useCallback((tabId: string) => forgetDraft(store, tabId), [store]);
   const persistTabDraft = useCallback((tabId: string) => persistDraft(store, tabId, tier), [store, tier]);
-  const { toggleSensitiveSession, purgeActiveDocument, checkOffline, prepareOfflinePackages } =
-    usePersistenceActions(store, t);
+  const {
+    toggleSensitiveSession,
+    purgeActiveDocument,
+    deleteLocalData,
+    checkOffline,
+    prepareOfflinePackages,
+  } = usePersistenceActions(store, t);
 
   /** A handle the viewer let go that would not shut down says so, in the current language. */
   const handleDocumentReleased = useCallback(
@@ -188,7 +196,7 @@ export function App({ store }: AppProps) {
   const startFormDetect = useCallback(() => startFormDetectFor(formsHost), [formsHost]);
 
   const { openFile, openProducedTab, openFromSurface, openFilesFromSurface, openViaPicker, selectRecent } =
-    useOpenActions({ session: store, t, tier, setCurrentPage, setRedactionMarks });
+    useOpenActions({ session: store, t, tier, setCurrentPage });
 
   /** The annotation handlers: the review as a file, the engine's editor takeover, native editors and the orphan sweep. */
   const annotationActions = useAnnotationActions({ session: store, t, viewer: viewerRef });
@@ -355,8 +363,10 @@ export function App({ store }: AppProps) {
     selectAllMarks,
     toggleSensitiveSession,
     purgeActiveDocument,
+    deleteLocalData,
     checkOffline,
     prepareOfflinePackages,
+    unlockActiveCopy,
     changeMode,
   };
   const { commands, runHomeCommand } = useShellCommands(store, tier, actions);

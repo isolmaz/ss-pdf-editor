@@ -3,10 +3,12 @@
 import type { SessionStore } from 'pdf-model';
 import type { DeviceTier, Translator } from 'pdf-shared';
 import type { Command } from 'pdf-ui';
-import { lazy, Suspense } from 'react';
+import { lazy } from 'react';
+import { flushSync } from 'react-dom';
 import { isCommandVisible, visibleCommands } from '../../commands';
 import { chooseAuthor, useAnnotationAuthor } from '../annotations/annotations-store';
 import { useCore } from '../core/core-store';
+import { DialogBoundary } from './SurfaceBoundaries';
 import type { ShellActions } from './shell-actions';
 import { closePalette, closeSettings, useShell } from './shell-store';
 import { useEditState } from './use-edit-state';
@@ -34,25 +36,29 @@ export interface PaletteHostProps {
 
 export function PaletteHost({ t, commands, changeMode }: PaletteHostProps) {
   const paletteOpen = useShell((state) => state.paletteOpen);
+  const paletteTrigger = useShell((state) => state.paletteTrigger);
   const mode = useCore((state) => state.mode);
   if (!paletteOpen) return null;
   const visible = mode === 'simple' ? visibleCommands(commands, 'simple') : commands;
   const hidden = mode === 'simple' ? commands.filter((command) => !isCommandVisible(command, 'simple')) : [];
   return (
-    <Suspense fallback={null}>
+    <DialogBoundary t={t} onClose={closePalette}>
       <CommandPalette
         t={t}
         commands={visible}
         open={paletteOpen}
         onClose={closePalette}
         onRun={(command) => {
-          closePalette();
+          // The palette is gone and the focus back where the user was before the command runs: a
+          // dialog it opens returns the focus to what has it now.
+          flushSync(closePalette);
+          paletteTrigger?.focus();
           command.run();
         }}
         hiddenCommands={hidden}
         onUseAdvanced={() => changeMode('advanced')}
       />
-    </Suspense>
+    </DialogBoundary>
   );
 }
 
@@ -65,6 +71,7 @@ export interface SettingsHostProps {
     | 'changeMode'
     | 'toggleSensitiveSession'
     | 'purgeActiveDocument'
+    | 'deleteLocalData'
     | 'prepareOfflinePackages'
     | 'checkOffline'
     | 'showShortcuts'
@@ -78,7 +85,7 @@ export function SettingsHost({ session, tier, t, actions }: SettingsHostProps) {
   const { activeTab } = useEditState(session, tier);
   if (!settingsOpen) return null;
   return (
-    <Suspense fallback={null}>
+    <DialogBoundary t={t} onClose={closeSettings}>
       <SettingsDialog
         t={t}
         onClose={closeSettings}
@@ -89,13 +96,14 @@ export function SettingsHost({ session, tier, t, actions }: SettingsHostProps) {
         sensitive={activeTab === null ? null : activeTab.sensitive}
         onToggleSensitive={actions.toggleSensitiveSession}
         onPurgeDocument={() => void actions.purgeActiveDocument()}
-        onPrepareOffline={() => void actions.prepareOfflinePackages()}
+        onDeleteLocalData={() => void actions.deleteLocalData()}
+        onPrepareOffline={(extra) => void actions.prepareOfflinePackages(extra)}
         onCheckOffline={() => void actions.checkOffline()}
         onShowShortcuts={() => {
           closeSettings();
           actions.showShortcuts();
         }}
       />
-    </Suspense>
+    </DialogBoundary>
   );
 }

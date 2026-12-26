@@ -391,8 +391,31 @@ describe('ShellHeader tab switching', () => {
     renderHeader();
     act(() => (seen('editor').onSelectTab as (id: string) => void)(second.id));
     expect(controller.signal.aborted).toBe(true);
+    expect(coreStore.get().notice).toBe(t('op.cancelledBySwitch'));
     expect(session.active?.id).toBe(second.id);
     expect(openStore.get().selectedPages).toEqual([]);
+  });
+
+  it('says nothing when no operation runs', () => {
+    const first = openTab('a.pdf');
+    openTab('b.pdf');
+    renderHeader();
+    act(() => (seen('editor').onSelectTab as (id: string) => void)(first.id));
+    expect(coreStore.get().notice).toBeNull();
+  });
+
+  it('lets a save or an export finish: it is bound to the tab it started for', () => {
+    openTab('a.pdf');
+    const second = openTab('b.pdf');
+    act(() => session.setActive(session.getSnapshot().tabs[0]?.id ?? ''));
+    const controller = new AbortController();
+    coreStore.set({ operation: controller });
+    saveStore.set({ saveLock: true });
+    renderHeader();
+    act(() => (seen('editor').onSelectTab as (id: string) => void)(second.id));
+    expect(controller.signal.aborted).toBe(false);
+    expect(session.active?.id).toBe(second.id);
+    expect(coreStore.get().notice).toBeNull();
   });
 
   it('keeps the running operation when the picked tab is the active one', () => {

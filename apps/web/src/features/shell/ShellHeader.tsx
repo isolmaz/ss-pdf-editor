@@ -6,12 +6,12 @@ import type { Command } from 'pdf-ui';
 import { MenuBar } from 'pdf-ui/ui';
 import { menuCommands } from '../../commands';
 import { ModernEditorHeader } from '../../components/ModernEditorHeader';
-import { cancelOperation, showNotice, useCore } from '../core/core-store';
+import { cancelOperationSaying, showNotice, useCore } from '../core/core-store';
 import { openExportDialog } from '../export/export-store';
 import { HomeHeader } from '../open/OpenSurfaces';
 import { clearPageSelection, showStartScreen } from '../open/open-store';
 import { saveModeFor } from '../save/save-mode';
-import { currentViewer } from '../save/save-store';
+import { currentViewer, isSaveLocked } from '../save/save-store';
 import { useEditorSurfaces } from './editor-store';
 import type { ShellActions } from './shell-actions';
 import { openPalette, openSettings, renameTab, useShell } from './shell-store';
@@ -78,7 +78,9 @@ export function ShellHeader({ session, tier, t, commands, actions }: ShellHeader
       tabs={tabs.map((tab) => ({ id: tab.id, name: tab.name, dirty: tab.dirty }))}
       activeTabId={activeId}
       onSelectTab={(id) => {
-        if (session.active?.id !== id) cancelOperation();
+        // A save or an export is bound to the tab it started for and finishes behind the new one;
+        // any other operation belongs to the document on screen.
+        if (session.active?.id !== id && !isSaveLocked()) cancelOperationSaying(t('op.cancelledBySwitch'));
         session.setActive(id);
         clearPageSelection();
       }}

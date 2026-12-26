@@ -51,10 +51,10 @@
  */
 
 import { servedEnginePath } from 'pdf-core/assets';
-import packages from './offline-packages.json';
+import { capabilities } from './offline-packages.json';
 
 /** The capabilities a user can prepare for offline use. */
-export type OfflineCapability = 'core' | 'app' | 'pdfjs' | 'mupdf' | 'tesseract' | 'fonts';
+export type OfflineCapability = 'core' | 'app' | 'pdfjs' | 'mupdf' | 'tesseract' | 'pdfa' | 'fonts';
 
 /**
  * The capability path lists as they are shipped, with every engine file at its served,
@@ -64,12 +64,13 @@ export type OfflineCapability = 'core' | 'app' | 'pdfjs' | 'mupdf' | 'tesseract'
  * nothing to map.
  */
 export const OFFLINE_CAPABILITIES: Readonly<Record<OfflineCapability, readonly string[]>> = {
-  core: packages.capabilities.core.map((path) => servedEnginePath(path)),
+  core: capabilities.core.map((path) => servedEnginePath(path)),
   app: [],
-  pdfjs: packages.capabilities.pdfjs.map((path) => servedEnginePath(path)),
-  mupdf: packages.capabilities.mupdf.map((path) => servedEnginePath(path)),
-  tesseract: packages.capabilities.tesseract.map((path) => servedEnginePath(path)),
-  fonts: packages.capabilities.fonts.map((path) => servedEnginePath(path)),
+  pdfjs: capabilities.pdfjs.map((path) => servedEnginePath(path)),
+  mupdf: capabilities.mupdf.map((path) => servedEnginePath(path)),
+  tesseract: capabilities.tesseract.map((path) => servedEnginePath(path)),
+  pdfa: capabilities.pdfa.map((path) => servedEnginePath(path)),
+  fonts: capabilities.fonts.map((path) => servedEnginePath(path)),
 };
 
 /** A capability is ready only when every path it needs is present in the cache. */
@@ -86,15 +87,14 @@ export interface CapabilityReadiness {
  * own chunks, and a device that holds the engines but not those cannot open anything.
  * `pdfjs` is unconditional — it is what renders every document — and so is `mupdf`: it
  * writes document properties, and the other writers are moving onto it
- * (`engines/mupdf-write.ts`), so core editing is not ready offline without it. OCR is
- * the one conditional package, and the caller decides; guessing here would either block
- * an open that would have worked or promise one that would not.
+ * (`engines/mupdf-write.ts`), so core editing is not ready offline without it.
  */
-export function requiredCapabilities(input: { readonly ocr: boolean }): readonly OfflineCapability[] {
-  const required: OfflineCapability[] = ['core', 'app', 'pdfjs', 'mupdf', 'fonts'];
-  if (input.ocr) required.push('tesseract');
-  return required;
-}
+export const EDITING_CAPABILITIES: readonly OfflineCapability[] = ['core', 'app', 'pdfjs', 'mupdf', 'fonts'];
+
+/** A tool with a large engine of its own (15 to 25 MiB): fetched only when the user asks for it. */
+export type OptionalCapability = 'tesseract' | 'pdfa';
+
+export const OPTIONAL_CAPABILITIES: readonly OptionalCapability[] = ['tesseract', 'pdfa'];
 
 /**
  * The worker's answer, as the shell receives it. A reply is trusted only after it is
@@ -228,12 +228,13 @@ export async function prepareOffline(
 
 /**
  * The capabilities among `wanted` whose assets are absent, for a notice that names what is
- * missing. Only what the preparation fetches is asked about: OCR is cached the first time it
- * runs, so its absence after "Prepare" is not an unfinished preparation.
+ * missing, or `null` when the reply does not say: the worker had no manifest to check its cache
+ * against, or the manifest does not list one of them.
  */
 export function incompleteCapabilities(
   readiness: WorkerReadiness,
   wanted: readonly OfflineCapability[],
-): readonly OfflineCapability[] {
+): readonly OfflineCapability[] | null {
+  if (wanted.some((name) => readiness.capabilities[name] === undefined)) return null;
   return wanted.filter((name) => readiness.capabilities[name]?.ready === false);
 }

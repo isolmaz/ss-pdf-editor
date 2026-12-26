@@ -37,17 +37,11 @@ import { Input } from '@cloudflare/kumo/components/input';
 import { Radio } from '@cloudflare/kumo/components/radio';
 import { Select } from '@cloudflare/kumo/components/select';
 import { parsePageRanges } from 'pdf-core/ops/page-ranges';
-import { type Translator, toToolError } from 'pdf-shared';
-import { lazy, type ReactNode, Suspense, useEffect, useId, useRef, useState } from 'react';
+import { failureLine, type Translator } from 'pdf-shared';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../components/Button';
+import type { ScanDialog } from '../scan/ScanDialog';
 import type { DialogParams, FieldSpec, FieldToken, FieldValue } from './types';
-
-/**
- * The camera scanner is its own chunk: the detector, the warp and the dialog are needed only
- * when a scan field's button is pressed, so they stay out of every dialog that merely
- * declares one.
- */
-const ScanDialog = lazy(async () => ({ default: (await import('../scan/ScanDialog')).ScanDialog }));
 
 /**
  * A stable React key per picked `File`: the list of a multiple field can be reordered, so
@@ -92,6 +86,17 @@ export interface FieldListProps {
   readonly currentPage?: number;
   /** Pages selected in the panel; 0 disables the selection choice. */
   readonly selectedCount?: number;
+  /**
+   * What the last run refused, when that is about one field: the field says why and takes the
+   * focus. The object is one refusal: a new one moves the focus again.
+   */
+  readonly refusal?: FieldRefusal | undefined;
+}
+
+/** The field a failed run was about, and what is wrong with it. */
+export interface FieldRefusal {
+  readonly field: string;
+  readonly message: string;
 }
 
 /**
@@ -193,8 +198,7 @@ function rangeProblem(t: Translator, typed: string, pageCount: number): string |
     parsePageRanges(typed, pageCount);
     return undefined;
   } catch (cause) {
-    const failure = toToolError(cause, 'ui');
-    return `${t(failure.messageKey)} ${t(failure.hintKey)}`;
+    return failureLine(cause, t);
   }
 }
 
@@ -302,6 +306,7 @@ function NumberField({
       label={label}
       description={hint}
       error={error}
+      aria-invalid={error !== undefined || undefined}
       min={min}
       max={max}
       step={step}
@@ -325,13 +330,44 @@ export function FieldList({
   currentPage,
   selectedCount = 0,
   choices,
+  refusal,
 }: FieldListProps) {
-  const errors = fieldErrors(t, fields, values, pageCount, selectedCount);
+  const errors = {
+    ...(refusal === undefined ? {} : { [refusal.field]: refusal.message }),
+    ...fieldErrors(t, fields, values, pageCount, selectedCount),
+  };
   const fileInputBase = useId();
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (refusal === undefined) return;
+    // The host brings its alert into view; the focus must not scroll it away again.
+    listRef.current
+      ?.querySelector<HTMLElement>(`[data-field="${refusal.field}"] :is(input, textarea, button)`)
+      ?.focus({ preventScroll: true });
+  }, [refusal]);
   /** Last typed range per field, so switching the choice away and back loses nothing. */
   const [rangeDrafts, setRangeDrafts] = useState<Readonly<Record<string, string>>>({});
-  /** The scan field whose scanner is open, if any. */
-  const [scanning, setScanning] = useState<string | null>(null);
+  /** The scan field whose scanner is open, if any, with the scanner. */
+  const [scanning, setScanning] = useState<{
+    readonly field: string;
+    readonly Scanner: typeof ScanDialog;
+  } | null>(null);
+  /** Why the scanner a field asked for did not open. */
+  const [scanFailure, setScanFailure] = useState<FieldRefusal | null>(null);
+  /**
+   * The camera scanner is its own chunk: the detector, the warp and the dialog are needed only
+   * when a scan field's button is pressed. One that cannot be fetched is said at the field, so the
+   * form and what it holds stay.
+   */
+  const openScanner = async (field: string) => {
+    setScanFailure(null);
+    try {
+      const { ScanDialog: Scanner } = await import('../scan/ScanDialog');
+      setScanning({ field, Scanner });
+    } catch (cause) {
+      setScanFailure({ field, message: failureLine(cause, t) });
+    }
+  };
   /** The row of a files list being dragged, and the row it is over: the one drag the page has. */
   const [reorder, setReorder] = useState<{
     readonly field: string;
@@ -384,6 +420,14 @@ export function FieldList({
           </button>
         ))}
       </div>
+    );
+
+  /** Why the value is wrong, for the two controls that are not Kumo's and so have no error slot. */
+  const errorText = (fieldId: string, error: string | undefined) =>
+    error === undefined ? null : (
+      <p id={`field-${fieldId}-error`} className="text-[11px] text-kumo-danger">
+        {error}
+      </p>
     );
 
   /** One field's control. A plain function, not a nested component: it owns no state. */
@@ -449,6 +493,7 @@ export function FieldList({
                 aria-label={t('op.scope.custom')}
                 placeholder={t('op.scope.placeholder')}
                 error={error}
+                aria-invalid={error !== undefined || undefined}
                 onChange={(event) => {
                   setRangeDrafts((previous) => ({ ...previous, [field.id]: event.target.value }));
                   set(field.id, `${RANGE_PREFIX}${event.target.value}`);
@@ -570,6 +615,7 @@ export function FieldList({
               label={label}
               description={hint}
               error={error}
+              aria-invalid={error !== undefined || undefined}
               maxLength={field.maxLength}
               placeholder={field.placeholderKey === undefined ? undefined : t(field.placeholderKey)}
               value={String(values[field.id] ?? field.defaultValue)}
@@ -593,9 +639,12 @@ export function FieldList({
               placeholder={field.placeholderKey === undefined ? undefined : t(field.placeholderKey)}
               value={String(values[field.id] ?? field.defaultValue)}
               ref={registerTextBox(field.id)}
+              aria-invalid={error !== undefined || undefined}
+              aria-describedby={error === undefined ? undefined : `field-${field.id}-error`}
               onChange={(event) => set(field.id, event.target.value)}
               className="w-full rounded-sm border border-kumo-line bg-kumo-base p-1.5 text-xs text-kumo-default outline-none focus:ring-1 focus:ring-kumo-focus"
             />
+            {errorText(field.id, error)}
             {tokenButtons(field)}
             {hint === undefined ? null : <p className="text-[11px] text-kumo-subtle">{hint}</p>}
           </div>
@@ -610,6 +659,7 @@ export function FieldList({
             label={label}
             description={hint}
             error={error}
+            aria-invalid={error !== undefined || undefined}
             placeholder={field.placeholderKey === undefined ? undefined : t(field.placeholderKey)}
             value={String(values[field.id] ?? '')}
             onChange={(event) => set(field.id, event.target.value)}
@@ -667,6 +717,7 @@ export function FieldList({
             label={label}
             description={hint}
             error={error}
+            aria-invalid={error !== undefined || undefined}
             // The colour well is the control; it needs no padding of its own.
             className="w-14 p-0"
             value={String(values[field.id] ?? field.defaultValue)}
@@ -715,6 +766,8 @@ export function FieldList({
                 className="sr-only"
                 accept={field.accept}
                 multiple={multiple}
+                aria-invalid={error !== undefined || undefined}
+                aria-describedby={error === undefined ? undefined : `field-${field.id}-error`}
                 // A file input cannot be controlled: the browser owns its value, so
                 // the picked files are read out of the event and never written back. A
                 // multiple field *adds* to its list — the order is the user's, built up
@@ -727,6 +780,7 @@ export function FieldList({
                 }}
               />
             </label>
+            {errorText(field.id, error)}
             {multiple && picked.length > 0 ? (
               <ol className="flex flex-col gap-1">
                 {picked.map((file, index) => {
@@ -823,7 +877,7 @@ export function FieldList({
           <div key={field.id} className="flex flex-col gap-1">
             <span className="text-xs font-medium text-kumo-default">{label}</span>
             <div className="flex flex-wrap items-center gap-2 rounded-md border border-dashed border-kumo-line bg-kumo-recessed/40 px-3 py-2 text-xs text-kumo-default">
-              <Button variant="outline" onClick={() => setScanning(field.id)}>
+              <Button variant="outline" onClick={() => void openScanner(field.id)}>
                 {t(scanned.length > 0 ? 'scan.field.more' : 'scan.field.open')}
               </Button>
               <span className="min-w-0 flex-1 truncate text-kumo-subtle">
@@ -842,6 +896,11 @@ export function FieldList({
                 </button>
               )}
             </div>
+            {scanFailure?.field !== field.id ? null : (
+              <p role="alert" className="text-[11px] text-kumo-danger">
+                {scanFailure.message}
+              </p>
+            )}
             {hint === undefined ? null : <p className="text-[11px] text-kumo-subtle">{hint}</p>}
           </div>
         );
@@ -872,6 +931,7 @@ export function FieldList({
     node === null ? null : (
       <div
         key={field.id}
+        data-field={field.id}
         className={
           field.kind === 'number' ||
           field.kind === 'color' ||
@@ -893,23 +953,21 @@ export function FieldList({
   const advancedError = advanced.some((field) => errors[field.id] !== undefined);
 
   return (
-    <div className="@container flex flex-col gap-3">
+    <div ref={listRef} className="@container flex flex-col gap-3">
       <div className="grid grid-cols-2 gap-x-3 gap-y-3">
         {essential.map((field) => cell(field, renderField(field)))}
       </div>
       {scanning === null ? null : (
-        <Suspense fallback={null}>
-          <ScanDialog
-            t={t}
-            mode="pages"
-            onClose={() => setScanning(null)}
-            onPages={(files) => {
-              const current = values[scanning];
-              set(scanning, [...(Array.isArray(current) ? (current as readonly File[]) : []), ...files]);
-              setScanning(null);
-            }}
-          />
-        </Suspense>
+        <scanning.Scanner
+          t={t}
+          mode="pages"
+          onClose={() => setScanning(null)}
+          onPages={(files) => {
+            const current = values[scanning.field];
+            set(scanning.field, [...(Array.isArray(current) ? (current as readonly File[]) : []), ...files]);
+            setScanning(null);
+          }}
+        />
       )}
       {advanced.length === 0 ? null : (
         <details

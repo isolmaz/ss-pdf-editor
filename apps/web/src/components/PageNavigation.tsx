@@ -22,6 +22,7 @@ import type { ZoomRequest } from 'pdf-ui/zoom';
 import { lazy, Suspense, useId, useState } from 'react';
 import { toggleLeftDock, useCore } from '../features/core/core-store';
 import { toggleReading, useReading } from '../features/reading/reading-store';
+import { ErrorBoundary } from '../recovery';
 
 /**
  * Page and view controls, **in the status bar**.
@@ -45,6 +46,8 @@ export interface PageNavigationProps {
   readonly onZoomChange: (zoom: ZoomRequest) => void;
   /** Absent while the document cannot be edited. */
   readonly onRotate?: () => void;
+  /** An operation runs: rotate stays in place, keeps the focus it has, and starts nothing. */
+  readonly rotateBusy?: boolean;
   readonly onToggleFullscreen: () => void;
 }
 
@@ -59,7 +62,7 @@ const ZoomMenu = lazy(async () => {
 });
 
 const ICON_BUTTON =
-  'flex size-6 shrink-0 items-center justify-center rounded text-kumo-default transition-colors hover:bg-kumo-recessed hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:opacity-30';
+  'flex size-6 shrink-0 items-center justify-center rounded text-kumo-default transition-colors hover:bg-kumo-recessed hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:opacity-30 aria-disabled:opacity-30';
 const PRESSED = 'bg-pdf-accent text-pdf-on-accent hover:bg-pdf-accent hover:text-pdf-on-accent';
 
 function IconButton({
@@ -68,6 +71,7 @@ function IconButton({
   icon: Glyph,
   onClick,
   disabled,
+  busy = false,
   pressed,
   mirrored = false,
 }: {
@@ -79,6 +83,8 @@ function IconButton({
   readonly mirrored?: boolean;
   readonly onClick: () => void;
   readonly disabled?: boolean;
+  /** Unavailable for the moment: unlike `disabled` it keeps the focus. */
+  readonly busy?: boolean;
   readonly pressed?: boolean;
 }) {
   return (
@@ -89,7 +95,8 @@ function IconButton({
         aria-description={hint}
         {...(pressed === undefined ? {} : { 'aria-pressed': pressed })}
         disabled={disabled}
-        onClick={onClick}
+        aria-disabled={busy || undefined}
+        onClick={busy ? undefined : onClick}
         className={`${ICON_BUTTON} ${pressed === true ? PRESSED : ''}`}
       >
         <Glyph size={14} className={mirrored ? 'rtl:-scale-x-100' : undefined} aria-hidden="true" />
@@ -106,6 +113,7 @@ export function PageNavigation({
   zoom,
   onZoomChange,
   onRotate,
+  rotateBusy = false,
   onToggleFullscreen,
 }: PageNavigationProps) {
   const [pageInput, setPageInput] = useState<string | null>(null);
@@ -114,6 +122,12 @@ export function PageNavigation({
   const thumbnailsOpen = useCore((state) => state.leftDock);
   const readingActive = useReading((state) => state.reading);
   const label = (key: MessageKey) => t(key);
+  /** The zoom while its menu is loading, and when it cannot be loaded. */
+  const zoomText = (
+    <span className="min-w-11 px-1 text-center text-xs font-semibold tabular-nums text-kumo-subtle">
+      {formatPercent(zoom, t.locale)}
+    </span>
+  );
 
   return (
     <fieldset aria-label={t('nav.controls')} className="m-0 flex shrink-0 items-center gap-0.5 border-0 p-0">
@@ -164,7 +178,13 @@ export function PageNavigation({
         />
         <span className="tabular-nums text-kumo-subtle">/ {pageCount}</span>
         {pageInvalid ? (
-          <span id={pageMessageId} role="alert" className="whitespace-nowrap text-kumo-danger">
+          // Out of the layout flow: it goes on blur, and the button being pressed must not move. The
+          // bar clips what overflows it; a fixed box without offsets stays by the field, unclipped.
+          <span
+            id={pageMessageId}
+            role="alert"
+            className="fixed z-30 -translate-y-8 whitespace-nowrap rounded-md border border-kumo-line bg-kumo-base px-2 py-1 text-kumo-danger"
+          >
             {t('nav.pageInvalid', { count: pageCount })}
           </span>
         ) : null}
@@ -185,15 +205,11 @@ export function PageNavigation({
         disabled={zoom <= ZOOM_MIN}
         onClick={() => onZoomChange(nextZoomStop(zoom, 'out'))}
       />
-      <Suspense
-        fallback={
-          <span className="min-w-11 px-1 text-center text-xs font-semibold tabular-nums text-kumo-subtle">
-            {formatPercent(zoom, t.locale)}
-          </span>
-        }
-      >
-        <ZoomMenu t={t} zoom={zoom} onZoomChange={onZoomChange} />
-      </Suspense>
+      <ErrorBoundary fallback={() => zoomText}>
+        <Suspense fallback={zoomText}>
+          <ZoomMenu t={t} zoom={zoom} onZoomChange={onZoomChange} />
+        </Suspense>
+      </ErrorBoundary>
       <IconButton
         label={label('nav.zoomIn')}
         icon={MagnifyingGlassPlus}
@@ -208,6 +224,7 @@ export function PageNavigation({
           label={label('nav.rotate')}
           hint={label('nav.rotate.hint')}
           icon={ArrowClockwise}
+          busy={rotateBusy}
           onClick={onRotate}
         />
       )}

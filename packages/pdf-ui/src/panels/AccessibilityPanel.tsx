@@ -56,7 +56,7 @@ import type {
 import { checkAccessibility, setImageAlt, tagDocument } from 'pdf-core/ops/accessibility';
 import type { OperationContext, OperationNote } from 'pdf-core/ops/types';
 import type { MessageKey, Translator } from 'pdf-shared';
-import { toToolError } from 'pdf-shared';
+import { failureWords, type ToolError, toToolError } from 'pdf-shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button';
 import { PanelLoading, PanelMessage } from './PanelParts';
@@ -101,7 +101,7 @@ interface PanelState {
   readonly busy: boolean;
   /** True once a write has happened, so the report on screen is about the old revision. */
   readonly stale: boolean;
-  readonly failure: MessageKey | null;
+  readonly failure: ToolError | null;
   readonly notes: readonly OperationNote[];
 }
 
@@ -153,8 +153,8 @@ function AccessibilityReportView({ t, read, language, onTagged, onAltWritten, on
       } catch (error) {
         if (controller.signal.aborted) return;
         const failure = toToolError(error, 'ui');
-        setState((current) => ({ ...current, busy: false, failure: failure.messageKey }));
-        handlers.current.onNotice?.(handlers.current.t(failure.messageKey));
+        setState((current) => ({ ...current, busy: false, failure }));
+        handlers.current.onNotice?.(failureWords(failure, handlers.current.t).message);
       } finally {
         runs.end(controller);
       }
@@ -203,7 +203,7 @@ function AccessibilityReportView({ t, read, language, onTagged, onAltWritten, on
         </Button>
       </div>
 
-      {state.failure !== null ? <PanelMessage text={t(state.failure)} /> : null}
+      {state.failure !== null ? <PanelMessage text={failureWords(state.failure, t).message} /> : null}
       {state.stale ? <PanelMessage text={t(key('panel.a11y.stale'))} /> : null}
 
       <div className="min-h-0 flex-1 overflow-y-auto p-1">

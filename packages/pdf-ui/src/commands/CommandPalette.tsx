@@ -213,6 +213,21 @@ export function CommandPalette({
     [onClose, onRun],
   );
 
+  /**
+   * The primitive takes no name for its dialog, and its own hidden close button is a `span` beside
+   * the input with a fixed English name and no property to change it.
+   */
+  const nameDialog = useCallback(
+    (footer: HTMLElement | null) => {
+      if (footer === null) return;
+      const dialog = footer.closest('[role="dialog"]') as HTMLElement;
+      dialog.setAttribute('aria-label', t('palette.title'));
+      const button = dialog.querySelector('span[role="button"]') as HTMLElement;
+      button.setAttribute('aria-label', t('palette.close'));
+    },
+    [t],
+  );
+
   return (
     <KumoCommandPalette.Root
       open={open}
@@ -311,7 +326,7 @@ export function CommandPalette({
         {/* A live region: the count is the answer to every keystroke, and a screen
             reader should hear it without leaving the input. */}
         <span aria-live="polite">{t('palette.results', { count: results.length })}</span>
-        <span>{t('palette.hint')}</span>
+        <span ref={nameDialog}>{t('palette.hint')}</span>
       </KumoCommandPalette.Footer>
     </KumoCommandPalette.Root>
   );

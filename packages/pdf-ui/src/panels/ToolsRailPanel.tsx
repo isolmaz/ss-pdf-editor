@@ -23,7 +23,7 @@ import {
   Trash,
 } from '@phosphor-icons/react';
 import type { Translator } from 'pdf-shared';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { OperationForm } from '../dialogs/OperationForm';
 import type { OperationDialogSpec, OpRunResult } from '../dialogs/types';
 import type { OperationRunContext } from '../dialogs/useOperationRun';
@@ -35,6 +35,10 @@ export interface ToolsRailPanelProps {
   readonly onSelectTool?: (id: string) => void;
   readonly onBackToTools?: () => void;
   readonly onResult?: (result: OpRunResult) => void | Promise<void>;
+  /** Told whenever the open operation starts or stops running. */
+  readonly onRunningChange?: (running: boolean) => void;
+  /** The panel left the open operation with a run in flight or a result nobody had decided about. */
+  readonly onRunDropped?: () => void;
   readonly onOpenDialog?: (id: string) => void;
   readonly onPageAction?: (action: { kind: string; direction?: string }) => void;
   readonly onArmTool?: (tool: string) => void;
@@ -80,13 +84,23 @@ function InlineToolRunner({
   context,
   onBack,
   onResult,
+  onRunningChange,
+  onRunDropped,
 }: {
   readonly t: Translator;
   readonly spec: OperationDialogSpec;
   readonly context: OperationRunContext;
   readonly onBack: () => void;
   readonly onResult?: (result: OpRunResult) => void | Promise<void>;
+  readonly onRunningChange?: (running: boolean) => void;
+  readonly onRunDropped?: () => void;
 }) {
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  // The control that opened the tool is often gone with the list this replaces (or was the palette):
+  // reading goes on at the tool's title, and Tab from there reaches its first field.
+  useEffect(() => {
+    titleRef.current?.focus();
+  }, []);
   return (
     <section aria-label={t(spec.titleKey)} className="flex h-full flex-col bg-kumo-base p-3 select-none">
       <div className="mb-2 flex shrink-0 items-center border-b border-kumo-line/60 pb-2">
@@ -100,7 +114,6 @@ function InlineToolRunner({
         </button>
       </div>
       <OperationForm
-        key={spec.id}
         t={t}
         spec={spec}
         context={context}
@@ -110,7 +123,13 @@ function InlineToolRunner({
         // back path cancels the operation in flight — so a result applied from this panel
         // never reached the document.
         onResult={(result) => onResult?.(result)}
-        renderTitle={(title) => <h2 className="text-sm font-semibold text-kumo-strong">{title}</h2>}
+        onRunningChange={onRunningChange}
+        onDropped={onRunDropped}
+        renderTitle={(title) => (
+          <h2 ref={titleRef} tabIndex={-1} className="text-sm font-semibold text-kumo-strong outline-hidden">
+            {title}
+          </h2>
+        )}
         renderIntro={(intro) => <p className="text-xs text-kumo-subtle">{intro}</p>}
       />
     </section>
@@ -124,6 +143,8 @@ export function ToolsRailPanel({
   onSelectTool,
   onBackToTools,
   onResult,
+  onRunningChange,
+  onRunDropped,
   onOpenDialog,
   onPageAction,
   onArmTool,
@@ -151,14 +172,30 @@ export function ToolsRailPanel({
     }
   };
 
+  const openTool = activeSpec && context ? activeSpec.id : null;
+  const listRef = useRef<HTMLDivElement>(null);
+  const closedTool = useRef<string | null>(null);
+  useEffect(() => {
+    const closed = closedTool.current;
+    closedTool.current = openTool;
+    if (openTool !== null || closed === null || document.activeElement !== document.body) return;
+    // The form took the focus with it: go on at the tool's row, or at the list when its group is folded.
+    const list = listRef.current as HTMLDivElement;
+    const row = list.querySelector(`[data-tool="${closed}"]`) ?? list.querySelector('button');
+    (row as HTMLElement).focus();
+  }, [openTool]);
+
   if (activeSpec && context) {
     return (
       <InlineToolRunner
+        key={activeSpec.id}
         t={t}
         spec={activeSpec}
         context={context}
         onBack={() => onBackToTools?.()}
         onResult={onResult}
+        onRunningChange={onRunningChange}
+        onRunDropped={onRunDropped}
       />
     );
   }
@@ -258,7 +295,7 @@ export function ToolsRailPanel({
       title: t('tools.group.sign'),
       items: [
         {
-          id: 'sign-doc',
+          id: 'sign',
           title: t('tools.sign'),
           description: t('tools.signDesc'),
           icon: PenNib,
@@ -345,7 +382,7 @@ export function ToolsRailPanel({
     visibleGroups === undefined ? allGroups : allGroups.filter((group) => visibleGroups.includes(group.id));
 
   return (
-    <div className="flex h-full flex-col overflow-y-auto bg-kumo-base p-2 select-none">
+    <div ref={listRef} className="flex h-full flex-col overflow-y-auto bg-kumo-base p-2 select-none">
       {/* Content */}
       <div className="flex flex-col gap-2">
         {groups.map((group) => {
@@ -377,6 +414,7 @@ export function ToolsRailPanel({
                       <button
                         key={item.id}
                         type="button"
+                        data-tool={item.id}
                         onClick={item.onClick}
                         className="flex items-center gap-2 rounded px-2 py-1.5 text-start hover:bg-kumo-recessed text-kumo-default hover:text-kumo-strong transition-colors group"
                       >

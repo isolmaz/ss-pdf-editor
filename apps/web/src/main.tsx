@@ -7,6 +7,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { deviceTier } from './features/core/document';
 import { flushDrafts } from './features/persistence/flush-drafts';
+import { unsavedDocuments } from './features/save/crash-save';
 import { loadEditor } from './features/shell/editor-store';
 import { RootBoundary } from './recovery';
 import { initServiceWorkerUpdates } from './serviceWorkerUpdate';
@@ -25,11 +26,15 @@ const store = new SessionStore();
 //
 // The app is wrapped in the root error boundary (`recovery.tsx`): a lazy chunk that cannot be
 // fetched, or any render that throws, ends in a recovery screen with a reload button instead of
-// a white page. The shell's autosave dies with it, so the drafts are written once more first.
+// a white page. The shell's autosave dies with it, so the drafts are written once more first, and
+// the screen offers a download of what no draft or file holds.
 const render = () =>
   createRoot(container).render(
     <StrictMode>
-      <RootBoundary onCrash={() => void flushDrafts(store, deviceTier())}>
+      <RootBoundary
+        onCrash={() => void flushDrafts(store, deviceTier())}
+        unsaved={() => unsavedDocuments(store)}
+      >
         <App store={store} />
       </RootBoundary>
     </StrictMode>,
@@ -46,7 +51,7 @@ loadLocale(getStoredLocale()).then(render, render);
 //
 // The two surfaces the shell reaches through a dynamic boundary (`pdf-ui/printing`,
 // `pdf-ui/palette`) are warmed the same way and for the same reason: they are lazy so
-// the first-paint JavaScript stays inside the ≤250 KiB budget, and prefetching them
+// the first-paint JavaScript stays inside its budget, and prefetching them
 // on idle keeps the first `Ctrl+P` or `Ctrl+K` from being a visible wait.
 //
 // Not while offline: a chunk the cache does not hold fails then, and Chromium keeps a

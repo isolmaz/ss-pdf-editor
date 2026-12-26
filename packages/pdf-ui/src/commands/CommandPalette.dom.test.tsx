@@ -67,6 +67,16 @@ describe('CommandPalette listing', () => {
     expect(input().getAttribute('placeholder')).toBe('Search commands or tools…');
   });
 
+  it('names itself and the hidden button that closes it in the language of the interface', () => {
+    const { view, props } = show({ t: createTranslator('tr') });
+    expect(screen.getByRole('dialog', { name: 'Komut paleti' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Kapat' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
+    view.rerender(<CommandPalette {...props} t={t} />);
+    expect(screen.getByRole('dialog', { name: 'Command palette' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
+  });
+
   it('shows each command’s group, shortcut, icon and checked state, and marks a disabled one', () => {
     show();
     const row = (name: string) => options().find((option) => within(option).queryByText(name) !== null);

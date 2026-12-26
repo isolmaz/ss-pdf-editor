@@ -30,7 +30,11 @@ const report: OperationReport = {
   steps: [],
   notes: [],
 };
-const produced: OpRunResult = { files: [], report };
+const produced: OpRunResult = {
+  files: [{ name: 'out.pdf', bytes: new Uint8Array([1]), mime: 'application/pdf' }],
+  // A warning, so that the result is read before it is delivered.
+  report: { ...report, notes: [{ kind: 'warning', key: 'op.note.stamp.noPrint' }] },
+};
 const clean: OpRunResult = {
   files: [{ name: 'new.pdf', bytes: new Uint8Array([1]), mime: 'application/pdf' }],
   report,

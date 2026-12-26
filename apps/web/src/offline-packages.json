@@ -39,6 +39,7 @@
       "/engines/tesseract/lang/fast/tur.traineddata.gz",
       "/engines/tesseract/lang/fast/eng.traineddata.gz"
     ],
+    "pdfa": ["/engines/ghostscript/gs.js", "/engines/ghostscript/gs.wasm"],
     "fonts": [
       "/fonts/noto/NotoSans-Regular.ttf",
       "/fonts/noto/NotoSans-SemiBold.ttf",

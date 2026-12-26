@@ -14,25 +14,21 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { engineVersions } from '../../../tools/fetch-engines.mjs';
 import type { WorkerReadiness } from './offline';
 import {
+  EDITING_CAPABILITIES,
   incompleteCapabilities,
   OFFLINE_CAPABILITIES,
+  OPTIONAL_CAPABILITIES,
   prepareOffline,
   requestOfflineReadiness,
-  requiredCapabilities,
 } from './offline';
 import packages from './offline-packages.json';
 
-describe('requiredCapabilities', () => {
-  it("always asks for the editor's own code and MuPDF, because core editing runs on both, and OCR only when OCR is on", () => {
-    expect(requiredCapabilities({ ocr: false })).toEqual(['core', 'app', 'pdfjs', 'mupdf', 'fonts']);
-    expect(requiredCapabilities({ ocr: true })).toEqual([
-      'core',
-      'app',
-      'pdfjs',
-      'mupdf',
-      'fonts',
-      'tesseract',
-    ]);
+describe('the capability groups', () => {
+  it("counts the editor's own code and MuPDF as needed for editing, and every other package as optional", () => {
+    expect(EDITING_CAPABILITIES).toEqual(['core', 'app', 'pdfjs', 'mupdf', 'fonts']);
+    expect([...EDITING_CAPABILITIES, ...OPTIONAL_CAPABILITIES].sort()).toEqual(
+      Object.keys(OFFLINE_CAPABILITIES).sort(),
+    );
   });
 });
 
@@ -134,9 +130,11 @@ describe('the shipped path list matches the pinned assets', () => {
       assets.TESSERACT_ASSETS.module,
       assets.TESSERACT_ASSETS.worker,
       assets.TESSERACT_ASSETS.core,
-      ...assets.OCR_LANGUAGE_CODES.map(
-        (code) => `${assets.TESSERACT_ASSETS.fastLangPath}/${code}.traineddata.gz`,
-      ),
+      // The two languages the package promises; the others download on first use.
+      `${assets.TESSERACT_ASSETS.fastLangPath}/tur.traineddata.gz`,
+      `${assets.TESSERACT_ASSETS.fastLangPath}/eng.traineddata.gz`,
+      assets.GHOSTSCRIPT_ASSETS.js,
+      assets.GHOSTSCRIPT_ASSETS.wasm,
       assets.NOTO_ASSETS.regular,
       assets.NOTO_ASSETS.semiBold,
     ];
@@ -188,18 +186,19 @@ describe('the page ↔ worker exchange', () => {
     expect(readiness?.matchesBuild).toBe(false);
     expect(readiness?.version).toBe('v7');
     expect(Object.keys(readiness?.capabilities ?? {}).sort()).toEqual(['core', 'mupdf']);
-    expect(
-      incompleteCapabilities(readiness as WorkerReadiness, requiredCapabilities({ ocr: false })),
-    ).toEqual(['mupdf']);
+    expect(incompleteCapabilities(readiness as WorkerReadiness, ['core', 'mupdf'])).toEqual(['mupdf']);
+    // Nothing usable was said about these, so nothing is claimed about them.
+    expect(incompleteCapabilities(readiness as WorkerReadiness, ['core', 'fonts'])).toBeNull();
   });
 
-  it('judges a preparation only by what it fetches: OCR, cached on first use, is left out', async () => {
+  it('judges only the capabilities it is asked about', async () => {
     stubWorker(() => ({
       type: 'READINESS_STATUS',
       version: 'v7',
       matchesBuild: true,
       capabilities: {
         core: { ready: true, missing: [] },
+        app: { ready: true, missing: [] },
         pdfjs: { ready: true, missing: [] },
         mupdf: { ready: true, missing: [] },
         fonts: { ready: true, missing: [] },
@@ -207,8 +206,8 @@ describe('the page ↔ worker exchange', () => {
       },
     }));
     const readiness = (await requestOfflineReadiness()) as WorkerReadiness;
-    expect(incompleteCapabilities(readiness, requiredCapabilities({ ocr: false }))).toEqual([]);
-    expect(incompleteCapabilities(readiness, requiredCapabilities({ ocr: true }))).toEqual(['tesseract']);
+    expect(incompleteCapabilities(readiness, EDITING_CAPABILITIES)).toEqual([]);
+    expect(incompleteCapabilities(readiness, ['tesseract'])).toEqual(['tesseract']);
   });
 
   it('ignores a reply that is not the one it asked for', async () => {

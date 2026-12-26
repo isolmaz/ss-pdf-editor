@@ -28,7 +28,7 @@ import type { PdfUaReport, UaFix, UaInstance, UaRule, UaState } from 'pdf-core/o
 import { checkPdfUa, fixPdfUa, ruleKey } from 'pdf-core/ops/pdfua';
 import type { OperationContext, OperationNote } from 'pdf-core/ops/types';
 import type { MessageKey, Translator } from 'pdf-shared';
-import { toToolError } from 'pdf-shared';
+import { failureWords, type ToolError, toToolError } from 'pdf-shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button';
 import { PanelLoading, PanelMessage } from './PanelParts';
@@ -109,7 +109,7 @@ export function PdfUaView({
 }: PdfUaViewProps) {
   const [report, setReport] = useState<PdfUaReport | null>(null);
   const [busy, setBusy] = useState(true);
-  const [failure, setFailure] = useState<MessageKey | null>(null);
+  const [failure, setFailure] = useState<ToolError | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
@@ -133,8 +133,8 @@ export function PdfUaView({
     } catch (error) {
       if (controller.signal.aborted) return;
       const mapped = toToolError(error, 'ui');
-      setFailure(mapped.messageKey);
-      handlers.current.onNotice?.(handlers.current.t(mapped.messageKey));
+      setFailure(mapped);
+      handlers.current.onNotice?.(failureWords(mapped, handlers.current.t).message);
     } finally {
       if (!runs.end(controller)) setBusy(false);
     }
@@ -157,8 +157,8 @@ export function PdfUaView({
       } catch (error) {
         if (controller.signal.aborted) return;
         const mapped = toToolError(error, 'ui');
-        setFailure(mapped.messageKey);
-        handlers.current.onNotice?.(handlers.current.t(mapped.messageKey));
+        setFailure(mapped);
+        handlers.current.onNotice?.(failureWords(mapped, handlers.current.t).message);
       } finally {
         if (!runs.end(controller)) setBusy(false);
       }
@@ -368,7 +368,7 @@ export function PdfUaView({
         </Button>
       </div>
 
-      {failure !== null ? <PanelMessage text={t(failure)} /> : null}
+      {failure !== null ? <PanelMessage text={failureWords(failure, t).message} /> : null}
 
       <div className="min-h-0 flex-1 overflow-y-auto p-1">
         {busy && report === null ? <PanelLoading /> : null}

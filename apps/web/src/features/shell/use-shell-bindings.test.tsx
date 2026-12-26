@@ -46,6 +46,7 @@ beforeEach(() => {
   actions = {
     openViaPicker: vi.fn(async () => undefined),
     saveActive: vi.fn(async () => true),
+    exportActive: vi.fn(async () => undefined),
     deleteMarkSelection: vi.fn(() => true),
     openPrint: vi.fn(),
     stepHistoryNow: vi.fn(() => true),
@@ -75,9 +76,10 @@ describe('shell bindings', () => {
     expect(shortcuts.selectAllMarks?.()).toBe(true);
   });
 
-  it('opens the export dialog without asking the save path', () => {
+  it('exports like the menu item that shows its shortcut: a download, with no question first', () => {
     mount().exportDocument();
-    expect(exportStore.get().exportOpen).toBe(true);
+    expect(actions.exportActive).toHaveBeenCalledExactlyOnceWith();
+    expect(exportStore.get().exportOpen).toBe(false);
   });
 
   it('zooms from the zoom the viewer reports now, within the allowed range', () => {

@@ -27,8 +27,9 @@ import {
 import { CONVERT_ACCEPT } from 'pdf-core/ops/convert-formats';
 import { formatBytes, type Translator } from 'pdf-shared';
 import type { Command } from 'pdf-ui';
-import { lazy, type ReactNode, Suspense, useId, useMemo, useState } from 'react';
+import { lazy, type ReactNode, Suspense, useEffect, useId, useMemo, useState } from 'react';
 import { readInventory } from '../features/persistence/draft-vault';
+import { PanelBoundary } from '../features/shell/SurfaceBoundaries';
 import {
   clearRecentDocuments,
   loadRecentDocuments,
@@ -177,13 +178,18 @@ export function HomeScreen({
   busy = false,
 }: HomeScreenProps) {
   const [recentItems, setRecentItems] = useState<RecentDocumentItem[]>(() => loadRecentDocuments());
+  // Another window, or Settings over this screen, can change the stored list.
+  useEffect(() => {
+    const reload = () => setRecentItems(loadRecentDocuments());
+    window.addEventListener('storage', reload);
+    return () => window.removeEventListener('storage', reload);
+  }, []);
   const [topTab, setTopTab] = useState<'start' | 'tools'>('start');
   const [recentTab, setRecentTab] = useState<'recent' | 'starred'>('recent');
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortKey>('date');
   const [confirmClear, setConfirmClear] = useState(false);
   const [showStored, setShowStored] = useState(false);
-  const fileInputId = useId();
   const startPanelId = useId();
   const storedId = useId();
   const toolsPanelId = useId();
@@ -208,20 +214,6 @@ export function HomeScreen({
 
   return (
     <div className="flex h-full flex-col overflow-y-auto bg-kumo-canvas px-4 py-6 text-kumo-default select-none max-sm:py-4 md:px-12">
-      <input
-        id={fileInputId}
-        type="file"
-        accept={`application/pdf,.pdf,${CONVERT_ACCEPT}`}
-        multiple
-        className="sr-only"
-        onChange={(event) => {
-          const files = Array.from(event.target.files ?? []);
-          event.target.value = '';
-          if (files.length > 0) onOpenFiles(files);
-        }}
-        disabled={busy}
-      />
-
       <div className="flex items-center justify-between gap-3 border-b border-kumo-line">
         <div role="tablist" aria-label={t('home.start.title')} className="flex items-center gap-6">
           <TabButton
@@ -235,7 +227,8 @@ export function HomeScreen({
             selected={topTab === 'tools'}
             controls={toolsPanelId}
             onSelect={() => setTopTab('tools')}
-            onIntent={() => void loadToolGrid()}
+            // A failed load is said where the grid would be, once the tab is open.
+            onIntent={() => void loadToolGrid().catch(() => undefined)}
           >
             {t('home.tab.tools')}
           </TabButton>
@@ -244,30 +237,41 @@ export function HomeScreen({
 
       {topTab === 'tools' ? (
         <div id={toolsPanelId} role="tabpanel">
-          <Suspense
-            fallback={
-              <p role="status" className="mt-6 text-xs text-kumo-subtle">
-                {t('home.tools.loading')}
-              </p>
-            }
-          >
-            <HomeToolGrid
-              t={t}
-              commands={commands}
-              activeDocumentName={activeDocumentName}
-              standalone={standaloneCommands}
-              onRun={onRunCommand}
-            />
-          </Suspense>
+          <PanelBoundary t={t}>
+            <Suspense
+              fallback={
+                <p role="status" className="mt-6 text-xs text-kumo-subtle">
+                  {t('home.tools.loading')}
+                </p>
+              }
+            >
+              <HomeToolGrid
+                t={t}
+                commands={commands}
+                activeDocumentName={activeDocumentName}
+                standalone={standaloneCommands}
+                onRun={onRunCommand}
+              />
+            </Suspense>
+          </PanelBoundary>
         </div>
       ) : (
         <div id={startPanelId} role="tabpanel" className="flex flex-1 flex-col">
           <h2 className="sr-only">{t('home.start.title')}</h2>
           <div className="mt-6 grid grid-cols-1 gap-2 max-sm:mt-3 sm:grid-cols-2 sm:gap-3 lg:grid-cols-4">
-            <label
-              htmlFor={fileInputId}
-              className="group flex cursor-pointer sm:col-span-2 flex-col items-center justify-center rounded-lg border-2 border-dashed border-kumo-line bg-kumo-base/50 p-4 text-center transition-colors hover:border-pdf-accent hover:bg-kumo-base focus-within:border-kumo-focus max-sm:flex-row max-sm:justify-start max-sm:gap-3 max-sm:p-2.5 max-sm:text-start"
-            >
+            <label className="group relative flex cursor-pointer sm:col-span-2 flex-col items-center justify-center rounded-lg border-2 border-dashed border-kumo-line bg-kumo-base/50 p-4 text-center transition-colors hover:border-pdf-accent hover:bg-kumo-base focus-within:border-kumo-focus max-sm:flex-row max-sm:justify-start max-sm:gap-3 max-sm:p-2.5 max-sm:text-start">
+              <input
+                type="file"
+                accept={`application/pdf,.pdf,${CONVERT_ACCEPT}`}
+                multiple
+                className="sr-only"
+                onChange={(event) => {
+                  const files = Array.from(event.target.files ?? []);
+                  event.target.value = '';
+                  if (files.length > 0) onOpenFiles(files);
+                }}
+                disabled={busy}
+              />
               <span className="mb-2 flex size-10 shrink-0 items-center justify-center rounded-full bg-kumo-recessed text-pdf-accent transition-transform group-hover:scale-110 max-sm:mb-0 max-sm:size-8">
                 <CloudArrowUp size={24} weight="duotone" aria-hidden="true" />
               </span>

@@ -1,6 +1,6 @@
 import { DownloadSimple, Plus, Trash } from '@phosphor-icons/react';
 import { listPdfAttachments, type PdfAttachment, type PdfDocumentHandle, readPdfAttachment } from 'pdf-core';
-import { type ToolError, type Translator, toToolError } from 'pdf-shared';
+import { failureWords, type ToolError, type Translator, toToolError } from 'pdf-shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '../components/Button';
 import { PanelLoading, PanelMessage } from './PanelParts';
@@ -133,7 +133,7 @@ export function AttachmentsPanel({
 
   const report = useCallback((error: ToolError) => {
     const { onNotice: notify, t: translate } = handlers.current;
-    notify?.(translate(error.messageKey));
+    notify?.(failureWords(error, translate).message);
   }, []);
 
   useEffect(() => {
@@ -180,7 +180,7 @@ export function AttachmentsPanel({
     [document, downloads, report],
   );
 
-  if (state.failure !== null) return <PanelMessage text={t(state.failure.messageKey)} />;
+  if (state.failure !== null) return <PanelMessage text={failureWords(state.failure, t).message} />;
   if (state.attachments === null) return <PanelLoading />;
 
   const picker = (
