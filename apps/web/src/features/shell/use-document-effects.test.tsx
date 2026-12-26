@@ -8,7 +8,14 @@ import { createTranslator } from 'pdf-shared';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import { useEffect, useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { coreStore, initialCoreState, selectTool } from '../core/core-store';
+import {
+  clearNotice,
+  coreStore,
+  initialCoreState,
+  selectTool,
+  setBusy,
+  showNotice,
+} from '../core/core-store';
 import { adoptHandle, dropHandle } from '../core/handles';
 import { existingInventoryRead, formsStore, initialFormsState } from '../forms/forms-store';
 import { fileAnnotation } from '../marks/marks-fixtures';
@@ -63,6 +70,12 @@ describe('documentTitle', () => {
     expect(documentTitle({ ...tab, dirty: false }, t)).toBe('contract.pdf');
     expect(documentTitle({ ...tab, dirty: true }, t)).toBe(`contract.pdf — ${t('tab.dirty')}`);
   });
+
+  it('never names a sensitive document: the browser keeps window titles in its history', () => {
+    const tab = { ...open('contract.pdf'), sensitive: true };
+    expect(documentTitle({ ...tab, dirty: false }, t)).toBe(PRODUCT_TITLE);
+    expect(documentTitle({ ...tab, dirty: true }, t)).toBe(`${PRODUCT_TITLE} — ${t('tab.dirty')}`);
+  });
 });
 
 describe('useDocumentEffects', () => {
@@ -111,6 +124,54 @@ describe('useDocumentEffects', () => {
     expect(hooks.useSelectionEffects).toHaveBeenLastCalledWith(
       expect.objectContaining({ markMode: null, tabId: undefined }),
     );
+  });
+});
+
+describe('the notice about steps that cannot be undone', () => {
+  const apply = (tabId: string) =>
+    act(() => {
+      session.applyOperation({
+        tabId,
+        // The store only reads the length; two such versions already fill its budget.
+        bytes: { byteLength: 300 * 1024 * 1024 } as unknown as Uint8Array,
+        pageCount: 1,
+        labelKey: 'ann.engineEdit',
+        engine: 'mupdf',
+        steps: [],
+        overlays: null,
+      });
+    });
+  const limit = t('panel.history.limit');
+
+  it('follows the result of the operation that dropped the first step, once per document', () => {
+    const tab = open('big.pdf');
+    render(<DocumentEffects session={session} tier="desktop" t={t} />);
+    apply(tab.id);
+    apply(tab.id);
+    expect(coreStore.get().notice).toBeNull();
+
+    // The operation still holds the document: its own result has yet to be said.
+    act(() => setBusy(true));
+    apply(tab.id);
+    expect(coreStore.get().notice).toBeNull();
+    const action = { label: 'Details', run: vi.fn() };
+    act(() => {
+      showNotice('Applied.', action);
+      setBusy(false);
+    });
+    expect(coreStore.get().notice).toBe(`Applied. ${limit}`);
+    expect(coreStore.get().noticeAction).toBe(action);
+
+    act(() => clearNotice());
+    apply(tab.id);
+    expect(coreStore.get().notice).toBeNull();
+  });
+
+  it('stands alone on an empty line', () => {
+    const tab = open('big.pdf');
+    render(<DocumentEffects session={session} tier="desktop" t={t} />);
+    for (let step = 0; step < 3; step += 1) apply(tab.id);
+    expect(coreStore.get().notice).toBe(limit);
   });
 });
 

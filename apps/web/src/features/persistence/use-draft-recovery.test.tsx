@@ -426,6 +426,79 @@ describe('useDraftRecovery — one draft never costs the others', () => {
   });
 });
 
+describe('useDraftRecovery — a window that closed a moment ago', () => {
+  /** A channel whose lock on the draft `late` belongs to another window until `free` is called. */
+  function heldChannel(probe: () => Promise<boolean>) {
+    let held = true;
+    persistenceStore.set({
+      channel: fakeChannel({ claimDraft: async (id) => id !== 'late' || !held, probe }),
+    });
+    return {
+      free: () => {
+        held = false;
+      },
+    };
+  }
+
+  it('restores its draft whenever the lock goes, however long that takes, and the others at once', async () => {
+    const probes: { readonly promise: Promise<boolean>; readonly resolve: (complete: boolean) => void }[] =
+      [];
+    const lock = heldChannel(() => {
+      const probe = Promise.withResolvers<boolean>();
+      probes.push(probe);
+      return probe.promise;
+    });
+    stored(manifest('late', { name: 'late.pdf', updatedAt: 2 }));
+    stored(manifest('mine', { name: 'mine.pdf', updatedAt: 1 }));
+    render(<Recovery translator={{ current: en }} />);
+    await act(() => vi.waitFor(() => expect(notice()).toBe(en('draft.restored', { count: 1 }))));
+    expect(store.getSnapshot().tabs.map((tab) => tab.id)).toEqual(['mine']);
+
+    // The closing window is still listed and stays silent for a whole probe, then another.
+    for (const round of [0, 1]) {
+      await act(() => vi.waitFor(() => expect(probes).toHaveLength(round + 1)));
+      await act(async () => probes[round]?.resolve(false));
+    }
+    await act(() => vi.waitFor(() => expect(probes).toHaveLength(3)));
+    expect(store.getSnapshot().tabs).toHaveLength(1);
+    lock.free();
+    await act(async () => probes[2]?.resolve(true));
+    await act(() => vi.waitFor(() => expect(outside.pruneRecentHandles).toHaveBeenCalled()));
+    expect(store.getSnapshot().tabs.map((tab) => tab.id)).toEqual(['mine', 'late']);
+    expect(notice()).toBe(en('draft.restored', { count: 2 }));
+  });
+
+  it('leaves the draft, and what the notice line says by then, once the window that owns it answers', async () => {
+    const { promise: answered, resolve } = Promise.withResolvers<boolean>();
+    heldChannel(() => answered);
+    stored(manifest('late', { updatedAt: 2 }));
+    stored(manifest('mine', { updatedAt: 1 }));
+    render(<Recovery translator={{ current: en }} />);
+    await act(() => vi.waitFor(() => expect(notice()).toBe(en('draft.restored', { count: 1 }))));
+    coreStore.set({ notice: 'Saved.' });
+    await act(async () => resolve(true));
+    await act(() => vi.waitFor(() => expect(outside.pruneRecentHandles).toHaveBeenCalled()));
+    expect(store.getSnapshot().tabs.map((tab) => tab.id)).toEqual(['mine']);
+    expect(notice()).toBe('Saved.');
+  });
+
+  it('stops asking when the shell goes away', async () => {
+    const { promise: silent, resolve } = Promise.withResolvers<boolean>();
+    const probe = vi.fn(() => silent);
+    heldChannel(probe);
+    stored(manifest('late'));
+    const view = render(<Recovery translator={{ current: en }} />);
+    await act(() => vi.waitFor(() => expect(probe).toHaveBeenCalledOnce()));
+    view.unmount();
+    await act(async () => resolve(false));
+    await act(async () => {
+      await new Promise<void>((done) => setTimeout(done, 20));
+    });
+    expect(probe).toHaveBeenCalledOnce();
+    expect(store.getSnapshot().tabs).toEqual([]);
+  });
+});
+
 describe('useDraftRecovery — the history a draft carries', () => {
   /** A document edited once and written to the vault the way the shell writes it on `tier`. */
   async function persistEdited(tier: DeviceTier, name: string, sha256: string): Promise<string> {

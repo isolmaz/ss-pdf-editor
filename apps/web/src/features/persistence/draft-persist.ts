@@ -10,18 +10,18 @@ import {
   type ProducedDocument,
   type SessionStore,
   type SessionTab,
+  signedVersionsOf,
   sourceKeyFor,
   workingPageCount,
 } from 'pdf-model';
 import type { DeviceTier, Translator } from 'pdf-shared';
-import { removeRecentDocument } from '../../recent';
-import { deleteRecentHandle } from '../../recent-handles';
 import { showNotice } from '../core/core-store';
 import { handleFor } from '../core/handles';
-import { forgetDraft } from './draft-vault';
+import { copyNotice, forgetDocument, forgetDraft } from './draft-vault';
 import {
   draftStorage,
   draftWritten,
+  keepsCopies,
   ownsDraft,
   persistedKeysFor,
   persistedKeysRecorded,
@@ -31,7 +31,8 @@ import {
 
 /**
  * What one persistence attempt did, so the caller can word the notice honestly. `skipped`
- * wrote nothing: the tab has no engine handle yet, or another window owns its draft.
+ * wrote nothing: the tab has no engine handle yet, another window owns its draft, or the user
+ * deleted its stored copies and has not changed it since.
  */
 export type PersistOutcome = 'written' | 'sensitive' | 'skipped' | 'gone';
 
@@ -76,11 +77,13 @@ export async function persistDraft(
     return 'sensitive';
   }
   const handle = handleFor(tabId);
-  if (handle === undefined) return 'skipped';
+  if (handle === undefined || !keepsCopies(before)) return 'skipped';
   const storage = draftStorage();
   const map = handle.raw.annotationStorage?.serializable?.map;
   const journal = tier === 'desktop' ? before.journal.entries : [];
   const journalCursor = tier === 'desktop' ? before.journal.cursor : 0;
+  // A draft without the journal still has to know which signatures the edits broke.
+  const signedVersions = tier === 'desktop' ? before.signedBefore : signedVersionsOf(before);
   const retained = retainedSnapshotsFor(session, before, tier);
   // Two windows writing one id overwrite each other's manifest and delete each other's
   // snapshots; the window that does not own the draft leaves it alone.
@@ -105,6 +108,7 @@ export async function persistDraft(
       sourcePageCount: before.source.pageCount,
       ...(before.lastWrittenSha256 === undefined ? {} : { lastWrittenSha256: before.lastWrittenSha256 }),
       dirty: before.dirty,
+      signedVersions,
       sourceKey,
       journal,
       journalCursor,
@@ -136,8 +140,8 @@ export async function persistDraft(
 
 /**
  * Flip the active document's sensitive-session opt-out. Turning it **on** is also the moment
- * the stored copies go, and the handle that would reopen the file: leaving them behind would
- * make the toggle a label rather than a decision.
+ * the stored copies go, with the recent entry that names the file and the handle that would reopen
+ * it: leaving them behind would make the toggle a label rather than a decision.
  */
 export function toggleSensitiveSession(session: SessionStore, t: Translator): void {
   const tab = session.active;
@@ -149,15 +153,10 @@ export function toggleSensitiveSession(session: SessionStore, t: Translator): vo
     return;
   }
   showNotice(t('redact.sensitive.on'));
-  // The recent entry names the document on the start screen: it goes with the draft and the
-  // handle, or the toggle would remove the bytes and keep their label.
-  removeRecentDocument(tab.id);
-  queueVaultWrite(async () => {
-    await deleteRecentHandle(tab.id);
-    return forgetDraft(session, tab.id);
-  })
-    .then((removed) => {
-      if (removed === null) showNotice(t('vault.incomplete'));
+  queueVaultWrite(() => forgetDocument(session, tab))
+    .then((removal) => {
+      if (removal.copy !== 'gone') showNotice(copyNotice(removal, t));
+      else if (removal.closedDrafts > 0) showNotice(t('vault.closedDrafts', { count: removal.closedDrafts }));
     })
     .catch(() => showNotice(t('error.write-failed.message')));
 }

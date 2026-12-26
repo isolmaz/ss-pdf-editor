@@ -251,6 +251,30 @@ describe('parseDraft — every journal entry field is checked', () => {
 });
 
 describe('parseDraft — required fields and optional carry-over', () => {
+  it('carries the signed files of a history it does not hold, and is unreadable when they are not', () => {
+    const signed = {
+      size: 3,
+      sha256: 'a'.repeat(64),
+      signatures: [
+        { signer: 'İmza Deneme', fieldName: 'Signature1' },
+        { signer: null, fieldName: '' },
+      ],
+    };
+    expect(parseDraft(draft({ signedVersions: [signed] }))?.signedVersions).toEqual([signed]);
+    expect(parseDraft(draft())).not.toHaveProperty('signedVersions');
+    for (const signedVersions of [
+      7,
+      [null],
+      ['signed'],
+      [{ ...signed, size: 1.5 }],
+      [{ ...signed, sha256: 1 }],
+      [{ ...signed, signatures: 1 }],
+      [{ ...signed, signatures: [null] }],
+      [{ ...signed, signatures: [{ signer: 5, fieldName: 'a' }] }],
+    ])
+      expect(parseDraft(draft({ signedVersions })), JSON.stringify(signedVersions)).toBeNull();
+  });
+
   it('rejects a draft without a string id, name or sourceKey', () => {
     expect(parseDraft(draft({ id: 3 }))).toBeNull();
     expect(parseDraft(draft({ name: undefined }))).toBeNull();

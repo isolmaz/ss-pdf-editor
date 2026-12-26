@@ -1,7 +1,8 @@
 import { fromBase64, toBase64 } from './base64';
+import { packJournal, unpackJournal } from './draft-journal';
 import type { JournalEntry, JournalOperation, JsonValue } from './journal';
 import { JOURNAL_SCHEMA } from './journal';
-import type { ProducedDocument } from './operations';
+import { isSignedVersion, type ProducedDocument, type SignedVersion } from './operations';
 
 /**
  * Drafts — what a session leaves behind so a closed tab can come back (“the
@@ -47,6 +48,8 @@ export interface Draft {
    * holds that write — against the *original* source and report a conflict nobody caused.
    */
   readonly lastWrittenSha256?: string;
+  /** The signed files of a history this draft does not carry (`SessionTab.signedBefore`). */
+  readonly signedVersions?: readonly SignedVersion[];
   readonly workingId?: string;
   readonly snapshots?: readonly DraftSnapshot[];
   /**
@@ -187,7 +190,10 @@ export function decodeEngineValues(draft: EngineValuesDraft): Array<[string, Rec
 
 export interface DraftInventory {
   readonly drafts: readonly Draft[];
+  /** The manifest files that hold no draft this build can read. */
   readonly unreadable: readonly string[];
+  /** The text of those that could at least be read: it names the blobs the draft refers to. */
+  readonly unreadableText?: Readonly<Record<string, string>>;
   readonly enumerationFailed?: boolean;
 }
 
@@ -230,6 +236,7 @@ export function draftFor(input: {
   readonly overlays?: JsonValue;
   readonly sourcePageCount?: number;
   readonly lastWrittenSha256?: string;
+  readonly signedVersions?: readonly SignedVersion[] | undefined;
   readonly workingId?: string;
   readonly snapshots?: readonly DraftSnapshot[];
   readonly engineValues?: EngineValuesDraft;
@@ -250,6 +257,7 @@ export function draftFor(input: {
     ...(input.overlays === undefined ? {} : { overlays: input.overlays }),
     ...(input.sourcePageCount === undefined ? {} : { sourcePageCount: input.sourcePageCount }),
     ...(input.lastWrittenSha256 === undefined ? {} : { lastWrittenSha256: input.lastWrittenSha256 }),
+    ...(input.signedVersions === undefined ? {} : { signedVersions: input.signedVersions }),
     ...(input.workingId === undefined ? {} : { workingId: input.workingId }),
     ...(input.snapshots === undefined ? {} : { snapshots: input.snapshots }),
     engineValues: input.engineValues ?? EMPTY_ENGINE_VALUES,
@@ -332,7 +340,16 @@ function parseJournal(entries: unknown, cursor: unknown): { journal: JournalEntr
   return { journal: list as JournalEntry[], cursor: position };
 }
 
-/** JSON round-trip validation: a draft read from storage is untrusted input. */
+/** The text a draft is stored as; its size follows the marks, not the number of steps times the marks. */
+export function serializeDraft(draft: Draft): string {
+  return JSON.stringify({ ...draft, journal: packJournal(draft.journal) });
+}
+
+/**
+ * JSON round-trip validation: a draft read from storage is untrusted input. A journal stored as a
+ * plain list of entries, each with its mark states in full, reads as well as one `serializeDraft`
+ * wrote.
+ */
 export function parseDraft(raw: unknown): Draft | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const candidate = raw as Partial<Draft>;
@@ -349,7 +366,16 @@ export function parseDraft(raw: unknown): Draft | null {
   )
     return null;
   if (candidate.lastWrittenSha256 !== undefined && !isSha256(candidate.lastWrittenSha256)) return null;
-  const parsedJournal = parseJournal(candidate.journal, candidate.journalCursor);
+  const { signedVersions } = candidate;
+  if (
+    signedVersions !== undefined &&
+    !(Array.isArray(signedVersions) && signedVersions.every(isSignedVersion))
+  )
+    return null;
+  const stored: unknown = candidate.journal;
+  const entries = typeof stored !== 'object' || Array.isArray(stored) ? stored : unpackJournal(stored);
+  if (entries === null) return null;
+  const parsedJournal = parseJournal(entries, candidate.journalCursor);
   if (parsedJournal === null) return null;
   const rawEngineValues = candidate.engineValues as Partial<EngineValuesDraft> | undefined;
   const engineValues: EngineValuesDraft = {
@@ -402,6 +428,7 @@ export function parseDraft(raw: unknown): Draft | null {
       : {}),
     ...(candidate.sourcePageCount === undefined ? {} : { sourcePageCount: candidate.sourcePageCount }),
     ...(candidate.lastWrittenSha256 === undefined ? {} : { lastWrittenSha256: candidate.lastWrittenSha256 }),
+    ...(signedVersions === undefined ? {} : { signedVersions }),
     ...(typeof candidate.workingId === 'string' ? { workingId: candidate.workingId } : {}),
     ...(candidate.overlays !== undefined ? { overlays: candidate.overlays } : {}),
     snapshots: parsedSnapshots,

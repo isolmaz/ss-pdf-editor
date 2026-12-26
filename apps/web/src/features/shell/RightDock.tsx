@@ -21,7 +21,7 @@ import type { AttachmentActions } from '../attachments/attachments';
 import { CommentsDock } from '../comments/CommentsDock';
 import type { CommentReview } from '../comments/review';
 import {
-  cancelOperation,
+  cancelOperationSaying,
   hideRightDock,
   refuseBusy,
   selectRightTab,
@@ -29,7 +29,7 @@ import {
   showNotice,
   useCore,
 } from '../core/core-store';
-import { dismissOperationDialog, useDialogs } from '../dialogs/dialogs-store';
+import { dialogRunChanged, dismissOperationDialog, useDialogs } from '../dialogs/dialogs-store';
 import { openExportDialog } from '../export/export-store';
 import { PropertiesFacts } from '../facts/PropertiesFacts';
 import { RedactionAuditView } from '../facts/RedactionAuditView';
@@ -97,7 +97,7 @@ export interface RightDockProps {
 
 export function RightDock({ session, tier, t, dialogContext, actions }: RightDockProps) {
   const { locale } = useLocale();
-  const { activeTab, canEdit, locked } = useEditState(session, tier);
+  const { activeTab, reach, canEdit, locked } = useEditState(session, tier);
   const rightDock = useCore((state) => state.rightDock);
   const rightTab = useCore((state) => state.rightTab);
   const compactViewport = useCore((state) => state.compactViewport);
@@ -148,7 +148,7 @@ export function RightDock({ session, tier, t, dialogContext, actions }: RightDoc
                 actions.openDialog(id);
               }}
               onBackToTools={() => {
-                cancelOperation();
+                cancelOperationSaying(t('op.cancelled'));
                 dismissOperationDialog();
                 // The block selection belongs to exactly one run: leaving it in
                 // place would let a later `text-edit` open on a paragraph the
@@ -156,6 +156,8 @@ export function RightDock({ session, tier, t, dialogContext, actions }: RightDoc
                 clearTextEdit();
               }}
               onResult={actions.dialogResult}
+              onRunningChange={dialogRunChanged}
+              onRunDropped={() => showNotice(t('op.runDropped'))}
               onPageAction={(action) => actions.runPageAction(action as PageAction)}
               onArmTool={(tool) => {
                 // The rail emits the redaction tool and the highlighter; anything else is not
@@ -174,6 +176,8 @@ export function RightDock({ session, tier, t, dialogContext, actions }: RightDoc
               t={t}
               entries={activeTab.journal.entries}
               cursor={activeTab.journal.cursor}
+              undoable={reach.undo}
+              redoable={reach.redo}
               onUndo={() => void actions.stepHistoryNow('undo')}
               onRedo={() => void actions.stepHistoryNow('redo')}
             />

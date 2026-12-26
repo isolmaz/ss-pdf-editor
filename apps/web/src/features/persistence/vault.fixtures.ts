@@ -51,6 +51,8 @@ export function fakeChannel(over: Partial<VaultChannel> = {}): VaultChannel {
     announce: vi.fn(),
     probe: async () => true,
     peerReferences: () => [],
+    forgetClosedWindows: async () => undefined,
+    otherWindowsOpen: async () => false,
     runExclusive: (work) => work(),
     claimDraft: async () => true,
     releaseDraft: vi.fn(),

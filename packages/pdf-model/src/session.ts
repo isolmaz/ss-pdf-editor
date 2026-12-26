@@ -21,7 +21,9 @@ import {
   type DocumentChangePayload,
   type HistoryResult,
   type HistoryStep,
+  isSignedVersion,
   type ProducedDocument,
+  type SignedVersion,
   SNAPSHOT_BUDGET,
   snapshotBudgetFor,
 } from './operations';
@@ -51,13 +53,26 @@ export interface SessionTab {
    * tab has written once — the file is then still the source it was opened from.
    */
   readonly lastWrittenSha256?: string;
+  /** Signed files from a history the restored draft did not carry; `signedVersionsOf` adds the journal's own. */
+  readonly signedBefore?: readonly SignedVersion[];
   /** Sensitive session: persistent drafts off. */
   readonly sensitive: boolean;
+}
+
+/** How many steps undo and redo can take, one after the other. */
+export interface HistoryReach {
+  readonly undo: number;
+  readonly redo: number;
 }
 
 export interface SessionSnapshot {
   readonly tabs: readonly SessionTab[];
   readonly activeId: string | null;
+  /**
+   * How far the history of the active tab reaches, zero both ways with no tab. It is part of the
+   * snapshot because it also depends on which versions the budget has kept, which no tab shows.
+   */
+  readonly reach: HistoryReach;
 }
 
 export interface OpenDocumentInput {
@@ -85,12 +100,14 @@ export interface ApplyOperationInput {
   readonly steps: readonly string[];
   /** Complete pending state left by this operation, never inferred by the model. */
   readonly overlays: JsonValue;
+  /** Set when the operation signed the document: what a later save has to know about it. */
+  readonly signed?: SignedVersion;
 }
 
 export class SessionStore {
   #tabs: SessionTab[] = [];
   #activeId: string | null = null;
-  #snapshot: SessionSnapshot = { tabs: [], activeId: null };
+  #snapshot: SessionSnapshot = { tabs: [], activeId: null, reach: { undo: 0, redo: 0 } };
   #listeners = new Set<() => void>();
   /** Produced-bytes snapshots per tab, oldest first (bounded, `operations.ts`). */
   #productions = new Map<string, ProducedDocument[]>();
@@ -235,12 +252,14 @@ export class SessionStore {
           after: produced.id,
           engine: input.engine,
           steps: [...input.steps],
-        } satisfies DocumentChangePayload,
+          ...(input.signed === undefined ? {} : { signed: input.signed }),
+        } satisfies DocumentChangePayload as unknown as JsonValue,
       },
     });
     if (appended.discarded.length > 0) this.#releaseDiscarded(tab, appended.discarded);
-    this.#remember(tab.id, produced);
+    this.#productions.set(tab.id, [...this.snapshotsFor(tab.id), produced]);
     this.#setWorking(tab.id, produced, input.pageCount, input.overlays);
+    this.#enforceBudget(tab.id);
     // The subscribers must hear about it: `#setWorking` replaces `#tabs`, and the
     // cached snapshot is what `useSyncExternalStore` compares — without this the
     // status bar keeps the previous page count while the panel (fed by the engine
@@ -264,6 +283,7 @@ export class SessionStore {
         : {
             ...item,
             ...(draft.lastWrittenSha256 === undefined ? {} : { lastWrittenSha256: draft.lastWrittenSha256 }),
+            ...(draft.signedVersions === undefined ? {} : { signedBefore: draft.signedVersions }),
             savedState:
               draft.savedState === undefined
                 ? draft.dirty
@@ -291,6 +311,7 @@ export class SessionStore {
             },
       );
     }
+    this.#enforceBudget(tabId);
     this.#publish();
   }
 
@@ -380,6 +401,26 @@ export class SessionStore {
     const entry = tab.journal.entries[index];
     if (entry === undefined) return { kind: 'empty' };
     return { kind: 'done', step: this.#stepFor(tab, entry, direction, false), direction };
+  }
+
+  /**
+   * How far the active tab's history reaches from its cursor: a step whose version the budget has
+   * dropped ends the walk, because every step behind it needs that version too.
+   */
+  #reach(): HistoryReach {
+    const tab = this.active;
+    if (tab === null) return { undo: 0, redo: 0 };
+    const { entries, cursor } = tab.journal;
+    const reach = (steps: readonly JournalEntry[], direction: 'undo' | 'redo'): number => {
+      const end = steps.findIndex(
+        (entry) => this.#stepFor(tab, entry, direction, false).kind === 'unavailable',
+      );
+      return end < 0 ? steps.length : end;
+    };
+    return {
+      undo: reach(entries.slice(0, cursor).reverse(), 'undo'),
+      redo: reach(entries.slice(cursor), 'redo'),
+    };
   }
 
   #move(tabId: string, direction: 'undo' | 'redo'): HistoryResult {
@@ -486,16 +527,35 @@ export class SessionStore {
     this.#productions.set(tab.id, kept);
   }
 
-  #remember(tabId: string, produced: ProducedDocument): void {
-    const kept = [...this.snapshotsFor(tabId), produced];
-    const budget = snapshotBudgetFor(produced.bytes.byteLength);
-    let total = kept.reduce((sum, item) => sum + item.bytes.byteLength, 0);
-    while (kept.length > SNAPSHOT_BUDGET.keepNewest && total > budget) {
-      // Non-empty: the loop runs while more than `keepNewest` (≥ 0) snapshots are kept.
-      const dropped = kept.shift() as ProducedDocument;
-      total -= dropped.bytes.byteLength;
-    }
-    this.#productions.set(tabId, kept);
+  /** Hold `tabId` to its own budget, then all tabs to the shared one, `tabId` last. */
+  #enforceBudget(tabId: string): void {
+    const retained = (tab: SessionTab): number =>
+      this.snapshotsFor(tab.id).reduce((sum, item) => sum + item.bytes.byteLength, 0);
+    const tab = this.#tabs.find((item) => item.id === tabId) as SessionTab;
+    const shown = tab.working.produced?.bytes.byteLength ?? tab.source.size;
+    this.#evict(tab, retained(tab) - snapshotBudgetFor(shown));
+    let excess = this.#tabs.reduce((sum, item) => sum + retained(item), 0) - SNAPSHOT_BUDGET.totalBytes;
+    const backgroundFirst = [...this.#tabs.filter((item) => item !== tab), tab];
+    for (const item of backgroundFirst) excess = this.#evict(item, excess);
+  }
+
+  /**
+   * Drop the oldest versions of `tab` until `excess` bytes are gone, and answer what is left of
+   * it. The version it shows and the one its next undo returns to stay (`SNAPSHOT_BUDGET`).
+   */
+  #evict(tab: SessionTab, excess: number): number {
+    const lastChange = tab.journal.entries
+      .slice(0, tab.journal.cursor)
+      .findLast((entry) => entry.op.kind === DOCUMENT_CHANGE_KIND);
+    const undoTarget = (lastChange?.op.payload as Partial<DocumentChangePayload> | null | undefined)?.before;
+    let left = excess;
+    const kept = this.snapshotsFor(tab.id).filter((item) => {
+      if (left <= 0 || item.id === tab.working.produced?.id || item.id === undoTarget) return true;
+      left -= item.bytes.byteLength;
+      return false;
+    });
+    this.#productions.set(tab.id, kept);
+    return left;
   }
 
   #find(tabId: string, id: string): ProducedDocument | null {
@@ -503,9 +563,18 @@ export class SessionStore {
   }
 
   #publish(): void {
-    this.#snapshot = { tabs: this.#tabs, activeId: this.#activeId };
+    this.#snapshot = { tabs: this.#tabs, activeId: this.#activeId, reach: this.#reach() };
     for (const listener of this.#listeners) listener();
   }
+}
+
+/** Every signed file the applied history of `tab` produced; a step that was taken back does not count. */
+export function signedVersionsOf(tab: SessionTab): readonly SignedVersion[] {
+  const own = tab.journal.entries
+    .slice(0, tab.journal.cursor)
+    .map((entry) => (entry.op.payload as Partial<DocumentChangePayload> | null)?.signed)
+    .filter(isSignedVersion);
+  return [...(tab.signedBefore ?? []), ...own];
 }
 
 function identityPages(sourceId: string, pageCount: number): PageRef[] {

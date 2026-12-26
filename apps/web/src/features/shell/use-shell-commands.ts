@@ -23,6 +23,7 @@ import {
   useCore,
 } from '../core/core-store';
 import { openBatchDialog } from '../dialogs/dialogs-store';
+import { useCurrentFacts } from '../facts/facts-store';
 import { armMeasure, useMeasureMode } from '../measure/measure-store';
 import {
   awaitHomeCommand,
@@ -63,7 +64,10 @@ export function useShellCommands(
   actions: ShellActions,
 ): ShellCommands {
   const { theme, setTheme } = useTheme();
-  const { activeTab, activeHandle, canEdit, canPrepareWrite, pageCount } = useEditState(session, tier);
+  const { activeTab, activeHandle, reach, locked, canEdit, canPrepareWrite, pageCount } = useEditState(
+    session,
+    tier,
+  );
   const viewerReady = useSave((state) => state.viewer !== null);
   const selectedPages = useOpen((state) => state.selectedPages);
   const magnifier = useReading((state) => state.magnifierOn);
@@ -97,7 +101,16 @@ export function useShellCommands(
     purgeActiveDocument,
     checkOffline,
     prepareOfflinePackages,
+    unlockActiveCopy,
   } = actions;
+
+  const facts = useCurrentFacts(activeTab);
+  // Until the facts are read the document may be protected; the unlock dialog copes with one that is not.
+  const restricted = activeTab !== null && (facts === null || facts.security.encrypted);
+  const protection = locked ? 'password' : restricted ? 'permissions' : 'none';
+
+  const canUndo = reach.undo > 0;
+  const canRedo = reach.redo > 0;
 
   const commands = useMemo(
     () =>
@@ -105,8 +118,10 @@ export function useShellCommands(
         t,
         hasDocument: activeTab !== null,
         canEdit,
-        canUndo: activeTab?.journal.canUndo ?? false,
-        canRedo: activeTab?.journal.canRedo ?? false,
+        protection,
+        unlockCopy: () => void unlockActiveCopy(),
+        canUndo,
+        canRedo,
         // The header's Save button, decided by the same `saveModeFor`: a tab with no file handle
         // saves too when the browser can ask where, and where it cannot there is no Save at all
         // (the download is Export; Ctrl+S downloads as well).
@@ -172,6 +187,10 @@ export function useShellCommands(
       t,
       activeTab,
       canEdit,
+      protection,
+      unlockActiveCopy,
+      canUndo,
+      canRedo,
       canPrepareWrite,
       selectedPages,
       magnifier,

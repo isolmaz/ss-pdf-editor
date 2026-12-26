@@ -1,6 +1,6 @@
 import { Dialog } from '@cloudflare/kumo/components/dialog';
 import type { MessageKey, Translator } from 'pdf-shared';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Button } from '../components/Button';
 import { LanguageSelector } from '../components/LanguageSelector';
 import { ThemeSelector } from '../components/ThemeSelector';
@@ -19,6 +19,9 @@ import { ThemeSelector } from '../components/ThemeSelector';
 /** The interface mode; `apps/web/src/interface-mode.ts` owns its storage and its change event. */
 export type InterfaceMode = 'simple' | 'advanced';
 
+/** A tool too large to fetch for offline use unasked: text recognition, PDF/A conversion. */
+export type OfflineExtra = 'tesseract' | 'pdfa';
+
 export interface SettingsDialogProps {
   readonly t: Translator;
   readonly onClose: () => void;
@@ -31,7 +34,10 @@ export interface SettingsDialogProps {
   readonly sensitive: boolean | null;
   readonly onToggleSensitive: () => void;
   readonly onPurgeDocument: () => void;
-  readonly onPrepareOffline: () => void;
+  /** Runs only after the user has confirmed it here. */
+  readonly onDeleteLocalData: () => void;
+  /** Fetch what offline editing needs, and `extra` when its own button was pressed. */
+  readonly onPrepareOffline: (extra?: OfflineExtra) => void;
   readonly onCheckOffline: () => void;
   readonly onShowShortcuts: () => void;
 }
@@ -86,10 +92,12 @@ export function SettingsDialog({
   sensitive,
   onToggleSensitive,
   onPurgeDocument,
+  onDeleteLocalData,
   onPrepareOffline,
   onCheckOffline,
   onShowShortcuts,
 }: SettingsDialogProps) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
   return (
     <Dialog.Root
       open
@@ -188,6 +196,30 @@ export function SettingsDialog({
                 {t('settings.purge.action')}
               </Button>
             </Row>
+            <Row label={t('settings.deleteAll')} hint={t('settings.deleteAll.hint')}>
+              {confirmDelete ? (
+                <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-kumo-default">
+                  {t('settings.deleteAll.question')}
+                  <Button size="sm" variant="outline" onClick={() => setConfirmDelete(false)}>
+                    {t('op.cancel')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary-destructive"
+                    onClick={() => {
+                      setConfirmDelete(false);
+                      onDeleteLocalData();
+                    }}
+                  >
+                    {t('settings.deleteAll.confirm')}
+                  </Button>
+                </div>
+              ) : (
+                <Button size="sm" variant="secondary-destructive" onClick={() => setConfirmDelete(true)}>
+                  {t('settings.deleteAll.action')}
+                </Button>
+              )}
+            </Row>
           </Section>
 
           <Section title={t('settings.section.offline')}>
@@ -195,7 +227,25 @@ export function SettingsDialog({
               <Button size="sm" onClick={onCheckOffline}>
                 {t('settings.offline.check')}
               </Button>
-              <Button size="sm" variant="primary" onClick={onPrepareOffline}>
+              <Button size="sm" variant="primary" onClick={() => onPrepareOffline()}>
+                {t('settings.offline.prepare')}
+              </Button>
+            </Row>
+            <Row label={t('settings.offline.ocr')} hint={t('settings.offline.ocr.hint')}>
+              <Button
+                size="sm"
+                aria-label={`${t('settings.offline.prepare')}: ${t('settings.offline.ocr')}`}
+                onClick={() => onPrepareOffline('tesseract')}
+              >
+                {t('settings.offline.prepare')}
+              </Button>
+            </Row>
+            <Row label={t('settings.offline.pdfa')} hint={t('settings.offline.pdfa.hint')}>
+              <Button
+                size="sm"
+                aria-label={`${t('settings.offline.prepare')}: ${t('settings.offline.pdfa')}`}
+                onClick={() => onPrepareOffline('pdfa')}
+              >
                 {t('settings.offline.prepare')}
               </Button>
             </Row>

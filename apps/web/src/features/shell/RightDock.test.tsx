@@ -99,6 +99,8 @@ vi.mock('pdf-ui/ui', async (original) => {
           'aria-label': 'history panel',
           'data-entries': String((props.entries as unknown[]).length),
           'data-cursor': String(props.cursor),
+          'data-undoable': String(props.undoable),
+          'data-redoable': String(props.redoable),
         },
         button('undo', props.onUndo as () => void),
         button('redo', props.onRedo as () => void),
@@ -516,9 +518,21 @@ describe('RightDock tools tab', () => {
     renderDock('tools');
     await userEvent.click(screen.getByRole('button', { name: 'back to tools' }));
     expect(controller.signal.aborted).toBe(true);
+    expect(coreStore.get().notice).toBe(t('op.cancelled'));
     expect(dialogsStore.get().dialogSpec).toBeNull();
     expect(dialogsStore.get().dialogInput).toBeNull();
     expect(textToolStore.get().edit).toBeNull();
+  });
+
+  it('records whether the open operation runs, and says when its run or result was dropped', () => {
+    openEditable();
+    renderDock('tools');
+    act(() => call('tools', 'onRunningChange', true));
+    expect(dialogsStore.get().dialogRunning).toBe(true);
+    act(() => call('tools', 'onRunningChange', false));
+    expect(dialogsStore.get().dialogRunning).toBe(false);
+    act(() => call('tools', 'onRunDropped'));
+    expect(coreStore.get().notice).toBe(t('op.runDropped'));
   });
 
   it('forwards dialog results and page actions to the shell', () => {
@@ -582,10 +596,28 @@ describe('RightDock history tab', () => {
     const panel = screen.getByLabelText('history panel');
     expect(panel.dataset.entries).toBe('1');
     expect(panel.dataset.cursor).toBe('1');
+    expect(panel.dataset.undoable).toBe('1');
+    expect(panel.dataset.redoable).toBe('0');
     await userEvent.click(screen.getByRole('button', { name: 'undo' }));
     expect(actions.stepHistoryNow).toHaveBeenLastCalledWith('undo');
     await userEvent.click(screen.getByRole('button', { name: 'redo' }));
     expect(actions.stepHistoryNow).toHaveBeenLastCalledWith('redo');
+  });
+
+  it('counts the steps again each time the history moves while the tab is on screen', () => {
+    const tab = openEditable();
+    renderDock('history');
+    const counts = () => {
+      const { undoable, redoable } = screen.getByLabelText('history panel').dataset;
+      return `${undoable} back, ${redoable} forward`;
+    };
+    expect(counts()).toBe('0 back, 0 forward');
+    act(() =>
+      writeMarks(session, tab.id, { annotations: [annotationMark('a1')], measures: [], redactions: [] }),
+    );
+    expect(counts()).toBe('1 back, 0 forward');
+    act(() => void session.undo(tab.id));
+    expect(counts()).toBe('0 back, 1 forward');
   });
 });
 

@@ -13,7 +13,7 @@
  * the app, which owns the journal.
  */
 
-import { ArrowClockwise, ArrowCounterClockwise } from '@phosphor-icons/react';
+import { ArrowClockwise, ArrowCounterClockwise, type Icon } from '@phosphor-icons/react';
 import type { JournalEntry, JsonValue } from 'pdf-model';
 import type { MessageKey, Translator } from 'pdf-shared';
 import { Button } from '../components/Button';
@@ -22,8 +22,11 @@ import { PanelMessage } from './PanelParts';
 export interface HistoryPanelProps {
   readonly t: Translator;
   readonly entries: readonly JournalEntry[];
-  /** Entries applied so far: everything from here on is redoable. */
+  /** Entries applied so far; the rest form the redo tail. */
   readonly cursor: number;
+  /** How many steps undo and redo can really take; older ones have lost the version they return to. */
+  readonly undoable: number;
+  readonly redoable: number;
   readonly onUndo: () => void;
   readonly onRedo: () => void;
 }
@@ -45,19 +48,44 @@ function labelParams(value: JsonValue | undefined): Readonly<Record<string, stri
   return Object.keys(params).length === 0 ? undefined : params;
 }
 
-export function HistoryPanel({ t, entries, cursor, onUndo, onRedo }: HistoryPanelProps) {
-  const undoable = cursor;
-  const redoable = entries.length - cursor;
+/**
+ * Undo or redo. With no step left it says so with `aria-disabled` and does nothing: `disabled` would
+ * take the focus from the reader whose press used the last step up.
+ */
+function StepButton({
+  icon,
+  steps,
+  onStep,
+  children,
+}: {
+  readonly icon: Icon;
+  readonly steps: number;
+  readonly onStep: () => void;
+  readonly children: string;
+}) {
+  return (
+    <Button
+      variant="outline"
+      icon={icon}
+      aria-disabled={steps === 0}
+      onClick={steps === 0 ? undefined : onStep}
+      className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+    >
+      {children}
+    </Button>
+  );
+}
 
+export function HistoryPanel({ t, entries, cursor, undoable, redoable, onUndo, onRedo }: HistoryPanelProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-1 border-b border-kumo-line px-2 py-1.5">
-        <Button variant="outline" icon={ArrowCounterClockwise} disabled={undoable === 0} onClick={onUndo}>
+        <StepButton icon={ArrowCounterClockwise} steps={undoable} onStep={onUndo}>
           {t('op.undo')}
-        </Button>
-        <Button variant="outline" icon={ArrowClockwise} disabled={redoable === 0} onClick={onRedo}>
+        </StepButton>
+        <StepButton icon={ArrowClockwise} steps={redoable} onStep={onRedo}>
           {t('op.redo')}
-        </Button>
+        </StepButton>
       </div>
 
       <p className="shrink-0 px-2 py-1 text-[11px] tabular-nums text-kumo-subtle">
@@ -90,6 +118,9 @@ export function HistoryPanel({ t, entries, cursor, onUndo, onRedo }: HistoryPane
                 >
                   {t(entry.labelKey as MessageKey, labelParams(entry.labelParams))}
                 </span>
+                {index < cursor - undoable ? (
+                  <span className="shrink-0 text-[11px] text-kumo-subtle">{t('panel.history.final')}</span>
+                ) : null}
               </li>
             );
           })}

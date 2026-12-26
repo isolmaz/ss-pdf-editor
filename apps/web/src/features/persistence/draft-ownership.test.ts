@@ -251,6 +251,11 @@ describe('restoreDraft', () => {
     stored(manifest('doc'));
     persistenceStore.set({ channel: fakeChannel({ claimDraft: async () => false }) });
     expect((await restoreDraft(host(store), manifest('doc'), { activate: true })).kind).toBe('elsewhere');
+    // A window that stays silent for a whole probe is not waited for twice.
+    const probe = vi.fn(async () => false);
+    persistenceStore.set({ channel: fakeChannel({ claimDraft: async () => false, probe }) });
+    expect((await restoreDraft(host(store), manifest('doc'), { activate: true })).kind).toBe('elsewhere');
+    expect(probe).toHaveBeenCalledOnce();
     expect(store.getSnapshot().tabs).toHaveLength(0);
     persistenceStore.set({ channel: fakeChannel() });
     store.openDocument({ id: 'doc', name: 'a.pdf', bytes: new Uint8Array([1]), sha256: 'a', pageCount: 1 });
@@ -354,16 +359,25 @@ describe('restoreDraft', () => {
 });
 
 describe('claimWithPatience', () => {
-  it('asks again for a window that is still closing, and gives up on one that never lets go', async () => {
-    vi.useFakeTimers();
-    let answers = [false, false, true];
-    persistenceStore.set({ channel: fakeChannel({ claimDraft: async () => answers.shift() ?? false }) });
-    const closing = claimWithPatience('doc');
-    await vi.advanceTimersByTimeAsync(500);
-    expect(await closing).toBe(true);
-    answers = [];
-    const live = claimWithPatience('doc');
-    await vi.advanceTimersByTimeAsync(1_250);
-    expect(await live).toBe(false);
+  it('asks again while a listed window is silent, and takes no for an answer once every window has answered', async () => {
+    const claims = [false, false, true];
+    const claimDraft = vi.fn(async () => claims.shift() ?? false);
+    const probe = vi.fn(async () => false);
+    persistenceStore.set({ channel: fakeChannel({ claimDraft, probe }) });
+    expect(await claimWithPatience('doc', () => false)).toBe(true);
+    expect(probe).toHaveBeenCalledTimes(2);
+
+    probe.mockResolvedValue(true);
+    expect(await claimWithPatience('doc', () => false)).toBe(false);
+    expect(probe).toHaveBeenCalledTimes(3);
+  });
+
+  it('gives up on a silent window when told to, and owns everything without a channel', async () => {
+    const probe = vi.fn(async () => false);
+    persistenceStore.set({ channel: fakeChannel({ claimDraft: async () => false, probe }) });
+    expect(await claimWithPatience('doc', () => true)).toBe(false);
+    expect(probe).toHaveBeenCalledOnce();
+    persistenceStore.set({ channel: null });
+    expect(await claimWithPatience('doc', () => false)).toBe(true);
   });
 });

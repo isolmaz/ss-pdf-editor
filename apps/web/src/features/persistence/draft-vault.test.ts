@@ -5,19 +5,26 @@
  */
 
 import { type DraftSnapshot, SessionStore } from 'pdf-model';
-import { createTranslator, ToolError } from 'pdf-shared';
+import { createTranslator } from 'pdf-shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { loadRecentDocuments, saveRecentDocuments } from '../../recent';
 import { coreStore, initialCoreState } from '../core/core-store';
 import {
   announceOpenKeys,
-  failureNotice,
+  forgetDocument,
   forgetDraft,
   openVaultKeys,
   purgeActiveDocument,
   readInventory,
   sweepVault,
 } from './draft-vault';
-import { persistedKeysRecorded, persistenceStore, resetPersistence } from './persistence-store';
+import {
+  draftWritten,
+  holdsUnprotectedWork,
+  persistedKeysRecorded,
+  persistenceStore,
+  resetPersistence,
+} from './persistence-store';
 import { fakeChannel, type MemoryStorage, manifest, memoryStorage, openTab } from './vault.fixtures';
 
 const handles = vi.hoisted(() => ({ deleteRecentHandle: vi.fn() }));
@@ -142,15 +149,6 @@ function snapshotKey(key: string): DraftSnapshot {
   return { key, id: key, pageCount: 1, inputBytes: 3, labelKey: 'shell.open' };
 }
 
-describe('failureNotice', () => {
-  it('words a tool error as itself and anything else as a failed write', () => {
-    const own = new ToolError('corrupt-document', { engine: 'model' });
-    expect(failureNotice(own, t)).toBe(`${t(own.messageKey)} ${t(own.hintKey)}`);
-    const failed = new ToolError('write-failed', { engine: 'model' });
-    expect(failureNotice(new Error('quota'), t)).toBe(`${t(failed.messageKey)} ${t(failed.hintKey)}`);
-  });
-});
-
 describe('purgeActiveDocument', () => {
   it('does nothing with no document open', async () => {
     await purgeActiveDocument(new SessionStore(), t);
@@ -200,7 +198,178 @@ describe('purgeActiveDocument', () => {
     const session = new SessionStore();
     openTab(session);
     await purgeActiveDocument(session, t);
-    expect(notice()).toBe(failureNotice(new Error('locked'), t));
+    expect(notice()).toBe(`${t('error.write-failed.message')} ${t('error.write-failed.hint')}`);
+  });
+});
+
+describe('purgeActiveDocument says exactly what happened', () => {
+  it('deletes nothing at all, not even the draft, beside a manifest it cannot read', async () => {
+    const session = new SessionStore();
+    const tab = openTab(session, 'one');
+    storage.drafts.set(tab.id, manifest(tab.id, { sourceKey: 'src-one' }));
+    storage.sources.set('src-one', new Uint8Array([1]));
+    storage.inventory = {
+      drafts: [...storage.drafts.values()],
+      unreadable: ['broken.json'],
+      unreadableText: { 'broken.json': '{ not a manifest' },
+    };
+    await purgeActiveDocument(session, t);
+    expect(notice()).toBe(t('vault.incomplete'));
+    expect(storage.drafts.has(tab.id)).toBe(true);
+    expect(storage.sources.has('src-one')).toBe(true);
+    expect(handles.deleteRecentHandle).not.toHaveBeenCalled();
+  });
+
+  it('says that the copy stays while another open window uses it', async () => {
+    persistenceStore.set({ channel: fakeChannel({ peerReferences: () => ['src-one'] }) });
+    const session = new SessionStore();
+    const tab = openTab(session, 'one');
+    storage.drafts.set(tab.id, manifest(tab.id, { sourceKey: 'src-one' }));
+    storage.sources.set('src-one', new Uint8Array([1]));
+    await purgeActiveDocument(session, t);
+    expect(notice()).toBe(t('vault.copyKept'));
+    expect(storage.drafts.size).toBe(0);
+    expect(storage.sources.has('src-one')).toBe(true);
+  });
+
+  it.each([
+    ['with the copy', [], 'vault.purgedClosedDrafts', { count: 1, drafts: 1 }],
+    ['beside a copy that stays', ['src-one'], 'vault.copyKeptClosedDrafts', { count: 1 }],
+  ] as const)('says how many drafts of closed windows went, %s', async (_name, peers, key, params) => {
+    persistenceStore.set({ channel: fakeChannel({ peerReferences: () => peers }) });
+    const session = new SessionStore();
+    openTab(session, 'one');
+    // `manifest` is a draft with unsaved changes.
+    storage.drafts.set('closed', manifest('closed', { sourceKey: 'src-one' }));
+    storage.sources.set('src-one', new Uint8Array([1]));
+    await purgeActiveDocument(session, t);
+    expect(storage.drafts.size).toBe(0);
+    expect(notice()).toBe(t(key, params));
+    expect(notice()).toContain('1 draft(s) left by closed windows');
+  });
+
+  it('finishes for a document whose tab closes meanwhile', async () => {
+    const session = new SessionStore();
+    const tab = openTab(session, 'one');
+    storage.sources.set('src-one', new Uint8Array([1]));
+    handles.deleteRecentHandle.mockImplementation(async () => session.closeTab(tab.id));
+    await purgeActiveDocument(session, t);
+    expect(storage.sources.size).toBe(0);
+    expect(notice()).toBe(t('vault.purged', { count: 1 }));
+  });
+
+  it('leaves the changes of the purged document unprotected, and other windows free to drop its copy', async () => {
+    const announce = vi.fn();
+    persistenceStore.set({ channel: fakeChannel({ announce }) });
+    const session = new SessionStore();
+    const tab = openTab(session, 'one');
+    session.setOverlays(tab.id, { annotations: ['mark'] }, 'ann.engineEdit');
+    const edited = session.active;
+    if (edited === null) throw new Error('no tab');
+    draftWritten(edited);
+    expect(holdsUnprotectedWork(session.getSnapshot())).toBe(false);
+    await purgeActiveDocument(session, t);
+    expect(holdsUnprotectedWork(session.getSnapshot())).toBe(true);
+    expect(announce).toHaveBeenLastCalledWith([]);
+    expect(openVaultKeys(session)).toEqual([]);
+  });
+});
+
+describe('forgetDocument', () => {
+  const bytes = new Uint8Array([1]);
+
+  it('leaves no bytes behind beside an unreadable manifest, and takes one that names the document with it', async () => {
+    const session = new SessionStore();
+    const tab = openTab(session, 'one');
+    storage.drafts.set(tab.id, manifest(tab.id, { sourceKey: 'src-one' }));
+    storage.sources.set('src-one', bytes);
+    storage.inventory = {
+      drafts: [...storage.drafts.values()],
+      unreadable: ['newer.json', 'broken.json', 'locked.json'],
+      unreadableText: { 'newer.json': '{"name":"a.pdf","sourceKey":"src-one"}', 'broken.json': '{' },
+    };
+    const deleteDraft = vi.spyOn(storage, 'deleteDraft');
+    expect(await forgetDocument(session, tab)).toEqual({ deleted: 1, closedDrafts: 0, copy: 'gone' });
+    expect(storage.sources.size).toBe(0);
+    expect(deleteDraft.mock.calls.map(([id]) => id).sort()).toEqual([tab.id, 'newer'].sort());
+  });
+
+  it('asks which windows have closed before it counts what they use', async () => {
+    let peers = ['src-one'];
+    persistenceStore.set({
+      channel: fakeChannel({
+        peerReferences: () => peers,
+        forgetClosedWindows: async () => {
+          peers = [];
+        },
+      }),
+    });
+    const session = new SessionStore();
+    const tab = openTab(session, 'one');
+    storage.sources.set('src-one', bytes);
+    expect(await forgetDocument(session, tab)).toEqual({ deleted: 1, closedDrafts: 0, copy: 'gone' });
+    expect(storage.sources.size).toBe(0);
+  });
+
+  it('takes the drafts closed windows left of the document, and none of a window or tab that is open', async () => {
+    const released: string[] = [];
+    persistenceStore.set({
+      channel: fakeChannel({
+        claimDraft: async (id) => id !== 'live',
+        releaseDraft: (id) => released.push(id),
+      }),
+    });
+    const session = new SessionStore();
+    const beside = openTab(session, 'one');
+    const tab = openTab(session, 'one');
+    const snapshot = { ...snapshotKey('snapshot-closed') };
+    storage.drafts.set('closed', manifest('closed', { sourceKey: 'src-one', snapshots: [snapshot] }));
+    storage.drafts.set('live', manifest('live', { sourceKey: 'src-one' }));
+    storage.drafts.set(beside.id, manifest(beside.id, { sourceKey: 'src-one' }));
+    storage.drafts.set('unrelated', manifest('unrelated'));
+    for (const key of ['src-one', 'snapshot-closed', 'src-unrelated']) storage.sources.set(key, bytes);
+    expect(await forgetDocument(session, tab)).toEqual({ deleted: 1, closedDrafts: 1, copy: 'used' });
+    expect([...storage.drafts.keys()].sort()).toEqual([beside.id, 'live', 'unrelated'].sort());
+    expect([...storage.sources.keys()].sort()).toEqual(['src-one', 'src-unrelated']);
+    expect(released).toEqual(['closed']);
+    expect(handles.deleteRecentHandle.mock.calls.map(([id]) => id).sort()).toEqual([tab.id, 'closed'].sort());
+  });
+
+  it('forgets the recent entries of the same file that no open tab or window holds', async () => {
+    const entries = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => entries.get(key) ?? null,
+      setItem: (key: string, value: string) => entries.set(key, value),
+    });
+    persistenceStore.set({ channel: fakeChannel({ claimDraft: async (id) => id !== 'live' }) });
+    const session = new SessionStore();
+    const tab = openTab(session, 'one');
+    const entry = (id: string, name = 'a.pdf', sizeBytes = 3) => ({ id, name, sizeBytes, openedAt: 1 });
+    saveRecentDocuments([
+      entry(tab.id, 'renamed.pdf', 9),
+      entry('closed'),
+      entry('live'),
+      entry('other', 'b.pdf'),
+      entry('longer', 'a.pdf', 4),
+    ]);
+    await forgetDocument(session, tab);
+    expect(loadRecentDocuments().map((item) => item.id)).toEqual(['live', 'other', 'longer']);
+    expect(handles.deleteRecentHandle.mock.calls.map(([id]) => id).sort()).toEqual([tab.id, 'closed'].sort());
+    vi.unstubAllGlobals();
+  });
+
+  it('says that nobody could say who uses the copy, without a channel or a listing', async () => {
+    const session = new SessionStore();
+    const tab = openTab(session, 'one');
+    storage.sources.set('src-one', bytes);
+    storage.drafts.set('closed', manifest('closed', { sourceKey: 'src-one' }));
+    persistenceStore.set({ channel: null });
+    expect(await forgetDocument(session, tab)).toEqual({ deleted: 0, closedDrafts: 0, copy: 'unchecked' });
+    expect(storage.drafts.has('closed')).toBe(true);
+    persistenceStore.set({ channel: fakeChannel() });
+    storage.failInventory = true;
+    expect(await forgetDocument(session, tab)).toEqual({ deleted: 0, closedDrafts: 0, copy: 'unchecked' });
+    expect(storage.sources.has('src-one')).toBe(true);
   });
 });
 
@@ -270,6 +439,17 @@ describe('sweepVault', () => {
     await sweepVault(new SessionStore());
     expect(storage.sources.has('kept')).toBe(true);
     expect(notice()).toBeNull();
+  });
+
+  it('goes on beside an unreadable manifest and keeps the blobs its text names', async () => {
+    storage.inventory = {
+      drafts: [],
+      unreadable: ['bad.json'],
+      unreadableText: { 'bad.json': '{"sourceKey":"src-named"' },
+    };
+    for (const key of ['src-named', 'orphan']) storage.sources.set(key, new Uint8Array([1]));
+    await sweepVault(new SessionStore());
+    expect([...storage.sources.keys()]).toEqual(['src-named']);
   });
 
   it('refuses an inventory that could not be read completely', async () => {

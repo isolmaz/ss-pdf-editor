@@ -232,6 +232,17 @@ describe('createOpfsDraftStorage', () => {
     expect(inventory?.unreadable).toEqual(['future.json']);
   });
 
+  it('hands out the text of an unreadable manifest, and none for a file it cannot read', async () => {
+    const { files, failures } = installFakeOpfs();
+    const storage = createOpfsDraftStorage();
+    files.set('broken.json', new TextEncoder().encode('{ "sourceKey": "src-a"'));
+    files.set('locked.json', new TextEncoder().encode('{}'));
+    failures.read.add('locked.json');
+    const inventory = await storage.readDraftInventory?.();
+    expect(inventory?.unreadable).toEqual(['broken.json', 'locked.json']);
+    expect(inventory?.unreadableText).toEqual({ 'broken.json': '{ "sourceKey": "src-a"' });
+  });
+
   it('reports a manifest that vanished between listing and reading, and skips what is not a manifest', async () => {
     const { files, listing } = installFakeOpfs();
     const storage = createOpfsDraftStorage();

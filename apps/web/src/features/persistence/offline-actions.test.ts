@@ -3,7 +3,7 @@
  * and never round an interrupted or incomplete preparation up to success.
  */
 
-import { createTranslator } from 'pdf-shared';
+import { createTranslator, loadLocale } from 'pdf-shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as offline from '../../offline';
 import type { PreparationResult, WorkerReadiness } from '../../offline';
@@ -21,7 +21,7 @@ const t = createTranslator('en');
 /** A readiness in which the named capabilities are not ready. */
 function readiness(...missing: string[]): WorkerReadiness {
   const capabilities = Object.fromEntries(
-    ['core', 'app', 'pdfjs', 'mupdf', 'fonts'].map((name) => [
+    ['core', 'app', 'pdfjs', 'mupdf', 'fonts', 'tesseract', 'pdfa'].map((name) => [
       name,
       { ready: !missing.includes(name), missing: missing.includes(name) ? ['/x'] : [] },
     ]),
@@ -56,18 +56,61 @@ describe('checkOffline', () => {
     expect(notice()).toBe(t('offline.ready'));
   });
 
-  it('names the capabilities the cache is missing', async () => {
-    worker.requestOfflineReadiness.mockResolvedValue(readiness('mupdf', 'fonts'));
+  it.each([
+    ['en', 'editing and saving, document fonts, PDF/A conversion'],
+    ['tr', 'düzenleme ve kaydetme, belge yazı tipleri, PDF/A dönüştürme'],
+  ] as const)('names what the cache is missing in words, in %s', async (locale, facts) => {
+    await loadLocale(locale);
+    const words = createTranslator(locale);
+    worker.requestOfflineReadiness.mockResolvedValue(readiness('mupdf', 'fonts', 'pdfa'));
+    await checkOffline(words);
+    expect(notice()).toBe(words('offline.incomplete', { count: 3, facts }));
+  });
+
+  it('says the editor is ready and names the optional tools that are not there', async () => {
+    worker.requestOfflineReadiness.mockResolvedValue(readiness('tesseract', 'pdfa'));
     await checkOffline(t);
-    expect(notice()).toBe(t('offline.incomplete', { count: 2, facts: 'mupdf, fonts' }));
+    expect(notice()).toBe(
+      `${t('offline.ready')} ${t('offline.leftOut', { facts: 'text recognition, PDF/A conversion' })}`,
+    );
+  });
+
+  it('claims nothing when the worker has no list to check the cache against', async () => {
+    worker.requestOfflineReadiness.mockResolvedValue({
+      version: null,
+      matchesBuild: false,
+      capabilities: {},
+    });
+    await checkOffline(t);
+    expect(notice()).toBe(t('offline.unknown'));
+
+    // A list that does not mention a tool says nothing about it either.
+    const { pdfa: _pdfa, ...capabilities } = readiness().capabilities;
+    worker.requestOfflineReadiness.mockResolvedValue({ version: 'v1', matchesBuild: true, capabilities });
+    await checkOffline(t);
+    expect(notice()).toBe(t('offline.unknown'));
   });
 });
 
 describe('prepareOfflinePackages', () => {
-  it('asks for the capabilities core editing needs, without OCR', async () => {
+  it('asks for what editing needs, and for an optional tool only when it is named', async () => {
+    const editing = ['core', 'app', 'pdfjs', 'mupdf', 'fonts'];
     worker.prepareOffline.mockResolvedValue(null);
     await prepareOfflinePackages(t);
-    expect(worker.prepareOffline).toHaveBeenCalledWith(['core', 'app', 'pdfjs', 'mupdf', 'fonts']);
+    expect(worker.prepareOffline).toHaveBeenLastCalledWith(editing);
+    await prepareOfflinePackages(t, 'tesseract');
+    expect(worker.prepareOffline).toHaveBeenLastCalledWith([...editing, 'tesseract']);
+    await prepareOfflinePackages(t, 'pdfa');
+    expect(worker.prepareOffline).toHaveBeenLastCalledWith([...editing, 'pdfa']);
+  });
+
+  it('names the optional tools it left out', async () => {
+    worker.prepareOffline.mockResolvedValue(prepared());
+    worker.requestOfflineReadiness.mockResolvedValue(readiness('tesseract', 'pdfa'));
+    await prepareOfflinePackages(t);
+    expect(notice()).toBe(
+      `${t('offline.prepared', { count: 5 })} ${t('offline.leftOut', { facts: 'text recognition, PDF/A conversion' })}`,
+    );
   });
 
   it('says there is no service worker to prepare the cache', async () => {
@@ -91,11 +134,13 @@ describe('prepareOfflinePackages', () => {
     expect(notice()).toBe(t('offline.prepared', { count: 5 }));
   });
 
-  it('trusts the preparation when the worker cannot be asked again', async () => {
+  it('says what it fetched and that the result could not be checked when the worker cannot be asked again', async () => {
     worker.prepareOffline.mockResolvedValue(prepared());
-    worker.requestOfflineReadiness.mockResolvedValue(null);
-    await prepareOfflinePackages(t);
-    expect(notice()).toBe(t('offline.prepared', { count: 5 }));
+    for (const answer of [null, { version: null, matchesBuild: false, capabilities: {} }]) {
+      worker.requestOfflineReadiness.mockResolvedValue(answer);
+      await prepareOfflinePackages(t);
+      expect(notice()).toBe(`${t('offline.prepared', { count: 5 })} ${t('offline.unknown')}`);
+    }
   });
 
   it('adds what the cache still lacks after the work, as it now is', async () => {
@@ -104,7 +149,7 @@ describe('prepareOfflinePackages', () => {
     await prepareOfflinePackages(t);
     const lines = [
       t('offline.prepared', { count: 5 }),
-      t('offline.incomplete', { count: 1, facts: 'pdfjs' }),
+      t('offline.incomplete', { count: 1, facts: 'page display' }),
     ];
     expect(lines.every((line) => notice()?.includes(line))).toBe(true);
   });

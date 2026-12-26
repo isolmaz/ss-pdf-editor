@@ -33,10 +33,11 @@
  *
  * ## Liveness is never assumed
  *
- * References are only ever **added**. A window that answers once and then dies leaves its
- * keys pinned, which costs space; a window whose keys were forgotten because it went
- * quiet would cost a document. The channel therefore keeps every answer it has heard and
- * refreshes them with a probe before each sweep.
+ * A window whose keys were forgotten because it went quiet would cost a document. The channel
+ * therefore keeps every answer it has heard, and silence never removes one. Only a window that
+ * is certainly gone loses its keys: every open window holds a lock named after its id (below),
+ * so `forgetClosedWindows` asks the lock manager before a deletion is planned. Without a lock
+ * manager nothing proves a window closed, and its keys stay pinned, which only costs space.
  *
  * ## What a probe waits for
  *
@@ -61,8 +62,9 @@
  * now owns the draft; a window restores a stored draft, and writes one, only when it does.
  * The lock manager releases a closed window's locks by itself, so a draft whose window crashed
  * is claimable again at the next start. A window that is closing or reloading has not always
- * dropped its locks by the time the next page runs, so the startup restore asks again for a
- * moment before it decides a draft belongs to someone else (`draft-restore.ts`).
+ * dropped its locks by the time the next page runs, and only a window that is really there
+ * answers a probe: the restore takes a refused claim as final only after one
+ * (`draft-restore.ts`).
  */
 
 /** How long a probe without a lock manager waits for the other windows to answer. */
@@ -106,8 +108,12 @@ export interface VaultChannel {
    * window still collects what peers answer, but a timer cannot prove that none is missing).
    */
   probe(): Promise<boolean>;
-  /** The union of every key any window has claimed, including this one's last announcement. */
+  /** The union of every key the other windows have claimed. */
   peerReferences(): readonly string[];
+  /** Whether the lock manager lists another open window; `false` where there is none to ask. */
+  otherWindowsOpen(): Promise<boolean>;
+  /** Drops what a window announced once its lock says it closed; ask before planning a deletion. */
+  forgetClosedWindows(): Promise<void>;
   /** Runs `work` with the cross-window lock when the platform provides one. */
   runExclusive<T>(work: () => Promise<T>): Promise<T>;
   /**
@@ -154,6 +160,8 @@ function createVaultChannel(): VaultChannel {
     readonly finish: (complete: boolean) => void;
   } | null = null;
   let probeTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The outcome everybody who asks while a probe runs gets: there is one exchange at a time. */
+  let probing: Promise<boolean> | null = null;
   let closed = false;
   let probeCount = 0;
   let releaseWindowLock: (() => void) | null = null;
@@ -298,6 +306,28 @@ function createVaultChannel(): VaultChannel {
     });
   }
 
+  const probeOnce = async (): Promise<boolean> => {
+    if (channel === null) {
+      // Every window's entry sits in one storage record: reading it is the whole exchange,
+      // and a `storage` event from a peer's write ends the wait early.
+      writeFallback();
+      readFallback();
+      return await waitFor(null, PROBE_WINDOW_MS, 'fallback', true);
+    }
+    const live = await liveWindows();
+    probeCount += 1;
+    const probeId = `${id}:${probeCount}`;
+    // No answer from the lock manager means no list of whom to wait for: the window below still
+    // collects what peers say, but only a list can prove that nobody is missing, so it is `false`.
+    const answered =
+      live === null || live.size > 0
+        ? waitFor(live, live === null ? PROBE_WINDOW_MS : LIVE_PEER_LIMIT_MS, probeId, false)
+        : Promise.resolve(true);
+    if (live !== null && live.size > 0) dropClosedWindows(live, probeId);
+    channel.postMessage({ windowId: id, keys: lastAnnouncement, at: Date.now(), probe: true, probeId });
+    return await answered;
+  };
+
   return {
     announce(keys) {
       lastAnnouncement = [...keys];
@@ -308,32 +338,27 @@ function createVaultChannel(): VaultChannel {
       writeFallback();
     },
 
-    async probe() {
-      if (channel === null) {
-        // Every window's entry sits in one storage record: reading it is the whole exchange,
-        // and a `storage` event from a peer's write ends the wait early.
-        writeFallback();
-        readFallback();
-        return await waitFor(null, PROBE_WINDOW_MS, 'fallback', true);
-      }
-      const live = await liveWindows();
-      probeCount += 1;
-      const probeId = `${id}:${probeCount}`;
-      // No answer from the lock manager means no list of whom to wait for: the window below still
-      // collects what peers say, but only a list can prove that nobody is missing, so it is `false`.
-      const answered =
-        live === null || live.size > 0
-          ? waitFor(live, live === null ? PROBE_WINDOW_MS : LIVE_PEER_LIMIT_MS, probeId, false)
-          : Promise.resolve(true);
-      if (live !== null && live.size > 0) dropClosedWindows(live, probeId);
-      channel.postMessage({ windowId: id, keys: lastAnnouncement, at: Date.now(), probe: true, probeId });
-      return await answered;
+    probe() {
+      probing ??= probeOnce().finally(() => {
+        probing = null;
+      });
+      return probing;
     },
 
     peerReferences() {
       const keys = new Set<string>();
       for (const entry of known.values()) for (const key of entry) keys.add(key);
       return [...keys];
+    },
+
+    async otherWindowsOpen() {
+      return ((await liveWindows())?.size ?? 0) > 0;
+    },
+
+    async forgetClosedWindows() {
+      const live = await liveWindows();
+      if (live === null) return;
+      for (const peer of [...known.keys()]) if (!live.has(peer)) known.delete(peer);
     },
 
     async runExclusive(work) {

@@ -131,12 +131,41 @@ beforeEach(() => {
       'purgeActiveDocument',
       'checkOffline',
       'prepareOfflinePackages',
+      'unlockActiveCopy',
       'changeMode',
     ].map((name) => [name, vi.fn(async () => undefined)]),
   );
 });
 
 describe('useShellCommands', () => {
+  it('offers undo and redo only while the session holds the version the step needs', () => {
+    const tab = openReadyTab();
+    const disabled = (result: { current: ReturnType<typeof useShellCommands> }) =>
+      ['edit.undo', 'edit.redo'].map(
+        (id) => result.current.commands.find((item) => item.id === id)?.disabled === true,
+      );
+    const { result, rerender } = mount();
+    expect(disabled(result)).toEqual([true, true]);
+    for (let step = 0; step < 3; step += 1) {
+      session.applyOperation({
+        tabId: tab.id,
+        // The store only reads the length; two such versions already fill its budget.
+        bytes: { byteLength: 300 * 1024 * 1024 } as unknown as Uint8Array,
+        pageCount: 4,
+        labelKey: 'ann.engineEdit',
+        engine: 'mupdf',
+        steps: [],
+        overlays: null,
+      });
+    }
+    act(() => rerender());
+    expect(disabled(result)).toEqual([false, true]);
+    act(() => void session.undo(tab.id));
+    // Two applied steps are left in the journal, and the version before them is gone.
+    expect(session.active?.journal.canUndo).toBe(true);
+    expect(disabled(result)).toEqual([true, false]);
+  });
+
   it('closes the active tab and renames it', () => {
     const tab = openReadyTab();
     const { result } = mount();
@@ -336,6 +365,29 @@ describe('useShellCommands', () => {
     });
     expect(result.current.commands.length).toBeGreaterThan(0);
     expect(openStore.get().pendingHomeCommand).toBeNull();
+  });
+
+  it('removes the password by the way the document is protected', () => {
+    const tab = openReadyTab();
+    const { result } = mount();
+    const unlock = () => result.current.commands.find((item) => item.id === 'tools.unlock');
+    expect(unlock()?.disabled).toBe(true);
+
+    const facts = factsStore.get().facts;
+    if (facts === null) throw new Error('no facts');
+    act(() => factsRead({ ...facts, security: { encrypted: true, permissions: [] } }));
+    unlock()?.run();
+    expect(actions.openDialog).toHaveBeenCalledWith('unlock');
+
+    act(() => openStore.set({ lockedTabs: new Map([[tab.id, 'pw']]) }));
+    expect(unlock()?.disabled).toBe(false);
+    unlock()?.run();
+    expect(actions.unlockActiveCopy).toHaveBeenCalledTimes(1);
+
+    // Until the facts are read, whether the file is protected is not known.
+    act(() => openStore.set({ lockedTabs: new Map() }));
+    act(() => factsStore.set({ facts: null }));
+    expect(unlock()?.disabled).toBe(false);
   });
 
   it('routes each command to the feature handler it names', () => {

@@ -7,6 +7,7 @@
  */
 
 import {
+  type Draft,
   type DraftInventory,
   isRestorable,
   keysForDraft,
@@ -14,15 +15,18 @@ import {
   planDocumentCleanup,
   planVaultCleanup,
   type SessionStore,
+  type SessionTab,
   sourceKeyFor,
 } from 'pdf-model';
-import { ToolError, type Translator } from 'pdf-shared';
-import { removeRecentDocument } from '../../recent';
+import { failureLine, type Translator } from 'pdf-shared';
+import { loadRecentDocuments, removeRecentDocument } from '../../recent';
 import { deleteRecentHandle } from '../../recent-handles';
 import { showNotice } from '../core/core-store';
 import {
+  copiesPurged,
   disownDraft,
   draftStorage,
+  keepsCopies,
   ownsDraft,
   persistedKeysFor,
   persistedKeysForgotten,
@@ -42,11 +46,15 @@ export async function readInventory(): Promise<DraftInventory> {
   }
 }
 
-/** What every document open in this window holds, in the vault-key vocabulary. */
+/**
+ * What every document open in this window holds, in the vault-key vocabulary. One that keeps no
+ * copies (sensitive, or purged) protects none: if an older copy survives, letting it be collected
+ * is the point.
+ */
 export function openVaultKeys(session: SessionStore, excludedTabId?: string): readonly OpenDocumentKeys[] {
   return session
     .getSnapshot()
-    .tabs.filter((tab) => tab.id !== excludedTabId)
+    .tabs.filter((tab) => tab.id !== excludedTabId && keepsCopies(tab))
     .map((tab) => ({
       source: sourceKeyFor(tab.id, tab.source.sha256),
       snapshots: persistedKeysFor(tab.id),
@@ -54,15 +62,47 @@ export function openVaultKeys(session: SessionStore, excludedTabId?: string): re
 }
 
 /**
- * Removes one document's stored copies: its manifest, then every blob it owns that no
- * other manifest, open document or window still references.
+ * Remove `tabId`'s manifest, then every blob in `keys` that no other manifest, open document or
+ * window still references. Answers the blobs that went, or `null` when nobody could say what else
+ * references them: the manifest is gone then, and the blobs stay.
  *
- * `null` means the inventory was incomplete and **nothing was deleted** — an orphan blob
- * costs space, a deleted live blob costs the user a document.
+ * The manifest goes either way, because it is the key recovery uses: a document marked sensitive
+ * cannot come back as an ordinary tab on the next reload. An orphan blob costs space until a
+ * sweep takes it; a deleted live one would cost the user a document.
  */
-export async function forgetDraft(session: SessionStore, tabId: string): Promise<readonly string[] | null> {
+async function removeStored(
+  session: SessionStore,
+  tabId: string,
+  keys: readonly string[],
+  inventory: DraftInventory,
+): Promise<readonly string[] | null> {
   const { channel } = persistenceStore.get();
   const storage = draftStorage();
+  await channel?.forgetClosedWindows();
+  // The plan ignores the target's own manifest, so planning ahead of its removal is exact.
+  const removable =
+    channel === null
+      ? null
+      : planDocumentCleanup(
+          { manifestId: tabId, keys },
+          {
+            open: openVaultKeys(session, tabId),
+            storedSources: [],
+            inventory,
+            peerReferences: channel.peerReferences(),
+          },
+        );
+  await storage.deleteDraft(tabId);
+  for (const key of removable ?? []) await storage.deleteSource(key);
+  persistedKeysForgotten(tabId);
+  return removable;
+}
+
+/**
+ * Removes one tab's stored copies: its manifest and the blobs only it references. `null` means
+ * the manifest went and the blobs stayed, because nobody could say what else references them.
+ */
+export async function forgetDraft(session: SessionStore, tabId: string): Promise<readonly string[] | null> {
   const inventory = await readInventory();
   const known = inventory.drafts.find((draft) => draft.id === tabId);
   // The source blob is stored when the document opens, so a tab closed before its first
@@ -76,49 +116,95 @@ export async function forgetDraft(session: SessionStore, tabId: string): Promise
       ...(known === undefined ? persistedKeysFor(tabId) : keysForDraft(known)),
     ]),
   ];
-  // The plan refuses an inventory it could not read completely, and it does so before anything
-  // is deleted. It ignores the target's own manifest, so planning ahead of its removal is exact.
-  const removable =
-    channel === null
-      ? null
-      : planDocumentCleanup(
-          { manifestId: tabId, keys: owned },
-          {
-            open: openVaultKeys(session, tabId),
-            storedSources: [],
-            inventory,
-            peerReferences: channel.peerReferences(),
-          },
-        );
-  if (removable === null) {
-    /**
-     * The manifest is the key recovery uses. It goes even when the blobs cannot be planned — a
-     * missing channel, one unreadable manifest elsewhere, a failed enumeration — so a document
-     * marked sensitive (or purged) cannot come back as an ordinary tab on the next reload. The
-     * blobs stay for a complete sweep; deleting a live one would be worse than orphan bytes.
-     */
-    await storage.deleteDraft(tabId);
-    persistedKeysForgotten(tabId);
-    return null;
-  }
-  await storage.deleteDraft(tabId);
-  for (const key of removable) await storage.deleteSource(key);
-  persistedKeysForgotten(tabId);
-  return removable;
+  return removeStored(session, tabId, owned, inventory);
 }
 
-/** The failure, worded for the notice line: a `ToolError` as itself, anything else as a failed write. */
-export function failureNotice(error: unknown, t: Translator): string {
-  const failure = error instanceof ToolError ? error : new ToolError('write-failed', { engine: 'model' });
-  return `${t(failure.messageKey)} ${t(failure.hintKey)}`;
+/** What a removal the user asked for did to everything the device keeps of one document. */
+export interface DocumentRemoval {
+  /** The blobs that were deleted. */
+  readonly deleted: number;
+  /** The drafts of the same document that closed windows had left, deleted with it. */
+  readonly closedDrafts: number;
+  /** Whether a copy stays: none, one another open tab or window uses, or nobody could say. */
+  readonly copy: 'gone' | 'used' | 'unchecked';
+}
+
+/**
+ * Removes everything this origin keeps of the document `tab` shows, not only what the tab itself
+ * stored: the drafts windows that have closed left of the same file, an unreadable draft file that
+ * names it, the recent entries that carry its name and the handles that reopen it. What another
+ * open tab or window holds is that one's own and stays, and the answer says so.
+ *
+ * An unreadable draft file protects nothing here, unlike in the sweep: no draft comes back from it,
+ * and a document the user wants off the device must not stay for its sake.
+ */
+export async function forgetDocument(session: SessionStore, tab: SessionTab): Promise<DocumentRemoval> {
+  const { channel } = persistenceStore.get();
+  const storage = draftStorage();
+  const inventory = await readInventory();
+  const source = sourceKeyFor(tab.id, tab.source.sha256);
+  const open = new Set(session.getSnapshot().tabs.map((item) => item.id));
+  /** Whether `id` belongs to a window that has closed. Without a channel nobody can say. */
+  const abandoned = async (id: string): Promise<boolean> => {
+    if (channel === null || open.has(id) || !(await channel.claimDraft(id))) return false;
+    channel.releaseDraft(id);
+    return true;
+  };
+
+  const closed: Draft[] = [];
+  for (const draft of inventory.drafts) {
+    if (draft.sourceKey === source && (await abandoned(draft.id))) closed.push(draft);
+  }
+  const ids = new Set([tab.id, ...closed.map((draft) => draft.id)]);
+  for (const item of loadRecentDocuments()) {
+    const sameFile = item.name === tab.source.name && item.sizeBytes === tab.source.size;
+    if (sameFile && (await abandoned(item.id))) ids.add(item.id);
+  }
+  for (const id of ids) {
+    removeRecentDocument(id);
+    await deleteRecentHandle(id);
+  }
+
+  const own = inventory.drafts.find((draft) => draft.id === tab.id);
+  const stored: string[] = [];
+  for (const key of new Set([
+    source,
+    ...(own === undefined ? persistedKeysFor(tab.id) : keysForDraft(own)),
+    ...closed.flatMap(keysForDraft),
+  ])) {
+    if (await storage.hasSource(key)) stored.push(key);
+  }
+  // The manifests go before the blobs they name: one left without its blob reads as a damaged draft.
+  for (const draft of closed) await storage.deleteDraft(draft.id);
+  for (const [name, text] of Object.entries(inventory.unreadableText ?? {})) {
+    if (text.includes(source)) await storage.deleteDraft(name.replace(/\.json$/, ''));
+  }
+  const removed = await removeStored(session, tab.id, stored, {
+    ...inventory,
+    drafts: inventory.drafts.filter((draft) => !closed.includes(draft)),
+    unreadable: [],
+    unreadableText: {},
+  });
+  return {
+    deleted: removed?.length ?? 0,
+    closedDrafts: closed.length,
+    copy: removed === null ? 'unchecked' : removed.length === stored.length ? 'gone' : 'used',
+  };
+}
+
+/** What to say of a removal after which a copy stays, or may stay: why, and which drafts went all the same. */
+export function copyNotice({ copy, closedDrafts }: DocumentRemoval, t: Translator): string {
+  if (copy === 'unchecked') return t('vault.copyUnchecked');
+  return closedDrafts === 0 ? t('vault.copyKept') : t('vault.copyKeptClosedDrafts', { count: closedDrafts });
 }
 
 /**
  * The user-requested, **scoped** cleanup: forget the active document, here and now.
  *
- * It is the same operation the sensitive toggle performs, offered by name so the user
- * can reach it without changing a session setting, and it reports what actually left the
- * vault. Any copy the user downloaded, the file they opened it from, and any browser profile
+ * It removes what the sensitive toggle removes, offered by name so the user can reach it without
+ * changing a session setting. Unlike the toggle it is all or nothing: beside a draft file that
+ * cannot be read it deletes nothing and says so. The document stays out of the vault until it
+ * changes again (`copiesPurged`). Any copy the user downloaded, the file they opened it from, and any browser profile
  * backup are outside this application's reach — the notice says so.
  */
 export async function purgeActiveDocument(session: SessionStore, t: Translator): Promise<void> {
@@ -131,16 +217,23 @@ export async function purgeActiveDocument(session: SessionStore, t: Translator):
   }
   try {
     await channel.runExclusive(async () => {
-      const removed = await queueDraftWrite(async () => {
-        removeRecentDocument(tab.id);
-        await deleteRecentHandle(tab.id);
-        return forgetDraft(session, tab.id);
+      const removal = await queueDraftWrite(async () => {
+        const { unreadable, enumerationFailed } = await readInventory();
+        if (enumerationFailed === true || unreadable.length > 0) return null;
+        const outcome = await forgetDocument(session, tab);
+        const current = session.getSnapshot().tabs.find((item) => item.id === tab.id);
+        if (current !== undefined) copiesPurged(current);
+        announceOpenKeys(session);
+        return outcome;
       });
-      if (removed === null) showNotice(t('vault.incomplete'));
-      else showNotice(t('vault.purged', { count: removed.length }));
+      if (removal === null) showNotice(t('vault.incomplete'));
+      else if (removal.copy !== 'gone') showNotice(copyNotice(removal, t));
+      else if (removal.closedDrafts === 0) showNotice(t('vault.purged', { count: removal.deleted }));
+      else
+        showNotice(t('vault.purgedClosedDrafts', { count: removal.deleted, drafts: removal.closedDrafts }));
     });
   } catch (error) {
-    showNotice(failureNotice(error, t));
+    showNotice(failureLine(error, t, 'write-failed'));
   }
 }
 
@@ -166,6 +259,7 @@ export async function sweepVault(session: SessionStore): Promise<void> {
       await queueDraftWrite(async () => {
         const storage = draftStorage();
         await forgetCleanDrafts(session);
+        await channel.forgetClosedWindows();
         const inventory = await readInventory();
         const storedSources = (await storage.listSources?.()) ?? [];
         const plan = planVaultCleanup({
@@ -222,12 +316,7 @@ export function syncDraftClaims(session: SessionStore, previous: ReadonlySet<str
  * live.
  */
 export function announceOpenKeys(session: SessionStore): void {
-  persistenceStore.get().channel?.announce(
-    session
-      .getSnapshot()
-      // A sensitive tab is not persisted, so it holds no blob another window must keep; if
-      // an older one survives, letting it be collected is the point.
-      .tabs.filter((tab) => !tab.sensitive)
-      .flatMap((tab) => [sourceKeyFor(tab.id, tab.source.sha256), ...persistedKeysFor(tab.id)]),
-  );
+  persistenceStore
+    .get()
+    .channel?.announce(openVaultKeys(session).flatMap(({ source, snapshots }) => [source, ...snapshots]));
 }

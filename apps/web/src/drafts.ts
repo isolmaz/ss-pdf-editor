@@ -14,7 +14,7 @@
  */
 
 import type { Draft, DraftInventory, DraftStorage } from 'pdf-model';
-import { parseDraft } from 'pdf-model';
+import { parseDraft, serializeDraft } from 'pdf-model';
 
 const ROOT = 'pdf-editor';
 const DRAFTS = 'drafts';
@@ -110,31 +110,51 @@ async function readDraftInventory(): Promise<DraftInventory> {
   }
   const drafts: Draft[] = [];
   const unreadable: string[] = [];
+  const unreadableText: Record<string, string> = {};
   for (const name of names) {
     if (!name.endsWith('.json')) continue;
     // One unreadable file is *reported*, never fatal: a read that throws here would
     // abort the whole inventory and make every remaining draft look absent, which is
     // exactly the state a cleanup pass must not mistake for “nothing is referenced”.
-    try {
-      const bytes = await readFile(DRAFTS, name);
-      if (bytes === null) {
-        unreadable.push(name);
-        continue;
-      }
-      const parsed = parseDraft(JSON.parse(new TextDecoder().decode(bytes)) as unknown);
-      if (parsed !== null) drafts.push(parsed);
-      else unreadable.push(name);
-    } catch {
+    const bytes = await readFile(DRAFTS, name).catch(() => null);
+    if (bytes === null) {
       unreadable.push(name);
+      continue;
+    }
+    const text = new TextDecoder().decode(bytes);
+    const draft = readDraft(text);
+    if (draft !== null) drafts.push(draft);
+    else {
+      unreadable.push(name);
+      unreadableText[name] = text;
     }
   }
-  return { drafts, unreadable };
+  return { drafts, unreadable, unreadableText };
+}
+
+/** The draft a manifest's text holds, or `null` when it holds none this build can read. */
+function readDraft(text: string): Draft | null {
+  try {
+    return parseDraft(JSON.parse(text) as unknown);
+  } catch {
+    return null;
+  }
+}
+
+/** Remove the app's whole directory: drafts, document copies, certificates and revocation lists. */
+export async function removeAppFiles(): Promise<void> {
+  const root = await navigator.storage.getDirectory();
+  try {
+    await root.removeEntry(ROOT, { recursive: true });
+  } catch (error) {
+    if (!(error instanceof DOMException && error.name === 'NotFoundError')) throw error;
+  }
 }
 
 export function createOpfsDraftStorage(): DraftStorage {
   return {
     async writeDraft(draft: Draft): Promise<void> {
-      await writeFile(DRAFTS, `${draft.id}.json`, JSON.stringify(draft));
+      await writeFile(DRAFTS, `${draft.id}.json`, serializeDraft(draft));
     },
 
     readDraftInventory,
