@@ -7,6 +7,7 @@
 
 import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
+import { MAX_CONVERT_PAGES } from './convert-formats';
 import { docxToHtml, escapeHtml, pptxToHtml, xlsxToHtml } from './convert-ooxml';
 import { docx, pptx, xlsx } from './ooxml-fixtures';
 
@@ -337,6 +338,34 @@ describe('xlsx cells: types, dates, merges and limits', () => {
     });
   });
 
+  /** `count` sheets, all showing the same part: 1,000 cells of one 60 KB shared string. */
+  const manySheets = (count: number, rows = 1000): Promise<Uint8Array> => {
+    const ids = Array.from({ length: count }, (_unused, index) => index + 1);
+    return pack({
+      'xl/workbook.xml': workbook(
+        ids.map((id) => `<sheet name="S${id}" sheetId="${id}" r:id="rId${id}"/>`).join(''),
+      ),
+      'xl/_rels/workbook.xml.rels': relsXml(ids.map((id) => rel(`rId${id}`, 'worksheets/sheet1.xml'))),
+      'xl/worksheets/sheet1.xml': sheetXml('<row><c t="s"><v>0</v></c></row>'.repeat(rows)),
+      'xl/sharedStrings.xml': `<sst xmlns="${NS_MAIN}"><si><t>${'x'.repeat(60 * 1024)}</t></si></sst>`,
+    });
+  };
+
+  it('counts the sheets of a workbook together: 50 that each fit are refused as one that does not', async () => {
+    expect((await xlsxToHtml(await manySheets(1), 'one.xlsx')).parts).toHaveLength(1);
+    await expect(xlsxToHtml(await manySheets(50), 'fifty.xlsx')).rejects.toMatchObject({
+      code: 'file-too-large',
+      details: { engine: 'model', path: 'fifty.xlsx' },
+    });
+  }, 60_000);
+
+  it('refuses a workbook with more sheets than the page limit before it builds them all', async () => {
+    await expect(xlsxToHtml(await manySheets(MAX_CONVERT_PAGES + 1, 0), 'long.xlsx')).rejects.toMatchObject({
+      code: 'page-limit',
+      details: { path: 'long.xlsx' },
+    });
+  }, 60_000);
+
   it('refuses a shared string longer than one cell may contribute', async () => {
     const huge = 'x'.repeat(64 * 1024 + 1);
     const bytes = await book(sheetXml('<row><c t="s"><v>0</v></c></row>'), {
@@ -547,6 +576,31 @@ describe('ZIP expansion limits', () => {
     });
   }, 120_000);
 
+  it('reports the pictures a Word file links from the internet, which stay out', async () => {
+    const source = await JSZip.loadAsync(await docx());
+    const part = 'word/_rels/document.xml.rels';
+    const linked = (id: string, type: string) =>
+      `<Relationship Id="${id}" Type="${NS_R}/${type}" Target="https://example.com/a.png" TargetMode="External"/>`;
+    source.file(
+      part,
+      relsXml([
+        linked('rIdA', 'image'),
+        linked('rIdB', 'image'),
+        linked('rIdC', 'hyperlink'),
+        `<Relationship Id="rIdD" Type="${NS_R}/image" Target="media/a.png"/>`,
+        '<Relationship Id="rIdE" Target="https://example.com/b.png" TargetMode="External"/>',
+      ]),
+    );
+    const result = await docxToHtml(await source.generateAsync({ type: 'uint8array' }), 'remote.docx');
+    expect(result.notes).toContainEqual({
+      kind: 'lost',
+      key: 'op.note.convert.imagesLinked',
+      params: { count: 2 },
+    });
+    const plain = await docxToHtml(await docx(), 'plain.docx');
+    expect(plain.notes.map((item) => item.key)).toEqual(['op.note.convert.docxApproximate']);
+  });
+
   it('still converts a Word file whose parts are all inside the limits', async () => {
     const bytes = await docxWith({ 'word/media/small.bin': spaces(MIB) });
     const { parts } = await docxToHtml(bytes, 'fine.docx');
@@ -681,11 +735,17 @@ describe('pptx shapes, text and tables', () => {
     expect(result.parts[0]?.html).toBe(
       `<div class="slide"><p><img src="${uri}" style="width:100.0pt;height:50.0pt"></p><p><img src="${uri}"></p><p><img src="${uri}"></p></div>`,
     );
-    // The EMF, the external link, the part that is not in the file, the relationship that is not there and the empty blip fill.
+    // The picture kept on the internet, then the EMF, the part that is not in the file, the
+    // relationship that is not there and the empty blip fill.
     expect(result.notes).toContainEqual({
       kind: 'lost',
       key: 'op.note.convert.imagesSkipped',
-      params: { count: 6 },
+      params: { count: 5 },
+    });
+    expect(result.notes).toContainEqual({
+      kind: 'lost',
+      key: 'op.note.convert.imagesLinked',
+      params: { count: 1 },
     });
   });
 
@@ -824,6 +884,31 @@ describe('pptx shapes, text and tables', () => {
     expect(parts[0]?.html.startsWith(prefix)).toBe(true);
     expect(parts[0]?.html.endsWith(suffix)).toBe(true);
   }, 120_000);
+
+  it('refuses a slide that repeats one large picture past what a single page may build', async () => {
+    const size = 24 * 1024 * 1024;
+    const pic = '<p:pic><p:blipFill><a:blip r:embed="rId1"/></p:blipFill></p:pic>';
+    const files = {
+      'ppt/slides/_rels/s1.xml.rels': relsXml([rel('rId1', '../media/shared.png')]),
+      'ppt/media/shared.png': new Uint8Array(size),
+    };
+    // 32 million characters of data URI each: three fit in the 128 Mi characters, five do not.
+    const fits = await pptxToHtml(await deck({ s1: slideXml(pic.repeat(3)) }, { files }), 'three.pptx');
+    expect(fits.parts).toHaveLength(1);
+    await expect(
+      pptxToHtml(await deck({ s1: slideXml(pic.repeat(5)) }, { files }), 'five.pptx'),
+    ).rejects.toMatchObject({ code: 'file-too-large', details: { engine: 'model', path: 'five.pptx' } });
+  }, 60_000);
+
+  it('refuses a deck with more shown slides than the page limit', async () => {
+    const slides = Object.fromEntries(
+      Array.from({ length: MAX_CONVERT_PAGES + 1 }, (_unused, index) => [`s${index}`, slideXml('')]),
+    );
+    await expect(pptxToHtml(await deck(slides), 'long.pptx')).rejects.toMatchObject({
+      code: 'page-limit',
+      details: { path: 'long.pptx' },
+    });
+  }, 60_000);
 
   it('does not read a picture named after an Object.prototype member as an image type', async () => {
     const pic = '<p:pic><p:blipFill><a:blip r:embed="rId1"/></p:blipFill></p:pic>';

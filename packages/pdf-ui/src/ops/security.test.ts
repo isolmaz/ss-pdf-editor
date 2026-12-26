@@ -124,12 +124,27 @@ describe('unlockDialog', () => {
 });
 
 describe('protectDialog without passwords', () => {
-  it('writes an empty user password when none is sent, so the file is encrypted but opens without one', async () => {
-    const result = await protectDialog.run(
-      { ownerPassword: 'boss' },
-      await runContext(await textPdf([['x']])),
+  it('refuses to run with the open password left empty', async () => {
+    await expect(runDialog(protectDialog, {}, await textPdf([['x']]))).rejects.toMatchObject({
+      code: 'password-policy',
+    });
+    await expect(protectDialog.run({}, await runContext(await textPdf([['x']])))).rejects.toMatchObject({
+      code: 'password-policy',
+    });
+  });
+
+  it('restricts the permissions of a file that opens without a password when that is ticked', async () => {
+    const result = await runDialog(
+      protectDialog,
+      // The box hides the password field; what was typed in it before does not lock the file.
+      { permissionsOnly: true, userPassword: 'typed before', ownerPassword: 'boss', permissions: ['print'] },
+      await textPdf([['x']]),
     );
-    expect(await inspectProtection(bytesOf(result))).toMatchObject({ encrypted: true, needsPassword: false });
+    expect(await inspectProtection(bytesOf(result))).toMatchObject({
+      encrypted: true,
+      needsPassword: false,
+      permissions: { print: true, copy: false },
+    });
   });
 
   it.each([

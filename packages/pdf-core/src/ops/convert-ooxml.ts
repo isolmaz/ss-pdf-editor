@@ -23,6 +23,7 @@
 import { DOMParser } from '@xmldom/xmldom';
 import JSZip from 'jszip';
 import { ToolError } from 'pdf-shared';
+import { MAX_CONVERT_PAGES } from './convert-formats';
 import { note, type OperationNote } from './types';
 
 /** One piece of the output: HTML laid out on pages of `width` × `height` points. */
@@ -48,8 +49,14 @@ export const MAX_SHEET_COLUMNS = 100;
  * shared string; the row/column caps bound the cell count, not the value each cell copies.
  */
 const MAX_CELL_TEXT = 64 * 1024;
-/** The most HTML one workbook may build before the conversion refuses it. */
-const MAX_SHEET_HTML = 64 * 1024 * 1024;
+/** The most HTML, in characters, all sheets of one workbook may build before it is refused. */
+const MAX_WORKBOOK_HTML = 64 * 1024 * 1024;
+/**
+ * The most HTML, in characters, one slide may hold before its next shape is added. The slides are
+ * encoded and laid out one at a time, and what a deck keeps while they wait is bounded by
+ * `MAX_ARCHIVE_BYTES`: a picture that many slides show is one string they all refer to.
+ */
+const MAX_SLIDE_HTML = 128 * 1024 * 1024;
 /**
  * A ZIP entry that expands past this is not read (a zip bomb's whole point is the expansion).
  * The size counted is the one actually inflated, never the one the file declares.
@@ -302,21 +309,30 @@ function resolvePath(base: string, target: string): string {
   return parts.join('/');
 }
 
-/** A part's relationships: id → resolved target path (or the raw URL for external ones). */
-async function relationships(
-  zip: JSZip,
-  part: string,
-): Promise<Map<string, { target: string; external: boolean }>> {
+interface Relationship {
+  /** The resolved path of a part, or the raw URL of an external target. */
+  readonly target: string;
+  readonly external: boolean;
+  /** The relationship type's URI (`…/relationships/image`); empty when the file states none. */
+  readonly type: string;
+}
+
+/** A part's relationships, by id. */
+async function relationships(zip: JSZip, part: string): Promise<Map<string, Relationship>> {
   const slash = part.lastIndexOf('/');
   const text = await entryText(zip, `${part.slice(0, slash + 1)}_rels/${part.slice(slash + 1)}.rels`);
-  const map = new Map<string, { target: string; external: boolean }>();
+  const map = new Map<string, Relationship>();
   if (text === null) return map;
   for (const rel of descendants(parseXml(text, `${part}.rels`), 'Relationship')) {
     const id = attribute(rel, 'Id');
     const target = attribute(rel, 'Target');
     if (id === null || target === null) continue;
     const external = rel.getAttribute('TargetMode') === 'External';
-    map.set(id, { target: external ? target : resolvePath(part, target), external });
+    map.set(id, {
+      target: external ? target : resolvePath(part, target),
+      external,
+      type: attribute(rel, 'Type') ?? '',
+    });
   }
   return map;
 }
@@ -363,6 +379,24 @@ async function imageDataUri(zip: JSZip, path: string): Promise<string | null> {
   return uri;
 }
 
+function tooMuchHtml(path: string, limit: number): ToolError {
+  return new ToolError('file-too-large', {
+    engine: 'model',
+    path,
+    engineMessage: `the document builds more than ${limit} characters of HTML`,
+  });
+}
+
+/** Refused before the next sheet or slide is built, when the pages are at the limit already. */
+function requireRoomForPage(parts: readonly HtmlPart[], path: string): void {
+  if (parts.length >= MAX_CONVERT_PAGES) throw new ToolError('page-limit', { engine: 'model', path });
+}
+
+/** The loss note for pictures the file only links to; nothing is ever fetched for them. */
+function linkedImageNotes(count: number): OperationNote[] {
+  return count === 0 ? [] : [note('lost', 'op.note.convert.imagesLinked', { count })];
+}
+
 /* ------------------------------------------------------------------ *
  * docx (mammoth)
  * ------------------------------------------------------------------ */
@@ -389,7 +423,13 @@ export async function docxToHtml(bytes: Uint8Array, path: string): Promise<Ooxml
     // paragraphs, so a document's title was neither large nor in the outline.
     styleMap: ["p[style-name='Title'] => h1:fresh", "p[style-name='Subtitle'] => h2:fresh"],
   });
-  const notes: OperationNote[] = [note('changed', 'op.note.convert.docxApproximate')];
+  // mammoth leaves a picture outside the file out without a word.
+  const rels = [...(await relationships(zip, 'word/document.xml')).values()];
+  const linked = rels.filter((rel) => rel.external && rel.type.endsWith('/image')).length;
+  const notes: OperationNote[] = [
+    note('changed', 'op.note.convert.docxApproximate'),
+    ...linkedImageNotes(linked),
+  ];
   return { parts: [{ html: result.value, page: null }], title: await coreTitle(zip), notes };
 }
 
@@ -493,12 +533,15 @@ export async function xlsxToHtml(bytes: Uint8Array, path: string): Promise<Ooxml
   }
 
   const parts: HtmlPart[] = [];
+  /** The HTML of the sheets built so far, in characters. */
+  let built = 0;
   let truncated = 0;
   const sheets = descendants(workbook, 'sheet');
   for (const sheet of sheets) {
     const name = attribute(sheet, 'name') ?? '';
     const target = rels.get(relationshipAttribute(sheet, 'id') ?? '')?.target;
     if (target === undefined) continue;
+    requireRoomForPage(parts, path);
     const sheetText = await entryText(zip, target);
     if (sheetText === null) continue;
     const document = parseXml(sheetText, target, damaged);
@@ -601,18 +644,13 @@ export async function xlsxToHtml(bytes: Uint8Array, path: string): Promise<Ooxml
           // An empty cell still holds a no-break space: MuPDF draws a cell with no content
           // with no width and no border, which broke the sheet's grid.
           html += `<td${attributes}${numeric ? ' class="n"' : ''}>${value === '' ? '&#160;' : escapeHtml(value)}</td>`;
-          if (html.length > MAX_SHEET_HTML) {
-            throw new ToolError('file-too-large', {
-              engine: 'model',
-              path,
-              engineMessage: `the sheet builds more than ${MAX_SHEET_HTML} characters of HTML`,
-            });
-          }
+          if (built + html.length > MAX_WORKBOOK_HTML) throw tooMuchHtml(path, MAX_WORKBOOK_HTML);
         }
         html += '</tr>';
       }
       html += '</table>';
     }
+    built += html.length;
     parts.push({ html, page: null });
   }
   if (parts.length === 0) {
@@ -644,8 +682,11 @@ export async function xlsxToHtml(bytes: Uint8Array, path: string): Promise<Ooxml
 
 interface SlideContext {
   readonly zip: JSZip;
-  readonly rels: Map<string, { target: string; external: boolean }>;
+  /** The converted file, for the error that names it. */
+  readonly path: string;
+  readonly rels: ReadonlyMap<string, Relationship>;
   skippedImages: number;
+  linkedImages: number;
 }
 
 function runsHtml(paragraph: Element): string {
@@ -745,6 +786,7 @@ async function shapeTreeHtml(tree: Element, context: SlideContext): Promise<stri
   ).filter((node) => node.nodeType === 1 && ['sp', 'pic', 'graphicFrame', 'grpSp'].includes(node.localName));
   let html = '';
   for (const shape of readingOrder(shapes)) {
+    if (html.length > MAX_SLIDE_HTML) throw tooMuchHtml(context.path, MAX_SLIDE_HTML);
     if (shape.localName === 'grpSp') {
       html += await shapeTreeHtml(shape, context);
       continue;
@@ -765,10 +807,16 @@ async function shapeTreeHtml(tree: Element, context: SlideContext): Promise<stri
     }
     // A picture: its size on the slide, its bytes from the slide's relationships.
     const blip = descendants(shape, 'blip')[0];
-    const target =
-      blip === undefined ? undefined : context.rels.get(relationshipAttribute(blip, 'embed') ?? '');
-    const uri =
-      target === undefined || target.external ? null : await imageDataUri(context.zip, target.target);
+    const id =
+      blip === undefined
+        ? null
+        : (relationshipAttribute(blip, 'embed') ?? relationshipAttribute(blip, 'link'));
+    const target = context.rels.get(id ?? '');
+    if (target?.external === true) {
+      context.linkedImages += 1;
+      continue;
+    }
+    const uri = target === undefined ? null : await imageDataUri(context.zip, target.target);
     if (uri === null) {
       context.skippedImages += 1;
       continue;
@@ -804,6 +852,7 @@ export async function pptxToHtml(bytes: Uint8Array, path: string): Promise<Ooxml
   const rels = await relationships(zip, 'ppt/presentation.xml');
   const parts: HtmlPart[] = [];
   let skippedImages = 0;
+  let linkedImages = 0;
   for (const id of descendants(presentation, 'sldId')) {
     const target = rels.get(relationshipAttribute(id, 'id') ?? '')?.target;
     if (target === undefined) continue;
@@ -811,10 +860,18 @@ export async function pptxToHtml(bytes: Uint8Array, path: string): Promise<Ooxml
     if (slideText === null) continue;
     const slide = parseXml(slideText, target, damaged);
     if (!onOff(slide.documentElement, 'show', true)) continue;
-    const context: SlideContext = { zip, rels: await relationships(zip, target), skippedImages: 0 };
+    requireRoomForPage(parts, path);
+    const context: SlideContext = {
+      zip,
+      path,
+      rels: await relationships(zip, target),
+      skippedImages: 0,
+      linkedImages: 0,
+    };
     const tree = descendants(slide, 'spTree')[0];
     const html = tree === undefined ? '' : await shapeTreeHtml(tree, context);
     skippedImages += context.skippedImages;
+    linkedImages += context.linkedImages;
     parts.push({ html: `<div class="slide">${html === '' ? '<p></p>' : html}</div>`, page });
   }
   if (parts.length === 0) {
@@ -827,6 +884,7 @@ export async function pptxToHtml(bytes: Uint8Array, path: string): Promise<Ooxml
   const notes: OperationNote[] = [
     note('changed', 'op.note.convert.pptxApproximate'),
     ...damageNotes(damaged),
+    ...linkedImageNotes(linkedImages),
   ];
   if (skippedImages > 0) notes.push(note('lost', 'op.note.convert.imagesSkipped', { count: skippedImages }));
   return { parts, title: await coreTitle(zip), notes };

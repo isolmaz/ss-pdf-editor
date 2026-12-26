@@ -141,14 +141,6 @@ export function insetQuad(width: number, height: number, margin = 0.06): Quad {
   ];
 }
 
-/** A corner pulled back inside the picture: a hand can drag a handle past the edge. */
-export function clampPoint(point: Point, width: number, height: number): Point {
-  return {
-    x: Math.min(Math.max(point.x, 0), width),
-    y: Math.min(Math.max(point.y, 0), height),
-  };
-}
-
 /**
  * Solve `A x = b` for a square system by Gaussian elimination with partial pivoting.
  * Returns `null` when the matrix is singular (to within rounding).
@@ -220,15 +212,6 @@ export function solveHomography(from: readonly Point[], to: readonly Point[]): H
     h[7] as number,
     1,
   ];
-}
-
-/** Apply a homography to a point. */
-export function applyHomography(h: Homography, point: Point): Point {
-  const w = h[6] * point.x + h[7] * point.y + h[8];
-  return {
-    x: (h[0] * point.x + h[1] * point.y + h[2]) / w,
-    y: (h[3] * point.x + h[4] * point.y + h[5]) / w,
-  };
 }
 
 type Vector3 = readonly [number, number, number];

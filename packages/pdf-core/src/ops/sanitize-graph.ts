@@ -100,7 +100,8 @@ export function deref(entry: PDFObject | null | undefined): PDFObject | null {
  * Every dictionary of the document: each object's own (a stream's dictionary included) and
  * each one nested directly in an array or another dictionary. `holder` is the number of the
  * object the dictionary lives in, which is how a caller names an annotation or a field it
- * has to unlink later. For an object's own dictionary the argument is the reference.
+ * has to unlink later; it is -1 for a catalog written directly in the trailer (`/Root << … >>`),
+ * which has no number. For an object's own dictionary the argument is the reference.
  */
 export function forEachDictionary(
   doc: PDFDocument,
@@ -124,6 +125,10 @@ export function forEachDictionary(
       });
     }
   };
+
+  // A catalog written directly in the trailer has no object number, so the walk below never meets it.
+  const root = doc.getTrailer().get('Root');
+  if (!root.isIndirect()) descend(root, -1);
 
   for (let number = 1; number < total; number += 1) {
     if (signal !== undefined && number % 256 === 0) throwIfAborted(signal);

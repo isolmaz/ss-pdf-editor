@@ -5,6 +5,9 @@
  * mammoth stay in their own chunk until a conversion runs).
  */
 
+/** A document of more pages than this is stopped, not written. */
+export const MAX_CONVERT_PAGES = 3000;
+
 export type ConvertFormat = 'docx' | 'xlsx' | 'pptx' | 'html' | 'txt' | 'csv' | 'tsv' | 'epub' | 'fb2';
 
 /** File extension → format. Legacy binary Office files (`.doc`, `.xls`, `.ppt`) are not here. */

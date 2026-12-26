@@ -1127,6 +1127,27 @@ describe('TagsView: several elements selected', () => {
     expect(rowKeys().slice(2, 10)).toEqual(['h1', 'n5', 'n2', 'n1', 'p1', 'n4', 'n3', 'p2']);
   });
 
+  it('takes a whole list back with one Undo, and leaves the change made before it', async () => {
+    const { user } = await mountTagged(MAIN);
+    const before = rowKeys();
+    await user.click(row('p1'));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Type of the new group' }), 'Div');
+    await user.click(button('Group in'));
+    const grouped = rowKeys();
+    await user.click(row('h1'));
+    await user.keyboard('{Control>}');
+    await user.click(row('p2'));
+    await user.keyboard('{/Control}');
+    await user.click(button('Make list'));
+    expect(draftText()).toBe('6 change(s) not yet applied.');
+    await user.click(button('Undo'));
+    expect(draftText()).toBe('1 change(s) not yet applied.');
+    expect(rowKeys()).toEqual(grouped);
+    await user.click(button('Undo'));
+    expect(draftText()).toBe('No changes yet.');
+    expect(rowKeys()).toEqual(before);
+  });
+
   it('says why elements that do not share a parent cannot be grouped', async () => {
     const { user, onNotice } = await mountTagged(MAIN, { pageCount: 1 });
     await user.click(row('h1'));

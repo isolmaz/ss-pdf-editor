@@ -19,7 +19,6 @@ import type { PDFDocument, PDFObject } from 'mupdf';
 import { readText, resolved } from '../engines/mupdf-write';
 import { dropUsageRights } from './usage-rights';
 import {
-  dataElementOf,
   dataEntries,
   decodePacket,
   encodePacket,
@@ -271,10 +270,4 @@ export function removeXfaEntries(doc: PDFDocument): boolean {
 /** The datasets of the document as text, or `null`. */
 export function datasetsText(doc: PDFDocument): string | null {
   return packetText(doc, 'datasets');
-}
-
-/** Whether the datasets packet has an `xfa:data` element at all. */
-export function hasDataElement(datasets: string): boolean {
-  const document = parseXml(datasets);
-  return document !== null && dataElementOf(document) !== null;
 }

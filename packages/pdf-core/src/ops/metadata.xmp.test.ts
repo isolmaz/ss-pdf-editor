@@ -83,12 +83,20 @@ describe('reading an XMP packet', () => {
     expect((await readMetadata(file({ packet: description('', wide) }))).title).toBeUndefined();
   });
 
-  it('refuses a metadata stream larger than the XMP cap', async () => {
+  it('reads and edits Info beside an XMP packet over the cap, and says the packet is left as it is', async () => {
     const packet = `<?xpacket begin=""?><x:xmpmeta>${'x'.repeat(8 * 1024 * 1024)}</x:xmpmeta>`;
-    await expect(readMetadata(file({ packet }))).rejects.toMatchObject({
-      code: 'file-too-large',
-      details: { path: 'Metadata' },
+    const bytes = file({ packet, info: '<</Title(Kept)/Author(Ada)>>' });
+    const read = await readMetadata(bytes);
+    expect(read).toMatchObject({ title: 'Kept', author: 'Ada' });
+    expect(read.xmp).toBeUndefined();
+
+    const out = await writeMetadata(bytes, patchOnly({ title: 'New', writeXmp: true }), {
+      signal: new AbortController().signal,
     });
+    expect(out.report.notes).toContainEqual({ kind: 'warning', key: 'op.note.metadata.xmpTooLarge' });
+    expect(out.report.steps).not.toContain('xmp');
+    expect((await readMetadata(out.bytes)).title).toBe('New');
+    expect(new TextDecoder('latin1').decode(out.bytes)).toContain('x'.repeat(1000));
   });
 
   it('prefers the x-default alternative, else the first, and joins nothing from an empty list', async () => {

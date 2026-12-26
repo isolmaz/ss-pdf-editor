@@ -515,6 +515,47 @@ describe('an optional-content property list written in place', () => {
   });
 });
 
+describe('how an optional-content property list written in place is read', () => {
+  const cases: readonly (readonly [
+    string,
+    (hidden: string) => string,
+    'hidden' | 'visible' | 'undecided',
+  ])[] = [
+    ['an escaped key', (hidden) => `/Type /OCMD /O#43Gs [${hidden}]`, 'hidden'],
+    ['one group without an array', (hidden) => `/OCGs ${hidden}/Type /OCMD`, 'hidden'],
+    ['keys quoted in a string', (hidden) => `/Title (/P /AllOff /OCGs []) /OCGs [${hidden}]`, 'hidden'],
+    ['keys of a nested dictionary', (hidden) => `/X << /P /AllOff /Y [<< >>] >> /OCGs [${hidden}]`, 'hidden'],
+    ['a policy', (hidden) => `/P /AllOff /OCGs [${hidden}]`, 'visible'],
+    ['an escaped expression', (hidden) => `/V#45 [/Not ${hidden}] /OCGs [${hidden}]`, 'undecided'],
+    ['an unknown policy', (hidden) => `/P /Most /OCGs [${hidden}]`, 'undecided'],
+    ['a policy that is no name', (hidden) => `/P 1 /OCGs [${hidden}]`, 'undecided'],
+    ['a key given twice', (hidden) => `/OCGs [] /OCGs [${hidden}]`, 'undecided'],
+    ['a value without a key', (hidden) => `7 /OCGs [${hidden}]`, 'undecided'],
+    ['a list of something else', () => '/OCGs [/A]', 'undecided'],
+    ['a value that is no group', () => '/OCGs /A', 'undecided'],
+    ['a key without a value', () => '/OCGs', 'undecided'],
+    ['an empty list', () => '/OCGs []', 'visible'],
+    ['no groups at all', () => '/MCID 0', 'visible'],
+  ];
+  it.each(cases)('decides on %s', (_name, body, expected) => {
+    const doc = new mupdf.PDFDocument();
+    const hidden = ocg(doc, 'Hidden');
+    onePage(
+      `/OC <<${body(`${hidden.asIndirect()} 0 R`)}>> BDC BT 10 10 Td (THETEXT) Tj ET EMC\n`,
+      {},
+      { OCGs: [hidden], D: { OFF: [hidden] } },
+      doc,
+    );
+    try {
+      const sweep = sweepHiddenLayers(doc, true);
+      expect(sweep.undecided).toBe(expected === 'undecided' ? 1 : 0);
+      expect(contentOf(doc).includes('THETEXT')).toBe(expected !== 'hidden');
+    } finally {
+      doc.destroy();
+    }
+  });
+});
+
 describe('cutting a hidden region out of the content', () => {
   const hiddenPage = (content: string) => {
     const doc = new mupdf.PDFDocument();
@@ -1112,7 +1153,7 @@ describe('an optional-content property list written inline in the content', () =
       { label: 'a single reference outside an array', body: (h) => `/OCGs ${h} 0 R`, cut: true },
       {
         label: 'strings, comments and a hex string before the policy',
-        body: (h) => `/OCGs [${h} 0 R] /Note (>>) % >>\n <3E3E> /P /AllOn`,
+        body: (h) => `/OCGs [${h} 0 R] /Note (>>) % >>\n /Hex <3E3E> /P /AllOn`,
         cut: true,
       },
       { label: 'an unknown policy', body: (h) => `/OCGs [${h} 0 R] /P /Sometimes`, cut: false, undecided: 1 },

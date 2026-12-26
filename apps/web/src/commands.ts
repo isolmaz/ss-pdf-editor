@@ -43,6 +43,13 @@ export interface CommandHost {
   readonly hasDocument: boolean;
   /** Editing is allowed: a document is open, the tier is not viewing-only and no operation is running. */
   readonly canEdit: boolean;
+  /**
+   * How the open document is protected: with a `password` it was opened with, which makes it
+   * read-only here, or with `permissions` alone, which it opens without. `none` with no document.
+   */
+  readonly protection: 'none' | 'password' | 'permissions';
+  /** Open an unlocked copy of a document that was opened with its password. */
+  readonly unlockCopy: () => void;
   readonly canUndo: boolean;
   readonly canRedo: boolean;
   readonly canSave: boolean;
@@ -968,9 +975,9 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       id: 'tools.unlock',
       labelKey: 'security.unlock.title',
       group: 'tools',
-      disabled: noEdit,
-      disabledReason: editReason,
-      run: dialog('unlock'),
+      disabled: host.protection === 'none' || (host.protection === 'permissions' && noEdit),
+      disabledReason: documentReason ?? (host.protection === 'none' ? 'cmd.reason.notProtected' : editReason),
+      run: host.protection === 'password' ? host.unlockCopy : dialog('unlock'),
     },
     {
       id: 'tools.sanitize',
@@ -1432,9 +1439,4 @@ export function buildCommands(host: CommandHost): readonly Command[] {
   ];
 
   return laidOut([...file, ...edit, ...view, ...page, ...tools, ...settings, ...help]);
-}
-
-/** Palette keywords: search by the Turkish label plus the id's English words. */
-export function commandKeywords(command: Command): readonly string[] {
-  return [command.id.split('.').join(' '), ...(command.keywords ?? [])];
 }

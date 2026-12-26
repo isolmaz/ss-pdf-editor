@@ -11,7 +11,6 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   buildCommands,
   type CommandHost,
-  commandKeywords,
   isCommandVisible,
   MENU_SECTIONS,
   menuCommands,
@@ -38,6 +37,8 @@ function recordingHost(overrides: Partial<CommandHost> = {}) {
     mode: 'advanced',
     hasDocument: true,
     canEdit: true,
+    protection: 'permissions',
+    unlockCopy: rec('unlockCopy'),
     canUndo: true,
     canRedo: true,
     canSave: true,
@@ -616,19 +617,32 @@ describe('interface mode filtering', () => {
   });
 });
 
-describe('commandKeywords', () => {
-  it('searches by the id as words, then by the command’s own keywords', () => {
-    const commands = buildCommands(recordingHost().host);
-    expect(commandKeywords(byId(commands, 'file.new'))).toEqual([
-      'file new',
-      'new',
-      'blank',
-      'empty',
-      'yeni',
-      'bos',
-      'belge',
-    ]);
-    // A command with no keywords of its own still has its id's words.
-    expect(commandKeywords(byId(commands, 'file.open'))).toEqual(['file open']);
+describe('removing the password', () => {
+  const unlock = (overrides: Partial<CommandHost>) => {
+    const { host, calls } = recordingHost(overrides);
+    return { command: byId(buildCommands(host), 'tools.unlock'), calls };
+  };
+
+  it('makes an unlocked copy of a document opened with its password, which is read-only here', () => {
+    const { command, calls } = unlock({ protection: 'password', canEdit: false });
+    expect(command.disabled).toBe(false);
+    command.run();
+    expect(calls).toEqual([['unlockCopy']]);
+  });
+
+  it('asks for the password of a document that only restricts what may be done with it', () => {
+    const { command, calls } = unlock({ protection: 'permissions' });
+    expect(command.disabled).toBe(false);
+    command.run();
+    expect(calls).toEqual([dialog('unlock')]);
+    const busy = unlock({ protection: 'permissions', canEdit: false }).command;
+    expect([busy.disabled, busy.disabledReason]).toEqual([true, 'cmd.reason.cannotEdit']);
+  });
+
+  it('is off for a document without protection, and says so', () => {
+    const { command } = unlock({ protection: 'none' });
+    expect([command.disabled, command.disabledReason]).toEqual([true, 'cmd.reason.notProtected']);
+    const none = unlock({ protection: 'none', hasDocument: false, canEdit: false }).command;
+    expect([none.disabled, none.disabledReason]).toEqual([true, 'cmd.reason.noDocument']);
   });
 });

@@ -85,6 +85,7 @@ import {
   type OperationNote,
   type OperationOutcome,
   throwIfAborted,
+  turnTaker,
 } from './types';
 
 /* ------------------------------------------------------------------ *
@@ -2297,6 +2298,7 @@ export async function planPages(
   const pages = pageObjects(doc);
   const pageCount = pages.length;
   const span = pageCount + 2;
+  const turn = turnTaker(context.signal);
 
   /* ---- pass 1: the text model of every page (no content streams retained) ---- */
   const regions: (readonly BlockRegion[])[] = [];
@@ -2312,7 +2314,7 @@ export async function planPages(
     regions.length = 0;
     failedPages.length = 0;
     for (let pageIndex = 0; pageIndex < pageCount; pageIndex += 1) {
-      throwIfAborted(context.signal);
+      await turn();
       progress(pageIndex);
       try {
         regions.push(toRegions(await reader(bytes, pageIndex, context)));
@@ -2337,7 +2339,10 @@ export async function planPages(
           { length: Math.min(PAGE_READ_BATCH, pageCount - first) },
           (_, offset) => first + offset,
         );
-        const inputs = await readDocumentText(bytes, batch, context, (done) => progress(first + done - 1));
+        const inputs = await readDocumentText(bytes, batch, context, (done) => {
+          progress(first + done - 1);
+          return turn();
+        });
         for (const input of inputs) regions.push(toRegions(input));
       }
     } catch (error) {
@@ -2355,7 +2360,7 @@ export async function planPages(
   const plans: PagePlan[] = [];
   let elementBudget = TAG_ELEMENT_LIMIT;
   for (const [pageIndex, page] of pages.entries()) {
-    throwIfAborted(context.signal);
+    await turn();
     context.onProgress?.({
       phase: 'a11y',
       labelKey: A11Y_KEYS.progressTag,
@@ -2443,7 +2448,9 @@ async function tagOpened(
   /* ---- splice: marked content first, structure tree second ---- */
   const tagged: TaggedPage[] = [];
   let figuresWithoutAlt = 0;
+  const turn = turnTaker(context.signal);
   for (const plan of plans) {
+    await turn();
     const pagePlan = options.plan?.pages[plan.pageIndex];
     const claims = claimsFor(plan, roles, pagePlan);
     if (claims.claims.length === 0) {

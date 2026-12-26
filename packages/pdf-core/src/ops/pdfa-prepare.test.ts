@@ -113,6 +113,33 @@ describe('prepareForPdfA', () => {
     }
   });
 
+  it('names the layer configurations that have no name, and leaves a name that is there', async () => {
+    const bytes = handPdf({
+      1:
+        '<</Type/Catalog/Pages 2 0 R/OCProperties<</OCGs[4 0 R]/D<</Order[4 0 R]>>' +
+        '/Configs[5 0 R<</Name(Print)>><</Name(Layers 1)>><<>> 7]>>>>',
+      2: '<</Type/Pages/Kids[3 0 R]/Count 1>>',
+      3: '<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]>>',
+      4: '<</Type/OCG/Name(Notes)>>',
+      5: '<</BaseState/ON>>',
+    });
+    const prepared = await prepareForPdfA(bytes, 2, run);
+    const mupdf = await loadMupdf();
+    const doc = openPdf(mupdf, prepared.bytes);
+    try {
+      const properties = doc.getTrailer().get('Root').get('OCProperties');
+      const configs = properties.get('Configs');
+      const names = [properties.get('D'), configs.get(0), configs.get(1), configs.get(3)].map((config) =>
+        config.get('Name').asString(),
+      );
+      expect(names[2]).toBe('Print');
+      expect(names.every((name) => name !== '')).toBe(true);
+      expect(new Set(names).size).toBe(4);
+    } finally {
+      doc.destroy();
+    }
+  });
+
   it('draws an annotation written inline in /Annots, and removes one it cannot draw from the file too', async () => {
     const bytes = handPdf({
       1: '<</Type/Catalog/Pages 2 0 R>>',

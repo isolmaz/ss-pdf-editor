@@ -55,18 +55,32 @@ const CORE_SHELL_URLS = [
   '/manifest.webmanifest',
 ];
 
-/** The manifest the build wrote, or `null` when this worker is running unbuilt. */
+/** The manifest `response` carries, or `null` when it carries none. */
+async function manifestOf(response) {
+  if (!response?.ok) return null;
+  const data = await response.json();
+  if (typeof data !== 'object' || data === null) return null;
+  if (typeof data.version !== 'string' || typeof data.capabilities !== 'object') return null;
+  return data;
+}
+
+/**
+ * The manifest the build wrote, or `null` when there is none to read: this worker is running
+ * unbuilt, or the network is away and this release's list is not in its cache. The list of this
+ * very release is kept beside the files it names, so that offline the worker can still tell which
+ * of them are missing.
+ */
 async function readManifest() {
   try {
     const response = await fetch(MANIFEST_URL, { cache: 'no-store' });
-    if (!response.ok) return null;
-    const data = await response.json();
-    if (typeof data !== 'object' || data === null) return null;
-    if (typeof data.version !== 'string' || typeof data.capabilities !== 'object') return null;
-    return data;
+    const copy = response.clone();
+    const manifest = await manifestOf(response);
+    if (manifest?.version === CACHE_VERSION) await remember(MANIFEST_URL, copy);
+    if (manifest !== null) return manifest;
   } catch {
-    return null;
+    // Offline, or an answer that is not the manifest: the kept list is the only one there is.
   }
+  return manifestOf(await caches.match(MANIFEST_URL, { cacheName: CACHE_NAME }));
 }
 
 /**

@@ -127,19 +127,6 @@ export interface SanitizeOptions {
   readonly layers: boolean;
 }
 
-/** The defaults the dialog opens with: what hides things, on; what is content, off. */
-export const DEFAULT_SANITIZE_OPTIONS: SanitizeOptions = {
-  javascript: true,
-  files: true,
-  metadata: true,
-  privateData: true,
-  thumbnails: true,
-  links: false,
-  comments: false,
-  forms: 'keep',
-  layers: true,
-};
-
 export interface SanitizeCount {
   readonly category: SanitizeCategory;
   /** What the sweep of the input counted. */
@@ -193,7 +180,16 @@ const EXTERNAL_ACTIONS: ReadonlySet<string> = new Set(['GoToR', 'GoToE']);
  * optional "external links" one, or selecting "no scripts" would leave a script-bearing
  * action behind while the report said none was found.
  */
-const ACTIVE_URI_SCHEME = /^\s*(?:file|javascript|vbscript|data):/i;
+const ACTIVE_URI_SCHEME = /^(?:file|javascript|vbscript|data):/i;
+
+/**
+ * A URI as a browser reads it: white space and control characters before the scheme, and tabs and
+ * line breaks inside it, are dropped, so `java<TAB>script:` runs. All of them go here, because only
+ * the scheme is asked for.
+ */
+function hasActiveScheme(uri: string): boolean {
+  return ACTIVE_URI_SCHEME.test(uri.replace(/[\p{Cc}\s]+/gu, ''));
+}
 
 /** The chain behind one action is followed this deep, so a loop cannot run away. */
 const ACTION_DEPTH = 24;
@@ -211,7 +207,7 @@ function actionKind(action: PDFObject): ActionKind {
   if (ACTIVE_ACTIONS.has(type)) return 'active';
   if (EXTERNAL_ACTIONS.has(type)) return 'external';
   if (type === 'URI') {
-    return ACTIVE_URI_SCHEME.test(readText(action.get('URI')) ?? '') ? 'active' : 'external';
+    return hasActiveScheme(readText(action.get('URI')) ?? '') ? 'active' : 'external';
   }
   return 'safe';
 }
@@ -535,20 +531,6 @@ function sweep(
 
   // ---- the catalog and the trailer -------------------------------------------------------
   const catalog = catalogOf(doc);
-  /**
-   * A catalog written **directly** in the trailer (`/Root << … >>`) has no object number, so
-   * the walk over objects above never visits it. Its actions are still actions, and its
-   * `/Collection` is still the portfolio wrapper the file category promises to remove.
-   */
-  if (catalog !== null && !catalog.isIndirect()) {
-    if (actionsWanted) {
-      for (const key of ['A', 'PA', 'OpenAction']) visitAction(catalog, key, -1, 0);
-      const additional = deref(catalog.get('AA'));
-      if (additional?.isDictionary() === true) {
-        for (const trigger of keysOf(additional)) visitAction(additional, trigger, -1, 0);
-      }
-    }
-  }
   const names = dictionaryUnder(catalog, 'Names');
   if (options.javascript) {
     const tree = dictionaryUnder(names, 'JavaScript');
@@ -966,7 +948,7 @@ export async function sanitizeDocument(
     }
 
     progress('save', 1);
-    out = saveRewrite(doc, 'sanitize', 'garbage=compact,compress');
+    out = saveRewrite(doc, 'sanitize');
   } finally {
     doc.destroy();
   }

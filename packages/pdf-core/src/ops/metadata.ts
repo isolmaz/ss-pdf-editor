@@ -50,7 +50,7 @@ export interface DocumentMetadata {
   readonly producer?: string;
   readonly creationDate?: string;
   readonly modificationDate?: string;
-  /** Raw XMP packet when the document carries one. */
+  /** Raw XMP packet when the document carries one of up to 8 MiB; a larger one is not read. */
   readonly xmp?: string;
 }
 
@@ -229,7 +229,7 @@ function scanAttributes(
   return { attributes, openEnd: index, selfClosing };
 }
 
-/** The most XMP a document may carry before the reader refuses it. */
+/** The most XMP this module reads; a larger packet is left alone, and Info is read without it. */
 const MAX_XMP_PACKET = 8 * 1024 * 1024;
 /** How deep an element may nest; a packet deeper than this is not an XMP description. */
 const MAX_XMP_DEPTH = 256;
@@ -605,8 +605,11 @@ function catalog(doc: PDFDocument): PDFObject {
   return root;
 }
 
-/** The raw `/Metadata` packet, inflated when the stream is compressed. */
-function readXmpStream(doc: PDFDocument): string | undefined {
+/**
+ * The raw `/Metadata` packet, inflated when the stream is compressed: `undefined` when there is
+ * none, `null` when it is over `MAX_XMP_PACKET`.
+ */
+function readXmpStream(doc: PDFDocument): string | null | undefined {
   // Tested on the reference: a resolved stream is only its dictionary (`engines/mupdf-write.ts`).
   const object = catalog(doc).get('Metadata');
   // A `/Metadata` entry that is not a stream cannot be an XMP packet; treating it
@@ -615,13 +618,7 @@ function readXmpStream(doc: PDFDocument): string | undefined {
   const buffer = object.readStream();
   try {
     const bytes = buffer.asUint8Array();
-    if (bytes.byteLength > MAX_XMP_PACKET) {
-      throw new ToolError('file-too-large', {
-        engine: 'mupdf',
-        path: 'Metadata',
-        engineMessage: `the XMP packet is ${bytes.byteLength} bytes`,
-      });
-    }
+    if (bytes.byteLength > MAX_XMP_PACKET) return null;
     return new TextDecoder().decode(bytes);
   } finally {
     buffer.destroy();
@@ -661,7 +658,7 @@ export async function readMetadata(bytes: Uint8Array): Promise<DocumentMetadata>
   let info: DocumentMetadata;
   let xmpFields: XmpFields = {};
   try {
-    xmp = readXmpStream(doc);
+    xmp = readXmpStream(doc) ?? undefined;
     info = readInfoValues(doc);
     // The parser reads document bytes; keep its failure inside the mapping every other
     // engine call gets instead of letting a raw exception escape the operation.
@@ -811,14 +808,18 @@ export async function writeMetadata(
         }
       } else if (patch.writeXmp) {
         const existing = readXmpStream(doc);
-        const packet = existing === undefined ? buildXmpPacket(fields) : mergeXmpPacket(existing, fields);
-        writeXmp(doc, packet);
-        xmpTouched = true;
-        notes.push(
-          existing === undefined
-            ? note('changed', 'op.note.metadata.xmpCreated')
-            : note('preserved', 'op.note.metadata.xmpMerged'),
-        );
+        if (existing === null) {
+          notes.push(note('warning', 'op.note.metadata.xmpTooLarge'));
+        } else {
+          const packet = existing === undefined ? buildXmpPacket(fields) : mergeXmpPacket(existing, fields);
+          writeXmp(doc, packet);
+          xmpTouched = true;
+          notes.push(
+            existing === undefined
+              ? note('changed', 'op.note.metadata.xmpCreated')
+              : note('preserved', 'op.note.metadata.xmpMerged'),
+          );
+        }
       } else {
         notes.push(note('preserved', 'op.note.metadata.xmpUntouched'));
       }

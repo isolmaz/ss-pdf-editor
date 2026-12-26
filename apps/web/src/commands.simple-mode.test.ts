@@ -27,6 +27,8 @@ function host(overrides: Partial<CommandHost> = {}): CommandHost {
     mode: 'advanced',
     hasDocument: true,
     canEdit: true,
+    protection: 'permissions',
+    unlockCopy: noop,
     canUndo: true,
     canRedo: true,
     canSave: true,

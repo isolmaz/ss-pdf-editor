@@ -14,12 +14,7 @@ import { createRequire } from 'node:module';
 import type { PDFDocument } from 'mupdf';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PRODUCER_LINE } from '../engines/mupdf-write';
-import {
-  DEFAULT_SANITIZE_OPTIONS,
-  type SanitizeCategory,
-  type SanitizeOptions,
-  sanitizeDocument,
-} from './sanitize';
+import { type SanitizeCategory, type SanitizeOptions, sanitizeDocument } from './sanitize';
 
 const mupdf = await import('mupdf');
 const run = { signal: new AbortController().signal };
@@ -36,7 +31,18 @@ const NONE: SanitizeOptions = {
   layers: false,
 };
 
-const ALL = { ...DEFAULT_SANITIZE_OPTIONS };
+/** What hides things, removed; what is content, kept. */
+const ALL: SanitizeOptions = {
+  javascript: true,
+  files: true,
+  metadata: true,
+  privateData: true,
+  thumbnails: true,
+  links: false,
+  comments: false,
+  forms: 'keep',
+  layers: true,
+};
 
 /** Every marker the fixture plants, by the category that owns it. */
 const MARKERS = {
@@ -677,6 +683,19 @@ describe('sanitizeDocument: unusual actions', () => {
     expect(out.bytes).toBe(bytes);
     expect(countOfCategory(out.counts, 'javascript')).toMatchObject({ found: 0 });
     expect(countOfCategory(out.counts, 'links')).toMatchObject({ found: 0 });
+  });
+
+  it('reads a script scheme through the control characters a browser drops from an address', async () => {
+    const bytes = build((doc, page) => {
+      page.put('Annots', [
+        link(doc, 'tab', 0, { S: 'URI', URI: doc.newString('java\tscript:alert(1)') }),
+        link(doc, 'lines', 1, { S: 'URI', URI: doc.newString('\u0001 vb\r\nscript\n:msgbox(1)') }),
+        link(doc, 'web', 2, { S: 'URI', URI: doc.newString('https://example.com/?q=java script:') }),
+      ]);
+    });
+    const out = await sanitizeDocument(bytes, { ...NONE, javascript: true }, run);
+    expect(countOfCategory(out.counts, 'javascript')).toMatchObject({ found: 2, removed: 2, left: 0 });
+    expect(actionsAfter(out.bytes)).toEqual({ tab: null, lines: null, web: 'URI' });
   });
 
   it('treats a javascript:, data: or vbscript: URI as a script, not as an external link', async () => {
@@ -1675,6 +1694,36 @@ describe('sanitizeDocument: a catalog written in the trailer', () => {
     const text = haystack(out.bytes);
     expect(text).not.toContain('DIRECTOPENJS');
     expect(text).not.toContain('DIRECTAAJS');
+  });
+
+  it('cleans a direct Root of everything it cleans an indexed one of, and counts the same', async () => {
+    const markers = ['CATALOGXMP', 'CATALOGPIECE', 'CATALOGSPIDER', 'CATALOGFILE', 'NESTEDPIECE'];
+    const document = (direct: boolean) =>
+      build((doc) => {
+        const indexed = doc.getTrailer().get('Root');
+        const root = direct ? doc.newDictionary() : indexed;
+        root.put('Type', doc.newName('Catalog'));
+        root.put('Pages', indexed.get('Pages'));
+        root.put('Metadata', doc.addStream('CATALOGXMP', { Type: 'Metadata', Subtype: 'XML' }));
+        root.put('PieceInfo', { App: { Private: doc.newString('CATALOGPIECE') } });
+        root.put('SpiderInfo', { V: doc.newString('CATALOGSPIDER') });
+        root.put('AF', [
+          { Type: 'Filespec', F: 'a', EF: { F: doc.addStream('CATALOGFILE', { Type: 'EmbeddedFile' }) } },
+        ]);
+        root.put('ViewerPreferences', { PieceInfo: { Private: doc.newString('NESTEDPIECE') } });
+        if (direct) doc.getTrailer().put('Root', root);
+      });
+    const options = { ...NONE, metadata: true, privateData: true, files: true };
+    const counts: unknown[] = [];
+    for (const direct of [true, false]) {
+      const bytes = document(direct);
+      for (const marker of markers) expect(haystack(bytes), marker).toContain(marker);
+      const out = await sanitizeDocument(bytes, options, run);
+      for (const marker of markers) expect(haystack(out.bytes), marker).not.toContain(marker);
+      counts.push(out.counts.filter((entry) => entry.category !== 'unused'));
+    }
+    expect(counts[0]).toEqual(counts[1]);
+    expect(counts[0]).toContainEqual({ category: 'private', found: 3, removed: 3, left: 0 });
   });
 });
 

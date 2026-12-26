@@ -55,7 +55,7 @@ import {
 } from 'pdf-core/ops/structure-model';
 import type { OperationContext, OperationNote } from 'pdf-core/ops/types';
 import type { MessageKey, Translator } from 'pdf-shared';
-import { toToolError } from 'pdf-shared';
+import { failureWords, type ToolError, toToolError } from 'pdf-shared';
 import { type DragEvent, type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '../components/Button';
 import { PanelLoading, PanelMessage } from './PanelParts';
@@ -86,7 +86,7 @@ export interface TagsViewProps {
 
 type Loaded =
   | { readonly status: 'loading' }
-  | { readonly status: 'failed'; readonly message: MessageKey }
+  | { readonly status: 'failed'; readonly failure: ToolError }
   | { readonly status: 'tagged'; readonly bytes: Uint8Array; readonly view: StructureView }
   | {
       readonly status: 'untagged';
@@ -122,8 +122,8 @@ export function TagsView(props: TagsViewProps) {
       } catch (error) {
         if (cancelled) return;
         const mapped = toToolError(error, 'ui');
-        setLoaded({ status: 'failed', message: mapped.messageKey });
-        handlers.current.onNotice?.(handlers.current.t(mapped.messageKey));
+        setLoaded({ status: 'failed', failure: mapped });
+        handlers.current.onNotice?.(failureWords(mapped, handlers.current.t).message);
       }
     })();
     return () => {
@@ -134,7 +134,7 @@ export function TagsView(props: TagsViewProps) {
   }, [read]);
 
   if (loaded.status === 'loading') return <PanelLoading />;
-  if (loaded.status === 'failed') return <PanelMessage text={t(loaded.message)} />;
+  if (loaded.status === 'failed') return <PanelMessage text={failureWords(loaded.failure, t).message} />;
   if (loaded.status === 'tagged') {
     return <TaggedEditor {...props} bytes={loaded.bytes} view={loaded.view} />;
   }
@@ -232,11 +232,13 @@ function TaggedEditor({
   onNotice,
 }: TaggedEditorProps) {
   const base = view.model;
-  const [edits, setEdits] = useState<readonly StructEdit[]>([]);
+  /** The draft, one entry for each thing the user did: Undo takes back a whole action. */
+  const [steps, setSteps] = useState<readonly (readonly StructEdit[])[]>([]);
+  const edits = useMemo(() => steps.flat(), [steps]);
   const [scope, setScope] = useState<'page' | 'all'>(view.pageCount > 1 ? 'page' : 'all');
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => initialCollapsed(base));
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<MessageKey | null>(null);
+  const [failure, setFailure] = useState<ToolError | null>(null);
   const [altDraft, setAltDraft] = useState<Readonly<Record<string, string>>>({});
   const [dropTarget, setDropTarget] = useState<{
     readonly key: string;
@@ -376,7 +378,7 @@ function TaggedEditor({
         onNotice?.(t(key(`tags.err.${refusal.reason}`)));
         return false;
       }
-      setEdits((current) => [...current, ...next]);
+      setSteps((current) => [...current, next]);
       return true;
     },
     [base, edits, onNotice, t],
@@ -483,8 +485,8 @@ function TaggedEditor({
     } catch (error) {
       if (controller.signal.aborted) return;
       const mapped = toToolError(error, 'ui');
-      setFailure(mapped.messageKey);
-      onNotice?.(t(mapped.messageKey));
+      setFailure(mapped);
+      onNotice?.(failureWords(mapped, t).message);
     } finally {
       if (!runs.end(controller)) setBusy(false);
     }
@@ -591,7 +593,7 @@ function TaggedEditor({
         </div>
       </div>
 
-      {failure !== null ? <PanelMessage text={t(failure)} /> : null}
+      {failure !== null ? <PanelMessage text={failureWords(failure, t).message} /> : null}
 
       {/* The tree. */}
       <div
@@ -882,11 +884,11 @@ function TaggedEditor({
         <Button
           variant="outline"
           disabled={busy || edits.length === 0}
-          onClick={() => setEdits((current) => current.slice(0, -1))}
+          onClick={() => setSteps((current) => current.slice(0, -1))}
         >
           {t(key('tags.undo'))}
         </Button>
-        <Button variant="outline" disabled={busy || edits.length === 0} onClick={() => setEdits([])}>
+        <Button variant="outline" disabled={busy || edits.length === 0} onClick={() => setSteps([])}>
           {t(key('tags.discard'))}
         </Button>
         <Button
@@ -1070,7 +1072,7 @@ function UntaggedEditor({
   });
   const [artifactPaths, setArtifactPaths] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<MessageKey | null>(null);
+  const [failure, setFailure] = useState<ToolError | null>(null);
   const [dropOn, setDropOn] = useState<string | null>(null);
   const runs = useAbortableRuns();
   const { selectedKeys } = useReadingOrder();
@@ -1166,8 +1168,8 @@ function UntaggedEditor({
     } catch (error) {
       if (controller.signal.aborted) return;
       const mapped = toToolError(error, 'ui');
-      setFailure(mapped.messageKey);
-      onNotice?.(t(mapped.messageKey));
+      setFailure(mapped);
+      onNotice?.(failureWords(mapped, t).message);
     } finally {
       if (!runs.end(controller)) setBusy(false);
     }
@@ -1188,7 +1190,7 @@ function UntaggedEditor({
         <p className="text-[11px] text-kumo-default">{t(key('tags.untagged.title'))}</p>
         <p className="text-[10px] text-kumo-subtle">{t(key('tags.untagged.explain'))}</p>
       </div>
-      {failure !== null ? <PanelMessage text={t(failure)} /> : null}
+      {failure !== null ? <PanelMessage text={failureWords(failure, t).message} /> : null}
       <div className="min-h-0 flex-1 overflow-y-auto p-1">
         <p className="px-1.5 pb-1 text-[11px] font-semibold text-kumo-strong">
           {t(key('tags.untagged.page'), { page: currentPage + 1, count: pageCount })}

@@ -3,7 +3,7 @@
  *
  * Ghostscript's PDF/A mode is a rewrite, and it is selective about what it carries into the
  * new file. Each step here exists because a fixture lost something, or kept something it
- * should not have, without it (`docs/architecture.md` §5.9):
+ * should not have, without it (`docs/architecture.md`, "PDF/A"):
  *
  *  - **Form fields.** `pdfwrite` drops every widget, field value and all, so a filled form
  *    came back blank. The fields are flattened first (`flattenForm`), which paints each
@@ -23,6 +23,8 @@
  *    `/ToUnicode`, Ghostscript re-embeds the font as a CID font and loses the character
  *    mapping: copy and search then returned U+FFFD for every letter of those fonts. A
  *    `/ToUnicode` built from the font's own encoding keeps the mapping through.
+ *  - **Layers.** A layer configuration without a name is refused by PDF/A although `/Name` is
+ *    optional elsewhere, so each one that has none is given one.
  *  - **Attachments.** Parts 1 and 2 cannot carry files; part 3 can, but each must name its
  *    relationship to the document and its media type.
  *  - **Encryption.** A PDF/A file cannot be encrypted; a file protected only by an owner
@@ -36,7 +38,7 @@ import { ToolError } from 'pdf-shared';
 import { pageFonts } from '../engines/doc-fonts';
 import type { PdfAPartNumber, PdfaDocumentInfo } from '../engines/ghostscript-run';
 import { loadMupdf, mapMupdfError, openPdf, savePdf } from '../engines/mupdf';
-import { readName, readText, resolved } from '../engines/mupdf-write';
+import { MUPDF_REWRITE_OPTIONS, readName, readText, resolved } from '../engines/mupdf-write';
 import { type FormFieldKind, flattenForm, readFormWidgets } from './forms';
 import { type OperationContext, throwIfAborted } from './types';
 
@@ -321,6 +323,23 @@ function holdsEnteredValue(widget: PDFObject): boolean {
   return (readText(value) ?? '') !== '';
 }
 
+/** `/Name` is optional in a PDF's layer configurations, and PDF/A requires one that no other has. */
+function nameLayerConfigurations(doc: PDFDocument, catalog: PDFObject): void {
+  const properties = dictionaryAt(catalog, 'OCProperties');
+  if (properties === null) return;
+  const configs = [properties.get('D'), ...arrayEntries(properties.get('Configs'))]
+    .map((entry) => resolved(entry))
+    .filter((config) => config?.isDictionary() === true) as PDFObject[];
+  const taken = new Set(configs.map((config) => readText(config.get('Name'))));
+  let number = 1;
+  for (const config of configs) {
+    if (!config.get('Name').isNull()) continue;
+    while (taken.has(`Layers ${number}`)) number += 1;
+    config.put('Name', doc.newString(`Layers ${number}`));
+    number += 1;
+  }
+}
+
 function cleanCatalog(doc: PDFDocument, catalog: PDFObject, part: PdfAPartNumber, tally: Tally): void {
   if (hasForbiddenAction(catalog.get('OpenAction'))) {
     catalog.delete('OpenAction');
@@ -344,6 +363,7 @@ function cleanCatalog(doc: PDFDocument, catalog: PDFObject, part: PdfAPartNumber
     }
   }
   if (!catalog.get('AcroForm').isNull()) catalog.delete('AcroForm');
+  nameLayerConfigurations(doc, catalog);
 
   const embedded = filespecs(doc);
   if (part === 3) {
@@ -624,7 +644,7 @@ export async function prepareForPdfA(
     addToUnicode(doc, missingToUnicode);
     let prepared: Uint8Array;
     try {
-      prepared = savePdf(doc, 'garbage=compact,compress,encrypt=none');
+      prepared = savePdf(doc, `${MUPDF_REWRITE_OPTIONS},encrypt=none`);
     } catch (error) {
       throw mapMupdfError(error, 'pdfa prepare');
     }

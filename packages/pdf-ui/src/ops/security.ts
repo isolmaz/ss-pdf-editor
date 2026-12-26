@@ -8,7 +8,8 @@
  * an in-place replace would be the one mistake this capability must not make.
  *
  * Nothing here re-implements the policy: an empty open password is refused by
- * `protectDocument` (`error.password-policy` says why), an empty owner password is
+ * `protectDocument` (`error.password-policy` says why) unless "permissions only" is ticked, an
+ * empty owner password is
  * replaced there by a random one, the produced bytes are
  * re-opened and their permissions checked inside the operation, and a wrong unlock password raises `wrong-password` rather than a raw
  * engine string.
@@ -21,7 +22,7 @@ import type { OperationDialogSpec } from '../dialogs/types';
  * Encrypt with an open password, an owner password and a permission set.
  *
  * The eight permissions `ProtectionPermissions` carries are all granted by
- * default (`ALL_PERMISSIONS`): a user unchecks what to forbid, and the dialog
+ * default: a user unchecks what to forbid, and the dialog
  * never has to explain a permission that is missing from the UI.
  */
 export const protectDialog: OperationDialogSpec = {
@@ -40,11 +41,13 @@ export const protectDialog: OperationDialogSpec = {
       labelKey: 'security.oldPassword',
       hintKey: 'security.oldPasswordHint',
     },
+    { id: 'permissionsOnly', kind: 'checkbox', labelKey: 'security.permissionsOnly', defaultValue: false },
     {
       id: 'userPassword',
       kind: 'password',
       labelKey: 'security.openPassword',
       hintKey: 'security.userPasswordHint',
+      visibleWhen: { field: 'permissionsOnly', equals: [false] },
     },
     {
       id: 'ownerPassword',
@@ -96,11 +99,14 @@ export const protectDialog: OperationDialogSpec = {
       accessibility: granted.has('accessibility'),
     };
 
+    const permissionsOnly = params.permissionsOnly === true;
+
     const outcome = await protectDocument(
       context.bytes,
       {
         // Not trimmed: a password's spaces are part of the password.
-        userPassword: String(params.userPassword ?? ''),
+        userPassword: permissionsOnly ? '' : String(params.userPassword ?? ''),
+        permissionsOnly,
         ownerPassword: String(params.ownerPassword ?? ''),
         permissions,
         // The credential the incoming document carries, when it is locked.

@@ -52,6 +52,7 @@
 import type { PDFDocument, PDFObject } from 'mupdf';
 import { readName } from '../engines/mupdf-write';
 import { type ContentInstruction, readContentInstructions } from './accessibility';
+import { type FdfToken, tokenizePdfSource } from './form-data';
 import {
   arrayUnder,
   catalogOf,
@@ -258,77 +259,57 @@ function nameOperand(instruction: ContentInstruction, index: number): string | n
 }
 
 /**
- * The `<< … >>` at `start`, through its matching close, or `null` when it does not end.
- * Strings and comments are stepped over so a `>>` inside one cannot close it early; a hex
- * string is stepped over for the same reason.
+ * The top-level entries of the `<< … >>` an instruction holds, each key with the tokens of its
+ * value; `null` for anything that does not read as one dictionary with each key once.
  */
-function inlineDictionary(text: string, start: number): string | null {
-  let depth = 0;
-  for (let at = start; at < text.length - 1; at += 1) {
-    const byte = text[at];
-    if (byte === '(') {
-      let open = 1;
+function inlineEntries(source: string): ReadonlyMap<string, readonly FdfToken[]> | null {
+  const tokens = tokenizePdfSource(source, { bytes: true });
+  const entries = new Map<string, readonly FdfToken[]>();
+  let at = tokens.findIndex((token) => token.kind === 'dict-open') + 1;
+  while (tokens[at]?.kind !== 'dict-close') {
+    const key = tokens[at];
+    if (key?.kind !== 'name' || key.keyword === true || entries.has(key.text)) return null;
+    const start = at + 1;
+    at = start;
+    let depth = 0;
+    do {
+      const kind = tokens[at]?.kind;
+      if (kind === 'array-open' || kind === 'dict-open') depth += 1;
+      else if (kind === 'array-close' || kind === 'dict-close') depth -= 1;
       at += 1;
-      while (at < text.length && open > 0) {
-        if (text[at] === '\\') at += 1;
-        else if (text[at] === '(') open += 1;
-        else if (text[at] === ')') open -= 1;
-        at += 1;
-      }
-      at -= 1;
-    } else if (byte === '%') {
-      while (at < text.length && text[at] !== '\n' && text[at] !== '\r') at += 1;
-    } else if (byte === '<' && text[at + 1] === '<') {
-      depth += 1;
-      at += 1;
-    } else if (byte === '>' && text[at + 1] === '>') {
-      depth -= 1;
-      at += 1;
-      if (depth === 0) return text.slice(start, at + 1);
-    } else if (byte === '<') {
-      // A hex string: skip to its `>`, which is not the dictionary's `>>`.
-      while (at < text.length && text[at] !== '>') at += 1;
-    }
+    } while (depth > 0 && at < tokens.length);
+    // `12 0 R` is one value of three tokens.
+    if (tokens[start]?.keyword === true && tokens[start + 2]?.text === 'R') at = start + 3;
+    entries.set(key.text, tokens.slice(start, at));
   }
-  return null;
+  return entries;
+}
+
+/** The object numbers of a run of `12 0 R` references; `null` when it holds anything else. */
+function referencedNumbers(tokens: readonly FdfToken[]): readonly number[] | null {
+  if (!tokens.every((token) => token.keyword === true)) return null;
+  const run = tokens.map((token) => token.text).join(' ');
+  if (!/^(?:\d+ 0 R(?: |$))*$/.test(run)) return null;
+  return Array.from(run.matchAll(/(\d+) 0 R/g), (match) => Number(match[1]));
 }
 
 /**
  * The visibility an **inline** `/OC << … >>` property list gives. ISO 32000-1 §14.6.2 allows
  * the property list to be a direct dictionary; only the shapes this module can decide are
- * decided — a `/VE` expression, an `/OCGs` value that is not one or more indirect references,
- * or an unknown `/P` policy make the answer `unknown`, never a guess.
+ * decided — a list that does not parse, a `/VE` expression, an `/OCGs` value that is not one or
+ * more indirect references, or an unknown `/P` policy make the answer `unknown`, never a guess.
  */
 function inlineVisibility(context: Context, bytes: Uint8Array, instruction: ContentInstruction): Visibility {
-  const text = new TextDecoder('latin1').decode(bytes.subarray(instruction.start, instruction.end));
-  const start = text.indexOf('<<');
-  if (start < 0) return 'unknown';
-  const dictionary = inlineDictionary(text, start);
-  if (dictionary === null) return 'unknown';
-  if (/\/VE\b/.test(dictionary)) return 'unknown';
-
-  const policy = /\/P\s*\/([A-Za-z]+)/.exec(dictionary)?.[1] ?? 'AnyOn';
-  if (!/^(?:AnyOn|AllOn|AnyOff|AllOff)$/.test(policy)) return 'unknown';
-
-  const key = /\/OCGs\b/.exec(dictionary);
-  if (key === null) return 'visible';
-  const value = dictionary.slice(key.index + key[0].length).trimStart();
-  const references = (body: string): number[] | null => {
-    if (!/(?:^|\s)\d+\s+0\s+R(?:\s|$)/.test(body)) return null;
-    const numbers = [...body.matchAll(/(\d+)\s+0\s+R/g)].map((match) => Number(match[1]));
-    const rest = body.replace(/(\d+)\s+0\s+R/g, '').replace(/[\s,]/g, '');
-    return rest === '' && numbers.length > 0 ? numbers : null;
-  };
-  if (value.startsWith('[')) {
-    const close = value.indexOf(']');
-    if (close < 0) return 'unknown';
-    const body = value.slice(1, close).trim();
-    if (body === '') return 'visible';
-    const numbers = references(body);
-    return numbers === null ? 'unknown' : context.content.visibilityOfGroups(numbers, policy);
-  }
-  const single = /^(\d+)\s+0\s+R(?:\s|$)/.exec(value);
-  return single === null ? 'unknown' : context.content.visibilityOfGroups([Number(single[1])], policy);
+  const entries = inlineEntries(
+    new TextDecoder('latin1').decode(bytes.subarray(instruction.start, instruction.end)),
+  );
+  if (entries === null || entries.has('VE')) return 'unknown';
+  const [policy] = entries.get('P') ?? [{ kind: 'name', text: 'AnyOn' } as const];
+  if (policy?.kind !== 'name' || !/^(?:AnyOn|AllOn|AnyOff|AllOff)$/.test(policy.text)) return 'unknown';
+  const value = entries.get('OCGs');
+  if (value === undefined) return 'visible';
+  const numbers = referencedNumbers(value[0]?.kind === 'array-open' ? value.slice(1, -1) : value);
+  return numbers === null ? 'unknown' : context.content.visibilityOfGroups(numbers, policy.text);
 }
 
 /** The entry `/Properties /Name` or `/XObject /Name` of a resource dictionary. */

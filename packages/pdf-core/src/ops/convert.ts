@@ -27,7 +27,7 @@ import type { Document as MupdfDocument } from 'mupdf';
 import { ToolError } from 'pdf-shared';
 import { loadMupdf, mapMupdfError } from '../engines/mupdf';
 import { openForWrite, saveRewrite } from '../engines/mupdf-write';
-import { type ConvertFormat, convertFormatOf, formatLabel } from './convert-formats';
+import { type ConvertFormat, convertFormatOf, formatLabel, MAX_CONVERT_PAGES } from './convert-formats';
 import { docxToHtml, type HtmlPart, pptxToHtml, xlsxToHtml } from './convert-ooxml';
 import { BODY_FONT_SIZE, csvToHtml, TEXT_FONT_SIZE, textToHtml } from './convert-text';
 import { BLANK_PAGE_SIZES, type BlankOrientation } from './create';
@@ -41,12 +41,16 @@ import {
   throwIfAborted,
 } from './types';
 
-export { CONVERT_ACCEPT, type ConvertFormat, convertFormatOf, formatLabel } from './convert-formats';
+export {
+  CONVERT_ACCEPT,
+  type ConvertFormat,
+  convertFormatOf,
+  formatLabel,
+  MAX_CONVERT_PAGES,
+} from './convert-formats';
 
 /** A larger input is refused before it is read: MuPDF's layout holds it all in memory. */
 export const MAX_CONVERT_INPUT = 100 * 1024 * 1024;
-/** A layout that runs past this many pages is stopped, not written. */
-export const MAX_CONVERT_PAGES = 3000;
 
 export type ConvertPageSize = 'a4' | 'letter' | 'a5' | 'legal';
 
@@ -113,18 +117,20 @@ const REMOTE_REFERENCE =
 const SAFE_LINK = /^(?:https?:|mailto:)/i;
 
 /**
- * The page's `<title>`, found with `indexOf` rather than `/<title[^>]*>/`: the regex engine
+ * The page's `<title>`, found by its fixed parts rather than `/<title[^>]*>/`: the regex engine
  * rescans to the end of the head from every `<title` in a hostile file (a megabyte of
- * `<title` with no `>` is quadratic). A title that never closes is no title.
+ * `<title` with no `>` is quadratic). The text itself is searched, never a lowercased copy: an
+ * `İ` is two code units in lower case, so positions in the copy are not positions in the text.
+ * A title that never closes is no title.
  */
 function htmlTitle(head: string): string {
-  const lower = head.toLowerCase();
-  const at = lower.indexOf('<title');
+  const at = head.search(/<title/i);
   if (at < 0) return '';
   const open = head.indexOf('>', at + 6);
   if (open < 0) return '';
-  const close = lower.indexOf('</title', open + 1);
-  return close < 0 ? '' : head.slice(open + 1, close);
+  const rest = head.slice(open + 1);
+  const close = rest.search(/<\/title/i);
+  return close < 0 ? '' : rest.slice(0, close);
 }
 
 /**
@@ -191,12 +197,13 @@ export async function convertToPdf(
   context.onProgress?.({ phase: 'read', labelKey: 'op.progress.convert.read' });
   const steps: string[] = ['convert.read'];
   const notes: OperationNote[] = [];
-  let parts: Part[];
+  /** HTML built here is encoded when its turn to be laid out comes, so one part at a time is held twice. */
+  let parts: readonly (HtmlPart | Part)[];
   let sourceTitle: string | null = null;
   if (format === 'docx' || format === 'xlsx' || format === 'pptx') {
     const reader = format === 'docx' ? docxToHtml : format === 'xlsx' ? xlsxToHtml : pptxToHtml;
     const result = await reader(request.bytes, request.name);
-    parts = result.parts.map(wrapHtml);
+    parts = result.parts;
     sourceTitle = result.title;
     notes.push(...result.notes);
   } else if (format === 'txt' || format === 'csv' || format === 'tsv') {
@@ -205,7 +212,7 @@ export async function convertToPdf(
       format === 'txt'
         ? textToHtml(request.bytes, lineWidth)
         : csvToHtml(request.bytes, format === 'tsv', lineWidth);
-    parts = result.parts.map(wrapHtml);
+    parts = result.parts;
     notes.push(...result.notes);
   } else {
     if (format === 'html') {
@@ -216,11 +223,6 @@ export async function convertToPdf(
       if (title !== '') sourceTitle = decodeEntities(title);
     }
     parts = [{ bytes: request.bytes, magic: NATIVE_MAGIC[format], page: null }];
-  }
-  // The page limit below runs during layout, after every part has already been built. A
-  // 20 000-slide deck would hold all of its HTML before the first over-limit page is seen.
-  if (parts.length > MAX_CONVERT_PAGES) {
-    throw new ToolError('page-limit', { engine: 'model', path: request.name });
   }
   throwIfAborted(context.signal);
 
@@ -234,7 +236,8 @@ export async function convertToPdf(
   let written: Uint8Array;
   steps.push('convert.layout', 'convert.write');
   try {
-    for (const part of parts) {
+    for (const entry of parts) {
+      const part = 'html' in entry ? wrapHtml(entry) : entry;
       let opened: MupdfDocument | null = null;
       try {
         const source = mupdf.Document.openDocument(part.bytes, part.magic);

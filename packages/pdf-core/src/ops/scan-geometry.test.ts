@@ -8,9 +8,8 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  applyHomography,
-  clampPoint,
   estimatePageAspect,
+  type Homography,
   insetQuad,
   isConvexQuad,
   orderCorners,
@@ -20,6 +19,15 @@ import {
   rotateQuad,
   solveHomography,
 } from './scan-geometry';
+
+/** Where a homography sends a point. */
+function applyHomography(h: Homography, point: Point): Point {
+  const w = h[6] * point.x + h[7] * point.y + h[8];
+  return {
+    x: (h[0] * point.x + h[1] * point.y + h[2]) / w,
+    y: (h[3] * point.x + h[4] * point.y + h[5]) / w,
+  };
+}
 
 /** A 200 x 100 page turned by `degrees` about (300, 300): the corners in reading order. */
 function turnedPage(degrees: number): Quad {
@@ -76,7 +84,7 @@ describe('scan geometry: corners', () => {
     expect(quadSize(trapezoid).height).toBeCloseTo(Math.hypot(20, 50), 9);
   });
 
-  it('tells a page outline from a folded one and keeps handles inside the picture', () => {
+  it('tells a page outline from a folded one and insets the default outline', () => {
     expect(isConvexQuad(turnedPage(30))).toBe(true);
     // Corners 1 and 2 swapped: a bow tie.
     const [p0, p1, p2, p3] = turnedPage(0);
@@ -91,7 +99,6 @@ describe('scan geometry: corners', () => {
         { x: 10, y: 10 },
       ]),
     ).toBe(false);
-    expect(clampPoint({ x: -5, y: 900 }, 640, 480)).toEqual({ x: 0, y: 480 });
     const inset = insetQuad(1000, 500, 0.1);
     expect(inset[0]).toEqual({ x: 100, y: 50 });
     expect(inset[2]).toEqual({ x: 900, y: 450 });

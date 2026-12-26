@@ -50,14 +50,9 @@
 
 import type { DocumentPermission, PDFDocument } from 'mupdf';
 import { ToolError } from 'pdf-shared';
-import {
-  loadMupdf,
-  MUPDF_FULL_SAVE_OPTIONS,
-  type Mupdf,
-  mapMupdfError,
-  openPdf,
-  savePdf,
-} from '../engines/mupdf';
+import { loadMupdf, type Mupdf, mapMupdfError, openPdf, savePdf } from '../engines/mupdf';
+import { openForReading } from '../engines/mupdf-read';
+import { MUPDF_REWRITE_OPTIONS } from '../engines/mupdf-write';
 import { countSignedFields } from './signature-status';
 import { note, type OperationContext, type OperationOutcome, throwIfAborted } from './types';
 
@@ -73,10 +68,12 @@ export interface ProtectionPermissions {
 }
 
 export interface ProtectOptions {
-  /** Open password; empty means "opens freely but is still encrypted". */
+  /** Open password; empty only with {@link ProtectOptions.permissionsOnly}. */
   readonly userPassword: string;
   readonly ownerPassword: string;
   readonly permissions: ProtectionPermissions;
+  /** The file is to open without a password and only restrict what a reader may do with it. */
+  readonly permissionsOnly?: boolean;
   /**
    * The credential the **incoming** bytes carry, when they are password-locked.
    * Re-protecting an unauthenticated document would hand back undecryptable
@@ -92,17 +89,6 @@ export interface ProtectionState {
   readonly cipher: string;
   readonly permissions: ProtectionPermissions;
 }
-
-export const ALL_PERMISSIONS: ProtectionPermissions = {
-  print: true,
-  printHighQuality: true,
-  copy: true,
-  modify: true,
-  annotate: true,
-  form: true,
-  assemble: true,
-  accessibility: true,
-};
 
 /** Bit values measured on the pinned build (see the table in the file header). */
 const PERMISSION_BITS: Readonly<Record<keyof ProtectionPermissions, number>> = {
@@ -141,6 +127,20 @@ function randomOwnerPassword(): string {
 }
 
 /**
+ * An empty open password makes a file that opens for everyone, which is not what "protect" says:
+ * it is refused unless the user asked for {@link ProtectOptions.permissionsOnly}.
+ */
+export function requireOpenPassword(options: ProtectOptions): void {
+  // Falsy, not only empty: a hand-written batch template may leave the key out.
+  if (!options.userPassword && options.permissionsOnly !== true) {
+    throw new ToolError('password-policy', {
+      engine: 'model',
+      engineMessage: 'the open password is empty',
+    });
+  }
+}
+
+/**
  * Encrypt a document. The produced bytes are **re-opened and checked** before
  * they are returned, so a silently unprotected output cannot reach the user.
  */
@@ -150,6 +150,7 @@ export async function protectDocument(
   context: OperationContext,
 ): Promise<OperationOutcome> {
   throwIfAborted(context.signal);
+  requireOpenPassword(options);
   // The dialog promises "generated randomly if left empty": the owner password is
   // then a throwaway secret nobody sees, so the permissions bind every reader who
   // only knows the open password.
@@ -356,7 +357,7 @@ export function isEncrypted(mupdf: Mupdf, doc: PDFDocument): boolean {
 /** Read the protection state without changing the document or writing anything. */
 export async function inspectProtection(bytes: Uint8Array): Promise<ProtectionState> {
   const mupdf = await loadMupdf();
-  const doc = openPdf(mupdf, bytes);
+  const { doc, close } = openForReading(mupdf, bytes);
   try {
     const cipher = cipherFromEngine(doc.getMetaData(mupdf.Document.META_ENCRYPTION));
     return {
@@ -372,7 +373,7 @@ export async function inspectProtection(bytes: Uint8Array): Promise<ProtectionSt
   } catch (error) {
     throw mapMupdfError(error, 'inspect-protection');
   } finally {
-    doc.destroy();
+    close();
   }
 }
 
@@ -429,10 +430,10 @@ export async function unlockDocument(
     // `encrypt=none` is the documented way to drop the /Encrypt dictionary (the
     // `decrypt` option still works but the engine warns it is deprecated:
     // "the decrypt write option is deprecated, use encrypt=none instead").
-    // Measured: `garbage=compact,compress,clean` **alone keeps the encryption** —
+    // Measured: `garbage,compress` **alone keeps the encryption** —
     // an "unlock" that only changes the garbage level would hand back a file that
     // still asks for the password.
-    produced = savePdf(doc, `${MUPDF_FULL_SAVE_OPTIONS},encrypt=none`);
+    produced = savePdf(doc, `${MUPDF_REWRITE_OPTIONS},encrypt=none`);
   } catch (error) {
     throw mapMupdfError(error, 'unlock');
   } finally {

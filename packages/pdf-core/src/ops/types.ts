@@ -93,6 +93,25 @@ export function throwIfAborted(signal: AbortSignal): void {
   }
 }
 
+/** How long an engine may hold the main thread before the page gets a turn, in milliseconds. */
+const TURN_LENGTH = 12;
+
+/**
+ * A cancellation point for a long loop over a synchronous engine: called between pages, it lets the
+ * event loop run when the current turn has lasted long enough, so progress paints and a press of
+ * Cancel arrives, and then stops for an abort. A timer per page would cost a browser 4 ms each.
+ */
+export function turnTaker(signal: AbortSignal): () => Promise<void> {
+  let started = performance.now();
+  return async () => {
+    if (performance.now() - started >= TURN_LENGTH) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      started = performance.now();
+    }
+    throwIfAborted(signal);
+  };
+}
+
 /**
  * One constructor for report notes. `kind` carries the honesty contract:
  * `lost` = the user must be told, `preserved` = the deliberate guarantee,
