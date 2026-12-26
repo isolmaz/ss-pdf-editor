@@ -358,6 +358,33 @@ describe('forgetDocument', () => {
     vi.unstubAllGlobals();
   });
 
+  it('leaves what may belong to an open window where nobody can say which windows are open', async () => {
+    const entries = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => entries.get(key) ?? null,
+      setItem: (key: string, value: string) => entries.set(key, value),
+    });
+    // Without a lock manager every claim is granted, whoever has the draft open.
+    persistenceStore.set({ channel: fakeChannel({ otherWindowsOpen: async () => null }) });
+    const session = new SessionStore();
+    const tab = openTab(session, 'one');
+    storage.sources.set('src-one', bytes);
+    storage.drafts.set(tab.id, manifest(tab.id, { sourceKey: 'src-one' }));
+    storage.drafts.set('elsewhere', manifest('elsewhere', { sourceKey: 'src-one' }));
+    const entry = (id: string) => ({ id, name: 'a.pdf', sizeBytes: 3, openedAt: 1 });
+    saveRecentDocuments([entry(tab.id), entry('elsewhere')]);
+    expect(await forgetDocument(session, tab)).toEqual({ deleted: 0, closedDrafts: 0, copy: 'unchecked' });
+    expect([...storage.drafts.keys()]).toEqual(['elsewhere']);
+    expect(storage.sources.has('src-one')).toBe(true);
+    expect(loadRecentDocuments().map((item) => item.id)).toEqual(['elsewhere']);
+
+    // With nothing of the file left to anybody else, all of it goes.
+    storage.drafts.clear();
+    saveRecentDocuments([]);
+    expect(await forgetDocument(session, tab)).toEqual({ deleted: 1, closedDrafts: 0, copy: 'gone' });
+    vi.unstubAllGlobals();
+  });
+
   it('says that nobody could say who uses the copy, without a channel or a listing', async () => {
     const session = new SessionStore();
     const tab = openTab(session, 'one');

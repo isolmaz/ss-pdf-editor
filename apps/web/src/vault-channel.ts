@@ -110,8 +110,11 @@ export interface VaultChannel {
   probe(): Promise<boolean>;
   /** The union of every key the other windows have claimed. */
   peerReferences(): readonly string[];
-  /** Whether the lock manager lists another open window; `false` where there is none to ask. */
-  otherWindowsOpen(): Promise<boolean>;
+  /**
+   * Whether the lock manager lists another open window; `null` when there is no lock manager or it
+   * does not answer. Nobody can say then, and a caller about to delete must not read it as "no".
+   */
+  otherWindowsOpen(): Promise<boolean | null>;
   /** Drops what a window announced once its lock says it closed; ask before planning a deletion. */
   forgetClosedWindows(): Promise<void>;
   /** Runs `work` with the cross-window lock when the platform provides one. */
@@ -120,7 +123,8 @@ export interface VaultChannel {
    * Takes the draft `draftId` for this window, for as long as the window (or `releaseDraft`)
    * keeps it. Resolves `true` when this window owns it — now or already — and `false` when
    * another window does. Without a lock manager nobody can be asked, so every claim is granted:
-   * ownership is best-effort there, and the refusal path never runs.
+   * ownership is best-effort there, and the refusal path never runs. A granted claim therefore
+   * proves that a window closed only where `otherWindowsOpen` has an answer.
    */
   claimDraft(draftId: string): Promise<boolean>;
   /** Gives up this window's claim on `draftId`; a draft this window never claimed is left alone. */
@@ -131,7 +135,7 @@ export interface VaultChannel {
 }
 
 /** The platform's lock manager, `undefined` where there is none. */
-function lockManager(): LockManager | undefined {
+export function lockManager(): LockManager | undefined {
   // `null` is "no lock manager" as much as `undefined` is: a DOM that does not implement the API
   // (happy-dom answers `null`) must not make every claim and every write throw.
   return globalThis.navigator?.locks ?? undefined;
@@ -352,7 +356,8 @@ function createVaultChannel(): VaultChannel {
     },
 
     async otherWindowsOpen() {
-      return ((await liveWindows())?.size ?? 0) > 0;
+      const live = await liveWindows();
+      return live === null ? null : live.size > 0;
     },
 
     async forgetClosedWindows() {

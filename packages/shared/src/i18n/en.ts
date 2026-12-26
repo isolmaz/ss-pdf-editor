@@ -166,7 +166,7 @@ export const en: Record<MessageKey, string> = {
   'vault.copyKept':
     'The draft of this document was deleted, but its stored copy stays: another open tab or window of the editor is using it.',
   'vault.copyUnchecked':
-    'The draft of this document was deleted, but a copy may still be stored: the other drafts and windows could not be checked. “Delete all local data” in Settings removes it.',
+    'The draft of this document was deleted, but a copy may still be stored: the other drafts and windows could not be checked. Clearing this site’s data in the browser removes it.',
   'vault.closedDrafts':
     'Sensitive session: persistent draft disabled. {count} draft(s) that closed windows had left of this document were deleted too.',
   'vault.allDeleted':
@@ -175,6 +175,8 @@ export const en: Record<MessageKey, string> = {
     'These could not be deleted and are still stored: {items}. Everything else was deleted.',
   'vault.allOtherWindows':
     'Nothing was deleted: the editor is open in another window. Close the other windows, then try again.',
+  'vault.allWindowsUnknown':
+    'Nothing was deleted: this browser cannot tell whether the editor is open in another window. Close all its windows, then clear this site’s data in the browser settings.',
   'vault.store.documents': 'drafts, document copies and certificates',
   'vault.store.handles': 'links to recent files',
   'vault.store.models': 'language models',

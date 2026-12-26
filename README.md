@@ -50,9 +50,10 @@ A **sensitive session** keeps no draft, no document copy and no recent entry. A 
 a password starts one, and Settings turns it on for any other document.
 
 To delete what is stored, use **Settings → Privacy and storage**: it removes the copies of the open
-document or, with **Delete all local data**, everything. Close other editor windows first. Your
-original files and downloads are not touched. Deleting is not secure erasure: the bytes on the disk
-are not overwritten.
+document or, with **Delete all local data**, everything. Close other editor windows first. A browser
+without the Web Locks API cannot tell whether they are closed; there, clear the site data in the
+browser instead. Your original files and downloads are not touched. Deleting is not secure erasure:
+the bytes on the disk are not overwritten.
 
 ## Limits
 

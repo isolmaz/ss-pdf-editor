@@ -195,9 +195,14 @@ describe('deleteLocalData', () => {
     expect(notice()).toBe(t('vault.allDeleted'));
   });
 
-  it('works before the channel to the other windows is open', async () => {
-    persistenceStore.set({ channel: null });
+  it.each([
+    { why: 'no lock manager', channel: fakeChannel({ otherWindowsOpen: async () => null }) },
+    { why: 'no channel', channel: null },
+  ])('deletes nothing when nobody can say whether another window is open: $why', async ({ channel }) => {
+    persistenceStore.set({ channel });
     await deleteLocalData(new SessionStore(), t);
-    expect(notice()).toBe(t('vault.allDeleted'));
+    expect(notice()).toBe(t('vault.allWindowsUnknown'));
+    expect(removeEntry).not.toHaveBeenCalled();
+    expect(localStorage.getItem('pdf_editor_author_v1')).toBe('x');
   });
 });

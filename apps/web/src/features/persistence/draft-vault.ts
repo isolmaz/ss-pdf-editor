@@ -133,7 +133,9 @@ export interface DocumentRemoval {
  * Removes everything this origin keeps of the document `tab` shows, not only what the tab itself
  * stored: the drafts windows that have closed left of the same file, an unreadable draft file that
  * names it, the recent entries that carry its name and the handles that reopen it. What another
- * open tab or window holds is that one's own and stays, and the answer says so.
+ * open tab or window holds is that one's own and stays, and the answer says so. Where nobody can say
+ * which windows are open, every other draft and recent entry of the file may be an open window's:
+ * they stay too, and the copy counts as unchecked.
  *
  * An unreadable draft file protects nothing here, unlike in the sweep: no draft comes back from it,
  * and a document the user wants off the device must not stay for its sake.
@@ -144,10 +146,18 @@ export async function forgetDocument(session: SessionStore, tab: SessionTab): Pr
   const inventory = await readInventory();
   const source = sourceKeyFor(tab.id, tab.source.sha256);
   const open = new Set(session.getSnapshot().tabs.map((item) => item.id));
-  /** Whether `id` belongs to a window that has closed. Without a channel nobody can say. */
+  /** The channel where a granted claim proves that the draft's window has closed. */
+  const prover = channel !== null && (await channel.otherWindowsOpen()) !== null ? channel : null;
+  let undecided = false;
+  /** Whether `id` belongs to a window that has closed. */
   const abandoned = async (id: string): Promise<boolean> => {
-    if (channel === null || open.has(id) || !(await channel.claimDraft(id))) return false;
-    channel.releaseDraft(id);
+    if (open.has(id)) return false;
+    if (prover === null) {
+      undecided = true;
+      return false;
+    }
+    if (!(await prover.claimDraft(id))) return false;
+    prover.releaseDraft(id);
     return true;
   };
 
@@ -188,7 +198,7 @@ export async function forgetDocument(session: SessionStore, tab: SessionTab): Pr
   return {
     deleted: removed?.length ?? 0,
     closedDrafts: closed.length,
-    copy: removed === null ? 'unchecked' : removed.length === stored.length ? 'gone' : 'used',
+    copy: removed === null || undecided ? 'unchecked' : removed.length === stored.length ? 'gone' : 'used',
   };
 }
 

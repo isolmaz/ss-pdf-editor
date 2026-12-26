@@ -184,7 +184,7 @@ export const tr = {
   'vault.copyKept':
     'Bu belgenin taslağı silindi, ancak saklanan kopyası duruyor: düzenleyicinin açık olan başka bir sekmesi veya penceresi onu kullanıyor.',
   'vault.copyUnchecked':
-    'Bu belgenin taslağı silindi, ancak bir kopyası kalmış olabilir: diğer taslaklar ve pencereler denetlenemedi. Ayarlar’daki “Tüm yerel verileri sil” onu kaldırır.',
+    'Bu belgenin taslağı silindi, ancak bir kopyası kalmış olabilir: diğer taslaklar ve pencereler denetlenemedi. Tarayıcıda bu sitenin verilerini temizlemek onu kaldırır.',
   'vault.closedDrafts':
     'Hassas oturum: kalıcı taslak kapalı. Kapanmış pencerelerden kalan {count} taslağı da silindi.',
   'vault.allDeleted':
@@ -192,6 +192,8 @@ export const tr = {
   'vault.allDeletedPartly': 'Şunlar silinemedi ve hâlâ saklanıyor: {items}. Diğer her şey silindi.',
   'vault.allOtherWindows':
     'Hiçbir şey silinmedi: düzenleyici başka bir pencerede açık. Diğer pencereleri kapatıp yeniden deneyin.',
+  'vault.allWindowsUnknown':
+    'Hiçbir şey silinmedi: bu tarayıcı, düzenleyicinin başka bir pencerede açık olup olmadığını bildiremiyor. Tüm pencerelerini kapatın, sonra tarayıcı ayarlarından bu sitenin verilerini temizleyin.',
   'vault.store.documents': 'taslaklar, belge kopyaları ve sertifikalar',
   'vault.store.handles': 'son dosyaların bağlantıları',
   'vault.store.models': 'dil modelleri',

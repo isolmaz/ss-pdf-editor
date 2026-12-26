@@ -87,11 +87,13 @@ const STORES: readonly { readonly label: MessageKey; readonly empty: () => Promi
  * stay open, and none of them is stored again before its next change (`copiesPurged`).
  *
  * While another window of the editor is open nothing is deleted: that window counts on its drafts
- * to protect unsaved work and would close without a question.
+ * to protect unsaved work and would close without a question. Nor when nobody can say whether there
+ * is one: the user is told to close them all and clear the site data in the browser instead.
  */
 export async function deleteLocalData(session: SessionStore, t: Translator): Promise<void> {
-  if ((await persistenceStore.get().channel?.otherWindowsOpen()) === true) {
-    showNotice(t('vault.allOtherWindows'));
+  const others = (await persistenceStore.get().channel?.otherWindowsOpen()) ?? null;
+  if (others !== false) {
+    showNotice(t(others === null ? 'vault.allWindowsUnknown' : 'vault.allOtherWindows'));
     return;
   }
   const kept: string[] = [];

@@ -222,7 +222,9 @@ describe('a window that has closed', () => {
     other.close();
     await asker.forgetClosedWindows();
     expect(asker.peerReferences()).toEqual(['src-a']);
-    expect(await asker.otherWindowsOpen()).toBe(false);
+    expect(await asker.otherWindowsOpen()).toBeNull();
+    vi.stubGlobal('navigator', {});
+    expect(await asker.otherWindowsOpen()).toBeNull();
   });
 });
 
