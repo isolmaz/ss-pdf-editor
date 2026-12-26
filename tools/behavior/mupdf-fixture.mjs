@@ -1,5 +1,5 @@
 /**
- * Fixture writer and reader for the behaviour harnesses and the README clip recorder, on MuPDF's object
+ * Fixture writer and reader for the behaviour harnesses, on MuPDF's object
  * model — throwaway tooling, never shipped.
  *
  * The fixtures are written with the engine the product writes with. The

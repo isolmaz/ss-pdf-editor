@@ -10,13 +10,13 @@
  *     token that starts with `packages/ apps/ tools/ e2e/ docs/ .github/` (or is one of the named
  *     root files below) and every relative markdown/HTML link target exists, case-exactly (CI is
  *     Linux). `path:line`, `#anchor`, trailing punctuation are stripped; globs and placeholders
- *     (`* < { [ …`) only need their leading directory to exist.
+ *     (`* < { [ …`) only need their leading directory to exist. A `#fragment` of a link to one
+ *     of these docs names one of its headings, spelled the way GitHub makes the anchor.
  *  2. Every `pnpm <script>` / `pnpm run <script>` in inline code or fenced blocks is a root
  *     package.json script or a pnpm built-in; `pnpm --filter <pkg> <script>` needs a workspace
  *     package of that name that has the script.
  *
- * Deliberately not checked: whether prose is true, `#anchor` targets, fenced-block paths, bare
- * file names (`tr.ts`) other than the root files listed here, build output (`dist`, `coverage`,
+ * Deliberately not checked: whether prose is true, fenced-block paths, bare file names (`tr.ts`) other than the root files listed here, build output (`dist`, `coverage`,
  * ...), `public/` paths in docs, absolute URLs, and `/editor/...` (served by the app).
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const problems = [];
-const stats = { docs: 0, paths: 0, links: 0, pnpm: 0 };
+const stats = { docs: 0, paths: 0, links: 0, anchors: 0, pnpm: 0 };
 const report = (file, line, message) => problems.push(`${file}:${line}: ${message}`);
 const read = (rel) => readFileSync(join(root, rel), 'utf8');
 const countLines = (s) => (s.match(/\n/g) ?? []).length;
@@ -113,8 +113,40 @@ function checkPath(file, line, raw) {
   if (!exists(join(root, token))) report(file, line, `\`${raw}\`: ${token} does not exist`);
 }
 
+// The anchors GitHub gives a document's headings: lower case, punctuation dropped, spaces as
+// hyphens, a repeated heading numbered.
+const anchorSets = new Map();
+function anchorsOf(abs) {
+  if (!anchorSets.has(abs)) {
+    const anchors = new Set();
+    let fenced = false;
+    for (const text of readFileSync(abs, 'utf8').split(/\r?\n/)) {
+      if (/^\s*(?:`{3,}|~{3,})/.test(text)) fenced = !fenced;
+      const heading = fenced ? undefined : /^#{1,6}\s+(.*?)\s*$/.exec(text)?.[1];
+      if (heading === undefined) continue;
+      const slug = heading
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}\s_-]/gu, '')
+        .replace(/\s/g, '-');
+      let anchor = slug;
+      for (let n = 1; anchors.has(anchor); n++) anchor = `${slug}-${n}`;
+      anchors.add(anchor);
+    }
+    anchorSets.set(abs, anchors);
+  }
+  return anchorSets.get(abs);
+}
+
+function checkAnchor(file, line, target, abs) {
+  const anchor = target.split('#')[1];
+  if (!anchor || !abs.endsWith('.md')) return;
+  stats.anchors++;
+  if (!anchorsOf(abs).has(anchor)) report(file, line, `link target ${target}: no heading makes that anchor`);
+}
+
 function checkLink(file, line, target, docDir) {
-  if (target.startsWith('#') || target.startsWith('//') || SCHEME.test(target)) return;
+  if (target.startsWith('#')) return checkAnchor(file, line, target, join(root, file));
+  if (target.startsWith('//') || SCHEME.test(target)) return;
   let path = target.replace(/[#?].*$/, '');
   try {
     path = decodeURIComponent(path);
@@ -124,7 +156,8 @@ function checkLink(file, line, target, docDir) {
   if (path === '' || path.split('/').some((part) => BUILD_OUTPUT.has(part))) return;
   stats.links++;
   const abs = path.startsWith('/') ? join(root, path) : resolve(docDir, path);
-  if (!exists(abs)) report(file, line, `link target ${target} does not exist`);
+  if (exists(abs)) checkAnchor(file, line, target, abs);
+  else report(file, line, `link target ${target} does not exist`);
 }
 
 function checkPnpm(file, line, args) {
@@ -234,5 +267,5 @@ if (problems.length > 0) {
   process.exit(1);
 }
 console.log(
-  `docs-sync: ${stats.docs} docs (${stats.paths} paths, ${stats.links} links, ${stats.pnpm} pnpm commands) - OK`,
+  `docs-sync: ${stats.docs} docs (${stats.paths} paths, ${stats.links} links, ${stats.anchors} anchors, ${stats.pnpm} pnpm commands) - OK`,
 );
