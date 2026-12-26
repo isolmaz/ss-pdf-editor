@@ -5,11 +5,18 @@
  * render tests hand pdf.js a canvas stand-in whose 2D context swallows every drawing call.
  */
 
-import { Font, PDFDocument } from 'mupdf';
+import { ColorSpace, Font, Image, PDFDocument, Pixmap } from 'mupdf';
 import { isToolError, type ToolError } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { xfaPdf } from '../ops/xfa-form.fixtures';
-import { loadPdfjs, openWithPdfjs, type PdfDocumentHandle, warmPdfjs } from './pdfjs-handle';
+import {
+  keepRenderedPages,
+  loadPdfjs,
+  openWithPdfjs,
+  type PdfDocumentHandle,
+  warmPdfjs,
+} from './pdfjs-handle';
+import { fittingScale } from './render-limit';
 
 // Each case loads and renders a document with the real pdf.js: about a second alone, several
 // under the coverage run on a loaded core.
@@ -76,6 +83,33 @@ function document(options: { outline?: boolean; labels?: boolean } = {}): Uint8A
   return bytes;
 }
 
+/** `pageCount` pages, each filled by an image of its own. */
+function scan(pageCount: number): Uint8Array {
+  const doc = new PDFDocument();
+  for (let index = 0; index < pageCount; index += 1) {
+    const pixmap = new Pixmap(ColorSpace.DeviceRGB, [0, 0, 64, 64], false);
+    pixmap.clear(40 * index);
+    const image = doc.addImage(new Image(pixmap));
+    doc.insertPage(
+      index,
+      doc.addPage([0, 0, 64, 64], 0, { XObject: { Im0: image } }, 'q 64 0 0 64 0 0 cm /Im0 Do Q'),
+    );
+  }
+  const bytes = new Uint8Array(doc.saveToBuffer('').asUint8Array());
+  doc.destroy();
+  return bytes;
+}
+
+/** The decoded images pdf.js holds for each page of the document. */
+async function heldImages(handle: PdfDocumentHandle): Promise<number[]> {
+  const held: number[] = [];
+  for (let index = 0; index < handle.pageCount; index += 1) {
+    const page = await handle.raw.getPage(index + 1);
+    held.push([...(page.objs as unknown as Iterable<unknown>)].length);
+  }
+  return held;
+}
+
 function encrypted(): Uint8Array {
   const doc = PDFDocument.openDocument(document().slice(), 'application/pdf').asPDF();
   if (doc === null) throw new Error('not a PDF');
@@ -112,7 +146,10 @@ function fakeCanvas(onPaint?: (call: string) => void) {
     get: (own, property) => {
       if (property in own) return own[property];
       if (property === 'canvas') return canvas;
-      if (property === 'getTransform') return () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 });
+      if (property === 'getTransform') {
+        const identity = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0, invertSelf: () => identity };
+        return () => identity;
+      }
       return () => {
         // The handle clears the canvas itself before pdf.js starts; anything else is pdf.js painting.
         if (property !== 'setTransform' && property !== 'clearRect') onPaint?.(String(property));
@@ -305,6 +342,14 @@ describe('outline', () => {
       ]);
       expect(outline[0]?.children.map((entry) => [entry.title, entry.pageIndex])).toEqual([['Alt', 1]]);
       expect(outline[1]?.children).toEqual([]);
+      // The one entry that leaves the document names its address; no other entry has one.
+      expect(outline.map((entry) => entry.url)).toEqual([
+        undefined,
+        undefined,
+        undefined,
+        expect.stringMatching(/^https?:\/\//),
+        undefined,
+      ]);
     });
   });
 
@@ -400,6 +445,50 @@ describe('renderPage', () => {
       const canvas = { ...fakeCanvas(), getContext: () => null };
       const failure = await failureOf(handle.renderPage(0, canvas as never, { scale: 1 }));
       expect(failure.details.engine).toBe('pdfjs');
+    });
+  });
+
+  it('draws an A1 page asked for at 300 dpi at the largest scale the pixel cap allows', async () => {
+    const doc = new PDFDocument();
+    doc.insertPage(0, doc.addPage([0, 0, 1684, 2384], 0, {}, '0 0 100 100 re f'));
+    const bytes = new Uint8Array(doc.saveToBuffer('').asUint8Array());
+    doc.destroy();
+    await withHandle(bytes, async (handle) => {
+      const canvas = fakeCanvas();
+      const asked = 300 / 72;
+      const refused = await failureOf(
+        handle.renderPage(0, canvas as never, { scale: asked, devicePixelRatio: 1 }),
+      );
+      expect(refused.code).toBe('out-of-memory');
+
+      const scale = fittingScale(await handle.getPageSize(0, 1), asked);
+      await handle.renderPage(0, canvas as never, { scale, devicePixelRatio: 1 });
+      expect(canvas.width * canvas.height).toBeGreaterThan(41_900_000);
+      expect(canvas.width * canvas.height).toBeLessThanOrEqual(40 * 1024 * 1024);
+      // A page that fits keeps the scale it is asked for.
+      expect(fittingScale({ width: 595, height: 842 }, asked)).toBe(asked);
+    });
+  });
+
+  it('gives the decoded images of a page back once it is drawn', async () => {
+    await withHandle(scan(3), async (handle) => {
+      for (const index of [0, 1, 2]) {
+        const paints: string[] = [];
+        const canvas = fakeCanvas((call) => paints.push(call));
+        await handle.renderPage(index, canvas as never, { scale: 1, devicePixelRatio: 1 });
+        expect(paints).toContain('drawImage');
+      }
+      expect(await heldImages(handle)).toEqual([0, 0, 0]);
+    });
+  });
+
+  it('leaves the images of the pages the viewer keeps', async () => {
+    await withHandle(scan(3), async (handle) => {
+      keepRenderedPages(handle.raw, (pageIndex) => pageIndex === 1);
+      for (const index of [0, 1, 2]) {
+        await handle.renderPage(index, fakeCanvas() as never, { scale: 1, devicePixelRatio: 1 });
+      }
+      expect(await heldImages(handle)).toEqual([0, 1, 0]);
     });
   });
 

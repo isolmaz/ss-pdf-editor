@@ -42,7 +42,7 @@ import type { PdfDocumentHandle } from 'pdf-core';
 import type { AnnotationMark } from 'pdf-core/ops/annotations';
 import type { Translator } from 'pdf-shared';
 import {
-  Fragment,
+  memo,
   type DragEvent as ReactDragEvent,
   type FormEvent as ReactFormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -119,6 +119,126 @@ const GAP_CLASS = 'my-1 h-0.5 rounded-full';
 const INPUT_CLASS =
   'h-6 w-14 rounded-sm border border-kumo-line bg-kumo-base px-1 text-xs text-kumo-default tabular-nums outline-none focus:ring-1 focus:ring-kumo-focus disabled:opacity-50';
 
+const gapClass = (active: boolean) => `${GAP_CLASS} ${active ? 'bg-pdf-accent' : 'bg-transparent'}`;
+
+const QUICK_ACTION_CLASS =
+  'pointer-events-auto flex size-6 items-center justify-center rounded text-kumo-default hover:bg-kumo-recessed transition-colors';
+
+/** The page an event of the list is on, `null` on the list's own space. A drag can start on a text node. */
+function pageAt(target: EventTarget): { readonly page: number; readonly row: Element } | null {
+  const element = target instanceof Element ? target : ((target as Node).parentElement as Element);
+  const row = element.closest('[data-page-option]');
+  return row === null ? null : { page: Number(row.getAttribute('data-page-option')), row };
+}
+
+/**
+ * One page of the list with the gap above it. It takes no callbacks: the list handles every event
+ * (`data-page-option`, `data-page-action`), so a page change, a selection or a drag draws again
+ * only the rows whose own state it changes, and not every row of a long document.
+ */
+const PageRow = memo(function PageRow({
+  page,
+  document,
+  t,
+  version,
+  marks,
+  caption,
+  isSelected,
+  isActive,
+  isTabStop,
+  isDropGap,
+  editing,
+  deletable,
+}: {
+  readonly page: number;
+  readonly document: PdfDocumentHandle;
+  readonly t: Translator;
+  readonly version: string | undefined;
+  readonly marks: readonly AnnotationMark[];
+  readonly caption: string;
+  readonly isSelected: boolean;
+  readonly isActive: boolean;
+  readonly isTabStop: boolean;
+  readonly isDropGap: boolean;
+  readonly editing: boolean;
+  readonly deletable: boolean;
+}) {
+  return (
+    <>
+      <div data-gap={page} aria-hidden="true" className={gapClass(isDropGap)} />
+      <div
+        role="option"
+        data-page-option={page}
+        // The browser verification scripts
+        // select thumbnails by this attribute; it stays a stable hook.
+        data-thumb={page}
+        aria-selected={isSelected}
+        aria-current={isActive ? 'page' : undefined}
+        aria-label={t('panel.goToPage', { page: page + 1 })}
+        tabIndex={isTabStop ? 0 : -1}
+        draggable={editing}
+        title={editing ? t('pages.dragHandle', { page: page + 1 }) : undefined}
+        className={`group relative block w-full cursor-pointer rounded-sm border p-1 text-center outline-none focus-visible:ring-2 focus-visible:ring-kumo-focus ${
+          isSelected
+            ? 'border-pdf-accent bg-kumo-tint'
+            : isActive
+              ? 'border-kumo-strong/60 bg-kumo-recessed/60 font-medium'
+              : 'border-kumo-line hover:border-kumo-subtle'
+        }`}
+      >
+        {/* Floating quick-action pill on hover (Image #2) */}
+        {editing ? (
+          <div className="pointer-events-none absolute end-1.5 top-1.5 z-20 hidden group-hover:flex group-focus-within:flex flex-col items-center gap-0.5 rounded-md border border-kumo-line/80 bg-kumo-base/95 p-0.5 shadow-md backdrop-blur-xs">
+            <button
+              type="button"
+              data-page-action="right"
+              title={t('context.rotateCW')}
+              aria-label={t('pages.rotate.right')}
+              className={`${QUICK_ACTION_CLASS} hover:text-kumo-strong`}
+            >
+              <ArrowClockwise size={13} weight="bold" />
+            </button>
+            <button
+              type="button"
+              data-page-action="left"
+              title={t('context.rotateCCW')}
+              aria-label={t('pages.rotate.left')}
+              className={`${QUICK_ACTION_CLASS} hover:text-kumo-strong`}
+            >
+              <ArrowCounterClockwise size={13} weight="bold" />
+            </button>
+            <button
+              type="button"
+              data-page-action="delete"
+              title={t('pages.delete')}
+              aria-label={t('pages.delete')}
+              disabled={!deletable}
+              className={`${QUICK_ACTION_CLASS} hover:text-kumo-danger disabled:opacity-30`}
+            >
+              <Trash size={13} weight="bold" />
+            </button>
+          </div>
+        ) : null}
+
+        <PageThumbnail
+          key={`${page}-${version ?? ''}`}
+          document={document}
+          pageIndex={page}
+          marks={marks}
+          width={THUMBNAIL_WIDTH}
+        />
+        <span
+          className={`mt-1 block text-xs tabular-nums ${
+            isSelected || isActive ? 'font-medium text-kumo-strong' : 'text-kumo-subtle'
+          }`}
+        >
+          {caption}
+        </span>
+      </div>
+    </>
+  );
+});
+
 export function PagesPanel({
   document,
   t,
@@ -136,8 +256,14 @@ export function PagesPanel({
   const labels = usePageLabels(document);
   const marksByPage = useMarksByPage(marks);
   const moveToId = useId();
-  /** The roving tab stop: exactly one option carries `tabIndex={0}`. */
-  const [focusPage, setFocusPage] = useState(currentPage);
+  /**
+   * The roving tab stop: exactly one option carries `tabIndex={0}`. It is the page the reader is
+   * looking at, so tabbing into the dock lands there, until the focus moves inside the list — and
+   * the reader's page again as soon as that changes.
+   */
+  const [moved, setMoved] = useState({ page: currentPage, from: currentPage });
+  const focusPage = moved.from === currentPage ? moved.page : currentPage;
+  const setFocusPage = (page: number) => setMoved({ page, from: currentPage });
   /** Anchor of a `Shift` range — the last page clicked or toggled. */
   const [anchor, setAnchor] = useState<number | null>(null);
   const [dragPages, setDragPages] = useState<readonly number[] | null>(null);
@@ -153,12 +279,6 @@ export function PagesPanel({
   const firstSelected = selection[0] ?? 0;
   /** How many positions exist once the selection is taken out of the document. */
   const remaining = pageCount - selection.length;
-
-  // The roving tab stop follows the viewer, so tabbing into the dock lands on the
-  // page the reader is looking at.
-  useEffect(() => {
-    setFocusPage(currentPage);
-  }, [currentPage]);
 
   // A page that no longer exists (a delete landed) must not stay selected: the
   // indices are the shell's, and it cannot know the page count changed.
@@ -203,12 +323,28 @@ export function PagesPanel({
     [firstSelected, moveSelection, remaining, selection],
   );
 
-  /** Clicking the list's own space — never a thumbnail — clears the selection. */
-  const onBackdropClick = (event: ReactMouseEvent<HTMLDivElement>) => {
-    const target = event.target as Element | null;
-    if (target !== null && target.closest('[data-page-option]') !== null) return;
-    setAnchor(null);
-    applySelection([]);
+  /** A thumbnail's own button acts on that page alone, a thumbnail is selected, the list's own space clears. */
+  const onListClick = (event: ReactMouseEvent<HTMLDivElement>) => {
+    const hit = pageAt(event.target);
+    if (hit === null) {
+      setAnchor(null);
+      applySelection([]);
+      return;
+    }
+    const action = (event.target as Element).closest('[data-page-action]')?.getAttribute('data-page-action');
+    if (action === undefined) {
+      selectPage(hit.page, event);
+      return;
+    }
+    // The page travels with the action: the selection set here is not committed yet when the
+    // action runs, so it would act on the old one.
+    const own = [hit.page];
+    onSelectionChange(own);
+    onPageAction(
+      action === 'delete'
+        ? { kind: 'delete', pages: own }
+        : { kind: 'rotate', direction: action as 'left' | 'right', pages: own },
+    );
   };
 
   const selectPage = (page: number, event: ReactMouseEvent<HTMLDivElement>) => {
@@ -226,11 +362,8 @@ export function PagesPanel({
   };
 
   /**
-   * Keys arrive from the focused option — the only tab stop the list has — and the
-   * listbox carries the same handler because `Escape`, `Ctrl+A` and the page moves
-   * belong to the list as a whole. `preventDefault` is how the option says "handled",
-   * so the listbox can leave a bubbled key alone instead of applying it twice
-   * (`Alt`+`ArrowUp` twice would move a page by two).
+   * Keys arrive from the focused option — the only tab stop the list has — and are answered on
+   * the listbox, because `Escape`, `Ctrl+A` and the page moves belong to the list as a whole.
    */
   const onListKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const { key, altKey, ctrlKey, metaKey } = event;
@@ -242,8 +375,8 @@ export function PagesPanel({
       return;
     }
 
-    // Scoped to the panel on purpose: the handler is on the listbox, so this only
-    // fires while the page list owns focus and the shell's own Ctrl+A stays intact.
+    // `data-owns-select-keys` on the listbox keeps the shell's own Ctrl+A, which selects marks,
+    // off this key while the page list has the focus.
     if ((ctrlKey || metaKey) && (key === 'a' || key === 'A')) {
       event.preventDefault();
       applySelection(pages);
@@ -294,7 +427,9 @@ export function PagesPanel({
     }
   };
 
-  const startDrag = (page: number, event: ReactDragEvent<HTMLDivElement>) => {
+  const startDrag = (event: ReactDragEvent<HTMLDivElement>) => {
+    // Only an option is draggable, so a drag starts on one.
+    const { page } = pageAt(event.target) as { readonly page: number };
     if (!editing) {
       event.preventDefault();
       return;
@@ -313,13 +448,15 @@ export function PagesPanel({
     event.dataTransfer.setData('text/plain', dragging.map((index) => index + 1).join(', '));
   };
 
-  /** Which gap the pointer is over: the half of the row decides before/after. */
-  const dragOverPage = (page: number, event: ReactDragEvent<HTMLDivElement>) => {
+  /** Which gap the pointer is over: the half of the row decides before/after; between rows the gap stays. */
+  const onListDragOver = (event: ReactDragEvent<HTMLDivElement>) => {
     if (dragPages === null) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
-    const rect = event.currentTarget.getBoundingClientRect();
-    setDropGap(event.clientY > rect.top + rect.height / 2 ? page + 1 : page);
+    const hit = pageAt(event.target);
+    if (hit === null) return;
+    const rect = hit.row.getBoundingClientRect();
+    setDropGap(event.clientY > rect.top + rect.height / 2 ? hit.page + 1 : hit.page);
   };
 
   const dropOnGap = (gap: number) => {
@@ -337,8 +474,6 @@ export function PagesPanel({
     setMoveTo('');
     moveSelection(Number.parseInt(moveTo, 10) - 1, selection);
   };
-
-  const gapClass = (active: boolean) => `${GAP_CLASS} ${active ? 'bg-pdf-accent' : 'bg-transparent'}`;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -459,17 +594,16 @@ export function PagesPanel({
         role="listbox"
         aria-multiselectable="true"
         aria-label={t('panel.pages')}
+        data-owns-select-keys=""
         className="min-h-0 flex-1 overflow-y-auto p-2"
-        onClick={onBackdropClick}
-        onKeyDown={(event) => {
-          if (event.defaultPrevented) return;
-          onListKeyDown(event);
+        onClick={onListClick}
+        onKeyDown={onListKeyDown}
+        onFocus={(event) => {
+          const hit = pageAt(event.target);
+          if (hit !== null) setFocusPage(hit.page);
         }}
-        onDragOver={(event) => {
-          if (dragPages === null) return;
-          event.preventDefault();
-          event.dataTransfer.dropEffect = 'move';
-        }}
+        onDragStart={startDrag}
+        onDragOver={onListDragOver}
         onDragLeave={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropGap(null);
         }}
@@ -479,111 +613,26 @@ export function PagesPanel({
         }}
         onDrop={(event) => {
           event.preventDefault();
-          dropOnGap(dropGap ?? pageCount);
+          dropOnGap(dropGap ?? pageAt(event.target)?.page ?? pageCount);
         }}
       >
-        {pages.map((page) => {
-          const isSelected = selected.has(page);
-          const isActive = page === currentPage;
-          return (
-            <Fragment key={page}>
-              <div data-gap={page} aria-hidden="true" className={gapClass(dropGap === page)} />
-              <div
-                role="option"
-                data-page-option={page}
-                // The browser verification scripts
-                // select thumbnails by this attribute; it stays a stable hook.
-                data-thumb={page}
-                aria-selected={isSelected}
-                aria-current={isActive ? 'page' : undefined}
-                aria-label={t('panel.goToPage', { page: page + 1 })}
-                tabIndex={page === focusPage ? 0 : -1}
-                draggable={editing}
-                title={editing ? t('pages.dragHandle', { page: page + 1 }) : undefined}
-                onClick={(event) => selectPage(page, event)}
-                onKeyDown={onListKeyDown}
-                onFocus={() => setFocusPage(page)}
-                onDragStart={(event) => startDrag(page, event)}
-                onDragOver={(event) => dragOverPage(page, event)}
-                onDrop={(event) => {
-                  event.stopPropagation();
-                  event.preventDefault();
-                  dropOnGap(dropGap ?? page);
-                }}
-                className={`group relative block w-full cursor-pointer rounded-sm border p-1 text-center outline-none focus-visible:ring-2 focus-visible:ring-kumo-focus ${
-                  isSelected
-                    ? 'border-pdf-accent bg-kumo-tint'
-                    : isActive
-                      ? 'border-kumo-strong/60 bg-kumo-recessed/60 font-medium'
-                      : 'border-kumo-line hover:border-kumo-subtle'
-                }`}
-              >
-                {/* Floating quick-action pill on hover (Image #2) */}
-                {editing ? (
-                  <div className="pointer-events-none absolute end-1.5 top-1.5 z-20 hidden group-hover:flex group-focus-within:flex flex-col items-center gap-0.5 rounded-md border border-kumo-line/80 bg-kumo-base/95 p-0.5 shadow-md backdrop-blur-xs">
-                    <button
-                      type="button"
-                      title={t('context.rotateCW')}
-                      aria-label={t('pages.rotate.right')}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        // The page travels with the action: the selection set here is not
-                        // committed yet when the action runs, so it would act on the old one.
-                        onSelectionChange([page]);
-                        onPageAction({ kind: 'rotate', direction: 'right', pages: [page] });
-                      }}
-                      className="pointer-events-auto flex size-6 items-center justify-center rounded text-kumo-default hover:bg-kumo-recessed hover:text-kumo-strong transition-colors"
-                    >
-                      <ArrowClockwise size={13} weight="bold" />
-                    </button>
-                    <button
-                      type="button"
-                      title={t('context.rotateCCW')}
-                      aria-label={t('pages.rotate.left')}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelectionChange([page]);
-                        onPageAction({ kind: 'rotate', direction: 'left', pages: [page] });
-                      }}
-                      className="pointer-events-auto flex size-6 items-center justify-center rounded text-kumo-default hover:bg-kumo-recessed hover:text-kumo-strong transition-colors"
-                    >
-                      <ArrowCounterClockwise size={13} weight="bold" />
-                    </button>
-                    <button
-                      type="button"
-                      title={t('pages.delete')}
-                      aria-label={t('pages.delete')}
-                      disabled={pageCount <= 1}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelectionChange([page]);
-                        onPageAction({ kind: 'delete', pages: [page] });
-                      }}
-                      className="pointer-events-auto flex size-6 items-center justify-center rounded text-kumo-default hover:bg-kumo-recessed hover:text-kumo-danger disabled:opacity-30 transition-colors"
-                    >
-                      <Trash size={13} weight="bold" />
-                    </button>
-                  </div>
-                ) : null}
-
-                <PageThumbnail
-                  key={`${page}-${version ?? ''}`}
-                  document={document}
-                  pageIndex={page}
-                  marks={marksByPage.get(page) ?? NO_MARKS}
-                  width={THUMBNAIL_WIDTH}
-                />
-                <span
-                  className={`mt-1 block text-xs tabular-nums ${
-                    isSelected || isActive ? 'font-medium text-kumo-strong' : 'text-kumo-subtle'
-                  }`}
-                >
-                  {pageCaption(labels?.[page], page)}
-                </span>
-              </div>
-            </Fragment>
-          );
-        })}
+        {pages.map((page) => (
+          <PageRow
+            key={page}
+            page={page}
+            document={document}
+            t={t}
+            version={version}
+            marks={marksByPage.get(page) ?? NO_MARKS}
+            caption={pageCaption(labels?.[page], page)}
+            isSelected={selected.has(page)}
+            isActive={page === currentPage}
+            isTabStop={page === focusPage}
+            isDropGap={dropGap === page}
+            editing={editing}
+            deletable={pageCount > 1}
+          />
+        ))}
         <div data-gap={pageCount} aria-hidden="true" className={gapClass(dropGap === pageCount)} />
       </div>
     </div>

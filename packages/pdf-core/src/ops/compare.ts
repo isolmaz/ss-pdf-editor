@@ -14,8 +14,8 @@
  *  - `compareVisual` renders both documents through the **existing** viewer adapter
  *    (`engines/pdfjs-handle.ts`) at one fixed low DPI, 4x box-downscales them to
  *    greyscale and reports the differing-pixel percentage plus the number of differing
- *    tiles, so a block that merely moved is visible as such (pixel policy:
- *    4x downscaled greyscale, <= 0.5 % pixel difference).
+ *    tiles, so a block that merely moved is visible as such. A page is identical only when
+ *    no tile differs: a changed word is a fraction of a percent of a page.
  *
  * Both are bounded, both take the shared `AbortSignal`/progress contract, and both
  * fail through the mapped `ToolError` vocabulary only. The bounds are named in
@@ -72,9 +72,6 @@ export const COMPARE_LIMITS = {
 } as const;
 
 export type CompareLimits = { -readonly [K in keyof typeof COMPARE_LIMITS]: number };
-
-/** Percent of differing pixels at or below which two pages are called identical. */
-export const IDENTICAL_PERCENT = 0.5;
 
 /** The one DPI both sides are rendered at; low on purpose (comparison, not print). */
 export const COMPARE_DPI = 40;
@@ -587,8 +584,6 @@ export interface VisualPageComparison {
 export interface VisualComparison {
   readonly method: 'pixels';
   readonly dpi: number;
-  /** Percent at or below which a page counts as identical. */
-  readonly thresholdPercent: number;
   readonly leftPageCount: number;
   readonly rightPageCount: number;
   readonly pageCountDelta: number;
@@ -839,8 +834,7 @@ export async function compareVisual(
           const diff = diffGrey(leftRaster.grey, rightRaster.grey, TILE_SIZE);
           // Only the shared top-left region is compared, so a page of another size can
           // never be called identical, however well that region matches.
-          const status: ComparePageStatus =
-            !mismatch && diff.differencePercent <= IDENTICAL_PERCENT ? 'identical' : 'changed';
+          const status: ComparePageStatus = !mismatch && diff.differingTiles === 0 ? 'identical' : 'changed';
           if (status === 'identical') identicalPages += 1;
           else changedPages += 1;
           compared += 1;
@@ -873,7 +867,6 @@ export async function compareVisual(
     return {
       method: 'pixels',
       dpi,
-      thresholdPercent: IDENTICAL_PERCENT,
       leftPageCount: left.pageCount,
       rightPageCount: right.pageCount,
       pageCountDelta: right.pageCount - left.pageCount,

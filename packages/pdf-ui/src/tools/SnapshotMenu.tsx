@@ -1,5 +1,6 @@
 import { Copy, DownloadSimple } from '@phosphor-icons/react';
-import { ToolError, type Translator, toToolError } from 'pdf-shared';
+import { fittingScale } from 'pdf-core/engines/render-limit';
+import { failureWords, ToolError, type Translator, toToolError } from 'pdf-shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button';
 import type { ViewerApi } from '../viewer/PdfViewerPane';
@@ -45,6 +46,8 @@ interface ReadySnapshot {
   readonly kind: 'ready';
   readonly blob: Blob;
   readonly name: string;
+  /** The view had more pixels than one capture may hold, so it was drawn with fewer. */
+  readonly reduced: boolean;
 }
 
 type SnapshotState = { readonly kind: 'preparing' } | ReadySnapshot;
@@ -88,7 +91,8 @@ function tokenColour(token: string): string {
  * Draws every page of `images` (the pages the viewport shows, measured by the caller) into
  * `target`, stacked top to bottom at the viewer's own spacing. Each page is rendered from
  * `pages` at the scale it has on screen, at `devicePixelRatio` — the resolution pdf.js
- * paints the viewer at — so it is a 1:1 blit. Resolves `null` when the browser gives no 2D
+ * paints the viewer at — so it is a 1:1 blit; a view past the pixel cap is drawn at the largest
+ * ratio that fits (`reduced`). Resolves `null` when the browser gives no 2D
  * context, or when the capture was abandoned (`signal`).
  */
 async function composeView(
@@ -96,7 +100,7 @@ async function composeView(
   target: HTMLCanvasElement,
   pages: WorkingPages['source'],
   signal: AbortSignal,
-): Promise<{ readonly page: number } | null> {
+): Promise<{ readonly page: number; readonly reduced: boolean } | null> {
   const first = images[0] as PageImage;
   let left = first.rect.left;
   let top = first.rect.top;
@@ -109,7 +113,9 @@ async function composeView(
     bottom = Math.max(bottom, image.rect.bottom);
   }
 
-  const dpr = window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
+  const screenRatio = window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
+  // The whole view is one canvas, and every page is part of it.
+  const dpr = fittingScale({ width: right - left, height: bottom - top }, screenRatio);
   target.width = Math.max(1, Math.round((right - left) * dpr));
   target.height = Math.max(1, Math.round((bottom - top) * dpr));
   const context = target.getContext('2d');
@@ -139,7 +145,7 @@ async function composeView(
     scratch.width = 0;
     scratch.height = 0;
   }
-  return { page: first.index };
+  return { page: first.index, reduced: dpr < screenRatio };
 }
 
 /** File name for a capture: the page it starts on, and when it was taken. */
@@ -190,7 +196,7 @@ export function SnapshotMenu({ viewer, read, open, onClose, t, onNotice }: Snaps
     // Only called while the capture is current: synchronously below, or from the encoder's
     // callback right after its own `aborted` check.
     const fail = (error: unknown) => {
-      notice(handlers.current.t(toToolError(error, 'ui').messageKey));
+      notice(failureWords(error, handlers.current.t).message);
     };
 
     // What the viewport shows is measured now, before anything is awaited: the capture is of the
@@ -218,7 +224,12 @@ export function SnapshotMenu({ viewer, read, open, onClose, t, onNotice }: Snaps
             fail(new ToolError('internal', { engine: 'ui', engineMessage: 'canvas.toBlob returned null' }));
             return;
           }
-          setSnapshot({ kind: 'ready', blob, name: snapshotName(capture.page, new Date()) });
+          setSnapshot({
+            kind: 'ready',
+            blob,
+            name: snapshotName(capture.page, new Date()),
+            reduced: capture.reduced,
+          });
         }, 'image/png');
       } catch (error) {
         // An abort is control flow: whoever closed the panel has already moved on.
@@ -256,20 +267,28 @@ export function SnapshotMenu({ viewer, read, open, onClose, t, onNotice }: Snaps
     };
   }, [visible]);
 
+  /** The result's sentence, with the one about a view drawn with less detail after it. */
+  const report = useCallback(
+    (message: string, reduced: boolean) => {
+      notice(reduced ? `${message} ${handlers.current.t('tools.snapshotReduced')}` : message);
+    },
+    [notice],
+  );
+
   const copyToClipboard = useCallback(async () => {
     // Only offered while `ready`: the button is disabled until then.
-    const { blob } = snapshot as ReadySnapshot;
+    const { blob, reduced } = snapshot as ReadySnapshot;
     try {
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-      notice(handlers.current.t('tools.snapshotCopied'));
+      report(handlers.current.t('tools.snapshotCopied'), reduced);
     } catch (error) {
-      notice(handlers.current.t(copyFailure(error).messageKey));
+      notice(failureWords(copyFailure(error), handlers.current.t).message);
     }
-  }, [snapshot, notice]);
+  }, [snapshot, notice, report]);
 
   const download = useCallback(() => {
     // Only offered while `ready`: the button is disabled until then.
-    const { blob, name } = snapshot as ReadySnapshot;
+    const { blob, name, reduced } = snapshot as ReadySnapshot;
     const url = URL.createObjectURL(blob);
     urlsRef.current.add(url);
     const anchor = document.createElement('a');
@@ -284,8 +303,8 @@ export function SnapshotMenu({ viewer, read, open, onClose, t, onNotice }: Snaps
       timersRef.current.delete(timer);
     }, REVOKE_DELAY_MS);
     timersRef.current.add(timer);
-    notice(handlers.current.t('tools.snapshotSaved', { name }));
-  }, [snapshot, notice]);
+    report(handlers.current.t('tools.snapshotSaved', { name }), reduced);
+  }, [snapshot, report]);
 
   if (!visible) return null;
   const ready = snapshot.kind === 'ready';

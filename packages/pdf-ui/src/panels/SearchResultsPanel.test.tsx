@@ -29,6 +29,7 @@ const match = (pageIndex: number, overrides: Partial<PdfSearchMatch> = {}): PdfS
   pageIndex,
   index: 10,
   length: 5,
+  occurrence: 0,
   snippet: 'the quick fox',
   snippetOffset: 4,
   ...overrides,
@@ -94,16 +95,18 @@ describe('SearchResultsPanel', () => {
     expect(await screen.findByText('1 matches')).toBeTruthy();
   });
 
-  it('goes to the page first and only then asks the viewer to highlight the query', async () => {
-    searchPdfText.mockResolvedValue([match(1)]);
+  it('goes to the page first and only then asks the viewer to mark that match of the query', async () => {
+    searchPdfText.mockResolvedValue([match(1, { snippet: 'a fox' }), match(1, { index: 30, occurrence: 1 })]);
     const calls: string[] = [];
-    const onHighlightQuery = vi.fn((query: string) => calls.push(`highlight ${query}`));
+    const onHighlightQuery = vi.fn((query: string, occurrence: number) =>
+      calls.push(`highlight ${query} ${occurrence}`),
+    );
     const { user, onGoToPage } = show({ onHighlightQuery });
     onGoToPage.mockImplementation((page: number) => calls.push(`go ${page}`));
     await user.type(box(), 'fox{Enter}');
 
     await user.click(await screen.findByRole('button', { name: /the quick fox/ }));
-    expect(calls).toEqual(['go 1', 'highlight fox']);
+    expect(calls).toEqual(['go 1', 'highlight fox 1']);
   });
 
   it('goes to the page when the shell has no find layer to highlight with', async () => {

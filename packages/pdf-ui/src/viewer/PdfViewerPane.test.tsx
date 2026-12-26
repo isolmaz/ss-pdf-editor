@@ -37,6 +37,8 @@ interface ViewerFake {
   readonly documents: unknown[];
   readonly scaleValues: (string | null)[];
   readonly pageNumbers: number[];
+  /** The page views the viewer keeps drawn. */
+  readonly kept: Set<unknown>;
   cleanups: number;
   updates: number;
 }
@@ -94,6 +96,7 @@ const stage = vi.hoisted(() => {
   }
 
   class PDFFindController {
+    readonly _offset: { matchIdx: number | null } = { matchIdx: null };
     constructor(readonly options: Record<string, unknown>) {}
   }
 
@@ -107,6 +110,7 @@ const stage = vi.hoisted(() => {
     readonly documents: unknown[] = [];
     readonly scaleValues: (string | null)[] = [];
     readonly pageNumbers: number[] = [];
+    readonly kept = new Set<unknown>();
     cleanups = 0;
     updates = 0;
     #scaleValue: string | null = null;
@@ -127,6 +131,9 @@ const stage = vi.hoisted(() => {
     getPageView(index: number) {
       return this.pageViews[index];
     }
+    getCachedPageViews() {
+      return this.kept;
+    }
     cleanup() {
       this.cleanups += 1;
     }
@@ -143,12 +150,14 @@ const stage = vi.hoisted(() => {
     viewers: [] as unknown[],
     buses: [] as unknown[],
     links: [] as unknown[],
+    keepRenderedPages: vi.fn(),
     /** The module the pane imports its viewer stack from, as the browser would have fetched it. */
     engine: () => ({ EventBus, PDFLinkService, PDFFindController, PDFViewer }),
   };
 });
 
 vi.mock('pdfjs-dist/web/pdf_viewer.mjs', () => stage.engine());
+vi.mock('pdf-core/engines/pdfjs-handle', () => ({ keepRenderedPages: stage.keepRenderedPages }));
 
 // The stylesheet ships with the engine chunk; the pane only needs the import to settle.
 vi.mock('pdfjs-dist/web/pdf_viewer.css', () => ({}));
@@ -164,6 +173,7 @@ interface StorageFake {
   serializable: { map: unknown };
   setValue: Mock;
   remove: Mock;
+  [Symbol.iterator](): Iterator<unknown>;
 }
 
 interface DocumentFake {
@@ -180,7 +190,9 @@ function makeDocument(options: { pageCount?: number; fingerprint?: string | null
     onAnnotationEditor: null,
     serializable: { map: null },
     setValue: vi.fn(),
-    remove: vi.fn(),
+    remove: vi.fn((id: string) => (storage.serializable.map as Map<string, unknown> | null)?.delete(id)),
+    [Symbol.iterator]: () =>
+      (storage.serializable.map instanceof Map ? storage.serializable.map : new Map())[Symbol.iterator](),
   };
   const config = { name: `config-${documentCount}` };
   const handle = {
@@ -220,6 +232,7 @@ beforeEach(() => {
   stage.viewers.length = 0;
   stage.buses.length = 0;
   stage.links.length = 0;
+  stage.keepRenderedPages.mockClear();
   frames.clear();
   nextFrame = 1;
   FakeResizeObserver.instances = [];
@@ -1125,6 +1138,102 @@ describe('page geometry', () => {
   });
 });
 
+describe('what the shell needs of the pages pdf.js draws', () => {
+  /** A form field as pdf.js's annotation layer draws it. */
+  function field(slot: HTMLElement, name: string, disabled = false): HTMLInputElement {
+    const layer = slot.appendChild(document.createElement('div'));
+    layer.className = 'annotationLayer';
+    const input = document.createElement('input');
+    input.name = name;
+    input.disabled = disabled;
+    layer.appendChild(document.createElement('section')).append(input);
+    return input;
+  }
+
+  it('names the fields of a page as it is drawn, and takes input in them', async () => {
+    const pane = await mount();
+    const city = field(pane.slots[0], 'City');
+    emit(lastBus(), 'annotationlayerrendered');
+    expect(screen.getByRole('textbox', { name: 'City' })).toBe(city);
+    expect(city.disabled).toBe(false);
+  });
+
+  it('takes no input in the fields of a locked document, drawn before or after the lock', async () => {
+    const pane = await mount(makeDocument(), { formsLocked: true });
+    const early = field(pane.slots[0], 'City');
+    const fixed = field(pane.slots[0], 'Code', true);
+    emit(lastBus(), 'annotationlayerrendered');
+    expect(early.disabled).toBe(true);
+
+    pane.rerender({ formsLocked: false });
+    expect([early.disabled, fixed.disabled]).toEqual([false, true]);
+    pane.rerender({ formsLocked: true });
+    expect(early.disabled).toBe(true);
+  });
+
+  it('reports a form that was only drawn with nothing in the engine storage', async () => {
+    const doc = makeDocument();
+    const values = new Map<string, unknown>([
+      ['free', { value: false }],
+      ['note', { value: 'typed' }],
+    ]);
+    doc.storage.serializable = { map: values };
+    Object.assign(doc.handle.raw, {
+      getFieldObjects: async () =>
+        new Map([['Plan', [{ id: 'free', type: 'radiobutton', value: 'Pro', exportValues: 'Free' }]]]),
+    });
+    const pane = await mount(doc);
+
+    expect(await apiOf(pane).captureEngineValues()).toEqual({
+      entries: [{ key: 'note', value: { value: 'typed' } }],
+      dropped: 0,
+    });
+    values.set('free', { value: false });
+    act(() => doc.storage.onSetModified?.());
+    await vi.waitFor(() => expect(pane.onModifiedChange).toHaveBeenCalledOnce());
+    expect([...values.keys()]).toEqual(['note']);
+  });
+
+  it('names the pages in the language of the interface, also after it changes', async () => {
+    const pane = await mount(makeDocument(), { t: createTranslator('tr') });
+    const page = document.createElement('div');
+    page.setAttribute('data-l10n-id', 'pdfjs-page-landmark');
+    page.setAttribute('data-l10n-args', '{"page":2}');
+    pane.slots[0].append(page);
+    await vi.waitFor(() => expect(page.getAttribute('aria-label')).toBe('2. sayfa'));
+    pane.rerender({ t });
+    expect(page.getAttribute('aria-label')).toBe('Page 2');
+  });
+
+  it('keeps the decoded images of the pages the viewer buffers, and of no other', async () => {
+    const doc = makeDocument();
+    await mount(doc);
+    const viewer = lastViewer();
+    viewer.pageViews = [pageView(new DOMRect()), pageView(new DOMRect())];
+    viewer.kept.add(viewer.pageViews[1]);
+    const [document, isKept] = stage.keepRenderedPages.mock.calls[0] as [unknown, (page: number) => boolean];
+    expect(document).toBe(doc.handle.raw);
+    expect([isKept(0), isKept(1), isKept(2)]).toEqual([false, true, false]);
+  });
+
+  it('gives the text elements of a page up once the viewer has dropped it', async () => {
+    await mount();
+    const viewer = lastViewer();
+    const pages = [1, 2].map(() => ({ _textHighlighter: { setTextMapping: vi.fn() } }));
+    const [first, second] = pages.map((page) => page._textHighlighter.setTextMapping);
+    viewer.kept.add(pages[0]);
+    emit(lastBus(), 'textlayerrendered', { source: pages[0] });
+    expect(first).not.toHaveBeenCalled();
+
+    viewer.kept.clear();
+    viewer.kept.add(pages[1]);
+    emit(lastBus(), 'textlayerrendered', { source: pages[1] });
+    emit(lastBus(), 'textlayerrendered', { source: pages[1] });
+    expect(first).toHaveBeenCalledExactlyOnceWith([], []);
+    expect(second).not.toHaveBeenCalled();
+  });
+});
+
 describe('the find bar', () => {
   const FIND = {
     caseSensitive: false,
@@ -1151,6 +1260,17 @@ describe('the find bar', () => {
       'invoice',
     );
     expect(found(lastBus())).toEqual([{ ...FIND, type: '', query: 'invoice', findPrevious: false }]);
+  });
+
+  it('walks from the first match of the page to the one it was asked for', async () => {
+    const pane = await mount();
+    act(() => apiOf(pane).find('invoice', 2));
+    emit(lastBus(), 'updatefindcontrolstate', { state: 3 });
+    expect(found(lastBus())).toHaveLength(1);
+    emit(lastBus(), 'updatefindcontrolstate', { state: 0, matchesCount: { total: 5, current: 1 } });
+    const { findController } = lastViewer().options as unknown as { findController: { _offset: unknown } };
+    expect(findController._offset).toEqual({ matchIdx: 1 });
+    expect(found(lastBus())[1]).toEqual({ ...FIND, type: 'again', query: 'invoice', findPrevious: false });
   });
 
   it('opens an empty bar without searching for an empty query', async () => {

@@ -1,7 +1,7 @@
 import type { PdfDocumentHandle } from 'pdf-core';
 import type { AnnotationMark } from 'pdf-core/ops/annotations';
 import type { LayerWriteRequest } from 'pdf-core/ops/layer-write';
-import { type MessageKey, type ToolError, type Translator, toToolError } from 'pdf-shared';
+import { failureWords, type MessageKey, type ToolError, type Translator, toToolError } from 'pdf-shared';
 import { useEffect, useState } from 'react';
 import { Button } from '../components/Button';
 import { Dock } from '../shell/Dock';
@@ -31,6 +31,8 @@ import { SignaturesPanel } from './SignaturesPanel';
 export interface OutlineEntry {
   readonly title: string;
   readonly pageIndex: number | null;
+  /** The web address the entry opens instead of a page. */
+  readonly url?: string;
   readonly children: readonly OutlineEntry[];
 }
 
@@ -66,10 +68,10 @@ export interface DocumentPanelProps {
    */
   readonly onNotice?: (message: string) => void;
   /**
-   * The viewer's find layer, when the shell can reach it — `viewerApi.find(query)`
-   * highlights the query of the result the user clicked.
+   * The viewer's find layer, when the shell can reach it — `viewerApi.find(query, occurrence)`
+   * marks the query and selects the result the user clicked on its page.
    */
-  readonly onHighlightQuery?: (query: string) => void;
+  readonly onHighlightQuery?: (query: string, occurrence: number) => void;
   /**
    * Layer visibility changed in the engine; the shell points this at the viewer's
    * `refreshOptionalContent()` so the canvas actually repaints.
@@ -262,7 +264,7 @@ function OutlineList({
   onGoToPage: (pageIndex: number) => void;
 }) {
   const { entries, failure } = outline;
-  if (failure !== null) return <PanelMessage text={t(failure.messageKey)} />;
+  if (failure !== null) return <PanelMessage text={failureWords(failure, t).message} />;
   if (entries === null) {
     return <p className="p-3 text-xs text-kumo-subtle">{t('panel.outline.loading')}</p>;
   }
@@ -292,6 +294,8 @@ function keyed(entries: readonly OutlineEntry[]): (readonly [string, OutlineEntr
   });
 }
 
+const OUTLINE_ENTRY = 'w-full truncate rounded-sm px-1.5 py-1 text-start text-xs';
+
 function OutlineLevel({
   t,
   entries,
@@ -308,23 +312,35 @@ function OutlineLevel({
   return (
     <ul className={depth === 0 ? '' : 'ms-3 border-s border-kumo-line ps-2'}>
       {keyed(entries).map(([key, entry]) => {
-        const { pageIndex } = entry;
+        const { pageIndex, url } = entry;
         return (
           <li key={key} className="my-0.5">
-            <button
-              type="button"
-              disabled={pageIndex === null}
-              onClick={pageIndex === null ? undefined : () => onGoToPage(pageIndex)}
-              aria-current={pageIndex === currentPage ? 'page' : undefined}
-              className={`w-full truncate rounded-sm px-1.5 py-1 text-start text-xs ${
-                pageIndex === currentPage
-                  ? 'bg-kumo-tint text-kumo-strong'
-                  : 'text-kumo-default hover:bg-kumo-tint'
-              } disabled:text-kumo-subtle`}
-              title={entry.title}
-            >
-              {entry.title}
-            </button>
+            {pageIndex === null && url !== undefined ? (
+              <a
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer nofollow"
+                className={`block text-kumo-default hover:bg-kumo-tint ${OUTLINE_ENTRY}`}
+                title={url}
+              >
+                {entry.title}
+              </a>
+            ) : (
+              <button
+                type="button"
+                disabled={pageIndex === null}
+                onClick={pageIndex === null ? undefined : () => onGoToPage(pageIndex)}
+                aria-current={pageIndex === currentPage ? 'page' : undefined}
+                className={`${OUTLINE_ENTRY} ${
+                  pageIndex === currentPage
+                    ? 'bg-kumo-tint text-kumo-strong'
+                    : 'text-kumo-default hover:bg-kumo-tint'
+                } disabled:text-kumo-subtle`}
+                title={pageIndex === null ? t('panel.outline.noTarget', { title: entry.title }) : entry.title}
+              >
+                {entry.title}
+              </button>
+            )}
             {entry.children.length > 0 ? (
               <OutlineLevel
                 t={t}

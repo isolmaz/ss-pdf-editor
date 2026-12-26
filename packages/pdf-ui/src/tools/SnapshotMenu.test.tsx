@@ -190,6 +190,30 @@ describe('what is composed', () => {
     expect(working.renderPage.mock.calls[1]?.[2]).toMatchObject({ scale: 1, devicePixelRatio: 2 });
   });
 
+  it('captures a view too large for full resolution with fewer pixels, and says so', async () => {
+    // A4 at 400 %: 16/3 px per point on screen, 57 megapixels at a ratio of 2.
+    mountViewer([{ number: '1', rect: new DOMRect(0, 0, 3173, 4491) }]);
+    vi.stubGlobal('devicePixelRatio', 2);
+    working.getPageSize.mockResolvedValue({ width: 595, height: 842 });
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:snapshot');
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockReturnValue(undefined);
+    const { finish } = installCanvas();
+    const { container, onNotice } = show();
+    await finish();
+
+    const [drawn] = working.renderPage.mock.calls;
+    if (drawn === undefined) throw new Error('no page drawn');
+    const { scale, devicePixelRatio } = drawn[2];
+    expect(scale).toBeCloseTo(16 / 3, 2);
+    expect(595 * 842 * (scale * devicePixelRatio) ** 2).toBeLessThanOrEqual(40 * 1024 * 1024 * (1 + 1e-9));
+    const preview = container.querySelector('canvas') as HTMLCanvasElement;
+    expect(preview.width).toBe(Math.round(3173 * devicePixelRatio));
+    fireEvent.click(button('Download PNG'));
+    expect(onNotice.mock.calls[0]?.[0]).toMatch(
+      /^Snapshot saved: .*\.png The view is too large for full resolution, so the image has less detail\.$/,
+    );
+  });
+
   it('falls back to one device pixel per pixel when the window reports no ratio', async () => {
     mountViewer();
     vi.stubGlobal('devicePixelRatio', 0);

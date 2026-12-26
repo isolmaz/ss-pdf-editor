@@ -48,7 +48,7 @@ export function DocumentDock({ session, tier, t, actions }: DocumentDockProps) {
         marks={visibleMarks.annotations}
         onGoToPage={(pageIndex) => currentViewer()?.goToPage(pageIndex)}
         onNotice={showNotice}
-        onHighlightQuery={(query) => currentViewer()?.find(query)}
+        onHighlightQuery={(query, occurrence) => currentViewer()?.find(query, occurrence)}
         onLayersChanged={() => void currentViewer()?.refreshOptionalContent()}
         onExtract={() => actions.openDialog('extract-pages')}
         onEditOutline={() => actions.openDialog('outline-edit')}

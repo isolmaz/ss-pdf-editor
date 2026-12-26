@@ -36,7 +36,14 @@ import type {
 } from 'pdf-core/ops/compare';
 import { compareText, compareVisual } from 'pdf-core/ops/compare';
 import type { OperationProgress } from 'pdf-core/ops/types';
-import { formatPercent, type MessageKey, progressLine, type Translator, toToolError } from 'pdf-shared';
+import {
+  failureWords,
+  formatPercent,
+  type MessageKey,
+  progressLine,
+  type Translator,
+  toToolError,
+} from 'pdf-shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button';
 import { PanelMessage } from './PanelParts';
@@ -197,14 +204,10 @@ export function ComparePanel({ t, readDocument, onGoToPage, onNotice, disabled }
   const fail = useCallback((error: unknown) => {
     const failure = toToolError(error);
     const { t: translate, onNotice: notify } = handlers.current;
-    const message = translate(failure.messageKey);
-    const detail: Failure = {
-      message,
-      hint: translate(failure.hintKey),
-      diagnostic: failure.details.engineMessage ?? null,
-    };
+    const words = failureWords(failure, translate);
+    const detail: Failure = { ...words, diagnostic: failure.details.engineMessage ?? null };
     setRun({ status: 'error', progress: null, failure: detail });
-    notify?.(message);
+    notify?.(words.message);
   }, []);
 
   const start = useCallback(

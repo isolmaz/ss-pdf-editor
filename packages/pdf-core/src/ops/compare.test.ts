@@ -13,14 +13,7 @@
 
 import { createRequire } from 'node:module';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import {
-  COMPARE_DPI,
-  COMPARE_LIMITS,
-  type CompareCanvas,
-  compareText,
-  compareVisual,
-  IDENTICAL_PERCENT,
-} from './compare';
+import { COMPARE_DPI, COMPARE_LIMITS, type CompareCanvas, compareText, compareVisual } from './compare';
 import type { OperationContext, OperationProgress } from './types';
 
 const run: OperationContext = { signal: new AbortController().signal };
@@ -476,7 +469,6 @@ describe('compareVisual', () => {
     const result = await compareVisual(bytes, bytes.slice(), run, { createCanvas });
     expect(result.method).toBe('pixels');
     expect(result.dpi).toBe(COMPARE_DPI);
-    expect(result.thresholdPercent).toBe(IDENTICAL_PERCENT);
     expect(result.pages).toHaveLength(1);
     expect(result.pages[0]).toMatchObject({
       pageIndex: 0,
@@ -511,7 +503,7 @@ describe('compareVisual', () => {
     const result = await compareVisual(left, right, run, { createCanvas });
     const page = result.pages[0];
     expect(page?.status).toBe('changed');
-    expect(page?.differencePercent).toBeGreaterThan(IDENTICAL_PERCENT);
+    expect(page?.differencePercent).toBeGreaterThan(0.5);
     expect(page?.differencePercent).toBeCloseTo(((page?.differingPixels ?? 0) / 3025) * 100, 10);
     // The two squares are 260 pt apart on a 400 pt page: they never share a 16-px tile
     // (64 pt), so two disjoint tile groups differ and the rest of the page does not.
@@ -523,17 +515,17 @@ describe('compareVisual', () => {
     expect(state.canvases).toBe(2);
   });
 
-  it('counts a speck below the identical threshold but still calls the page identical', async () => {
+  it('calls a page changed when a single small block differs, however small its share of the page', async () => {
     const left = await build([{}]);
     const right = await build([{ draw: BLACK_SQUARE(100, 100, 6) }]);
     const { createCanvas } = counting();
     const result = await compareVisual(left, right, run, { createCanvas });
     const page = result.pages[0];
-    expect(page?.differingPixels).toBeGreaterThan(0);
+    expect(page?.differingTiles).toBe(1);
     expect(page?.differencePercent).toBeGreaterThan(0);
-    expect(page?.differencePercent).toBeLessThanOrEqual(IDENTICAL_PERCENT);
-    expect(page?.status).toBe('identical');
-    expect(result.summary.identicalPages).toBe(1);
+    expect(page?.differencePercent).toBeLessThan(0.5);
+    expect(page?.status).toBe('changed');
+    expect(result.summary).toMatchObject({ identicalPages: 0, changedPages: 1 });
   });
 
   it('compares the overlapping area of pages that differ in size and says so', async () => {

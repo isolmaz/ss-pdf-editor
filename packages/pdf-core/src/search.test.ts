@@ -6,15 +6,15 @@
  * event loop run, and a cancellation that is not the contract's `aborted` code.
  *
  * Pages are real (a PDF built here, read by pdf.js); where a test needs text that no
- * standard-14 page can spell, or a failing reader, the real handle answers `getPageText`
- * with the chosen text and everything else is the engine's own.
+ * standard-14 page can spell, or a failing reader, the real handle answers `textContent`
+ * with one run per line of the chosen text and everything else is the engine's own.
  */
 
 import { ToolError } from 'pdf-shared';
 import { describe, expect, it } from 'vitest';
 import { loadMupdf } from './engines/mupdf';
-import { openWithPdfjs, type PdfDocumentHandle } from './engines/pdfjs-handle';
-import { searchPdfText } from './search';
+import { openWithPdfjs, type PdfDocumentHandle, type TextContentPage } from './engines/pdfjs-handle';
+import { findText, searchPdfText } from './search';
 
 async function pdf(...pages: string[]): Promise<Uint8Array> {
   const mupdf = await loadMupdf();
@@ -46,12 +46,30 @@ async function readerOf(
   return {
     ...handle,
     pageCount,
-    getPageText: async (pageIndex) => {
+    textContent: async (pageIndex) => {
       calls.push(pageIndex);
-      return textOf(pageIndex);
+      const lines = (await textOf(pageIndex)).split('\n');
+      const items = lines.map((text, index) => ({ text, hasEOL: index < lines.length - 1 }));
+      return { items } as unknown as TextContentPage;
     },
   };
 }
+
+describe('findText', () => {
+  it('covers whole letters, and has no matches for an empty query', () => {
+    expect(findText('aş ağ', 'ş')).toEqual([{ index: 1, length: 1 }]);
+    expect(findText('aş ağ'.normalize('NFD'), 'ğ')).toEqual([{ index: 5, length: 2 }]);
+    expect(findText('abc', '')).toEqual([]);
+  });
+
+  it('takes any run of spaces for one, and none beside punctuation', () => {
+    const words = (text: string, query: string) =>
+      findText(text, query).map(({ index, length }) => text.slice(index, index + length));
+    expect(words('kahve  \t molası', 'kahve molası')).toEqual(['kahve  \t molası']);
+    expect(words('evet , hayır (belki )', 'evet, hayır (belki)')).toEqual(['evet , hayır (belki )']);
+    expect(words('kahve molası', 'kahvemolası')).toEqual([]);
+  });
+});
 
 describe('searchPdfText', () => {
   it('finds every match in document order across the pages of a real document, ignoring case', async () => {
@@ -129,6 +147,54 @@ describe('searchPdfText', () => {
     expect(await find('ΜΑΡΚΟΣ')).toEqual(['ΜΑΡΚΟΣ', 'Μαρκος']);
     expect(await find('weiss')).toEqual(['weiſs', 'WEISS']);
     expect(await find('WEIſS')).toEqual(['weiſs', 'WEISS']);
+  });
+
+  it('finds letters stored with their accents apart, and a query typed that way in ordinary text', async () => {
+    const find = async (text: string, query: string) =>
+      (await searchPdfText(await readerOf(1, () => text), query)).map((match) =>
+        text.slice(match.index, match.index + match.length),
+      );
+    const text = 'Bir şule, iki ağaç ve İSTANBUL';
+    const apart = text.normalize('NFD');
+    for (const word of ['şule', 'ağaç', 'istanbul']) {
+      const own = word === 'istanbul' ? 'İSTANBUL' : word;
+      expect(await find(apart, word)).toEqual([own.normalize('NFD')]);
+      expect(await find(text, word.normalize('NFD'))).toEqual([own]);
+      expect(await find(apart, word.normalize('NFD'))).toEqual([own.normalize('NFD')]);
+    }
+    // The accent makes another letter: `s` is not `ş`.
+    expect(await find(apart, 'sule')).toEqual([]);
+  });
+
+  it('reads a page as the page highlight does: words over two lines, two fonts and typographic quotes', async () => {
+    const mupdf = await loadMupdf();
+    const doc = new mupdf.PDFDocument();
+    const font = (name: string) =>
+      doc.addObject({ Type: 'Font', Subtype: 'Type1', BaseFont: name, Encoding: 'WinAnsiEncoding' });
+    const content =
+      'BT /F 10 Tf 10 150 Td (Is) Tj /B 10 Tf (tanbul) Tj ET BT /F 10 Tf 10 100 Td (Ankara\\222nin self-) Tj ET ' +
+      'BT /F 10 Tf 10 88 Td (service kahve) Tj ET BT /F 10 Tf 10 76 Td (molasi) Tj ET';
+    const fonts = { Font: { F: font('Helvetica'), B: font('Helvetica-Bold') } };
+    doc.insertPage(0, doc.addPage([0, 0, 600, 200], 0, fonts, content));
+    const handle = await openWithPdfjs(new Uint8Array(doc.saveToBuffer('').asUint8Array()));
+    doc.destroy();
+    try {
+      for (const query of ['istanbul', "ankara'nin", 'selfservice', 'kahve molasi']) {
+        expect([query, (await searchPdfText(handle, query)).length]).toEqual([query, 1]);
+      }
+    } finally {
+      await handle.destroy();
+    }
+  });
+
+  it('numbers the matches of each page', async () => {
+    const matches = await searchPdfText(await readerOf(2, () => 'harf ve harf'), 'harf');
+    expect(matches.map((match) => [match.pageIndex, match.occurrence])).toEqual([
+      [0, 0],
+      [0, 1],
+      [1, 0],
+      [1, 1],
+    ]);
   });
 
   it('clips a snippet to 32 characters of context with ellipses, and offsets the match inside it', async () => {

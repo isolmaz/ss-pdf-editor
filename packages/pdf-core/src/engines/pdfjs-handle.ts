@@ -11,6 +11,7 @@
 import { ToolError, toToolError } from 'pdf-shared';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { PDFJS_ASSETS } from '../assets';
+import { MAX_RENDER_PIXELS } from './render-limit';
 
 type PdfjsModule = typeof import('pdfjs-dist');
 
@@ -82,13 +83,18 @@ export interface PdfOpenOptions {
   readonly enableXfa?: boolean;
 }
 
+/** Which pages a viewer of the document still has on screen or in its buffer. */
+const keptPages = new WeakMap<PDFDocumentProxy, (pageIndex: number) => boolean>();
+
 /**
- * The most pixels one render may allocate. A page box is document-controlled (`/MediaBox`
- * and `/UserUnit`), and print at "actual size" multiplies it by a fixed scale and the device
- * ratio: a 40 000 pt page would ask a browser for a ~10¹⁰-pixel backing store and die. The
- * same ceiling the page-image writer uses (40 MP) keeps a hostile page a described failure.
+ * Name the pages whose decoded images stay after {@link PdfDocumentHandle.renderPage}: the ones the
+ * viewer drawing the same document buffers, which it draws again on a zoom. pdf.js shares one page
+ * object between every reader of a document, so releasing the images of such a page would make the
+ * viewer decode them a second time. The viewer gives its own pages back when it evicts them.
  */
-const MAX_RENDER_PIXELS = 40 * 1024 * 1024;
+export function keepRenderedPages(document: PDFDocumentProxy, isKept: (pageIndex: number) => boolean): void {
+  keptPages.set(document, isKept);
+}
 
 export interface PdfRenderOptions {
   readonly scale: number;
@@ -113,10 +119,12 @@ export interface PdfPageSize {
   readonly userUnit: number;
 }
 
-/** One outline entry the shell can render: title plus its 0-based target page. */
+/** One outline entry the shell can render: title plus its 0-based target page or web address. */
 export interface PdfOutlineEntry {
   readonly title: string;
   readonly pageIndex: number | null;
+  /** The address a web bookmark opens; pdf.js gives it only for the schemes it lets page links open. */
+  readonly url?: string;
   readonly children: readonly PdfOutlineEntry[];
 }
 
@@ -434,6 +442,9 @@ export async function openWithPdfjs(
         throw mapPdfjsError(error);
       } finally {
         renderOptions.signal?.removeEventListener('abort', onAbort);
+        // pdf.js keeps a page's decoded images until the document closes: a list of thumbnails or a
+        // print of a long scan would hold every one of them at full size.
+        if (keptPages.get(document)?.(pageIndex) !== true) page.cleanup();
       }
     },
 
@@ -528,6 +539,7 @@ export async function openWithPdfjs(
           result.push({
             title: entry.title,
             pageIndex: await resolvePageIndex(entry.dest),
+            ...(entry.url ? { url: entry.url } : {}),
             children: entry.items.length === 0 ? [] : await walk(entry.items as typeof nodes),
           });
         }

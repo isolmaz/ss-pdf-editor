@@ -26,7 +26,7 @@ import { useEffect } from 'react';
  * first, exactly as the pre-table handler checked it. A chord whose key the browser also gives
  * modified meanings is `bare` instead: the tool letters (`V`, `H`, `E`, `T`, `U`, `D`, `R`, `N`,
  * `K`, `M`, `X`) answer only with no modifier down, so `Ctrl+R`, `Ctrl+D` and the rest stay the
- * browser's own. A bare chord also stands down inside a menu, a list or a dialog, where typed
+ * browser's own. A bare chord also stands down inside a menu or a list, where typed
  * letters belong to the widget, and ignores key repeat, so holding a letter does not toggle the
  * tool back and forth. `F5` is not bound: it stays the browser's reload; the tools dock is
  * `Shift+F4`, beside `F4` for the page panel.
@@ -37,6 +37,9 @@ import { useEffect } from 'react';
  * the one that matters most: saving must keep working from anywhere. Undo is
  * deliberately part of the "editing wins" set: `Ctrl+Z` inside a form field must undo
  * the typing, not the document's last operation.
+ *
+ * An open dialog wins the same way: the document behind it is not what its keys mean, so only the
+ * `fromAnywhere` bindings run until it closes.
  *
  * Documented deviations from the usual desktop bindings, because the browser owns the key and a
  * binding that can never fire is dead code: `Ctrl+W` (close tab), `Ctrl+Tab`
@@ -149,7 +152,7 @@ export interface ShellShortcut {
   readonly chords: readonly ShortcutChord[];
   /** The tool a tool shortcut arms; the rail's tooltip reads its key from the row that names its tool. */
   readonly tool?: ShortcutTool;
-  /** Runs while a field owns the focus; every other binding stands down there. */
+  /** Runs while a field owns the focus or a dialog is open; every other binding stands down there. */
   readonly fromAnywhere?: boolean;
   /**
    * Runs the binding. Returning `false` declines the key: the shell neither cancels
@@ -457,9 +460,15 @@ export const SHELL_SHORTCUT_GROUPS: readonly ShellShortcutGroup[] = (() => {
   return groups;
 })();
 
-/** A modal dialog: the letters typed in it are not the canvas's. */
-function inDialog(target: EventTarget | null): boolean {
-  return target instanceof Element && target.closest('[role="dialog"],[role="alertdialog"]') !== null;
+/**
+ * Whether a dialog owns the key: the focus is inside one, or one is open and the focus is on the
+ * page body, where a control leaves it when it is disabled or removed while focused.
+ */
+function dialogOwnsKey(target: EventTarget | null): boolean {
+  const inside = target instanceof Element && target.closest('[role="dialog"],[role="alertdialog"]') !== null;
+  return (
+    inside || document.querySelector('[role="dialog"][data-open],[role="alertdialog"][data-open]') !== null
+  );
 }
 
 function isEditing(target: EventTarget | null): boolean {
@@ -510,20 +519,20 @@ export function useShellShortcuts(shortcuts: ShellShortcuts): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const accel = event.ctrlKey || event.metaKey;
-      const editing = isEditing(event.target);
+      const standsDown = isEditing(event.target) || dialogOwnsKey(event.target);
       const composite = inCompositeWidget(event.target);
       const ownsSelection =
         event.target instanceof Element && event.target.closest('[data-owns-select-keys]') !== null;
       for (const binding of SHELL_SHORTCUTS) {
-        if (editing && binding.fromAnywhere !== true) continue;
+        if (standsDown && binding.fromAnywhere !== true) continue;
         const bare = binding.chords.some((chord) => chord.bare === true);
         if (composite && (binding.group === 'page' || bare)) continue;
-        // A view that selects pages (the organize grid) answers Ctrl+A and Delete itself: the
-        // marks on a page it covers are not what they mean there.
+        // A view that selects pages (the page list, the organize grid) answers Ctrl+A and Delete
+        // itself: the marks on the pages are not what they mean there.
         if (ownsSelection && (binding.id === 'edit.select-all-marks' || binding.id === 'edit.delete-mark')) {
           continue;
         }
-        if (bare && (event.repeat || inDialog(event.target))) continue;
+        if (bare && event.repeat) continue;
         if (!binding.chords.some((chord) => chordMatches(chord, event, accel))) continue;
         /**
          * **One owner per key.** `false` means the shell did not answer: the row is
