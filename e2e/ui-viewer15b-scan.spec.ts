@@ -239,9 +239,10 @@ test('a PDF the shell fails to open is reported in the dialog, opens no tab, and
     window.__failNextDigest = true;
   });
   await create.click();
-  await expect(dialog.getByRole('alert')).toHaveText('Something unexpected went wrong.', {
-    timeout: 30_000,
-  });
+  await expect(dialog.getByRole('alert')).toHaveText(
+    'Something unexpected went wrong. Try again; report it if it keeps happening.',
+    { timeout: 30_000 },
+  );
   // The failure consumed the armed digest, and the shell opened nothing.
   expect(await page.evaluate(() => window.__failNextDigest)).toBe(false);
   await expect(dialog).toBeVisible();

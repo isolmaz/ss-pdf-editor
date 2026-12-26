@@ -76,7 +76,7 @@ test('a file that cannot be opened points to Repair PDF', async ({ page }) => {
     .setInputFiles({
       name: 'bad.pdf',
       mimeType: 'application/pdf',
-      buffer: Buffer.from('this is not a pdf at all'),
+      buffer: Buffer.from('%PDF-1.7\nnothing of the document is left'),
     });
   await expect(
     page.locator('[role="status"]').filter({ hasText: 'The document looks damaged' }),

@@ -165,7 +165,7 @@ test('the properties panel: an attachment pdf.js cannot read back is reported an
   await injectEngineFaults(page);
   await openPdf(page, 'files.pdf', await withEmbedded([{ name: 'a.txt', bytes: utf8('hello') }]));
   const section = await openProperties(page);
-  const open = propsRow(section, 'a.txt').getByRole('button', { name: 'Open attachment a.txt' });
+  const open = propsRow(section, 'a.txt').getByRole('button', { name: 'Save attachment a.txt' });
   await expect(open).toBeVisible();
 
   const downloads: string[] = [];
@@ -191,7 +191,7 @@ test('the properties panel: an attachment pdf.js cannot read back is reported an
   const path = test.info().outputPath('a.txt');
   await file.saveAs(path);
   expect(readFileSync(path).toString()).toBe('hello');
-  await expect(notice(page, 'Open attachment a.txt')).toBeVisible();
+  await expect(notice(page, 'Save attachment a.txt')).toBeVisible();
 });
 
 test('a form value the engine cannot write leaves the field and the file as they were, and the next edit lands', async ({

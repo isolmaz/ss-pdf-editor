@@ -1,6 +1,6 @@
 /**
  * The document-information panel of the right dock: the font inventory, the embedded files
- * (sizes, open, add, remove), the security state and the verdicts on existing signatures.
+ * (sizes, save, add, remove), the security state and the verdicts on existing signatures.
  * What the panel says is read on screen; what its actions do is read back from the produced
  * and downloaded bytes.
  */
@@ -105,14 +105,14 @@ test('an embedded file is listed with its description and can be written out; on
   const a = attachmentRow(panel, 'a.txt');
   await expect(a).toContainText('A greeting');
   // No description: the line carries the size alone, with no separator left over.
-  await expect(attachmentRow(panel, 'b.txt')).toHaveText(/^b\.txtSize unreadableOpenRemove$/);
+  await expect(attachmentRow(panel, 'b.txt')).toHaveText(/^b\.txtSize unreadableSaveRemove$/);
 
-  const opened = await downloaded(page, a.getByRole('button', { name: 'Open attachment a.txt' }), 'a.txt');
+  const opened = await downloaded(page, a.getByRole('button', { name: 'Save attachment a.txt' }), 'a.txt');
   expect(opened.suggested).toBe('a.txt');
   expect(new TextDecoder().decode(opened.bytes)).toBe('hello');
-  await expect(page.getByText('Open attachment a.txt', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('Save attachment a.txt', { exact: true }).first()).toBeVisible();
 
-  await attachmentRow(panel, 'b.txt').getByRole('button', { name: 'Open attachment b.txt' }).click();
+  await attachmentRow(panel, 'b.txt').getByRole('button', { name: 'Save attachment b.txt' }).click();
   await expect(page.getByText(/The document looks damaged\./)).toBeVisible();
 });
 
@@ -179,7 +179,7 @@ test('security: a document with no restriction says so, and an owner-protected o
   await openPdf(page, 'limited.pdf', await ownerProtected(-3904 | 0x4 | 0x200));
   const limited = section(await openProperties(page), 'Security');
   await expect(limited).toContainText('Encrypted');
-  await expect(limited.getByRole('listitem')).toHaveText(['print', 'accessibility']);
+  await expect(limited.getByRole('listitem')).toHaveText(['Printing', 'Accessibility extraction']);
   await expect(limited.getByText(/./).last()).toBeVisible();
 
   // Nothing granted at all.

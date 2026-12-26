@@ -270,6 +270,37 @@ test('Settings deletes the stored copies of the open document, and carries no ro
   expect((await readVault(page)).sources).toHaveLength(0);
 });
 
+test('Settings deletes everything stored in the browser after a question, and an unchanged document stays out', async ({
+  page,
+}) => {
+  await openPdf(page, 'everything.pdf', labelledPdf('Everything', 1));
+  await expect.poll(async () => (await readVault(page)).drafts.length, { timeout: 30_000 }).toBe(1);
+  await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    const app = await root.getDirectoryHandle('pdf-editor');
+    const drafts = await app.getDirectoryHandle('drafts');
+    const writable = await (await drafts.getFileHandle('broken.json', { create: true })).createWritable();
+    await writable.write('{ this is not a manifest');
+    await writable.close();
+  });
+
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: /Settings/ });
+  await dialog.getByRole('button', { name: 'Delete everything…', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toContainText('This cannot be undone.');
+  expect((await readVault(page)).drafts).toHaveLength(2);
+  await dialog.getByRole('button', { name: 'Delete everything', exact: true }).click();
+
+  await expect(notice(page, 'Everything the editor had stored in this browser was deleted.')).toBeVisible({
+    timeout: 30_000,
+  });
+  // Longer than the autosave waits: the open document is not stored again on its own.
+  await page.waitForTimeout(1_500);
+  expect(await readVault(page)).toEqual({ drafts: [], sources: [] });
+  const keys = await page.evaluate(() => Object.keys(localStorage));
+  expect(keys.filter((key) => /^pdf[-_]editor/.test(key))).toEqual([]);
+});
+
 /* ------------------------------------------------------------------ *
  * Tabs: closing an untouched document
  * ------------------------------------------------------------------ */

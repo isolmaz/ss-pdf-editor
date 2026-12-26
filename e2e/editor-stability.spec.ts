@@ -4,7 +4,7 @@ import { notice, statusRotate } from './app-helpers';
 import { useAdvancedMode } from './settings';
 import { expect, test } from './test';
 import { encryptedPdf, encryptedToolFixturePdf, readProducedPdf, toolFixturePdf } from './tool-fixture';
-import { applyForm, reviewHeading, runForm } from './ui-helpers';
+import { applyForm, closeEmptyReview, reviewHeading, runForm } from './ui-helpers';
 import { cmsBy, fromNow, signedDocument, signingPki } from './ui-panels9-helpers';
 
 /**
@@ -298,14 +298,10 @@ test('document properties with nothing changed say so and close, instead of stay
   const form = page.getByRole('region', { name: 'Document properties' });
   await expect(form).toBeVisible({ timeout: 30_000 });
   await form.getByRole('button', { name: 'Apply', exact: true }).click();
-  // The report is still shown: the run found nothing to write and says so there too.
+  // The run found nothing to write: the report says so and closing it is all there is to do.
   await expect(reviewHeading(form)).toBeVisible({ timeout: 60_000 });
   await expect(form.getByText('No changes to write; document untouched.').first()).toBeVisible();
-  await form.getByRole('button', { name: 'Apply to document', exact: true }).click();
-
-  // A result with no file has nothing to apply: the notice is the answer and the panel closes.
-  await expect(form).toBeHidden({ timeout: 30_000 });
-  await expect(notice(page, 'No changes to write; document untouched.')).toBeVisible();
+  await closeEmptyReview(form);
 });
 
 test('an attachment added and removed in the panel is in, then out of, the exported file', async ({

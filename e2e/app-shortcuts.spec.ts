@@ -309,6 +309,28 @@ test('with a mark drawn, select-all selects it and Delete removes it with one un
   await expect(notice(page, 'Undone:')).toBeVisible({ timeout: 30_000 });
 });
 
+test('an open dialog keeps the keys from the document behind it', async ({ page }) => {
+  await openApp(page, 'behind.pdf', labelledPdf('Behind', 3), { advanced: false });
+  await rail(page, 'Draw shape').click();
+  await dragOnPage(page, [100, 600], [260, 700]);
+  await expect(rail(page, 'Selection tool')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('.pdfViewer[data-active-viewer]').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('Control+a');
+  await expect(page.getByText('1 mark(s) selected')).toBeVisible({ timeout: 30_000 });
+
+  await page.keyboard.press('Control+p');
+  const print = page.getByRole('dialog', { name: 'Print' });
+  await expect(print).toBeVisible({ timeout: 30_000 });
+  for (const key of ['Delete', 'Backspace', 'Control+z', 'PageDown', 'F9']) await page.keyboard.press(key);
+  await page.keyboard.press('Escape');
+  await expect(print).toBeHidden();
+
+  await expect(page.getByText('1 mark(s) selected')).toBeVisible();
+  await expect(notice(page, 'removed')).toHaveCount(0);
+  await expect(notice(page, 'Undone:')).toHaveCount(0);
+  await expect(pageField(page)).toHaveValue('1');
+});
+
 test('End on a focused menu trigger moves along the menu bar and does not turn the page', async ({
   page,
 }) => {

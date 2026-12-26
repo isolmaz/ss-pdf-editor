@@ -302,13 +302,12 @@ test('Generate Printable PDF: a booklet is a signature — four pages to a sheet
   await panel.getByRole('checkbox', { name: 'Booklet (imposition)' }).check();
   // A signature replaces the grid choice.
   await expect(panel.getByRole('radio', { name: '2', exact: true })).toHaveCount(0);
-  // A signature is printed on both sides of the sheet: one-sided is refused and says so.
-  await panel.getByRole('button', { name: 'Generate printable PDF' }).click();
-  await expect(panel.getByRole('alert')).toContainText('This feature is not available for this document.');
-  await expect(dialog(page)).toBeVisible();
-  await expect(notice(page, 'Print file ready: print.pdf')).toHaveCount(0);
-
+  // A signature is printed on both sides of the sheet: one-sided gives way and cannot be chosen.
+  await expect(panel.getByRole('combobox', { name: 'Two-sided (duplex)' })).toContainText(
+    'Flip on short edge',
+  );
   await panel.getByRole('combobox', { name: 'Two-sided (duplex)' }).click();
+  await expect(page.getByRole('option', { name: 'Single-sided' })).toBeDisabled();
   await page.getByRole('option', { name: 'Flip on long edge' }).click();
   await panel.getByRole('button', { name: 'Generate printable PDF' }).click();
   await expect(notice(page, 'Print file ready: print.pdf')).toBeVisible({ timeout: 60_000 });

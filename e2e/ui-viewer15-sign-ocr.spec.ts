@@ -40,5 +40,5 @@ test('text recognition with every language unticked is refused before any page i
   await openPdf(page, 'scan.pdf', labelledPdf('Scan', 1));
   const form = await openForm(page, 'Text recognition', 'Text recognition (OCR)');
   await form.getByRole('checkbox', { name: 'Turkish' }).uncheck();
-  await expectRefused(form, 'The selected OCR language is not installed.', 'ocr: no language was selected');
+  await expectRefused(form, 'No recognition language is chosen.', 'ocr: no language was selected');
 });

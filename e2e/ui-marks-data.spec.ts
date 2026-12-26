@@ -112,15 +112,16 @@ test('a file that is neither JSON, FDF nor XFDF is refused with its reason and a
     mimeType: 'application/json',
     buffer: Buffer.from('this is not a review'),
   });
-  await expect(notice(page, 'This file format is not supported. Pick a PDF file.')).toBeVisible({
-    timeout: 30_000,
-  });
+  const refusal = notice(
+    page,
+    'This data file could not be read. It is damaged or of another kind. Pick a data file exported from this app or another PDF reader.',
+  );
+  await expect(refusal).toBeVisible({ timeout: 30_000 });
   expect(await rows(page).count()).toBe(before);
 
   // The first refusal's line is still on screen and carries the very same words, so it would
   // satisfy the second check by itself: it is closed first, and the second refusal has to bring
   // the line back.
-  const refusal = notice(page, 'This file format is not supported. Pick a PDF file.');
   await refusal.getByRole('button', { name: 'Close' }).click();
   await expect(refusal).toHaveCount(0);
 

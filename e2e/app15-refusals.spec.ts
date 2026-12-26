@@ -70,7 +70,9 @@ test('a second Save while the save picker is still open is refused, and the firs
     const release: () => void = Reflect.get(window, '__releaseSave');
     release();
   });
-  await expect(notice(page, 'Saved: held.pdf')).toBeVisible({ timeout: 60_000 });
+  // The document goes on as the file the picker made: the line and the tab carry its name.
+  await expect(notice(page, 'Saved: target.pdf')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('button', { name: 'target.pdf', exact: true }).first()).toBeVisible();
   expect(await readProducedEntry(await readFile(page, 'target.pdf'), 0, 'Rotate')).toBe('90');
 });
 

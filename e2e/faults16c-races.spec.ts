@@ -92,7 +92,10 @@ test('marks deleted from a document the user leaves while its new version is sti
   expect(after.annotations.map((item) => item.subtype)).toEqual(
     before.annotations.map((item) => item.subtype),
   );
-  expect((await noticesSeen()).filter((line) => /mark\(s\) removed\./.test(line))).toEqual([]);
+  const said = await noticesSeen();
+  expect(said.filter((line) => /mark\(s\) removed\./.test(line))).toEqual([]);
+  // Leaving the document cancelled the removal, and the user was told.
+  expect(said.some((line) => line.includes('cancelled because you switched to another document'))).toBe(true);
 
   // The shell is free again: the same gesture now removes them, links included.
   await expect(async () => {

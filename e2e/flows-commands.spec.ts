@@ -703,7 +703,8 @@ test('batch: Bates numbers run across a queue of files and every finished file d
   expect(alpha.map((text) => text.includes('Alpha'))).toEqual([true, true]);
   expect(alpha[0]).toContain('CASE-0001');
   expect(alpha[1]).toContain('CASE-0002');
-  expect(beta[0]).toContain('CASE-0001');
+  // The numbers go on from file to file, so none repeats across the set.
+  expect(beta[0]).toContain('CASE-0003');
 });
 
 test('every operation dialog speaks English in the English interface, defaults included', async ({

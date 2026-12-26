@@ -209,6 +209,37 @@ test.describe('two windows on one vault', () => {
     await third.close();
   });
 
+  test('a document marked sensitive leaves nothing behind when the second window that had it open is closed', async ({
+    context,
+  }) => {
+    const first = await context.newPage();
+    await openFixture(first, 'secret.pdf');
+    await settle(first, 1);
+    const second = await context.newPage();
+    await openFixture(second, 'secret.pdf');
+    await settle(second, 2);
+    // A draft file nobody can read must not keep the copy on the device either.
+    await first.evaluate(async () => {
+      const root = await navigator.storage.getDirectory();
+      const app = await root.getDirectoryHandle('pdf-editor');
+      const drafts = await app.getDirectoryHandle('drafts');
+      const writable = await (await drafts.getFileHandle('broken.json', { create: true })).createWritable();
+      await writable.write('{ this is not a manifest');
+      await writable.close();
+    });
+    await second.close();
+    await liveWindows(first, 1);
+
+    await first.getByRole('button', { name: 'Settings', exact: true }).click();
+    await first.getByRole('switch', { name: 'Sensitive session' }).click();
+    await expect
+      .poll(async () => await readVault(first), { timeout: 30_000 })
+      .toEqual({ drafts: ['broken.json'], sources: [] });
+    expect(await first.evaluate(() => JSON.stringify({ ...localStorage }))).not.toContain('secret.pdf');
+    await expect(first).toHaveTitle('SsPdfEditor');
+    await first.close();
+  });
+
   test('two tabs writing at once do not lose either manifest', async ({ context }) => {
     const first = await context.newPage();
     await openFixture(first, 'concurrent-a.pdf');
@@ -244,7 +275,20 @@ test.describe('two windows on one vault', () => {
       .toBe(1);
     const manifestText = async (page: Page): Promise<string> => (await readDraftManifests(page))[0] ?? '';
     await expect.poll(async () => (await manifestText(first)).includes('"dirty":true')).toBe(true);
-    const before = await manifestText(first);
+    // The first window writes again while the rotated document settles (every change of the session
+    // is saved 600 ms after it). The comparison below is about the *second* window, so it starts
+    // from a manifest the first one has left alone for longer than that.
+    let before = '';
+    await expect
+      .poll(
+        async () => {
+          const last = before;
+          before = await manifestText(first);
+          return before === last;
+        },
+        { intervals: [1_500], timeout: 30_000 },
+      )
+      .toBe(true);
 
     // The first window holds the draft's lock while its tab is open.
     const second = await context.newPage();
@@ -258,8 +302,8 @@ test.describe('two windows on one vault', () => {
         ),
       )
       .toBe(true);
-    // Recovery asks again for a draft it was refused for about 1.25 s before it decides the
-    // draft is another window's; `toHaveCount(0)` would pass at once, so wait that out first.
+    // Recovery asks the first window before it decides the draft is that one's; `toHaveCount(0)`
+    // would pass at once, so give the answer and a wrong restore the time to happen first.
     await second.waitForTimeout(3_000);
     // The second window restored nothing — no notice, no tab of that document — and wrote
     // nothing over the first one's manifest.
@@ -270,7 +314,8 @@ test.describe('two windows on one vault', () => {
     // Once the first window is gone, the next start restores it.
     await first.close();
     await second.close();
-    // A window that just closed can still hold its locks for a moment: recovery asks again.
+    // A window that just closed can still hold its locks, for as long as the machine takes to end
+    // it: recovery waits for them and restores the draft once they are gone.
     const third = await context.newPage();
     await third.goto('/editor/');
     await expect(notice(third, 'draft(s) restored')).toBeVisible({ timeout: 30_000 });

@@ -60,8 +60,11 @@ test('a file that is not a PDF is refused with a message and a valid file opens 
     mimeType: 'application/pdf',
     buffer: Buffer.from('this is not a pdf at all'),
   });
-  await expect(notice(page, 'The document looks damaged')).toBeVisible({ timeout: 30_000 });
+  await expect(notice(page, 'This is not a PDF file.')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.pdfViewer')).toHaveCount(0);
+
+  await input.setInputFiles({ name: 'empty.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(0) });
+  await expect(notice(page, 'This file is empty.')).toBeVisible({ timeout: 30_000 });
 
   await input.setInputFiles({
     name: 'good.pdf',
@@ -192,7 +195,7 @@ test('a redaction box removes the text under it from the exported file', async (
     .click();
   const form = page.getByRole('region', { name: 'Permanent redaction' });
   expect(await applyForm(form)).toBe('review');
-  await expect(notice(page, 'no text remains in the marked areas')).toBeVisible({ timeout: 60_000 });
+  await expect(notice(page, 'no text or image remains in the marked areas')).toBeVisible({ timeout: 60_000 });
 
   const texts = await readProducedPageTexts(await exported(page, 'redacted.pdf'));
   expect(texts[0]).toContain('Third line stays untouched');

@@ -9,7 +9,7 @@ import { notice } from './app-helpers';
 import { expect, test } from './test';
 import { tidyPdf } from './tidy-fixture';
 import { readProducedEntry, readProducedPageTexts } from './tool-fixture';
-import { applyForm, exportBytes, openPdf, reviewHeading, runCommand } from './ui-helpers';
+import { applyForm, closeEmptyReview, exportBytes, openPdf, reviewHeading, runCommand } from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 180_000 });
@@ -57,10 +57,10 @@ test('says so and leaves the document alone when no page is landscape', async ({
   await runCommand(page, 'Split two-up scans');
   await form(page).getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(reviewHeading(form(page))).toBeVisible({ timeout: 60_000 });
+  await expect(form(page)).toContainText(
+    'No landscape page without notes or form fields to split. Nothing changed.',
+  );
   await expect(form(page)).toContainText('2 page(s) that are not landscape were left as they are.');
-  await form(page).getByRole('button', { name: 'Apply to document', exact: true }).click();
-  await expect(notice(page, /No landscape page without notes or form fields to split/)).toBeVisible({
-    timeout: 30_000,
-  });
+  await closeEmptyReview(form(page));
   await expect(thumbs(page)).toHaveCount(2);
 });

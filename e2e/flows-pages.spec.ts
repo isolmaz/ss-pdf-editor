@@ -303,7 +303,7 @@ test('drag and drop: a dropped PDF opens, a dropped non-PDF is refused, and a se
     // Not a PDF and not a format the converter takes (a `.txt` would become a PDF).
     { name: 'notes.bin', type: 'application/octet-stream', bytes: new TextEncoder().encode('hello') },
   ]);
-  await expect(notice(page, 'The document looks damaged')).toBeVisible({ timeout: 30_000 });
+  await expect(notice(page, 'This is not a PDF file.')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.pdfViewer')).toHaveCount(0);
 
   await dropFiles(page, [{ name: 'first.pdf', type: 'application/pdf', bytes: labelledPdf('One', 2) }]);
