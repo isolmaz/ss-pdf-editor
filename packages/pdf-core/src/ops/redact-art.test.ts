@@ -185,7 +185,7 @@ describe('redactDocument: lines and shapes under a mark', () => {
   });
 
   it('refuses a page with more drawing than it can read through', async () => {
-    const result = redactDrawing('1 1 2 2 re f '.repeat(500_001));
+    const result = redactDrawing(`0 0 m ${'5 1 l 2 7 l '.repeat(500_001)}S`);
     await expect(result).rejects.toMatchObject({ code: 'redaction-incomplete' });
   }, 60_000);
 

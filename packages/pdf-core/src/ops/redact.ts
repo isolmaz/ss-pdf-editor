@@ -47,7 +47,7 @@ import {
   newTally,
   sweepPage,
 } from './redact-annots';
-import { digits, eraseArt } from './redact-art';
+import { digits, eraseArt, settleResources } from './redact-art';
 import {
   COPY_PLACES,
   copiesOf,
@@ -489,6 +489,7 @@ function applyMarks(run: RedactionRun, pageIndex: number, rects: readonly Rect[]
     // `applyRedactions` deletes some of the annotations it touches (links, free text) without a
     // word and leaves the rest: they go first, so the report counts every one.
     const swept = sweepPage(page.getObject(), userRects, rotation, run.removed);
+    settleResources(doc, page.getObject());
     page.destroy();
     page = doc.loadPage(pageIndex);
     const pageRects = rects.map((rect) => rectToPageSpace(box, rotation, rect));

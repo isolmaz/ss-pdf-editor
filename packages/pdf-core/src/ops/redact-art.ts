@@ -405,13 +405,66 @@ function fillsOneCell(pattern: PDFObject, base: Matrix, shape: Rect): boolean {
   return cell[2] - cell[0] >= shape[2] - shape[0] && cell[3] - cell[1] >= shape[3] - shape[1];
 }
 
-/** `source` as a new dictionary without the entry `key`. */
-function copyWithout(doc: PDFDocument, source: PDFObject, key: string): PDFObject {
+/** `source` as a new dictionary without the entries `keys`. */
+function copyWithout(doc: PDFDocument, source: PDFObject, ...keys: readonly string[]): PDFObject {
   const copy = doc.newDictionary();
   source.forEach((value, name) => {
-    if (name !== key) copy.put(name, value);
+    if (!keys.includes(String(name))) copy.put(name, value);
   });
   return copy;
+}
+
+/**
+ * Give every form a page can draw resources of its own. A form without `/Resources` draws with those of
+ * the page or form around it, but the engine's redaction looks nowhere else and leaves out what it
+ * does not find: text, images and states far from any mark. Such a form becomes a copy that names the
+ * resources around it, because another page can draw the same form with others.
+ */
+export function settleResources(doc: PDFDocument, page: PDFObject): void {
+  const seen = new Set<number>();
+  const settle = (owner: PDFObject, resources: PDFObject): void => {
+    // An object of its own: the copies name it, and it lists them.
+    const own = doc.addObject(copyWithout(doc, resources, 'XObject', 'ExtGState'));
+    let copied = false;
+    const settled = (form: PDFObject): PDFObject => {
+      if (!form.isStream() || readName(form.get('Subtype')) !== 'Form') return form;
+      const inner = dictionaryUnder(form, 'Resources');
+      if (inner !== null) {
+        if (!seen.has(form.asIndirect())) {
+          seen.add(form.asIndirect());
+          settle(form, inner);
+        }
+        return form;
+      }
+      const dictionary = copyWithout(doc, form, 'Resources', 'Filter', 'DecodeParms', 'Length');
+      dictionary.put('Resources', own);
+      copied = true;
+      return doc.addStream(streamBytes(form), dictionary);
+    };
+
+    const objects = doc.newDictionary();
+    dictionaryUnder(resources, 'XObject')?.forEach((entry, name) => {
+      objects.put(name, settled(entry));
+    });
+    const states = doc.newDictionary();
+    dictionaryUnder(resources, 'ExtGState')?.forEach((entry, name) => {
+      const mask = dictionaryUnder(entry, 'SMask');
+      if (mask === null) {
+        states.put(name, entry);
+        return;
+      }
+      const ownMask = copyWithout(doc, mask, 'G');
+      ownMask.put('G', settled(mask.get('G')));
+      const state = copyWithout(doc, entry, 'SMask');
+      state.put('SMask', ownMask);
+      states.put(name, state);
+    });
+    own.put('XObject', objects);
+    own.put('ExtGState', states);
+    if (copied) owner.put('Resources', own);
+  };
+  const resources = page.getInheritable('Resources');
+  if (resources.isDictionary()) settle(page, resources);
 }
 
 /** A copy of the form `group`, drawn under `ctm`, redacted with the marks of the page. */
