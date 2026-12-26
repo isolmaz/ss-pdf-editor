@@ -9,6 +9,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { revocationListFrom, trustRootFrom } from 'pdf-model';
 import { createTranslator, type Translator } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { storageReasonKey } from '../../notices';
 import { clearNotice, coreStore } from '../core/core-store';
 import {
   importRevocationLists,
@@ -35,12 +36,12 @@ const empty = trustStore.get();
 /** The settings directory, as every window of the origin shares it. */
 const stored = new Map<string, unknown>();
 
-/** One lock for the origin, first come first served, as `navigator.locks` grants it. */
+/** One lock for the origin as `navigator.locks` grants it: first come first served, free after a failure. */
 let held: Promise<unknown> = Promise.resolve();
 const locks = {
   request: (_name: string, work: () => Promise<unknown>) => {
     const turn = held.then(work);
-    held = turn;
+    held = turn.catch(() => undefined);
     return turn;
   },
 };
@@ -201,6 +202,37 @@ describe('two windows', () => {
     expect(stored.get('trust-roots.json')).toEqual({ version: 1, roots: [rootA, rootB] });
     expect(stored.get('revocation-lists.json')).toEqual({ version: 1, lists: [listA, listB] });
     expect(other.trustStore.get().roots).toEqual([rootA, rootB]);
+  });
+});
+
+describe('a browser without a lock manager', () => {
+  it.each([{}, { locks: null }])('stores the changes of this window one by one (%o)', async (navigator) => {
+    vi.stubGlobal('navigator', navigator);
+
+    await Promise.all([importTrustRoots([rootA], t), importTrustRoots([rootB], t)]);
+
+    expect(stored.get('trust-roots.json')).toEqual({ version: 1, roots: [rootA, rootB] });
+    expect(trustStore.get().roots).toEqual([rootA, rootB]);
+
+    files.write.mockRejectedValueOnce(new DOMException('full', 'QuotaExceededError'));
+    await removeTrustRootById(rootA.id, t);
+    expect(trustStore.get().roots).toEqual([rootA, rootB]);
+    expect(coreStore.get().notice).toBe(
+      t('props.sig.storeFailed', { reason: t(storageReasonKey(new DOMException('', 'QuotaExceededError'))) }),
+    );
+    await removeTrustRootById(rootA.id, t);
+    expect(trustStore.get().roots).toEqual([rootB]);
+  });
+
+  it('says so when the lock manager refuses, and changes nothing', async () => {
+    const refusal = new DOMException('denied', 'SecurityError');
+    vi.stubGlobal('navigator', { locks: { request: () => Promise.reject(refusal) } });
+
+    await importTrustRoots([rootA], t);
+
+    expect(trustStore.get().roots).toEqual([]);
+    expect(files.write).not.toHaveBeenCalled();
+    expect(coreStore.get().notice).toBe(t('props.sig.storeFailed', { reason: t(storageReasonKey(refusal)) }));
   });
 });
 

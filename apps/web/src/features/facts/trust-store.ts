@@ -12,7 +12,8 @@
  * that judges this session's signatures but is gone after it, is a trust decision the user never
  * made. A write the browser refuses says so and changes nothing. The changes go one at a time
  * across every window of this origin, each made to what the file holds at its turn, so two quick
- * imports, or two windows, keep each other's entries.
+ * imports, or two windows, keep each other's entries. A browser without a lock manager still takes
+ * the changes of one window one at a time, but cannot keep two windows apart.
  */
 
 import {
@@ -33,6 +34,7 @@ import type { Translator } from 'pdf-shared';
 import { useEffect, useRef } from 'react';
 import { readAppFile, writeAppFile } from '../../drafts';
 import { storageReasonKey } from '../../notices';
+import { lockManager } from '../../vault-channel';
 import { showNotice } from '../core/core-store';
 import { createStore, type Equality, useStore } from '../store';
 
@@ -113,29 +115,40 @@ export function useStoredTrust(t: Translator): void {
 /** Every window of this origin writes the same two files; this lock lets one change in at a time. */
 const TRUST_LOCK = 'pdf-editor.trust.v1';
 
+/** The last change of this window, settled or not: what the next one waits for without a lock manager. */
+let lastChange: Promise<unknown> = Promise.resolve();
+
+function inTurn(store: () => Promise<void>): Promise<void> {
+  const locks = lockManager();
+  if (locks !== undefined) return locks.request(TRUST_LOCK, store);
+  const turn = lastChange.then(store);
+  lastChange = turn.catch(() => undefined);
+  return turn;
+}
+
 /**
  * Store one change, then apply it. The change is made to what the file holds when its turn comes,
  * so what another window stored meanwhile stays. A read or a write that fails changes nothing and
  * says why; the returned promise never rejects, and resolves to whether the change landed.
  */
-function change<File>(
+async function change<File>(
   name: string,
   parse: (raw: unknown) => File,
   derive: (file: File) => File,
   keep: (file: File) => void,
   t: Translator,
 ): Promise<boolean> {
-  return navigator.locks.request(TRUST_LOCK, async () => {
-    try {
+  try {
+    await inTurn(async () => {
       const file = derive(parse(await readAppFile(name)));
       await writeAppFile(name, file);
       keep(file);
-      return true;
-    } catch (error) {
-      showNotice(t('props.sig.storeFailed', { reason: t(storageReasonKey(error)) }));
-      return false;
-    }
-  });
+    });
+    return true;
+  } catch (error) {
+    showNotice(t('props.sig.storeFailed', { reason: t(storageReasonKey(error)) }));
+    return false;
+  }
 }
 
 const changeRoots = (derive: (file: TrustRootsFile) => TrustRootsFile, t: Translator): Promise<boolean> =>
