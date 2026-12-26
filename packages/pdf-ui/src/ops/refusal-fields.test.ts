@@ -12,6 +12,7 @@ import { refusedField } from '../dialogs/useOperationRun';
 import { removeFontOrigin, runDialog, textPdf, useFontOrigin } from '../pdf-fixtures';
 import { createFieldDialog, formDataDialog, formFieldsDialog } from './forms';
 import { linkAddDialog } from './link-add';
+import { protectDialog, unlockDialog } from './security';
 import { signDialog } from './sign';
 import { pageNumbersDialog, watermarkDialog } from './stamp';
 
@@ -35,14 +36,22 @@ const cases: readonly [string, OperationDialogSpec, DialogParams][] = [
   ['uri', linkAddDialog, { kind: 'uri', uri: '' }],
   ['uri', linkAddDialog, { kind: 'uri', uri: 'ftp://example.com' }],
   ['file', signDialog, {}],
+  ['userPassword', protectDialog, { userPassword: '' }],
+  ['userPassword', protectDialog, { userPassword: 'a=b', ownerPassword: 'c,d' }],
+  ['ownerPassword', protectDialog, { userPassword: 'open', ownerPassword: 'c,d' }],
+  ['ownerPassword', protectDialog, { permissionsOnly: true, ownerPassword: 'a=b' }],
 ];
 
 describe('refusedField', () => {
   beforeEach(useFontOrigin);
   afterEach(removeFontOrigin);
 
-  const refusal = async (spec: OperationDialogSpec, params: DialogParams): Promise<string | null> => {
-    const failure = await runDialog(spec, params, await textPdf([['page']]), { link }).then(
+  const refusal = async (
+    spec: OperationDialogSpec,
+    params: DialogParams,
+    bytes?: Uint8Array,
+  ): Promise<string | null> => {
+    const failure = await runDialog(spec, params, bytes ?? (await textPdf([['page']])), { link }).then(
       () => null,
       (error: unknown) => error,
     );
@@ -56,6 +65,14 @@ describe('refusedField', () => {
 
   it.each(cases)('points at %s', async (field, spec, params) => {
     expect(await refusal(spec, params)).toBe(field);
+  });
+
+  it('points at the password that does not open a locked document', async () => {
+    const locked = await runDialog(protectDialog, { userPassword: 'open' }, await textPdf([['page']]));
+    const bytes = locked.files[0]?.bytes ?? new Uint8Array();
+    expect(await refusal(unlockDialog, { password: 'wrong' }, bytes)).toBe('password');
+    const params = { oldPassword: 'wrong', userPassword: 'next' };
+    expect(await refusal(protectDialog, params, bytes)).toBe('oldPassword');
   });
 
   it('points at the password of a certificate that does not open', async () => {

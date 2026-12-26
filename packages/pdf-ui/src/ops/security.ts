@@ -34,6 +34,7 @@ export const protectDialog: OperationDialogSpec = {
   // protected file is read-only in the editor, so applying it would end in a password prompt for
   // the document the user is still editing.
   resultKind: 'download',
+  refusalFields: { 'wrong-password': 'oldPassword' },
   fields: [
     {
       id: 'oldPassword',
@@ -136,6 +137,7 @@ export const unlockDialog: OperationDialogSpec = {
   introKey: 'security.unlock.intro',
   confirmKey: 'op.result.newTab',
   resultKind: 'new-tab',
+  refusalFields: { 'wrong-password': 'password' },
   fields: [
     {
       id: 'password',

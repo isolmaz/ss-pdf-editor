@@ -135,6 +135,7 @@ export function requireOpenPassword(options: ProtectOptions): void {
   if (!options.userPassword && options.permissionsOnly !== true) {
     throw new ToolError('password-policy', {
       engine: 'model',
+      path: 'userPassword',
       engineMessage: 'the open password is empty',
     });
   }
@@ -161,9 +162,11 @@ export async function protectDocument(
   // MuPDF parses the option list itself, splitting on commas and `=`
   // (`fz_parse_pdf_write_options`); a password containing either would silently
   // produce a different option string, so it is refused instead of mangled.
-  if (/[=,]/.test(options.userPassword) || /[=,]/.test(options.ownerPassword)) {
+  const mangled = (['userPassword', 'ownerPassword'] as const).find((name) => /[=,]/.test(options[name]));
+  if (mangled !== undefined) {
     throw new ToolError('password-policy', {
       engine: 'mupdf',
+      path: mangled,
       engineMessage: 'password contains "=" or "," which the engine option list cannot carry',
     });
   }
