@@ -71,6 +71,7 @@ import {
   pageAsForm,
   pageObjects,
   saveRewrite,
+  userUnitOf,
 } from '../engines/mupdf-write';
 import { openWithPdfjs } from '../engines/pdfjs-handle';
 import { type ComposeSource, composeDocument } from './compose';
@@ -301,8 +302,8 @@ export function planReplace(
 }
 
 /**
- * The size a reader sees for the given pages, one entry per index
- * (`pageGeometry().display`). The dialog uses it to resolve `size: 'match'`
+ * The size a reader sees for the given pages, in points of the paper, one entry per index
+ * (`pageGeometry().display` times the page's `/UserUnit`). The dialog uses it to resolve `size: 'match'`
  * before an operation runs, and `insertPages` uses it for the matched page.
  */
 export async function pageSizesOf(
@@ -318,8 +319,10 @@ export async function pageSizesOf(
     return pageIndices.map((index) => {
       requireIndex(index, 0, pages.length - 1, 'page');
       // `requireIndex` bounded the index by the page count.
-      const display = pageGeometry(pages[index] as PDFObject).display;
-      return { width: display.width, height: display.height };
+      const page = pages[index] as PDFObject;
+      const { display } = pageGeometry(page);
+      const unit = userUnitOf(page);
+      return { width: display.width * unit, height: display.height * unit };
     });
   } catch (error) {
     throw mapMupdfError(error, 'pageSizesOf');
@@ -598,7 +601,7 @@ export async function insertPages(
 
   const handle = await openWithPdfjs(options.bytes, { signal: context.signal });
   let composed: Uint8Array;
-  let lost: readonly OperationNote[];
+  let findings: readonly OperationNote[];
   try {
     const outcome = await composeDocument(
       {
@@ -623,7 +626,8 @@ export async function insertPages(
       },
     );
     composed = outcome.bytes;
-    lost = outcome.report.notes.filter((entry) => entry.kind === 'lost');
+    // What it preserves is said below, for the insertion as a whole.
+    findings = outcome.report.notes.filter((entry) => entry.kind !== 'preserved');
   } finally {
     await handle.destroy();
   }
@@ -631,7 +635,7 @@ export async function insertPages(
   const bytes = await carryBaseInfo(composed, options.bytes, labels, context, 'insertPages.metadata');
   const notes: OperationNote[] = [
     note('preserved', 'insert.note.storage'),
-    ...lost,
+    ...findings,
     note('preserved', 'insert.note.info'),
     note('changed', 'insert.note.inserted', {
       count: built.pageCount,
@@ -732,7 +736,7 @@ export async function replacePages(
 
   const handle = await openWithPdfjs(options.bytes, { signal: context.signal });
   let composed: Uint8Array;
-  let lost: readonly OperationNote[];
+  let findings: readonly OperationNote[];
   try {
     const outcome = await composeDocument(
       {
@@ -750,7 +754,8 @@ export async function replacePages(
       },
     );
     composed = outcome.bytes;
-    lost = outcome.report.notes.filter((entry) => entry.kind === 'lost');
+    // What it preserves is said below, for the insertion as a whole.
+    findings = outcome.report.notes.filter((entry) => entry.kind !== 'preserved');
   } finally {
     await handle.destroy();
   }
@@ -758,7 +763,7 @@ export async function replacePages(
   const bytes = await carryBaseInfo(composed, options.bytes, labels, context, 'replacePages.metadata');
   const notes: OperationNote[] = [
     note('preserved', 'insert.note.storage'),
-    ...lost,
+    ...findings,
     note('preserved', 'insert.note.info'),
     note('changed', 'replace.note.replaced', { count: options.pages.length }),
   ];

@@ -30,7 +30,7 @@ export const pageopsPart = {
     'Korunamayanlar: betikler, makale dizileri, ek form verisi, adlandırılmış bağlantı hedefleri ya da belgenin açıldığı sayfa.',
   'op.note.compose.attachments': 'Belgenin {count} eki yeni dosyada yok.',
   'op.note.compose.sharedFields':
-    'Yinelenen sayfalardaki {count} form alanı aynı adı taşır; bu yüzden her kopya aynı değeri gösterir.',
+    'Eklenen ya da yinelenen sayfalardaki {count} form alanı başka bir alanla aynı adı taşır ve onun değerini gösterir.',
   'op.note.compose.rotation': '{count} sayfaya döndürme uygulandı (kaynak döndürme + istenen açı).',
   'op.note.compose.outlineCopies':
     'Bazı yer imlerinin hedefi okunamadığı için çoğaltılan sayfalar bunları en fazla {copies} kez yinelemiş olabilir.',

@@ -25,8 +25,8 @@
  *    `/Annots` geometry gets the same matrix (`scaleAnnotations`), so content and
  *    annotations stay aligned. A shift is given as the page is shown, so it is turned back
  *    by `/Rotate`; it leaves annotations and links where they are, and the report says so.
- *  - Millimetres are millimetres of the paper: on a page with `/UserUnit` they are fewer
- *    user-space units.
+ *  - Millimetres and target sizes are lengths on the paper: on a page with `/UserUnit` they
+ *    are fewer user-space units.
  *  - Content rotation writes the page's `/Rotate`. That is the one mechanism that
  *    rotates content, annotations and boxes **together**, and the report states it
  *    instead of claiming a re-written content stream.
@@ -692,8 +692,12 @@ function applyResizePage(
     });
   }
   const rotated = geometry.rotation === 90 || geometry.rotation === 270;
-  const innerWidth = plan.width - 2 * plan.margin;
-  const innerHeight = plan.height - 2 * plan.margin;
+  const unit = userUnitOf(page);
+  const width = plan.width / unit;
+  const height = plan.height / unit;
+  const margin = plan.margin / unit;
+  const innerWidth = width - 2 * margin;
+  const innerHeight = height - 2 * margin;
   const displayWidth = rotated ? source.height : source.width;
   const displayHeight = rotated ? source.width : source.height;
 
@@ -722,13 +726,13 @@ function applyResizePage(
 
   const scaleX = rotated ? displayScaleY : displayScaleX;
   const scaleY = rotated ? displayScaleX : displayScaleY;
-  const target: Rect = rotated ? [0, 0, plan.height, plan.width] : [0, 0, plan.width, plan.height];
+  const target: Rect = rotated ? [0, 0, height, width] : [0, 0, width, height];
   const contentWidth = source.width * scaleX;
   const contentHeight = source.height * scaleY;
-  const offsetX = (target[2] - 2 * plan.margin - contentWidth) / 2;
-  const offsetY = (target[3] - 2 * plan.margin - contentHeight) / 2;
-  const translateX = (plan.margin + offsetX) / scaleX - source.x;
-  const translateY = (plan.margin + offsetY) / scaleY - source.y;
+  const offsetX = (target[2] - 2 * margin - contentWidth) / 2;
+  const offsetY = (target[3] - 2 * margin - contentHeight) / 2;
+  const translateX = (margin + offsetX) / scaleX - source.x;
+  const translateY = (margin + offsetY) / scaleY - source.y;
 
   for (const kind of DERIVED_BOXES) {
     if (!hasBox(page, kind)) continue;
@@ -788,8 +792,9 @@ function applyAutoCropPage(
     stats.emptyMeasurements += 1;
     return { box: null, changed: false };
   }
-  const padded = inflate(measured, plan.padding / userUnitOf(page));
-  const enlarged = ensureMinimum(padded, MIN_CROP_POINTS);
+  const unit = userUnitOf(page);
+  const padded = inflate(measured, plan.padding / unit);
+  const enlarged = ensureMinimum(padded, MIN_CROP_POINTS / unit);
   if (!sameRect(enlarged, padded)) stats.minSizePages += 1;
   // Never outside the MediaBox: a CropBox larger than the page is invalid. The ink was measured
   // on the rendered page, which MuPDF clips to the MediaBox, so it lies inside it and the

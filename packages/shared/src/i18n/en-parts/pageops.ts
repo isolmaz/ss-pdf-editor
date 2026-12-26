@@ -10,7 +10,7 @@ export const pageopsPart = {
     'Not kept: scripts, article threads, extra form data, named link targets or the page the document opens at.',
   'op.note.compose.attachments': 'The {count} attachment(s) of the document are not in the new file.',
   'op.note.compose.sharedFields':
-    '{count} form field(s) on the repeated pages share one name, so every copy shows the same value.',
+    '{count} form field(s) on added or repeated pages have the name of another field, so they show its value.',
   'op.note.compose.rotation': 'Rotation applied to {count} page(s) (source rotation + requested angle).',
   'op.note.compose.outlineCopies':
     'Some bookmarks have a destination that could not be read, so the duplicated pages may have left them repeated up to {copies} times.',

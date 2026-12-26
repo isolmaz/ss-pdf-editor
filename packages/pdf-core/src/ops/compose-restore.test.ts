@@ -583,6 +583,38 @@ describe('the attachments of the document', () => {
     expect(split.notes.map((entry) => entry.key)).toEqual(['op.note.compose.attachments']);
   });
 
+  it('are counted once each when the catalog lists them too, or alone', async () => {
+    const listedTwice = attached(2, 'ek.txt');
+    const listedAlone = build(2, (doc, root) => {
+      const file = (name: string) =>
+        doc.addObject({
+          Type: 'Filespec',
+          F: doc.newString(name),
+          EF: { F: doc.addStream(name, { Type: 'EmbeddedFile' }) },
+        });
+      root.put('AF', [file('a.xml'), file('b.xml')]);
+    });
+    for (const [source, count] of [
+      [listedTwice, 1],
+      [listedAlone, 2],
+    ] as const) {
+      const out = await compose(source, { sources: [{ pages: [0] }], pageCount: 1, extract: true });
+      expect(out.report.notes.filter((entry) => entry.kind === 'lost')).toEqual([
+        { kind: 'lost', key: 'op.note.compose.attachments', params: { count } },
+      ]);
+    }
+    const inserted = await insertPages(
+      {
+        source: { kind: 'document', bytes: listedAlone, pages: [0] },
+        at: 1,
+        bytes: build(1, () => undefined),
+        pageCount: 1,
+      },
+      run,
+    );
+    expect(keysOf(inserted)).toContain('insert.note.sourceParts');
+  });
+
   it('are the only ones after pages of another file are inserted or replace a page', async () => {
     const source = attached(2, 'ana.txt');
     const donor = attached(2, 'verici.txt');
@@ -610,8 +642,8 @@ interface FormValues {
 }
 
 /** Page 1 with a text field `ad`, a radio group `secim` (`a`, `b`) and a nested field `kisi.soyad`. */
-function form({ text, radio, kind = 'Tx' }: FormValues): Uint8Array {
-  return build(1, (doc, root) => {
+function form({ text, radio, kind = 'Tx' }: FormValues, pages = 1): Uint8Array {
+  return build(pages, (doc, root) => {
     const page = doc.findPage(0);
     const font = doc.addObject({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica' });
     const look = (content: string) =>

@@ -213,6 +213,7 @@ export async function composeDocument(
   let unresolved = false;
   let settings: RestoredSettings = { changed: false, lost: false, droppedAttachments: 0 };
   let sharedFields = 0;
+  let apart = 0;
   let drawingNotes: readonly OperationNote[] = [];
   const opened = await openForWrite(produced);
   const { doc } = opened;
@@ -239,6 +240,7 @@ export async function composeDocument(
       const fields = joinFields(doc);
       drawingNotes = (await redrawFields(opened, (widget) => fields.stale.has(widget.asIndirect()))).notes;
       sharedFields = fields.joined;
+      apart = fields.apart;
       rewrite ||= fields.joined > 0;
     }
     unresolved = restoreCopies(doc, pages, plan);
@@ -259,6 +261,7 @@ export async function composeDocument(
     notes.push(note('lost', 'op.note.compose.attachments', { count: settings.droppedAttachments }));
   }
   if (sharedFields > 0) notes.push(note('changed', 'op.note.compose.sharedFields', { count: sharedFields }));
+  if (apart > 0) notes.push(note('warning', 'op.note.merge.fieldsApart', { count: apart }));
   notes.push(...drawingNotes);
   if (rotated.length > 0) {
     notes.push(note('changed', 'op.note.compose.rotation', { count: rotated.length }));

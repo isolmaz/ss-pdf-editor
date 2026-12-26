@@ -240,8 +240,7 @@ export function restoreSettings(
   }
 
   const files = resolved(from.get('Names'))?.get('EmbeddedFiles') ?? null;
-  const attachments = countNames(files);
-  if (files !== null && attachments > 0 && kind !== 'merge') {
+  if (files !== null && namedValues(files).length > 0 && kind !== 'merge') {
     // The engine adds the attachments once per copy of a page, under names of its own.
     const names = dictionaryIn(out, to, 'Names');
     if (kind === 'extract') names.delete('EmbeddedFiles');
@@ -260,7 +259,7 @@ export function restoreSettings(
       (!opening.isNull() && action === null) ||
       (kind === 'merge' && !associated.isNull()) ||
       losesEntries(from, to),
-    droppedAttachments: kind === 'extract' ? attachments : 0,
+    droppedAttachments: kind === 'extract' ? countAttachments(from) : 0,
   };
 }
 
@@ -286,14 +285,22 @@ function openingAction(
   return destination;
 }
 
-/** The entries of a name tree. */
-function countNames(tree: PDFObject | null, depth = 0): number {
+/** The values of a name tree. */
+function namedValues(tree: PDFObject | null, depth = 0): PDFObject[] {
   const node = resolved(tree);
-  if (node === null || depth > 32) return 0;
-  return entriesOf(node.get('Kids')).reduce(
-    (sum, kid) => sum + countNames(kid, depth + 1),
-    entriesOf(node.get('Names')).length / 2,
-  );
+  if (node === null || depth > 32) return [];
+  return [
+    ...entriesOf(node.get('Names')).filter((_entry, index) => index % 2 === 1),
+    ...entriesOf(node.get('Kids')).flatMap((kid) => namedValues(kid, depth + 1)),
+  ];
+}
+
+/** The files attached to the document: the named ones, and those only the catalog's `/AF` lists. */
+function countAttachments(root: PDFObject): number {
+  const named = namedValues(resolved(root.get('Names'))?.get('EmbeddedFiles') ?? null);
+  const numbers = new Set(named.map((file) => file.asIndirect()));
+  const associated = entriesOf(root.get('AF')).filter((file) => !numbers.has(file.asIndirect()));
+  return named.length + associated.length;
 }
 
 /** Scripts, article threads, extra form data and link targets the engine does not copy. */
@@ -306,7 +313,8 @@ function losesEntries(from: PDFObject, to: PDFObject): boolean {
   names?.forEach((_value, key) => {
     if (key !== 'Dests' && key !== 'EmbeddedFiles') lost = true;
   });
-  const targetsOf = (root: PDFObject) => countNames(resolved(root.get('Names'))?.get('Dests') ?? null);
+  const targetsOf = (root: PDFObject) =>
+    namedValues(resolved(root.get('Names'))?.get('Dests') ?? null).length;
   const extraData = resolved(from.get('AcroForm'))?.get('XFA');
   return lost || targetsOf(from) > targetsOf(to) || extraData?.isNull() === false;
 }
@@ -533,10 +541,8 @@ function pressButtons(field: PDFObject): void {
  */
 export function stripDocumentParts(doc: PDFDocument): boolean {
   const root = catalogOf(doc);
-  const names = resolved(root.get('Names'));
-  const attachments = names === null ? 0 : countNames(names.get('EmbeddedFiles'));
-  const outline = !root.get('Outlines').isNull();
-  if (outline) root.delete('Outlines');
-  if (attachments > 0) names?.delete('EmbeddedFiles');
-  return outline || attachments > 0;
+  const found = countAttachments(root) > 0 || !root.get('Outlines').isNull();
+  root.delete('Outlines');
+  resolved(root.get('Names'))?.delete('EmbeddedFiles');
+  return found;
 }
