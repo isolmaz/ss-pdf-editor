@@ -33,6 +33,8 @@ export const contentWritersPart = {
 
   /* ----- text edit (ops/text-edit.ts; the erase stage reuses parts/engines.ts) ----- */
 
+  'op.note.textEdit.overflow':
+    'Yeni metin eski alanına sığmadı, altındaki içeriğin üzerine binebilir. Uygulamadan önce kontrol edin.',
   'op.note.textEdit.erased': '{rects} dikdörtgen {pages} sayfada silindi. Silinen metin: {removed}',
   'op.note.textEdit.nothingErased': 'Dikdörtgenlerde silinecek metin bulunamadı; silme yapılmadı.',
   'op.note.textEdit.rendered': 'Metin bloğu yeniden çizildi: {font}',

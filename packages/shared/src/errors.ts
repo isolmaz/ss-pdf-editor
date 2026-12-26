@@ -13,6 +13,7 @@
  *    {@link ToolError.details.engineMessage} for the save report/diagnostics.
  */
 
+import type { Translator } from './i18n';
 import type { MessageKey } from './i18n/tr';
 
 export const TOOL_ERROR_CODES = [
@@ -41,7 +42,13 @@ export const TOOL_ERROR_CODES = [
   'timeout',
   'write-failed',
   'verification-failed',
+  'repair-failed',
   'redaction-geometry-unknown',
+  'redaction-incomplete',
+  'redaction-no-marks',
+  'measurement-refused',
+  'link-address-missing',
+  'link-address-refused',
   'pending-redactions',
   'conflict',
   'asset-missing',
@@ -50,10 +57,21 @@ export const TOOL_ERROR_CODES = [
   'asset-stale',
   'font-missing',
   'glyph-missing',
+  'text-empty',
   'replacement-invalid',
+  'text-overflow',
   'ocr-language-missing',
+  'ocr-language-empty',
+  'text-present',
   'voice-unavailable',
   'permission-denied',
+  'certificate-unreadable',
+  'data-file-invalid',
+  'line-invalid',
+  'field-unknown',
+  'field-name-taken',
+  'field-name-invalid',
+  'options-missing',
   'pdfa-failed',
   'pdfa-not-compliant',
   'internal',
@@ -156,4 +174,27 @@ export function toToolError(value: unknown, engine = 'model'): ToolError {
     return new ToolError('internal', { engine, engineMessage: value.message }, { cause: value });
   }
   return new ToolError('internal', { engine, engineMessage: String(value) }, { cause: value });
+}
+
+/**
+ * A failure as the two sentences every surface shows: what happened, with the values it names, and
+ * what to do next. `fallback` is the code for a failure nobody mapped: what the caller was doing
+ * when it struck.
+ */
+export function failureWords(
+  error: unknown,
+  t: Translator,
+  fallback: ToolErrorCode = 'internal',
+): { readonly message: string; readonly hint: string } {
+  const mapped = toToolError(error);
+  const failure =
+    mapped.code === 'internal' && !isToolError(error) ? new ToolError(fallback, mapped.details) : mapped;
+  const { params } = failure.details;
+  return { message: t(failure.messageKey, params), hint: t(failure.hintKey, params) };
+}
+
+/** {@link failureWords} as one line, for a notice or an alert. */
+export function failureLine(error: unknown, t: Translator, fallback?: ToolErrorCode): string {
+  const { message, hint } = failureWords(error, t, fallback);
+  return `${message} ${hint}`;
 }

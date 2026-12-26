@@ -37,7 +37,7 @@ export const stampPart = {
   'watermark.intro':
     'Filigran sayfa içeriğinin üzerine çizilir; metin seçilebilir kalır ve belge yeniden yazılır (artımlı değil).',
   'watermark.text': 'Metin',
-  'watermark.textHint': 'Tek satır; boş bırakılırsa filigran çizilemez.',
+  'watermark.textHint': 'Her satır bir öncekinin altına çizilir. Filigran için en az bir satır yazın.',
   'watermark.image': 'Görsel',
   'watermark.imageHint': 'PNG veya JPEG; sayfaya ortalanır.',
   'watermark.type': 'Tür',

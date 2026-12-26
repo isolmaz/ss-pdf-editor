@@ -39,7 +39,7 @@ export const pagesPart = {
   'tidy.progress.split': 'Splitting pages',
   'pages.extract.title': 'Extract pages',
   'pages.extract.intro':
-    'Selected pages become a new document; the current one is unchanged. Viewer preferences, language and layer settings are not carried over.',
+    'Selected pages become a new document; the current one is unchanged. Attachments stay in the current document.',
   'organize.status': '{selected} of {total} page(s) selected',
   'organize.page': 'Page {page}',
   'organize.help':
@@ -53,12 +53,11 @@ export const pagesPart = {
 
   'split.title': 'Split document',
   'split.intro':
-    'The document is split into separate PDFs by the chosen rule; part count and names show in the report. Viewer preferences, language and layers are dropped.',
+    'The document is split into separate PDFs by the chosen rule; part count and names show in the report. Attachments stay out of the parts.',
   'split.mode': 'Split method',
   'split.mode.ranges': 'By page ranges',
   'split.mode.everyN': 'Every N pages',
   'split.mode.size': 'By file size',
-  'split.mode.booklet': 'Booklet imposition',
   'split.mode.bookmarks': 'By bookmarks',
   'split.bookmarkLevel': 'Bookmark level',
   'split.bookmarkLevelHint':
@@ -67,7 +66,7 @@ export const pagesPart = {
   'split.ranges': 'Page ranges',
   'split.rangesHint': 'Each range becomes a separate file, numbered in the order you type them.',
   'split.everyN': 'Page count',
-  'split.everyNHint': 'Number of pages per part; in booklet mode, page count per signature.',
+  'split.everyNHint': 'Number of pages per part.',
   'split.maxSize': 'Max part size (MB)',
   'split.maxSizeHint': 'Parts will not exceed this size; if a single page is larger, it stands alone.',
   'split.partNames': 'Filename prefix',

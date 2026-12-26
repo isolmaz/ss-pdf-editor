@@ -74,7 +74,7 @@ export const boxesPart = {
   'boxes.note.set': '{count} sayfada {box} kutusu yazıldı.',
   'boxes.note.resize': '{count} sayfa {width}×{height} noktaya getirildi.',
   'boxes.note.scaled': '{count} sayfa {factor}× ölçeklendi.',
-  'boxes.note.scaleOrigin': 'Ölçekleme, sayfa kullanıcı uzayının (0,0) noktasına göre uygulandı.',
+  'boxes.note.scaleOrigin': 'İçerik, görünen sayfanın yerinde kalan bir köşesine göre ölçeklendi.',
   'boxes.note.annotationsScaled': '{count} sayfadaki açıklamalar içerikle birlikte ölçeklendi.',
   'boxes.note.boxesScaled': 'Sayfa kutuları da içerikle aynı oranda ölçeklendi.',
   'boxes.note.autoCrop':

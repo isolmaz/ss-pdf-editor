@@ -1,7 +1,7 @@
 export const pageeditPart = {
   'insert.title': 'Insert pages',
   'insert.intro':
-    'Source pages are inserted into the document. Annotations and form values are kept; viewer preferences, language, layers and open action are not carried over.',
+    'Source pages are inserted into the document. Annotations and form values are kept; bookmarks and attachments of the added file are not included.',
   'insert.source': 'Source',
   'insert.source.blank': 'Blank page',
   'insert.source.image': 'From images',
@@ -33,8 +33,7 @@ export const pageeditPart = {
   'insert.progress.prepare': 'Preparing pages to insert',
   'insert.progress.place': 'Placing pages',
   'insert.note.storage': 'Annotations and form values carried over from document storage.',
-  'insert.note.catalog':
-    'Viewer preferences, language, output intents, layer settings and the open action are not carried over to the new file.',
+  'insert.note.sourceParts': 'The attachments and bookmarks of the added file are not included.',
   'insert.note.info': 'Document metadata (title, author, dates) copied from base document.',
   'insert.note.labels':
     'Page labels: each page kept the label its own document gave it; a page from a document without page labels is numbered by its page number there (a new blank page reads 1).',
@@ -43,7 +42,7 @@ export const pageeditPart = {
 
   'replace.title': 'Replace pages',
   'replace.intro':
-    'Selected pages are replaced in place by source pages; the page count stays. Viewer preferences, language and layer settings are not carried over.',
+    'Selected pages are replaced in place by source pages; the page count stays. Bookmarks and attachments of the source are not included.',
   'replace.source': 'Source for replacement pages',
   'replace.source.blank': 'Blank page',
   'replace.source.image': 'Image',
@@ -75,6 +74,7 @@ export const pageeditPart = {
     'Pages per sheet, booklet, duplex and margin settings are applied to the generated PDF; “Print” sends pages as-is.',
   'print.producing': 'Preparing sheets: {done}/{total}',
   'print.produced': 'Print file ready: {name}',
+  'print.reduced': 'Too large for full resolution, printed with less detail: page(s) {pages}.',
   'print.pageFailed': 'Page {page} could not be prepared for printing.',
   'print.progress.sheets': 'Generating sheets',
   'print.note.sheets': '{sheets} sheet(s), {sides} side(s) produced.',

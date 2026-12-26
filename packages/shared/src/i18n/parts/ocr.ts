@@ -7,7 +7,7 @@ export const ocrPart = {
   'ocr.intro': 'Taranmış sayfaların üzerine aranabilir, görünmez bir metin katmanı eklenir.',
   'ocr.languages': 'Diller',
   'ocr.languagesHint':
-    'Türkçe ve İngilizce çevrimdışı pakettedir; diğer diller ilk kullanımda bu siteden indirilir. Birden fazla dil tanımayı yavaşlatır.',
+    'Türkçe ve İngilizce Ayarlar bölümünden çevrimdışı için indirilebilir; diğer diller ilk kullanımda iner. Birden fazla dil tanımayı yavaşlatır.',
   'ocr.language.en': 'İngilizce',
   'ocr.language.tr': 'Türkçe',
   'ocr.language.deu': 'Almanca',

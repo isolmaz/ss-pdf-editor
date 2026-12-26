@@ -6,8 +6,8 @@
  * reports back (what the engine carried, what it dropped, what it is doing right
  * now), so the wording is part of the product's honesty contract rather
  * than UI decoration. `op.note.compose.catalog` is shared by `composeDocument`
- * and `mergeDocuments` because both run the same pdf.js `extractPages` writer
- * and therefore drop the same catalog entries.
+ * and `mergeDocuments` because both put back the same document settings and
+ * therefore cannot keep the same ones.
  *
  * Wired into `tr.ts` by the integration owner (the keys arrive with the ops).
  */
@@ -27,7 +27,10 @@ export const pageopsPart = {
   // composeDocument
   'op.note.compose.storage': 'Açıklamalar ve form değerleri belgenin kendi deposundan taşındı.',
   'op.note.compose.catalog':
-    'Görünüm tercihleri, dil, çıktı amaçları, katman ayarları ve açılış eylemi yeni dosyaya taşınmaz.',
+    'Korunamayanlar: betikler, makale dizileri, ek form verisi, adlandırılmış bağlantı hedefleri ya da belgenin açıldığı sayfa.',
+  'op.note.compose.attachments': 'Belgenin {count} eki yeni dosyada yok.',
+  'op.note.compose.sharedFields':
+    'Yinelenen sayfalardaki {count} form alanı aynı adı taşır; bu yüzden her kopya aynı değeri gösterir.',
   'op.note.compose.rotation': '{count} sayfaya döndürme uygulandı (kaynak döndürme + istenen açı).',
   'op.note.compose.outlineCopies':
     'Bazı yer imlerinin hedefi okunamadığı için çoğaltılan sayfalar bunları en fazla {copies} kez yinelemiş olabilir.',
@@ -46,6 +49,7 @@ export const pageopsPart = {
   'op.note.merge.outlineLost': 'Taban belgede {expected} yer imi vardı, sonuçta {actual} kaldı.',
   'op.note.merge.sharedFields':
     '{count} form alanı adı birden fazla birleştirilen belgede geçiyor; aynı adı taşıyan alanlar artık tek bir değeri paylaşır.',
+  'op.note.merge.fieldsApart': '{count} form alanı adı farklı türde alanlara ait; bu alanlar ayrı kalır.',
   'op.note.merge.verified': 'Birleştirme doğrulandı: {pages} sayfa.',
   'op.note.merge.interleaved': 'Ön ve arka yüzler sırayla birleştirildi: {fronts} ön, {backs} arka sayfa.',
   'op.note.merge.backsReversed': 'Arka yüzler son sayfadan ilk sayfaya doğru alındı.',

@@ -53,7 +53,7 @@ export const boxesPart = {
   'boxes.note.set': '{box} box written on {count} page(s).',
   'boxes.note.resize': '{count} page(s) resized to {width}×{height} pt.',
   'boxes.note.scaled': '{count} page(s) scaled {factor}×.',
-  'boxes.note.scaleOrigin': 'Scaling applied relative to user space origin (0,0).',
+  'boxes.note.scaleOrigin': 'Content scaled from a corner of the visible page, which stays in place.',
   'boxes.note.annotationsScaled': 'Annotations on {count} page(s) scaled along with content.',
   'boxes.note.boxesScaled': 'Page boxes scaled at same ratio as content.',
   'boxes.note.autoCrop':

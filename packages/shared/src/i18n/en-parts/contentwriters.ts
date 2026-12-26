@@ -5,6 +5,8 @@ export const contentWritersPart = {
   'op.progress.link.add': 'Adding links',
   'op.progress.outline': 'Writing bookmarks (outline)',
   'op.progress.layer.write': 'Writing layers',
+  'op.note.textEdit.overflow':
+    'The new text did not fit its old area and may lie over what is below it. Check the page before you apply it.',
   'op.note.textEdit.erased': '{rects} box(es) erased on {pages} page(s). Erased text: {removed}',
   'op.note.textEdit.nothingErased': 'No text found in boxes to erase; erasure skipped.',
   'op.note.textEdit.rendered': 'Text block redrawn: {font}',

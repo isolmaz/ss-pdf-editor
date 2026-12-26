@@ -42,6 +42,7 @@ export const signaturePart = {
   'sig.place': 'Yerleştir',
   'sig.cancel': 'Vazgeç',
   'sig.placing': 'Yerleştirmek için sayfada bir yere tıklayın. Esc ile vazgeçin.',
+  'sig.notRemembered': 'İmza bu cihazda saklanamadı.',
   'sig.placed': '{kind} sayfaya eklendi. Taşımak, döndürmek ya da köşesinden boyutlandırmak için seçin.',
   'sig.command': 'İmza ekle',
 

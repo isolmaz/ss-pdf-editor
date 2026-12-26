@@ -43,7 +43,7 @@ export const pagesPart = {
   'tidy.progress.split': 'Sayfalar bölünüyor',
   'pages.extract.title': 'Sayfaları ayıkla',
   'pages.extract.intro':
-    'Seçilen sayfalar yeni bir belge olur; geçerli belge değişmez. Görünüm tercihleri, dil ve katman ayarları yeni belgeye taşınmaz.',
+    'Seçilen sayfalar yeni bir belge olur; geçerli belge değişmez. Ekler geçerli belgede kalır.',
   'organize.status': '{total} sayfadan {selected} tanesi seçili',
   'organize.page': '{page}. sayfa',
   'organize.help':
@@ -57,12 +57,11 @@ export const pagesPart = {
 
   'split.title': 'Belgeyi böl',
   'split.intro':
-    'Belge, seçilen kurala göre ayrı PDF dosyalarına bölünür; parça sayısı ve adları raporda görünür. Görünüm tercihleri, dil ve katmanlar taşınmaz.',
+    'Belge, seçilen kurala göre ayrı PDF dosyalarına bölünür; parça sayısı ve adları raporda görünür. Ekler parçalara alınmaz.',
   'split.mode': 'Bölme yöntemi',
   'split.mode.ranges': 'Aralıklara göre',
   'split.mode.everyN': 'Her N sayfada bir',
   'split.mode.size': 'Dosya boyutuna göre',
-  'split.mode.booklet': 'Forma (booklet)',
   'split.mode.bookmarks': 'Yer imlerine göre',
   'split.bookmarkLevel': 'Yer imi düzeyi',
   'split.bookmarkLevelHint':
@@ -71,7 +70,7 @@ export const pagesPart = {
   'split.ranges': 'Aralıklar',
   'split.rangesHint': 'Her aralık ayrı bir dosya olur ve yazdığınız sırayla numaralanır.',
   'split.everyN': 'Sayfa sayısı',
-  'split.everyNHint': 'Her parçadaki sayfa sayısı; forma modunda bir formalık sayfa sayısı.',
+  'split.everyNHint': 'Her parçadaki sayfa sayısı.',
   'split.maxSize': 'En büyük parça (MB)',
   'split.maxSizeHint': 'Parçalar bu boyutu aşmamaya çalışılır; tek sayfa daha büyükse tek başına çıkar.',
   'split.partNames': 'Dosya adı öneki',

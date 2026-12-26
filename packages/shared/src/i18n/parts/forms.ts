@@ -40,9 +40,13 @@ export const formsPart = {
     'Görünüm akışı yeniden üretilemedi; değerler alanlarda duruyor ama çizilen form eski olabilir.',
   'form.note.appearanceNoto':
     'Görünümler gömülü Noto Sans ile yeniden üretildi — Türkçe karakterler (ş ğ ı İ) doğru çizilir.',
+  'form.note.glyphsMissing':
+    'Değerler eksiksiz yazıldı ama şu karakterler sayfada kutu olarak görünür: {chars}',
   'form.note.created': '{count} yeni form alanı oluşturuldu.',
   'form.note.createdAppearance':
     'Yeni alanların görünümü gömülü Noto Sans ile çizildi; alanlar tüm okuyucularda düzenlenebilir kalır.',
+  'form.note.outsidePage':
+    'Şu alanlar görünen sayfaya tam sığmıyor, kullanılması zor ya da imkânsız: {names}',
   'form.note.flagged': '{count} alanın kilit/zorunlu durumu güncellendi.',
   'form.note.flattened': '{count} form alanı sayfa içeriğine gömüldü (düzleştirildi).',
   'form.note.flattenFieldsGone':
@@ -67,7 +71,7 @@ export const formsPart = {
     'Açıkken belge değiştirilmez: kurallar ve zorunlu alanlar denetlenir, sonuç rapora yazılır.',
   'form.dialog.create.title': 'Form alanı ekle',
   'form.dialog.create.intro':
-    'Alan sayfaya dikdörtgenle yerleştirilir (nokta cinsinden, sol alt köşe orijin).',
+    'Yeri nokta cinsinden verin; sayılar sayfanın gördüğünüz halinin sol alt köşesinden başlar.',
   'form.dialog.kind': 'Alan türü',
   'form.dialog.name': 'Alan adı',
   'form.dialog.nameHint': 'Birden fazla sayfa seçilirse ad sayfa numarasıyla çoğaltılır.',

@@ -29,6 +29,8 @@ export const convertPart = {
     'Parts of the file are damaged ({parts}); what could be read was converted, and content may be missing.',
   'op.note.convert.imagesSkipped':
     '{count} images were left out because their format is not supported (such as EMF, WMF or SVG).',
+  'op.note.convert.imagesLinked':
+    '{count} picture(s) linked from the internet were left out: this app does not go online.',
   'op.note.convert.csvTruncated': 'The table was cut to {rows} rows; the file had {total}.',
   'op.note.convert.encoding': 'The file was not UTF-8; it was read as {encoding}.',
   'op.note.convert.remoteSkipped':

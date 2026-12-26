@@ -7,6 +7,7 @@ export const securityPart = {
     'Open password if document is already encrypted; leave empty for unencrypted documents.',
   'security.openPassword': 'Open password',
   'security.userPasswordHint': 'Password required to open the document; cannot be empty.',
+  'security.permissionsOnly': 'Restrict permissions only (opens without a password)',
   'security.ownerPassword': 'Owner password',
   'security.ownerPasswordHint': 'Generated randomly if left empty.',
   'security.permissions': 'Permissions',

@@ -11,7 +11,9 @@ export const redactPart = {
   'redact.clearMarks': 'Clear marks',
   'redact.cleanMetadata': 'Clean metadata and attachments as well',
   'redact.verify.done':
-    'Verification: no text remains in the marked areas. Only the marked areas are checked; document properties and bookmarks are not.',
+    'Verification: no text or image remains in the marked areas. Only the marked areas are checked; document properties and bookmarks are not.',
+  'redact.verify.imagesLeft':
+    'Redaction applied, but the images under the marks were left as they are. To erase them too, apply with "Erase pixels inside box only".',
   'redact.warning.localTrace':
     'Redaction removes content from the exported file; previous copies on your device (original file, draft, thumbnail) should be managed separately.',
   'redact.sensitive.on': 'Sensitive session: persistent draft disabled.',

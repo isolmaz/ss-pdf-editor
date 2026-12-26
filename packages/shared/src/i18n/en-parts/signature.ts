@@ -35,6 +35,7 @@ export const signaturePart = {
   'sig.place': 'Place',
   'sig.cancel': 'Cancel',
   'sig.placing': 'Click on the page where it goes. Press Esc to cancel.',
+  'sig.notRemembered': 'The signature could not be remembered on this device.',
   'sig.placed': '{kind} added to the page. Select it to move, turn or resize it from a corner.',
   'sig.command': 'Add signature',
 

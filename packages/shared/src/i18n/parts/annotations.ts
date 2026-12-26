@@ -48,6 +48,8 @@ export const annotationsPart = {
   'ann.data.exported': '{count} yorum dışa aktarıldı: {name}',
   'ann.data.imported': '{count} yorum içe aktarıldı.',
   'ann.data.importSkipped': '{count} kayıt okunamadı ve atlandı.',
+  'ann.data.alreadyThere': 'Belgede zaten bulunan {count} yorum yeniden eklenmedi.',
+  'ann.data.otherDocument': 'Yorumlar içe aktarılmadı: dosya okunurken başka bir belgeye geçildi.',
   'ann.data.empty': 'Dışa aktarılacak yorum bulunmuyor.',
 
   // Annotation tools (the toolbar's armed state and the layer's own labels).

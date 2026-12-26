@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isToolError, TOOL_ERROR_CODES, ToolError, toToolError } from './errors';
+import {
+  failureLine,
+  failureWords,
+  isToolError,
+  TOOL_ERROR_CODES,
+  ToolError,
+  type ToolErrorCode,
+  toToolError,
+} from './errors';
 import { createTranslator } from './i18n';
 import { tr } from './i18n/tr';
 
@@ -173,6 +181,29 @@ describe('ToolError contract', () => {
       expect(message, locale).toContain('U+000A U+200D');
       expect(message, locale).not.toContain('{chars}');
     }
+  });
+
+  it('words a failure as what happened and what to do, filling in what it names', () => {
+    const t = createTranslator('en');
+    const error = new ToolError('measurement-refused', { engine: 'model', params: { page: 3 } });
+    expect(failureWords(error, t)).toEqual({
+      message: 'The measurement on page 3 cannot be saved.',
+      hint: t('error.measurement-refused.hint'),
+    });
+    expect(failureLine(error, t)).toBe(
+      `The measurement on page 3 cannot be saved. ${t('error.measurement-refused.hint')}`,
+    );
+  });
+
+  it('words an unmapped failure as the given code, and one it can map as itself', () => {
+    const t = createTranslator('tr');
+    const sentence = (code: ToolErrorCode) => `${tr[`error.${code}.message`]} ${tr[`error.${code}.hint`]}`;
+    expect(failureLine(new Error('boom'), t)).toBe(sentence('internal'));
+    expect(failureLine(new Error('boom'), t, 'write-failed')).toBe(sentence('write-failed'));
+    expect(failureLine(new DOMException('stop', 'AbortError'), t, 'write-failed')).toBe(sentence('aborted'));
+    expect(failureLine(new ToolError('internal', { engine: 'ui' }), t, 'write-failed')).toBe(
+      sentence('internal'),
+    );
   });
 
   it('carries an explicit cause through the constructor', () => {

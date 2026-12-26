@@ -15,6 +15,10 @@ export const repairPart = {
   'op.note.repair.rebuilt': 'The file was damaged; its structure was rebuilt from the objects found in it.',
   'op.note.repair.check':
     'Check the pages: content that could not be read from the damaged file cannot be restored.',
+  'op.note.repair.recovered': '{pages} of {total} pages were recovered. The rest are missing from the file.',
+  'error.repair-failed.message': 'The file could not be repaired.',
+  'error.repair-failed.hint':
+    'The damage is too large; the original file is unchanged. Try downloading it again or use another copy.',
   'op.note.repair.rewritten':
     'The file needed no repair; it was rewritten as a clean file with unused objects removed.',
   'op.note.repair.signatureBroken':

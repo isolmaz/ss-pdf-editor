@@ -29,6 +29,9 @@ export const annotationsPart = {
   'ann.data.exported': '{count} comments written: {name}',
   'ann.data.imported': '{count} comments imported.',
   'ann.data.importSkipped': '{count} record(s) could not be read and were skipped.',
+  'ann.data.alreadyThere': '{count} comment(s) already in the document were not added again.',
+  'ann.data.otherDocument':
+    'No comments were imported: you switched to another document while the file was being read.',
   'ann.data.empty': 'There is no comment to export.',
   'ann.tool.highlight': 'Highlight',
   'ann.tool.underline': 'Underline',

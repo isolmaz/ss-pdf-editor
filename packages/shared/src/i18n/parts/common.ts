@@ -17,6 +17,8 @@ export const commonPart = {
   'op.progress': '{label} ({done}/{total})',
   'op.cancelled': 'İşlem iptal edildi.',
   'op.cancelRequested': 'İptal istendi…',
+  'op.cancelledBySwitch': 'Başka bir belgeye geçtiğiniz için süren işlem iptal edildi.',
+  'op.runDropped': 'İşlem uygulanmadı: formdan çıkıldı ya da belge değişti. Gerekiyorsa yeniden çalıştırın.',
 
   'op.scope': 'Sayfa aralığı',
   'op.scope.all': 'Tüm sayfalar ({count})',

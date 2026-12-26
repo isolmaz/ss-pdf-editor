@@ -43,6 +43,7 @@ export const shellPart = {
   'shell.about.source': 'Source code (AGPL-3.0)',
 
   'palette.title': 'Command palette',
+  'palette.close': 'Close',
   'palette.placeholder': 'Search commands or tools…',
   'palette.empty': 'No matching commands.',
   'palette.modeHidden': '{count} more matching command(s) are hidden by the simple mode.',
@@ -62,6 +63,9 @@ export const shellPart = {
   'panel.history.empty': 'No operation history for this document.',
   'panel.history.undoable': '{count} step(s) can be undone',
   'panel.history.redoable': '{count} step(s) can be redone',
+  'panel.history.final': 'Cannot be undone',
+  'panel.history.limit':
+    'To save memory, the oldest steps of this document can no longer be undone; the History panel marks them.',
   'panel.toolSettings': 'Tool settings',
   'panel.toolSettings.none': 'No active tool.',
   'panel.redaction': 'Redaction',
@@ -75,8 +79,17 @@ export const shellPart = {
 
   /* Offline readiness (`offline.ts`): what the worker answers, said as it is. */
   'offline.unavailable': 'Offline status could not be read: no service worker is running in this window.',
-  'offline.ready': 'Every package offline use needs is ready.',
-  'offline.incomplete': 'Missing capabilities ({count}): {facts}.',
+  'offline.unknown': 'Offline status could not be checked. Connect to the internet and try again.',
+  'offline.ready': 'The editor is ready for offline use.',
+  'offline.incomplete': 'Not on this device yet ({count}): {facts}.',
+  'offline.leftOut': 'Not downloaded: {facts}.',
+  'offline.part.core': 'start page',
+  'offline.part.app': 'editor tools',
+  'offline.part.pdfjs': 'page display',
+  'offline.part.mupdf': 'editing and saving',
+  'offline.part.fonts': 'document fonts',
+  'offline.part.tesseract': 'text recognition',
+  'offline.part.pdfa': 'PDF/A conversion',
   'offline.prepared': '{count} file(s) prepared for offline use.',
   'offline.prepareFailed':
     '{count} file(s) prepared, {failed} could not be downloaded; preparation did not finish.',
@@ -94,14 +107,15 @@ export const shellPart = {
   'tool.hint.select': 'Click or drag to select marks.',
   'tool.hint.hand': 'Drag the page to scroll.',
   'tool.hint.text': 'Click the paragraph you want to edit.',
-  'tool.hint.freetext': 'Click where the text goes; click outside or press Ctrl+Enter when done.',
+  'tool.hint.freetext':
+    'Click where the text goes or press Enter; click outside or press Ctrl+Enter when done.',
   'tool.hint.highlight': 'Select text and release, or paint freehand.',
   'tool.hint.markup': 'Select text and release.',
   'tool.hint.ink': 'Hold and draw.',
-  'tool.hint.shapes': 'Drag to draw the shape.',
-  'tool.hint.note': 'Click where the note goes.',
-  'tool.hint.link': 'Drag the area the link covers.',
-  'tool.hint.redact': 'Drag over the area to remove; Apply removes it permanently.',
+  'tool.hint.shapes': 'Drag, click two corners or press Enter to draw the shape.',
+  'tool.hint.note': 'Click where the note goes or press Enter.',
+  'tool.hint.link': 'Drag, click two corners or press Enter to set the area the link covers.',
+  'tool.hint.redact': 'Drag, click two corners or press Enter to mark an area; Apply removes it permanently.',
   'tool.redact.pending': '{count} area(s) marked',
   'tool.redact.apply': 'Apply redaction',
   'settings.open': 'Settings',
@@ -121,13 +135,24 @@ export const shellPart = {
   'settings.sensitive.hint':
     'While on, no draft or copy of this document is written to the device; stored ones are deleted.',
   'settings.purge.hint':
-    "Deletes this document's drafts and copies stored on the device; the open document is not affected.",
+    "Deletes this document's drafts and copies stored on the device. The document stays open; its next change is stored again.",
   'settings.purge.action': 'Delete',
+  'settings.deleteAll': 'Delete all local data',
+  'settings.deleteAll.hint':
+    'Deletes the drafts, document copies, recent files, signatures, certificates, language models, settings and offline files stored in this browser.',
+  'settings.deleteAll.action': 'Delete everything…',
+  'settings.deleteAll.question':
+    'This cannot be undone. Work that is only in a draft is lost; open documents stay open.',
+  'settings.deleteAll.confirm': 'Delete everything',
   'settings.offline': 'Offline packages',
   'settings.offline.hint':
     "Downloads the editor's tools and fonts to this device; they then work without internet.",
   'settings.offline.check': 'Check status',
   'settings.offline.prepare': 'Prepare',
+  'settings.offline.ocr': 'Text recognition offline',
+  'settings.offline.ocr.hint': 'Turkish and English, about 22 MB. Other languages download on first use.',
+  'settings.offline.pdfa': 'PDF/A conversion offline',
+  'settings.offline.pdfa.hint': 'Lets you save as PDF/A without internet, about 15 MB.',
   'settings.shortcuts.open': 'Show',
   'shell.saveAs': 'Save as…',
   'shell.save.hint': 'Saves your changes over the file you opened.',
@@ -140,4 +165,8 @@ export const shellPart = {
   'recovery.drafts':
     'Open documents are kept on this device as drafts and return when the page reloads; a document in a sensitive session (for example one opened with a password) is not kept.',
   'recovery.reload': 'Reload',
+  'recovery.save': 'Save the open documents',
+  'recovery.saved': '{name}: a copy was downloaded.',
+  'recovery.redactions':
+    '{name}: the redaction marks are not applied; the copy still holds the content under them.',
 } as const;

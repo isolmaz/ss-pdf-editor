@@ -8,6 +8,9 @@ export const commonPart = {
   'op.progress': '{label} ({done}/{total})',
   'op.cancelled': 'Operation cancelled.',
   'op.cancelRequested': 'Cancellation requested…',
+  'op.cancelledBySwitch': 'The running operation was cancelled because you switched to another document.',
+  'op.runDropped':
+    'The operation was not applied: its form was left or the document changed. Run it again if you still need it.',
 
   'op.scope': 'Page range',
   'op.scope.all': 'All pages ({count})',

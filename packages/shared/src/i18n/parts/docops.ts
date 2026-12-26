@@ -28,6 +28,8 @@ export const docopsPart = {
   'op.note.metadata.xmpCreated': 'Yeni bir XMP paketi yazıldı.',
   'op.note.metadata.xmpMerged': 'XMP paketi korunarak güncellendi; paketteki diğer alanlara dokunulmadı.',
   'op.note.metadata.xmpUntouched': 'XMP paketi değiştirilmedi.',
+  'op.note.metadata.xmpTooLarge':
+    'XMP paketi okunamayacak kadar büyük olduğu için olduğu gibi bırakıldı; belge özellikleri güncellendi.',
 
   /* header/footer, page numbers, Bates, watermark */
   'op.note.stamp.drawn': '{count} sayfaya damga çizildi.',
@@ -58,9 +60,13 @@ export const docopsPart = {
     'İçerik, bağlantılar, açıklamalar, içindekiler ve form alanları korundu.',
   'op.note.compress.rasterized':
     '{count} sayfa görüntüye çevrildi: bu sayfalarda metin katmanı, bağlantılar ve açıklamalar kayboldu ve arama çalışmaz; içindekiler bu sayfalara gitmeye devam eder.',
+  'op.note.compress.fieldsRemoved':
+    'Bu sayfalardaki {count} form alanı, değerleriyle birlikte formdan çıkarıldı.',
   'op.note.compress.greyscale': 'Sayfalar gri tonlamaya çevrildi.',
   'op.note.compress.rotationBaked':
     '{count} sayfada döndürme görüntünün içine işlendi; sayfa boyutu görünen (döndürülmüş) boyut oldu.',
+  'op.note.compress.dpiReduced':
+    '{count} sayfa {dpi} DPI için fazla büyük; daha düşük çözünürlükte çizildi (en düşük {lowest} DPI).',
   'op.note.compress.otherPages': 'Seçilmeyen {count} sayfa olduğu gibi korundu.',
   'op.note.compress.infoCopied': 'Belge özellikleri (Info) korundu.',
 } as const;

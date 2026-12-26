@@ -97,17 +97,28 @@ export const en: Record<MessageKey, string> = {
   'open.progress': 'Opening the document…',
   'open.pdfFilter': 'PDF document',
   'open.pickerFailed': 'The file picker could not open; drag the file in instead.',
+  'open.empty': 'This file is empty.',
+  'open.notPdf': 'This is not a PDF file.',
+  'open.unreadable':
+    'The file could not be read: {name}. It may have been moved, deleted or locked by another program.',
+  'open.refusedBusy': 'Not opened, because another operation is running: {name}. Open it again afterwards.',
+  'open.indexDamaged':
+    'This file opened, but it is damaged and other readers may refuse it. Use “Repair PDF” in the File menu before you send it.',
   'save.done': 'Saved: {name}',
+  'save.changedMeanwhile':
+    'No file was written: the document changed while it was being prepared. Try again.',
   'export.explained': 'No in-place saving here: the document was downloaded as a new file.',
   'panel.pages': 'Pages',
   'panel.outline': 'Outline',
   'panel.outline.loading': 'Reading the outline…',
   'panel.outline.empty': 'This document has no outline.',
+  'panel.outline.noTarget': '{title}: this bookmark leads to no page or web address.',
   'panel.goToPage': 'Go to page {page}',
   'draft.restored': '{count} draft(s) restored; the document and its change journal are ready.',
   'draft.restoredNoHistory':
     '{count} draft(s) restored with their unsaved changes; earlier steps cannot be undone for {withoutHistory} of them.',
-  'draft.corrupt': '{count} draft file(s) corrupted and could not be read.',
+  'draft.corrupt':
+    '{count} draft file(s) corrupted and could not be read. “Delete all local data” in Settings removes them.',
   'draft.openElsewhere':
     '“{name}” is open in another window of the editor. Switch to that window to keep working on it.',
   'draft.engineValues': '{count} form/annotation edit(s) restored; save before closing or they are lost.',
@@ -130,6 +141,7 @@ export const en: Record<MessageKey, string> = {
   'shell.menu.help': 'Help',
   'cmd.reason.noDocument': 'Open a document first.',
   'cmd.reason.cannotEdit': 'This document cannot be edited right now.',
+  'cmd.reason.notProtected': 'This document is not protected.',
   'cmd.reason.noPages': 'Select one or more pages first.',
   'cmd.reason.noMarks': 'Select a mark first.',
   'cmd.reason.selectTool': 'Switch to the Selection tool first.',
@@ -146,7 +158,28 @@ export const en: Record<MessageKey, string> = {
   'vault.purged':
     '{count} stored item(s) of this document were deleted from this browser. This is not secure erasure: bytes already on disk are not overwritten. Downloads, the original file and backups are untouched.',
   'vault.incomplete':
-    'The list of stored copies could not be read completely, so nothing was deleted. Deleting from a partial list could destroy another document’s only copy.',
+    'The list of stored copies could not be read completely, so nothing was deleted. “Delete all local data” in Settings also removes files that cannot be read.',
+  'vault.purgedClosedDrafts':
+    '{count} stored item(s) and {drafts} draft(s) left by closed windows were deleted for this document. This is not secure erasure. Downloads, the original file and backups are untouched.',
+  'vault.copyKeptClosedDrafts':
+    'The draft of this document and {count} draft(s) left by closed windows were deleted. Its stored copy stays: another open tab or window of the editor is using it.',
+  'vault.copyKept':
+    'The draft of this document was deleted, but its stored copy stays: another open tab or window of the editor is using it.',
+  'vault.copyUnchecked':
+    'The draft of this document was deleted, but a copy may still be stored: the other drafts and windows could not be checked. “Delete all local data” in Settings removes it.',
+  'vault.closedDrafts':
+    'Sensitive session: persistent draft disabled. {count} draft(s) that closed windows had left of this document were deleted too.',
+  'vault.allDeleted':
+    'Everything the editor had stored in this browser was deleted. Downloads, original files and backups are untouched, and bytes already on disk are not overwritten.',
+  'vault.allDeletedPartly':
+    'These could not be deleted and are still stored: {items}. Everything else was deleted.',
+  'vault.allOtherWindows':
+    'Nothing was deleted: the editor is open in another window. Close the other windows, then try again.',
+  'vault.store.documents': 'drafts, document copies and certificates',
+  'vault.store.handles': 'links to recent files',
+  'vault.store.models': 'language models',
+  'vault.store.settings': 'recent files, signatures and settings',
+  'vault.store.offline': 'offline files',
   'vault.purgeNoChannel':
     'This browser cannot check the other windows, so nothing was deleted: a copy another window is using could be lost.',
   'batch.folder.watch': 'Watch folder',
@@ -228,13 +261,27 @@ export const en: Record<MessageKey, string> = {
     'Legacy redaction mark coordinates cannot be interpreted safely.',
   'error.redaction-geometry-unknown.hint':
     'Clear the marks and draw or search again. Your document was not changed.',
+  'error.redaction-incomplete.message':
+    'Redaction was not applied: an image or drawing under a mark cannot be fully erased from this document.',
+  'error.redaction-incomplete.hint':
+    'Your document was not changed. Enlarge the mark to cover the whole image and try again.',
+  'error.redaction-no-marks.message': 'Draw a mark on the page first.',
+  'error.redaction-no-marks.hint':
+    'Draw a box over the area to erase with the Permanent redaction tool, then apply.',
+  'error.measurement-refused.message': 'The measurement on page {page} cannot be saved.',
+  'error.measurement-refused.hint': 'Select the measurement, delete it and measure again.',
+  'error.link-address-missing.message': 'Enter the address the link opens.',
+  'error.link-address-missing.hint': 'Start it with https://, http:// or mailto:.',
+  'error.link-address-refused.message': 'A link cannot open this address.',
+  'error.link-address-refused.hint': 'Enter an address that starts with https://, http:// or mailto:.',
   'error.verification-failed.message': 'Saving could not be verified; the original file is kept.',
   'error.verification-failed.hint': 'The document stays dirty; use Export to create a new file.',
   'error.conflict.message': 'The file changed after you opened it.',
   'error.conflict.hint':
     'Choose Overwrite to replace the file with your version, Save as to write a new file, or Cancel.',
   'error.asset-missing.message': 'A required package is not downloaded.',
-  'error.asset-missing.hint': 'Download it from the offline readiness screen.',
+  'error.asset-missing.hint':
+    'Connect to the internet and try again, or prepare it under Settings, Offline use.',
   'error.asset-hash-mismatch.message': 'A package failed verification.',
   'error.asset-hash-mismatch.hint': 'Download the package again.',
   'error.asset-offline.message': 'This part of the editor is not on this device yet.',
@@ -246,7 +293,8 @@ export const en: Record<MessageKey, string> = {
   'error.font-missing.message': 'A required font is missing.',
   'error.font-missing.hint': 'Download the font pack or choose another font.',
   'error.ocr-language-missing.message': 'The selected OCR language is not installed.',
-  'error.ocr-language-missing.hint': 'Download the language pack from the offline readiness screen.',
+  'error.ocr-language-missing.hint':
+    'Connect to the internet and try again. Settings, Offline use downloads Turkish and English for later.',
   'error.voice-unavailable.message': 'No local voice in the document’s language was found on this device.',
   'error.voice-unavailable.hint': 'Install a local voice for that language in your operating system.',
   'error.permission-denied.message': 'File access was denied.',
@@ -297,6 +345,7 @@ export const en: Record<MessageKey, string> = {
   'tools.snapshotCopy': 'Copy to clipboard',
   'tools.snapshotCopied': 'Snapshot copied to the clipboard.',
   'tools.snapshotDownload': 'Download PNG',
+  'tools.snapshotReduced': 'The view is too large for full resolution, so the image has less detail.',
   'tools.snapshotSaved': 'Snapshot saved: {name}',
   'tools.magnifier': 'Magnifier',
   'close.title': 'Close "{name}"?',
@@ -369,6 +418,8 @@ export const en: Record<MessageKey, string> = {
   'export.textFormat': 'Text format',
   'export.downloadPdf': 'Download PDF',
   'export.downloadCompressed': 'Download compressed PDF',
+  'export.compressedDone':
+    'Compressed copy downloaded: {name} ({before:bytes} → {after:bytes}). The open document is unchanged.',
   'export.downloadImages': 'Download images',
   'export.downloadText': 'Download text file',
   'export.levelHigh': 'Smaller file',

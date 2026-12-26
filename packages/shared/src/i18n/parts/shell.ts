@@ -48,6 +48,7 @@ export const shellPart = {
   'shell.about.source': 'Kaynak kodu (AGPL-3.0)',
 
   'palette.title': 'Komut paleti',
+  'palette.close': 'Kapat',
   'palette.placeholder': 'Komut veya araç ara…',
   'palette.empty': 'Eşleşen komut yok.',
   'palette.modeHidden': 'Eşleşen {count} komut daha basit modda gizli.',
@@ -67,6 +68,9 @@ export const shellPart = {
   'panel.history.empty': 'Bu belgede işlem geçmişi yok.',
   'panel.history.undoable': '{count} adım geri alınabilir',
   'panel.history.redoable': '{count} adım yinelenebilir',
+  'panel.history.final': 'Geri alınamaz',
+  'panel.history.limit':
+    'Bellekten tasarruf için bu belgenin en eski adımları artık geri alınamaz; Geçmiş paneli bu adımları işaretler.',
   'panel.toolSettings': 'Araç ayarları',
   'panel.toolSettings.none': 'Etkin araç yok.',
   'panel.redaction': 'Karartma',
@@ -81,8 +85,17 @@ export const shellPart = {
   /* Offline readiness (`offline.ts`): what the worker answers, said as it is. */
   'offline.unavailable':
     'Çevrimdışı hazırlık durumu okunamadı: bu pencerede çalışan bir servis çalışanı yok.',
-  'offline.ready': 'Çevrimdışı kullanım için gereken tüm paketler hazır.',
-  'offline.incomplete': 'Eksik yetenekler ({count}): {facts}.',
+  'offline.unknown': 'Çevrimdışı durum denetlenemedi. İnternete bağlanıp yeniden deneyin.',
+  'offline.ready': 'Düzenleyici çevrimdışı kullanıma hazır.',
+  'offline.incomplete': 'Bu cihazda henüz olmayanlar ({count}): {facts}.',
+  'offline.leftOut': 'İndirilmeyenler: {facts}.',
+  'offline.part.core': 'başlangıç sayfası',
+  'offline.part.app': 'düzenleyici araçları',
+  'offline.part.pdfjs': 'sayfa görüntüleme',
+  'offline.part.mupdf': 'düzenleme ve kaydetme',
+  'offline.part.fonts': 'belge yazı tipleri',
+  'offline.part.tesseract': 'metin tanıma',
+  'offline.part.pdfa': 'PDF/A dönüştürme',
   'offline.prepared': '{count} dosya çevrimdışı önbelleğe alındı.',
   'offline.prepareFailed': '{count} dosya hazırlandı, {failed} dosya indirilemedi; hazırlık tamamlanmadı.',
 
@@ -99,14 +112,16 @@ export const shellPart = {
   'tool.hint.select': 'İşaret seçmek için tıklayın veya sürükleyin.',
   'tool.hint.hand': 'Sayfayı sürükleyerek kaydırın.',
   'tool.hint.text': 'Düzenlemek istediğiniz paragrafa tıklayın.',
-  'tool.hint.freetext': 'Metnin gideceği yere tıklayın; bitince dışarı tıklayın ya da Ctrl+Enter’a basın.',
+  'tool.hint.freetext':
+    'Metnin gideceği yere tıklayın ya da Enter’a basın; bitince dışarı tıklayın ya da Ctrl+Enter’a basın.',
   'tool.hint.highlight': 'Metni seçip bırakın ya da serbestçe boyayın.',
   'tool.hint.markup': 'Metni seçip bırakın.',
   'tool.hint.ink': 'Basılı tutup çizin.',
-  'tool.hint.shapes': 'Sürükleyerek şekli çizin.',
-  'tool.hint.note': 'Notun duracağı yere tıklayın.',
-  'tool.hint.link': 'Bağlantının kaplayacağı alanı sürükleyin.',
-  'tool.hint.redact': 'Silinecek alanı sürükleyin; Uygula ile kalıcı olarak silinir.',
+  'tool.hint.shapes': 'Şekli çizmek için sürükleyin, iki köşeye tıklayın ya da Enter’a basın.',
+  'tool.hint.note': 'Notun duracağı yere tıklayın ya da Enter’a basın.',
+  'tool.hint.link': 'Bağlantının kaplayacağı alan için sürükleyin, iki köşeye tıklayın ya da Enter’a basın.',
+  'tool.hint.redact':
+    'Silinecek alan için sürükleyin, iki köşeye tıklayın ya da Enter’a basın; Uygula ile kalıcı olarak silinir.',
   'tool.redact.pending': '{count} alan işaretli',
   'tool.redact.apply': 'Karartmayı uygula',
   'settings.open': 'Ayarlar',
@@ -125,13 +140,25 @@ export const shellPart = {
   'settings.sensitive': 'Hassas oturum',
   'settings.sensitive.hint':
     'Açıkken bu belgenin taslağı ve kopyaları cihaza yazılmaz; kayıtlı olanlar silinir.',
-  'settings.purge.hint': 'Bu belgenin cihazda tutulan taslak ve kopyalarını siler; açık belge etkilenmez.',
+  'settings.purge.hint':
+    'Bu belgenin cihazda tutulan taslak ve kopyalarını siler. Belge açık kalır; yapacağınız ilk değişiklik yeniden saklanır.',
   'settings.purge.action': 'Sil',
+  'settings.deleteAll': 'Tüm yerel verileri sil',
+  'settings.deleteAll.hint':
+    'Bu tarayıcıda saklanan taslakları, belge kopyalarını, son dosyaları, imzaları, sertifikaları, dil modellerini, ayarları ve çevrimdışı dosyaları siler.',
+  'settings.deleteAll.action': 'Her şeyi sil…',
+  'settings.deleteAll.question':
+    'Bu işlem geri alınamaz. Yalnızca taslakta duran çalışmalar kaybolur; açık belgeler açık kalır.',
+  'settings.deleteAll.confirm': 'Her şeyi sil',
   'settings.offline': 'Çevrimdışı paketler',
   'settings.offline.hint':
     'Düzenleyicinin araçlarını ve yazı tiplerini bu cihaza indirir; sonrasında internet yokken de çalışırlar.',
   'settings.offline.check': 'Durumu denetle',
   'settings.offline.prepare': 'Hazırla',
+  'settings.offline.ocr': 'Çevrimdışı metin tanıma',
+  'settings.offline.ocr.hint': 'Türkçe ve İngilizce, yaklaşık 22 MB. Diğer diller ilk kullanımda indirilir.',
+  'settings.offline.pdfa': 'Çevrimdışı PDF/A dönüştürme',
+  'settings.offline.pdfa.hint': 'İnternet yokken PDF/A olarak kaydetmenizi sağlar, yaklaşık 15 MB.',
   'settings.shortcuts.open': 'Göster',
   'shell.saveAs': 'Farklı kaydet…',
   'shell.save.hint': 'Değişiklikleri açtığınız dosyanın üzerine kaydeder.',
@@ -144,4 +171,8 @@ export const shellPart = {
   'recovery.drafts':
     'Açık belgeleriniz bu cihazda taslak olarak saklanır ve sayfa yenilenince geri gelir; hassas oturumdaki (örneğin parolayla açılan) bir belge saklanmaz, yeniden açmanız gerekir.',
   'recovery.reload': 'Yeniden yükle',
+  'recovery.save': 'Açık belgeleri kaydet',
+  'recovery.saved': '{name}: bir kopyası indirildi.',
+  'recovery.redactions':
+    '{name}: karartma işaretleri uygulanmadı; indirilen kopyada işaretlerin altındaki içerik duruyor.',
 } as const;
