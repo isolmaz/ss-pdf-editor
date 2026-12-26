@@ -7,10 +7,8 @@
  *
  * ## Why a manifest instead of a substring search
  *
- * The previous readiness check asked whether *any* cached URL contained `tesseract`, so a
- * single cached OCR file stood for a complete OCR package. That is not a check, it is a
- * coincidence: it reports “ready” for a half-downloaded language pack and sends the user
- * into a failure they cannot see coming. Readiness here is a **set containment** test over
+ * A substring search (does *any* cached URL contain `tesseract`?) is not a check: it reports
+ * “ready” for a half-downloaded language pack and sends the user into a failure they cannot see coming. Readiness here is a **set containment** test over
  * the exact paths the engine adapters fetch, so a missing `tur.traineddata.gz` or a missing
  * core WASM makes the capability `missing`, with the absent paths named.
  *
@@ -43,8 +41,8 @@
  *
  * The editor is its own set of hashed files: the entry the page loads before the worker
  * controls it, and a chunk per tool that is fetched only when the tool is opened. Nothing
- * but a preparation caches those for a first-visit user, so a readiness that ignored them
- * said "ready" to a device that could not open a PDF offline. `app` is that set. Its names
+ * but a preparation caches those for a first-visit user, so a readiness that ignores them would say
+ * "ready" to a device that cannot open a PDF offline. `app` is that set. Its names
  * exist only after the build, so its list in `offline-packages.json` is empty and the
  * build writes the real one into the manifest the worker reads; the page asks for it by
  * name, as it does every other capability.

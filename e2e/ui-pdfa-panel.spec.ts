@@ -6,7 +6,7 @@
 import { expect, test } from './test';
 import { toolFixturePdf } from './tool-fixture';
 import { openDockTab, openPdf } from './ui-helpers';
-import { manyFontsPdf } from './ui-panels15c-helpers';
+import { manyFontsPdf } from './ui-panel-fixtures';
 
 test('a file that does not claim PDF/A is checked against PDF/A-2b and its broken rules are listed with their clause', async ({
   page,

@@ -48,7 +48,7 @@ const TECHNICAL_NOTES: ReadonlySet<MessageKey> = new Set<MessageKey>([
   'op.note.annotate.incremental',
 ]);
 
-/** Group headings `op.result.losses`/`op.result.preserved` did not already name. */
+/** Group headings `op.result.losses`/`op.result.preserved` do not name. */
 const NOTE_HEADINGS: Record<OperationNoteKind, MessageKey> = {
   lost: 'op.result.losses',
   warning: 'dialog.result.warnings',

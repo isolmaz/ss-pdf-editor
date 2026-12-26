@@ -201,7 +201,7 @@ describe('the order the document effects run in', () => {
     for (const hook of Object.values(hooks)) hook.mockReset();
   });
 
-  it('publishes the file annotations, then the targets, before any passive effect, and keeps the readers in their old order', () => {
+  it('publishes the file annotations, then the targets, before any passive effect, and runs the readers in a fixed order', () => {
     const log: string[] = [];
     record(log);
     marksStore.subscribe(() => log.push('targets'));

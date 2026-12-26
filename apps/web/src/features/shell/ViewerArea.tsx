@@ -131,8 +131,8 @@ export function ViewerArea({ session, tier, t, actions }: ViewerAreaProps) {
         onLayoutChange={layoutChanged}
         onReplace={canEdit ? (query) => actions.openDialog('find-replace', { find: query }) : undefined}
         // The mark layers live inside the viewer's scroll content, so the browser
-        // scrolls them with the pages; outside it they were re-placed only on the
-        // next render and slid over the text while the reader scrolled.
+        // scrolls them with the pages; outside it they would be re-placed only on the next render
+        // and slide over the text while the reader scrolls.
         overlay={
           viewer === null || activeTab === null ? null : (
             <>
@@ -155,7 +155,7 @@ export function ViewerArea({ session, tier, t, actions }: ViewerAreaProps) {
                 />
               </LayerBoundary>
               {/* The visual layer survives transient edit locks. Only its creator is
-                  disarmed: unmounting the marks during a checkpoint made them flash. */}
+                  disarmed: unmounting the marks during a checkpoint would make them flash. */}
               <AnnotationLayer
                 t={t}
                 viewer={viewer}

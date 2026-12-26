@@ -1,8 +1,8 @@
 /**
  * The modals the dialogs store opens: the standalone operation (`StartDialog`), the batch
  * dialog, the report of a result that was delivered unread and the shortcut list. Each loads on demand — they are reached by a gesture, so none
- * belongs in the first paint — and is mounted only while the store says it is open: a static
- * import here is what put Kumo's dialog primitives on the first-paint graph, and a `lazy`
+ * belongs in the first paint — and is mounted only while the store says it is open: a static import
+ * here would put Kumo's dialog primitives on the first-paint graph, and a `lazy`
  * boundary that is mounted unconditionally still fetches immediately.
  */
 

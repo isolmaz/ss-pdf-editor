@@ -69,8 +69,8 @@ import {
 
 /**
  * `/Subtype` for each shape kind this module builds. A `Map`: a shape named `constructor`
- * or `__proto__` (a damaged import used to carry one) is found on a plain object's prototype
- * and came out as a function written into `/Subtype`.
+ * or `__proto__` (a damaged import can carry one) is found on a plain object's prototype
+ * and comes out as a function written into `/Subtype`.
  */
 const SHAPE_SUBTYPES: ReadonlyMap<string, string> = new Map([
   ['square', 'Square'],

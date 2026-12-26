@@ -66,12 +66,12 @@ vi.mock('../open/OpenSurfaces', async (original) => {
     },
   };
 });
-vi.mock('../../components/ModernEditorHeader', async () => {
+vi.mock('../../components/EditorHeader', async () => {
   const { createElement } = await import('react');
   const button = (label: string, onClick: () => void) =>
     createElement('button', { type: 'button', key: label, onClick }, label);
   return {
-    ModernEditorHeader: (props: Props) => {
+    EditorHeader: (props: Props) => {
       captured.editor = props;
       const tabs = props.tabs as readonly { id: string; name: string; dirty: boolean }[];
       return createElement(

@@ -24,14 +24,14 @@ import {
  * Each case here is a failure that is reachable in the product, not a fixture
  * exercising the code:
  *
- *  - a stroke is stored as **sparse vertices**, so a hit test that read only the
- *    stored vertices met nothing until it reached a corner of a long line;
+ *  - a stroke is stored as **sparse vertices**, so a hit test that reads only the stored vertices
+ *    meets nothing until it reaches a corner of a long line;
  *  - a mark's own stroke width is part of what it covers, so a hairline and a
  *    20 pt line are not equally easy to click; the reach adds half the stroke;
  *  - the projection's 270° row must subtract the container offset once, not twice,
  *    or every mark on a `/Rotate 270` page lands one dock-width to the left;
- *  - and a mark's box was placed as if the page box started at 0, so a cropped
- *    page (`/CropBox [20 30 620 830]`) drew its marks 20 pt off.
+ *  - and a mark's box must not be placed as if the page box started at 0, or a cropped page
+ *    (`/CropBox [20 30 620 830]`) draws its marks 20 pt off.
  *
  * The projection cases are one row per rotation because each one is its own branch
  * of the core's table — the 0/90/180 rows are correct today and are here so a
@@ -89,7 +89,7 @@ describe('the page projection', () => {
 
   it('places a point against the crop origin, not against zero', () => {
     const frame = frameFor(0);
-    // 20 pt of crop origin at 50 % is 10 px: assuming a zero-origin box drew every
+    // 20 pt of crop origin at 50 % is 10 px: assuming a zero-origin box would draw every
     // mark 10 px left of the words it was measured over.
     expect(frame.toScreen({ x: 20, y: 0 })).toEqual({ x: 60, y: -30 });
     expect(frame.toScreen({ x: 120, y: 100 })).toEqual({ x: 110, y: 20 });

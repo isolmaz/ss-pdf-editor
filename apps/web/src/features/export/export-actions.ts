@@ -60,11 +60,11 @@ export function createExportChoice(deps: ExportDeps): (choice: ExportOptions) =>
     if (choice.kind === 'pdf') {
       void deps.exportActive();
     } else if (choice.kind === 'compressed') {
-      // The level chosen in the export dialog fills the form; it was read and dropped.
+      // The level chosen in the export dialog fills the form.
       deps.openDialog('compress', compressionPresets(choice.compressionLevel), compressedCopy);
     } else if (choice.kind === 'images') {
       // The choice made in the export dialog is the form's starting value; dropping it
-      // made a JPEG request open a PNG form.
+      // would open a PNG form for a JPEG request.
       deps.openDialog('export-images', { format: choice.imageFormat ?? 'png' });
     } else if (choice.kind === 'text') {
       deps.openDialog('export-text', { format: choice.textFormat ?? 'text' });

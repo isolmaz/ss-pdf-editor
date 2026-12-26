@@ -103,9 +103,8 @@ export async function saveXfaForm(
  *
  * A write that would repeat the value the document already holds is dropped here, at the
  * single point every fill goes through. The inline control commits on blur as well as on
- * submit, so one edit arrived as **six identical writes** — six working versions, six journal
- * entries and six inventory reloads — and that churn is what a real press cannot survive:
- * measured, the same click that deletes two pages on a quiet panel does nothing after a fill.
+ * submit, so without this one edit arrives as several identical writes, each a working version, a
+ * journal entry and an inventory reload, and a press that lands during that churn does nothing.
  * The operation is the same one the dialog uses; only a no-op is skipped.
  */
 export async function fillField(name: string, value: string | boolean, host: FormsHost): Promise<void> {

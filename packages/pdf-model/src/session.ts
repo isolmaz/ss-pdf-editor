@@ -235,8 +235,8 @@ export class SessionStore {
     /**
      * Bytes first, budget second — and the *abandoned* branch is released before the
      * budget is applied. Applying a byte budget over a list that still holds the redo
-     * snapshots this append is about to invalidate counted unreachable bytes as if they
-     * were live, and evicted reachable history to pay for them.
+     * snapshots this append is about to invalidate would count unreachable bytes as live and evict
+     * reachable history to pay for them.
      */
     const appended = tab.journal.append({
       labelKey: input.labelKey,
@@ -350,8 +350,8 @@ export class SessionStore {
     /**
      * An overlay edit is a journal entry like any other, so it invalidates the redo tail
      * the same way an operation does — including the produced documents that tail pointed
-     * at. Releasing them only in `applyOperation` left an overlay-only branch holding
-     * snapshots nothing could reach, and the byte budget was then applied over them.
+     * at. Releasing them only in `applyOperation` would leave an overlay-only branch holding
+     * snapshots nothing can reach, and the byte budget would be applied over them.
      */
     const appended = tab.journal.append({
       labelKey,

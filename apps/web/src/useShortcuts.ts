@@ -23,7 +23,7 @@ import { useEffect } from 'react';
  * physical `Ctrl` `+`, and the modifier-less keys (`F4`, `PageDown`) keep their
  * meaning whatever else is held. `Shift` is written only where it decides between two
  * bindings — `Ctrl+S` saves, `Ctrl+Shift+S` exports — and there the shifted row comes
- * first, exactly as the pre-table handler checked it. A chord whose key the browser also gives
+ * first, so the more specific chord wins. A chord whose key the browser also gives
  * modified meanings is `bare` instead: the tool letters (`V`, `H`, `E`, `T`, `U`, `D`, `R`, `N`,
  * `K`, `M`, `X`) answer only with no modifier down, so `Ctrl+R`, `Ctrl+D` and the rest stay the
  * browser's own. A bare chord also stands down inside a menu or a list, where typed
@@ -500,7 +500,7 @@ export function inCompositeWidget(target: EventTarget | null): boolean {
  * Whether `event` is the chord: the key (or its alias) matches, and every modifier the
  * chord *names* is held. A modifier the chord does not name is not checked — the
  * printed `Ctrl++` arrives as `'+'` with `Shift` down, which this chord does not demand,
- * and `F4` fires with `Shift`, `Ctrl` or `Alt` down, as it did before this table existed. A `bare`
+ * and `F4` fires with `Shift`, `Ctrl` or `Alt` down. A `bare`
  * chord is the exception: it needs every modifier up.
  *
  * Single characters compare case-insensitively (`KeyboardEvent.key` reports `'S'`

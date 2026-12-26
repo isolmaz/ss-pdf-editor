@@ -11,7 +11,7 @@ import { createTranslator } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { coreStore, openRightPanel, selectTool } from '../features/core/core-store';
 import { readingStore, toggleReading } from '../features/reading/reading-store';
-import { ModernEditorHeader, type ModernEditorHeaderProps } from './ModernEditorHeader';
+import { EditorHeader, type EditorHeaderProps } from './EditorHeader';
 
 const t = createTranslator('en');
 const initialCore = coreStore.get();
@@ -24,7 +24,7 @@ const tabs = [
   { id: 'b', name: 'two.pdf', dirty: false },
 ];
 
-function props(overrides: Partial<ModernEditorHeaderProps> = {}): ModernEditorHeaderProps {
+function props(overrides: Partial<EditorHeaderProps> = {}): EditorHeaderProps {
   return {
     t,
     docName: 'one.pdf',
@@ -58,10 +58,10 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe('ModernEditorHeader toggles', () => {
+describe('EditorHeader toggles', () => {
   it('presses the tools panel only while the right dock shows it, and toggles it', async () => {
     const user = userEvent.setup();
-    render(<ModernEditorHeader {...props()} />);
+    render(<EditorHeader {...props()} />);
     const tools = t('mode.tools');
     expect(pressed(tools)).toBe('false');
 
@@ -79,7 +79,7 @@ describe('ModernEditorHeader toggles', () => {
 
   it('presses reading while the pane is open, whichever route opened it', async () => {
     const user = userEvent.setup();
-    render(<ModernEditorHeader {...props()} />);
+    render(<EditorHeader {...props()} />);
     const read = t('mode.read');
     expect(pressed(read)).toBe('false');
 
@@ -92,7 +92,7 @@ describe('ModernEditorHeader toggles', () => {
 
   it('presses text editing while the text tool is armed, and a second press stops it', async () => {
     const user = userEvent.setup();
-    render(<ModernEditorHeader {...props()} />);
+    render(<EditorHeader {...props()} />);
     const edit = t('mode.edit');
     expect(pressed(edit)).toBe('false');
 
@@ -105,7 +105,7 @@ describe('ModernEditorHeader toggles', () => {
   });
 
   it('disables editing and converting when the document allows neither', () => {
-    render(<ModernEditorHeader {...props({ canEdit: false, canExport: false })} />);
+    render(<EditorHeader {...props({ canEdit: false, canExport: false })} />);
     expect(button(t('mode.edit')).hasAttribute('disabled')).toBe(true);
     expect(button(t('mode.convert')).hasAttribute('disabled')).toBe(true);
   });
@@ -114,7 +114,7 @@ describe('ModernEditorHeader toggles', () => {
     const user = userEvent.setup();
     const onConvert = vi.fn();
     const onSign = vi.fn();
-    render(<ModernEditorHeader {...props({ onConvert, onSign })} />);
+    render(<EditorHeader {...props({ onConvert, onSign })} />);
     expect(button(t('mode.convert')).hasAttribute('aria-pressed')).toBe(false);
 
     await user.click(button(t('mode.convert')));
@@ -124,14 +124,14 @@ describe('ModernEditorHeader toggles', () => {
   });
 
   it('draws Convert with an icon of its own, not the one the Export button next to it uses', () => {
-    render(<ModernEditorHeader {...props()} />);
+    render(<EditorHeader {...props()} />);
     const glyph = (name: string) => button(name).querySelector('svg')?.innerHTML ?? '';
     expect(glyph(t('mode.convert'))).not.toBe('');
     expect(glyph(t('mode.convert'))).not.toBe(glyph(t('shell.export')));
   });
 });
 
-describe('ModernEditorHeader actions', () => {
+describe('EditorHeader actions', () => {
   it('routes the identity, search, palette, open, export and settings controls to the shell', async () => {
     const user = userEvent.setup();
     const handlers = {
@@ -143,7 +143,7 @@ describe('ModernEditorHeader actions', () => {
       onExportOptions: vi.fn(),
       onSettings: vi.fn(),
     };
-    render(<ModernEditorHeader {...props(handlers)} />);
+    render(<EditorHeader {...props(handlers)} />);
     expect(screen.getByText('menu')).toBeTruthy();
 
     await user.click(button(t('shell.home')));
@@ -160,7 +160,7 @@ describe('ModernEditorHeader actions', () => {
   it('saves in place, lit while there are changes to save', async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();
-    render(<ModernEditorHeader {...props({ onSave, isDirty: true })} />);
+    render(<EditorHeader {...props({ onSave, isDirty: true })} />);
 
     await user.click(button(t('shell.save')));
     expect(onSave).toHaveBeenCalledTimes(1);
@@ -168,26 +168,26 @@ describe('ModernEditorHeader actions', () => {
   });
 
   it('asks where to save a document with no file yet, and is disabled when it cannot save', () => {
-    render(<ModernEditorHeader {...props({ saveMode: 'saveAs', canSave: false, canExport: false })} />);
+    render(<EditorHeader {...props({ saveMode: 'saveAs', canSave: false, canExport: false })} />);
     expect(button(t('shell.saveAs')).hasAttribute('disabled')).toBe(true);
     expect(button(t('shell.export')).hasAttribute('disabled')).toBe(true);
   });
 
   it('offers no Save where the browser can only download', () => {
-    render(<ModernEditorHeader {...props({ saveMode: 'none' })} />);
+    render(<EditorHeader {...props({ saveMode: 'none' })} />);
     expect(screen.queryByRole('button', { name: t('shell.save') })).toBeNull();
     expect(screen.queryByRole('button', { name: t('shell.saveAs') })).toBeNull();
   });
 });
 
-describe('ModernEditorHeader rename', () => {
+describe('EditorHeader rename', () => {
   const field = () => screen.getByRole('textbox', { name: t('shell.rename.prompt') }) as HTMLInputElement;
 
   it('selects the name on focus and commits what was typed on Enter', async () => {
     const user = userEvent.setup();
     const onRename = vi.fn();
     const onRenameCancel = vi.fn();
-    render(<ModernEditorHeader {...props({ renaming: true, onRename, onRenameCancel })} />);
+    render(<EditorHeader {...props({ renaming: true, onRename, onRenameCancel })} />);
     expect(field().value).toBe('one.pdf');
 
     await user.clear(field());
@@ -201,7 +201,7 @@ describe('ModernEditorHeader rename', () => {
     const user = userEvent.setup();
     const onRename = vi.fn();
     const onRenameCancel = vi.fn();
-    render(<ModernEditorHeader {...props({ renaming: true, onRename, onRenameCancel })} />);
+    render(<EditorHeader {...props({ renaming: true, onRename, onRenameCancel })} />);
 
     await user.type(field(), 'x{Escape}');
     expect(onRenameCancel).toHaveBeenCalledTimes(1);
@@ -214,25 +214,25 @@ describe('ModernEditorHeader rename', () => {
 
   it('tolerates a missing commit or cancel handler', async () => {
     const user = userEvent.setup();
-    render(<ModernEditorHeader {...props({ renaming: true })} />);
+    render(<EditorHeader {...props({ renaming: true })} />);
     await user.type(field(), '{Enter}');
     await user.type(field(), '{Escape}');
     expect(field()).toBeTruthy();
   });
 
   it('shows no tab list while renaming', () => {
-    render(<ModernEditorHeader {...props({ renaming: true })} />);
+    render(<EditorHeader {...props({ renaming: true })} />);
     expect(screen.queryByText(new RegExp(t('shell.openTabs')))).toBeNull();
   });
 });
 
-describe('ModernEditorHeader document switcher', () => {
+describe('EditorHeader document switcher', () => {
   const switcher = () => screen.getAllByRole('button', { name: /one\.pdf/ })[0] as HTMLElement;
 
   it('lists the open documents, marks the dirty ones and switches on a pick', async () => {
     const user = userEvent.setup();
     const onSelectTab = vi.fn();
-    render(<ModernEditorHeader {...props({ onSelectTab })} />);
+    render(<EditorHeader {...props({ onSelectTab })} />);
     expect(switcher().getAttribute('aria-expanded')).toBe('false');
 
     await user.click(switcher());
@@ -247,7 +247,7 @@ describe('ModernEditorHeader document switcher', () => {
   it('closes a document from the list without closing the list', async () => {
     const user = userEvent.setup();
     const onCloseTab = vi.fn();
-    render(<ModernEditorHeader {...props({ onCloseTab })} />);
+    render(<EditorHeader {...props({ onCloseTab })} />);
 
     await user.click(switcher());
     await user.click(screen.getAllByRole('button', { name: t('shell.closeTab') })[1] as HTMLElement);
@@ -258,7 +258,7 @@ describe('ModernEditorHeader document switcher', () => {
 
   it('closes on its own button, on Escape and on a press outside, but not on a press inside', async () => {
     const user = userEvent.setup();
-    render(<ModernEditorHeader {...props()} />);
+    render(<EditorHeader {...props()} />);
     const open = () => screen.queryByText(`${t('shell.openTabs')} (2)`) !== null;
 
     await user.click(switcher());

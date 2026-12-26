@@ -292,8 +292,8 @@ describe('readPageText: a page box that does not start at the origin', () => {
       const block = page.blocks[0];
       const line = block?.lines[0];
       expect(line?.chars[0]?.ch).toBe('H');
-      // x stays the user-space 140; y is 200 + 400 − 500 = 100 below the top edge — the
-      // `box.y` of the old reader would have made it 300.
+      // x stays the user-space 140; y is 200 + 400 − 500 = 100 below the top edge — adding `box.y`
+      // would make it 300.
       const origin = line?.chars[0]?.origin ?? [Number.NaN, Number.NaN];
       expect(origin[0]).toBeCloseTo(140, 3);
       expect(origin[1]).toBeCloseTo(100, 3);

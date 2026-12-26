@@ -5,8 +5,8 @@
 
 import { expect, test } from './test';
 import { readProducedEntry } from './tool-fixture';
+import { assemble } from './ui-form-panel-helpers';
 import { exportBytes, openDockTab, openPdf } from './ui-helpers';
-import { assemble } from './ui-panels15-helpers';
 
 const group = (name: string) => `<< /Type /OCG /Name (${name}) >>`;
 

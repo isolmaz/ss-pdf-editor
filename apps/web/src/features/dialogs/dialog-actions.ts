@@ -307,9 +307,8 @@ export function createDialogRuns(deps: DialogRunDeps) {
      * The dialog is done the moment its result action has been taken, and it closes
      * here rather than waiting for a "Kapat" press. Two reasons: the outcome is
      * already reported where the product says it belongs — the notice line, the
-     * History dock and the save report — and a dialog left mounted past its last
-     * action is what left an invisible Base UI backdrop over the shell, swallowing
-     * the next click anywhere in the app.
+     * History dock and the save report — and a dialog left mounted past its last action leaves an
+     * invisible Base UI backdrop over the shell, which swallows the next click anywhere in the app.
      */
     try {
       const kind = result.deliver ?? spec.resultKind;

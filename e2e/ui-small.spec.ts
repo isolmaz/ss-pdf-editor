@@ -3,6 +3,7 @@ import type { Page } from 'playwright/test';
 import { useAuthor } from './settings';
 import { expect, test } from './test';
 import { readProducedPageTexts, readProducedPdf, toolFixturePdf } from './tool-fixture';
+import { cmsBy, fromNow, signedDocument, signingPki } from './ui-document-helpers';
 import {
   applyForm,
   CANVAS,
@@ -20,7 +21,6 @@ import {
   sheetPhotoPng,
   toClient,
 } from './ui-helpers';
-import { cmsBy, fromNow, signedDocument, signingPki } from './ui-panels9-helpers';
 import {
   FLAT_FORM,
   pictureOnlyHtml,

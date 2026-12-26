@@ -93,8 +93,8 @@ export interface OcrOutcome extends OperationOutcome {
 /**
  * The documented working range of the pinned cores: below 150
  * the LSTM loses small glyphs, above 300 the render cost explodes with no measured
- * accuracy gain. Outside the range the operation **fails** — the source tool quietly
- * clamped values and produced text that did not match the page.
+ * accuracy gain. Outside the range the operation **fails** — quietly clamping the value would
+ * produce text that does not match the page.
  */
 const MIN_DPI = 150;
 const MAX_DPI = 300;
@@ -411,7 +411,7 @@ export interface OcrLayerPage {
  * in the glyph-less font (`engines/glyphless-font.ts`), whose CIDs are the word's UTF-16
  * code units. A right-to-left word is written in visual order (`visualOrder`), the order a
  * PDF producer draws glyphs in and the order extractors undo with the Unicode bidi
- * algorithm; written in logical order it came back reversed.
+ * algorithm; written in logical order it comes back reversed.
  */
 export async function writeOcrLayer(
   bytes: Uint8Array,
@@ -502,8 +502,8 @@ const MEASURED = /^[ -\u052F\u1E00-\u1FFF\u2000-\u206F]*$/;
 /**
  * The word with a space beside it, where extraction needs one. MuPDF finds the gap
  * between two words from where their glyphs end, and in Devanagari, Arabic, Hebrew,
- * Korean and the glyph-less words those ends did not show a gap — `नमस्ते दुनिया` came
- * out as one word, which search then missed. A space drawn beside the word (outside its
+ * Korean and the glyph-less words those ends do not show a gap — `नमस्ते दुनिया` comes
+ * out as one word, which search then misses. A space drawn beside the word (outside its
  * box; nothing is visible) is read as the separator: after it, or before it in visual
  * order for a right-to-left word, which is after it once read. Latin, Greek and Cyrillic
  * need none, and Chinese and Japanese get none: they do not separate words with spaces.

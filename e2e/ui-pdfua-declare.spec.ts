@@ -6,7 +6,7 @@
 import type { Page } from 'playwright/test';
 import { expect, test } from './test';
 import { exportBytes, openPdf } from './ui-helpers';
-import { almostConformingPdf } from './ui-panels15c-helpers';
+import { almostConformingPdf } from './ui-panel-fixtures';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 180_000 });

@@ -138,7 +138,7 @@ self.addEventListener('install', (event) => {
       const manifest = await readManifest();
       // The rest of the core package — the interface's own fonts — is the shell too: the
       // first visit fetched them before this worker controlled the page, so nothing else
-      // would cache them, and a reload offline fell back to system fonts.
+      // would cache them, and a reload offline would fall back to system fonts.
       for (const path of manifest?.capabilities?.core ?? []) {
         if (typeof path !== 'string' || CORE_SHELL_URLS.includes(path)) continue;
         try {

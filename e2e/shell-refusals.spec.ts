@@ -13,8 +13,8 @@ import {
   rotateCurrentPage,
   stageFile,
 } from './app-helpers';
-import { holdSavePicker, offerHugeFile } from './app15-helpers';
 import { useAdvancedMode } from './settings';
+import { holdSavePicker, offerHugeFile } from './shell-flow-helpers';
 import { expect, test } from './test';
 import { labelledPdf, readProducedEntry } from './tool-fixture';
 

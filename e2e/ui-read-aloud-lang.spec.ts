@@ -7,8 +7,8 @@
 
 import type { Locator, Page } from 'playwright/test';
 import { expect, test } from './test';
+import { speechLog, stubSpeech } from './ui-document-helpers';
 import { menuItem, openPdf } from './ui-helpers';
-import { speechLog, stubSpeech } from './ui-panels9-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 180_000 });

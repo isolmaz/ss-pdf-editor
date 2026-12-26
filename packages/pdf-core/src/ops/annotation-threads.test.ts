@@ -153,8 +153,8 @@ describe('reviewDateMillis', () => {
 
   it('answers 0 for a date no calendar has, instead of rolling it into the next month or year', () => {
     for (const raw of [
-      'D:20241301', // month 13 was read as January of the next year
-      'D:20240100', // day 0 was read as the last day of the year before
+      'D:20241301', // month 13 must not read as January of the next year
+      'D:20240100', // day 0 must not read as the last day of the year before
       'D:20240230', // the 30th of February
       'D:20230229', // not a leap year
       'D:20260101250000', // hour 25

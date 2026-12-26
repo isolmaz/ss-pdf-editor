@@ -1,5 +1,5 @@
 /**
- * Page insert / page replace (page management v2) and the
+ * Page insert / page replace (page management) and the
  * print dialog's controls.
  *
  * Two capabilities and one dialog share this part because they are one workflow:
@@ -15,7 +15,7 @@
  * in `parts/common.ts` and `parts/dialogs.ts`; only the words these capabilities
  * alone say live here.
  *
- * Wired into `tr.ts` by the integration owner (the keys arrive with the ops).
+ * `tr.ts` includes this part.
  */
 
 export const pageeditPart = {

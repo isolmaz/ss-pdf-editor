@@ -1,6 +1,6 @@
 /**
- * Panel buttons that open the browser's file chooser (a user clicks them; the earlier specs
- * set the hidden inputs directly), and the redaction tab's own list of marks.
+ * Panel buttons that open the browser's file chooser (a user clicks them; other specs set the
+ * hidden inputs directly), and the redaction tab's own list of marks.
  */
 
 import type { Locator, Page } from 'playwright/test';

@@ -293,9 +293,9 @@ function houghLines(map: EdgeMap): Line[] {
   const lines: Line[] = [];
   for (let found = 0; found < MAX_LINES; found += 1) {
     // A peak is read over three neighbouring distance bins: an edge whose distance falls
-    // between two bins (a side at most angles, a staircase edge, one at 45°) splits its
-    // votes between them, and a single-bin maximum then fell under the floor and the side
-    // was never offered.
+    // between two bins (a side at most angles, a staircase edge, one at 45°) splits its votes
+    // between them, and a single-bin maximum would fall under the floor and the side would never be
+    // offered.
     let best = 0;
     let bestIndex = -1;
     for (let row = 0; row < THETA_BINS; row += 1) {

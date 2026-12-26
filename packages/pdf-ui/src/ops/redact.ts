@@ -13,10 +13,8 @@
  * exposes none: measuring a match means calling MuPDF's `page.search` and taking
  * the union of the hit's quads, which is engine work that belongs in a core
  * operation (`searchTextRects`), not in a dialog (the dialog layer never touches
- * MuPDF, `dialogs/types.ts`). Until that operation exists a search field here
- * could not produce a single mark, so the dialog ships without it and the page
- * scope that would have scoped the search is absent for the same reason — the
- * marks carry their own page, and `RedactOptions` has no page set to fill.
+ * MuPDF, `dialogs/types.ts`). No such operation exists, so the dialog has no search field and no
+ * page scope: the marks carry their own page, and `RedactOptions` has no page set to fill.
  */
 
 import { note, redactDocument } from 'pdf-core';

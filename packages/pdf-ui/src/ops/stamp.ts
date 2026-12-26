@@ -171,8 +171,8 @@ export const watermarkDialog: OperationDialogSpec = {
       rows: 2,
       labelKey: 'watermark.text',
       hintKey: 'watermark.textHint',
-      // Seeded from the interface language by `initialValues` above: a Turkish word here
-      // showed up in the English dialog.
+      // Seeded from the interface language by `initialValues` above: a fixed Turkish word here
+      // would show up in the English dialog.
       defaultValue: '',
       maxLength: 200,
       visibleWhen: { field: 'type', equals: ['text'] },

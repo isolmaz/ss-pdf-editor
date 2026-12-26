@@ -122,9 +122,8 @@ export interface CommandHost {
    * The canvas tools. The arming state is the shell's **one**
    * canonical tool (`CanvasToolId`) rather than a set of per-feature flags: one value
    * per surface means the menu's check mark, the rail's pressed button and the layer
-   * that actually owns the pointer cannot disagree, which is what five parallel
-   * booleans (`annotationTool`/`textTool`/`redactionActive`/`measureMode`/`leftTool`)
-   * could not promise.
+   * that actually owns the pointer cannot disagree, which parallel per-feature booleans cannot
+   * promise.
    */
   readonly activeTool: CanvasToolId;
   readonly armTool: (tool: CanvasToolId) => void;
@@ -916,7 +915,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       labelKey: 'stamp.title',
       group: 'tools',
       disabled: noEdit,
-      // The names it had before the label said what it stamps: still how people search for it.
+      // Search aliases: how people look for it when the label does not come to mind.
       keywords: ['header', 'footer', 'page number', 'bates', 'ustbilgi', 'altbilgi', 'sayfa numarasi'],
       disabledReason: editReason,
       run: dialog('page-numbers'),

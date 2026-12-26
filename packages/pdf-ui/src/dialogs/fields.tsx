@@ -265,8 +265,8 @@ export function fieldErrors(
  * A number input that keeps what the reader is typing.
  *
  * A `type="number"` input reports `''` for every half-typed number (`0.`, `-`, `1e`), so a
- * field controlled by the parsed value rewrote `0.` to the minimum and the next digit was
- * appended to *that*: typing `0.5` into a 0.3–0.95 field produced 0.35. The text is kept
+ * field controlled by the parsed value would rewrite `0.` to the minimum and append the next digit
+ * to *that*: typing `0.5` into a 0.3–0.95 field would give 0.35. The text is kept
  * here as a draft; only a finite parse reaches the dialog, and an empty or unparsable draft
  * reports `NaN`, which `fieldErrors` refuses, so the run waits for a real number.
  */
@@ -570,7 +570,7 @@ export function FieldList({
             error={error}
             value={String(values[field.id] ?? field.defaultValue)}
             // Kumo's trigger prints the raw value unless it is told the label: a stamp
-            // position read "bottom-right" instead of "Sağ alt".
+            // position would read "bottom-right" instead of "Sağ alt".
             renderValue={(value) => {
               const option = field.options.find((candidate) => candidate.value === value);
               return option === undefined ? value : t(option.labelKey);

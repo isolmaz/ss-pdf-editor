@@ -178,7 +178,7 @@ const EXTERNAL_ACTIONS: ReadonlySet<string> = new Set(['GoToR', 'GoToE']);
  * browse to. `javascript:` and `vbscript:` are scripts; `data:` can carry a whole HTML
  * document; `file:` opens a local path. They belong to the script category, not to the
  * optional "external links" one, or selecting "no scripts" would leave a script-bearing
- * action behind while the report said none was found.
+ * action behind while the report says there is none.
  */
 const ACTIVE_URI_SCHEME = /^(?:file|javascript|vbscript|data):/i;
 

@@ -63,8 +63,7 @@ export function FormPanel({ t, fields, loading, selectedName, onSelect, onFill, 
   // an open draft is treated as the user's edit.
 
   // Selecting a text-ish field starts its draft from the document's own value: the
-  // inline control renders only while a draft exists, and nothing else ever created
-  // one — so no field was editable at all. A draft
+  // inline control renders only while a draft exists, and nothing else creates one. A draft
   // that is already open is left alone, or typing would be overwritten by a re-render.
   useEffect(() => {
     if (selectedName === undefined || selectedName === null) return;
@@ -151,9 +150,8 @@ export function FormPanel({ t, fields, loading, selectedName, onSelect, onFill, 
                     /**
                      * The row seeds its own draft, not only the effect on `selectedName`: a
                      * click on the row that is *already* selected changes nothing the effect
-                     * watches, so re-opening a field after a write left it uneditable —
-                     * measured in the acceptance driver's own order, where
-                     * the first open works and the open after the fill does not.
+                     * watches, so without this, re-opening a field after a write would leave it
+                     * uneditable.
                      */
                     if (isEditableKind(field.kind)) {
                       setDrafts((current) =>

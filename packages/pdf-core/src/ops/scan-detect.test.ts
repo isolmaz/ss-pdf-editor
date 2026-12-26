@@ -116,8 +116,8 @@ describe('detectPage', () => {
         y: 180 + (x as number) * Math.sin(r) + (y as number) * Math.cos(r),
       })) as unknown as Quad;
     };
-    // 45° failed in both drawings, and 5°, 40° and 80° hard-edged, before the peak was
-    // read over three distance bins and the vote spread widened to 6°.
+    // 45° in both drawings, and 5°, 40° and 80° hard-edged, depend on the peak being read over
+    // three distance bins and a 6° vote spread.
     for (const degrees of [5, 40, 45, 80]) {
       for (const grid of [4, 1]) {
         const wanted = turned(degrees);

@@ -818,7 +818,7 @@ function planCopies(planned: readonly PlannedPage[]): CopyPlan {
  * Undo what one engine entry per copy level does to a repeated page, on the composed file.
  * Each entry is its own document to the engine, so (`#buildOutline`) the outline is merged
  * once per entry and (`#postCollectPageData`) a GoTo link survives only when its target is
- * inside the entry — a copy kept no links to the other pages. The copies get the original's
+ * inside the entry — a copy keeps no links to the other pages. The copies get the original's
  * links back and the bookmarks the copy entries appended are removed. Returns whether a
  * bookmark could not be read, and so may still be repeated.
  */

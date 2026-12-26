@@ -69,7 +69,7 @@ const MIN_LINE = 1.15;
 /**
  * Width slack: a substitute font with wider metrics must not overflow. `wrap="none"` is
  * also set, but LibreOffice wraps a line that is wider than its frame all the same, and the
- * second line is cut off by the frame's height (measured: a page lost 11 % of its words).
+ * second line is cut off by the frame's height (measured: a page loses 11 % of its words).
  */
 const WIDTH_FACTOR = 1.03;
 const WIDTH_PAD = 2;
@@ -887,8 +887,8 @@ const MAX_LETTER_SPACING = 0.5;
  * own advances, so the PDF's Tc/Tw, its odd sizes (8.96 pt → 9) and its kerning would drift
  * the words off their places; this puts each word's letters at the PDF's pitch and each
  * space's width at the gap to the next word, tracking where the pen will be (LibreOffice
- * truncates every portion to whole twentieths of a point, 0.05 pt a portion, which drifted a
- * line by half a point over ten words), so the error never adds up past a twentieth of a point:
+ * truncates every portion to whole twentieths of a point, 0.05 pt a portion, which drifts a line by
+ * half a point over ten words), so the error never adds up past a twentieth of a point:
  *
  * - a word's letters share the residual between the natural width and the PDF's origin-to-
  *   origin span (the last letter keeps no spacing: what follows it is the space's);
@@ -1082,8 +1082,8 @@ function lineRunsXml(
 
 /**
  * A justified paragraph is written left-aligned: `fitLine` puts every word where the PDF has
- * it, and LibreOffice's own justification stretched the already-fitted spaces a second time
- * (p15: words drifted 0.65 pt a space, SSIM 0.61 → 0.92 once left alone). Centre and right
+ * it, and LibreOffice's own justification would stretch the already-fitted spaces a second time,
+ * drifting the words. Centre and right
  * stay: the fitted line is as wide as the PDF's.
  */
 function paragraphXml(

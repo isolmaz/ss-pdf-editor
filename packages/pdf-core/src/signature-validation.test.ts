@@ -230,7 +230,7 @@ describe('evaluateEvidence with several timestamp tokens', () => {
     timeout: 60_000,
   }, async () => {
     // Every scenario shares this PKI: each `pki()` is six key generations and signatures, and
-    // building one per token made the test take 13 of them.
+    // building one per token would make the test take 13 of them.
     const setup = await pki();
     const wrong = new Uint8Array([1, 2, 3]);
     // A bad token first: the good one after it wins.

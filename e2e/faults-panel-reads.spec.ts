@@ -9,8 +9,8 @@ import { notice } from './app-helpers';
 import { failNext, firedCount, holdNext, injectEngineFaults, requestCount } from './engine-faults';
 import { expect, test } from './test';
 import { labelledPdf } from './tool-fixture';
+import { signatureFieldsPdf } from './ui-form-panel-helpers';
 import { menuItem, openDockTab, openPdf } from './ui-helpers';
-import { signatureFieldsPdf } from './ui-panels15-helpers';
 import { dynamicXfaPdf } from './ui-xfa-helpers';
 
 test.use({ viewport: { width: 1440, height: 1000 }, serviceWorkers: 'block' });

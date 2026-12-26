@@ -1449,7 +1449,7 @@ describe('the certificate chain behind a check', () => {
     const leaf = await makeLeaf('Signer', a);
 
     const checks = await check(leaf, [a, b], []);
-    // Before the fix the loop was walked to the depth limit: Signer, A, B, A, B, A, B, A.
+    // A walk without loop detection would follow it to the depth limit: Signer, A, B, A, B, A, B, A.
     expect(checks.map((entry) => entry.subject)).toEqual(['Signer', 'A', 'B']);
   });
 

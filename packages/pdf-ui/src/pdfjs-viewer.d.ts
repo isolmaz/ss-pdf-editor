@@ -15,8 +15,8 @@
  *
  * **Only what the module actually exports is declared here.** `AnnotationEditorType`,
  * `AnnotationMode` and `AnnotationEditorParamsType` are *not* among `web/pdf_viewer.mjs`'s
- * exports (they live in `build/pdf.mjs`); declaring them here once let a runtime
- * `undefined.NONE` through the typecheck and cost a render.
+ * exports (they live in `build/pdf.mjs`); declaring them here would let a runtime
+ * `undefined.NONE` through the typecheck.
  * Their numbers live in `viewer/PdfViewerPane.tsx` as named constants instead.
  */
 declare module 'pdfjs-dist/web/pdf_viewer.mjs' {

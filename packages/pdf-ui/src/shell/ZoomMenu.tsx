@@ -6,8 +6,8 @@ import { Tooltip } from '../components/Tooltip';
 /**
  * The zoom control of the status bar: the percentage on a button, and the menu behind it.
  *
- * The button used to be "fit width" while showing the percentage, which a reader takes for the
- * zoom level. It now opens a small panel with the standard stops, fit width, fit page and a
+ * A reader takes the percentage for the zoom level, so the button does not mean "fit width": it
+ * opens a small panel with the standard stops, fit width, fit page and a
  * typed value, so the number on the button is the one the menu changes. The panel is a popover
  * (portalled and kept inside the viewport, so the status bar's clipping cannot hide it); Escape
  * and a press outside close it and focus returns to the button.

@@ -2,8 +2,8 @@
 /**
  * Strict typecheck of the model/shared/storage subset.
  *
- * This is **not** a replacement for `pnpm typecheck`, and it is narrower than it once
- * claimed. It re-runs the root's strict compiler settings (including its `DOM` lib, which
+ * This is **not** a replacement for `pnpm typecheck`, and it is narrow. It re-runs the root's
+ * strict compiler settings (including its `DOM` lib, which
  * the subset genuinely needs: `crypto`, `Blob`, `FileSystemFileHandle`, OPFS) over
  * `packages/pdf-model`, `packages/shared`, `packages/pdf-text-engine` and
  * `apps/web/src/drafts.ts`, with the workspace specifiers (`pdf-model`, `pdf-shared`)
@@ -11,8 +11,8 @@
  *
  * What it does **not** prove: that the subset is free of browser globals (the DOM lib is
  * on, and the code uses them), or that it does not import the app (an import of
- * `apps/web` from the model type-checks fine, because the program follows it). Both were
- * verified by mutation; do not read a passing run as either guarantee.
+ * `apps/web` from the model type-checks fine, because the program follows it). Do not read a
+ * passing run as either guarantee.
  *
  * The file list is walked, not parsed out of `tsconfig.json`'s `include`: this script must
  * describe the subset it checks even when the root config grows new workspaces.

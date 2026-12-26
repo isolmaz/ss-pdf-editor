@@ -11,8 +11,8 @@
  *    preserves cropping. The page's `/Rotate` is **not** applied:
  *    its own rotation is added to the placement rotation, or a rotated source lands
  *    sideways. `/Rotate` turns **clockwise** and a `cm` angle counter-clockwise, so the
- *    form is drawn at `formTurn(rotation)`; adding the two directly turned every 90°
- *    and 270° page upside down on the sheet.
+ *    form is drawn at `formTurn(rotation)`; adding the two directly would turn every 90° and 270°
+ *    page upside down on the sheet.
  *  - a Form XObject carries no `/Annots` (links, annotations, form widgets), no
  *    outline and no page labels; that is reported as a loss. The print layout
  *    (`buildPrintDocument`) is the exception for annotations and form fields: it bakes them

@@ -7,7 +7,7 @@
  * syntax parsed by an engine that does not repair. This module checks the rules that can be
  * decided from the object graph and the content streams, names each one, and returns the
  * list it did **not** run (`notChecked`) with every report, so a clean result is never
- * mistaken for a certificate. The rules were calibrated against veraPDF 1.30 on the fixtures
+ * mistaken for a certificate. The rules are calibrated against veraPDF 1.30 on the fixtures
  * of the conversion (`docs/architecture.md`, "PDF/A"): both agree on every one of them, and the cases
  * where this checker is stricter or looser than the standard are named below.
  *

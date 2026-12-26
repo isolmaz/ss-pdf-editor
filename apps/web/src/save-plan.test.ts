@@ -1,7 +1,7 @@
 /**
  * The byte facts a save is planned on. The wrong answers that matter: a signed file
  * reported as "the signature will break" when the save writes exactly the signed bytes
- * (the warning every export of a just-signed document showed), and an appended revision
+ * (a warning every export of a just-signed document would show), and an appended revision
  * or a rewrite reported as harmless.
  */
 
@@ -70,8 +70,8 @@ describe('signatureWarning', () => {
   };
 
   it('warns when an edit already rewrote a signed opened file, even if the save writes that edit as is', async () => {
-    // The reviewed defect: the edited version is the output, so comparing with it alone
-    // said "unchanged" and the broken signature of the opened file went unannounced.
+    // The edited version is the output, so comparing with it alone would say "unchanged" and leave
+    // the broken signature of the opened file unannounced.
     const edited = bytes(37, 80, 68, 70, 9, 9);
     const { verify } = verifier([opened]);
     expect(await signatureWarning(edited.slice(), opened, edited, verify)).toEqual({

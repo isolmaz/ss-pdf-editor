@@ -16,8 +16,6 @@ import {
   readProducedPdf,
   toolFixturePdf,
 } from './tool-fixture';
-import { exportBytes, openPdf, rail } from './ui-helpers';
-import { clickAt, framed } from './ui-layers-helpers';
 import {
   heldSheetDropped,
   holdPrintRaster,
@@ -29,7 +27,9 @@ import {
   spyOnPrint,
   trackRevocations,
   withPageSizes,
-} from './ui-panels9-helpers';
+} from './ui-document-helpers';
+import { exportBytes, openPdf, rail } from './ui-helpers';
+import { clickAt, framed } from './ui-layers-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 180_000 });

@@ -99,7 +99,7 @@ test('duplicating, moving and deleting pages reach the file, and undo takes them
   await open(page, 'pages.pdf', toolFixturePdf());
   await expect(thumbs(page)).toHaveCount(2);
 
-  // The pages panel's hover actions are named in the interface language (they were Turkish).
+  // The pages panel's hover actions are named in the interface language.
   await thumbs(page).first().hover();
   await expect(thumbs(page).first().getByRole('button', { name: 'Rotate right' })).toBeVisible();
 
@@ -227,8 +227,8 @@ test('closing an edited document asks first, and the recent list names its contr
 });
 
 test("a file's own sticky note is drawn with its icon, not a broken image", async ({ page }) => {
-  // pdf.js lays `annotation-<icon>.svg` over every /Text note from its image path; the
-  // default path was relative to the page and the request came back 404 with HTML.
+  // pdf.js lays `annotation-<icon>.svg` over every /Text note from its image path; a path relative
+  // to the page answers 404 with HTML, so the path is absolute.
   const icons: { url: string; status: number }[] = [];
   page.on('response', (response) => {
     if (/annotation-[a-z]+\.svg/.test(response.url()))

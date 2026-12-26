@@ -223,8 +223,8 @@ export function TextLayer({ t, viewer, layout, bytes, pageIndex, onSelect, onClo
    * would open whichever one had stood under that spot when the text arrived. The model is the *unrotated* page
    * (`text-source.ts`); the page on screen is turned by its `/Rotate`, so each box is
    * turned the same way (`displayedBox`) before it is scaled onto the page rect —
-   * scaled straight across, the boxes of a turned page sat where its text would be
-   * without the turn.
+   * scaled straight across, the boxes of a turned page would sit where its text would be without
+   * the turn.
    */
   const { page, view, container } = surfaceOf(viewer, pageIndex, layout);
   const place = (rect: PaintedBlock['rect']) => {

@@ -1,8 +1,8 @@
 /**
- * The shape of the pipeline, read from the files that define it. These are the properties a
- * review found missing or broken and that nothing else would notice: a renamed required check
+ * The shape of the pipeline, read from the files that define it. These are properties nothing else
+ * would notice: a renamed required check
  * silently stops being required, a second build means the deployed bytes were never tested, and a
- * pipe in the deploy's head check turned a failed lookup into a green run.
+ * pipe in the deploy's head check turns a failed lookup into a green run.
  */
 
 import { execFileSync } from 'node:child_process';

@@ -14,7 +14,7 @@ const contextIn = (locale: 'en' | 'tr'): OperationRunContext => ({
 
 describe('dialog defaults follow the interface language', () => {
   it('the watermark text starts as DRAFT in English and TASLAK in Turkish', () => {
-    // It was the fixed Turkish "TASLAK" in every language.
+    // The default must not be a fixed Turkish word in every language.
     expect(watermarkDialog.initialValues?.(contextIn('en'))).toEqual({ text: 'DRAFT' });
     expect(watermarkDialog.initialValues?.(contextIn('tr'))).toEqual({ text: 'TASLAK' });
   });

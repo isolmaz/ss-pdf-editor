@@ -8,7 +8,7 @@ import type { Locator, Page } from 'playwright/test';
 import { expect, test } from './test';
 import { readProducedEntry } from './tool-fixture';
 import { applyForm, exportBytes, openPdf, reviewHeading, runCommand } from './ui-helpers';
-import { browserJpeg, type FixtureImage, pdfWithImages, rgbSamples } from './ui-viewer15-helpers';
+import { browserJpeg, type FixtureImage, pdfWithImages, rgbSamples } from './ui-image-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 180_000 });

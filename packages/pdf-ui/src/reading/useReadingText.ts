@@ -1,5 +1,5 @@
 /**
- * Reading mode, step 1: the current page as reading-order blocks.
+ * Reading mode: the current page as reading-order blocks.
  *
  * The text comes from the **engine-side extraction the rest of the reader already
  * uses**: the pdf.js adapter's `PdfDocumentHandle` (`pdf-core/engines/pdfjs-handle.ts`).

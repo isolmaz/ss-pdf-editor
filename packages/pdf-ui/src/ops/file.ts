@@ -10,8 +10,8 @@
  * to cancel work the dialog does not own.
  *
  * Two of the four return their files **without** a report: `exportImages`
- * (`{ files, pageCount }`) and `exportText` (`TextExportResult`) predate the
- * dialog contract, while `OpRunResult.report` is required. Their reports are
+ * (`{ files, pageCount }`) and `exportText` (`TextExportResult`) do not follow the dialog contract,
+ * while `OpRunResult.report` is required. Their reports are
  * therefore assembled here from what the dialog itself knows — the page set it
  * asked for, the produced byte sizes and the one fact the user must not have to
  * discover afterwards (an image export carries no text layer). The sentence they

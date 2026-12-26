@@ -9,9 +9,8 @@ import { tr } from '../../shared/src/i18n/tr';
 import { imageEditDialog } from './ops/image-edit';
 
 /**
- * Regression: the pages panel's hover actions and the home screen's "remove from list"
- * button carried Turkish as a literal `title` / `aria-label`, so an English interface
- * announced "Saat Yönünde Döndür" and "Listeden kaldır". Every user-facing attribute must
+ * A literal `title` or `aria-label` is announced in its own language whatever the interface
+ * speaks ("Saat Yönünde Döndür" in an English one). Every user-facing attribute must
  * come from the i18n catalogue; the only literals allowed are the language names the
  * language switcher shows in their own language.
  *

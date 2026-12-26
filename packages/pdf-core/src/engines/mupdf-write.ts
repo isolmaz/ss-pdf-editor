@@ -43,8 +43,7 @@ export const PRODUCER_LINE = 'SsPdfEditor (MuPDF 1.28)';
 
 /**
  * The report line every rewrite adds: the producer the file now carries. One builder, because
- * the message has a `{producer}` slot and a writer that called `note()` without it printed
- * the placeholder itself (watermark, numbering, N-up).
+ * the message has a `{producer}` slot, and `note()` without it would print the placeholder itself.
  */
 export function producerKeptNote(): OperationNote {
   return note('preserved', 'op.note.metadata.producerKept', { producer: PRODUCER_LINE });
@@ -644,8 +643,8 @@ export function requireGlyphs(face: EmbeddedFace, value: string, pageIndex: numb
 /**
  * Replace each face's whole font program with a subset of the glyphs it drew.
  *
- * `embedFontFile` embeds the whole file — Noto Sans is 629 KB — and every save that
- * typed a word carried all of it. MuPDF can subset (`subsetFonts`), but only a whole
+ * `embedFontFile` embeds the whole file — Noto Sans is 629 KB — so without a subset every save that
+ * types a word carries all of it. MuPDF can subset (`subsetFonts`), but only a whole
  * document at a time, and that would also cut and rename the fonts the document came
  * with: a form's `/DR` font would lose the glyphs a reader needs to type a new value.
  * So the subset is made **elsewhere**: the face is grafted into a scratch document

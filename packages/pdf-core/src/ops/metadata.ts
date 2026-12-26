@@ -1,5 +1,5 @@
 /**
- * Document properties: Info and XMP (defect: XMP absent).
+ * Document properties: Info and XMP.
  *
  * Written through MuPDF's object model (`engines/mupdf-write.ts`). The engine
  * edits Info but knows nothing about the XMP fields we own, so the packet is

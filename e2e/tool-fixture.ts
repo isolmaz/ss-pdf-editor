@@ -1,5 +1,5 @@
 /**
- * A real, two-page PDF for the tool regressions, plus the readback the specs assert on.
+ * A real, two-page PDF for the tool specs, plus the readback the specs assert on.
  *
  * The document is assembled byte by byte for the same reason `fixture-pdf.ts` is:
  * `mupdf` and `pdfjs-dist` are dependencies of the `packages/*` workspaces, not of the

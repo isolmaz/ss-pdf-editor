@@ -259,7 +259,7 @@ describe('buildCommands', () => {
       const translate = createTranslator(locale);
       const commands = buildCommands(recordingHost({ t: translate }).host);
       const withShortcut = commands.filter((command) => command.shortcut !== undefined);
-      // The Help menu's palette entry is the one that used to read "Komut ara (Ctrl+K) Ctrl+K".
+      // The Help menu's palette entry must not read "Komut ara (Ctrl+K) Ctrl+K".
       expect(withShortcut.map((command) => command.id)).toContain('help.palette');
       for (const command of withShortcut) {
         const label = translate(command.labelKey);

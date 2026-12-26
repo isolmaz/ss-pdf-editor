@@ -8,8 +8,8 @@
 import type { Locator, Page } from 'playwright/test';
 import { expect, test } from './test';
 import { labelledPdf } from './tool-fixture';
+import { withOutline } from './ui-document-helpers';
 import { openDockTab, openPdf } from './ui-helpers';
-import { withOutline } from './ui-panels9-helpers';
 import { viewingOnlyFixture } from './ui-tags-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });

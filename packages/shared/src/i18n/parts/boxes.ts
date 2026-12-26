@@ -12,7 +12,7 @@
  * what the file carries, what a print shop asks for, and what the report must name. The
  * Turkish explanation sits next to them in the select options.
  *
- * Wired into `tr.ts` by the integration owner (the keys arrive with the ops).
+ * `tr.ts` includes this part.
  */
 
 export const boxesPart = {

@@ -5,7 +5,7 @@
  * |---|---|
  * | origin private file system, `pdf-editor` | drafts, document copies, certificates, revocation lists |
  * | IndexedDB `pdf-editor-recent` | the handles that reopen recent files |
- * | IndexedDB `keyval-store` | language models an earlier version stored; nothing writes it now |
+ * | IndexedDB `keyval-store` | language models an older installation may hold; nothing writes it |
  * | `localStorage`, keys of the editor | recent files, saved signatures, author, preferences |
  * | Cache Storage, `pdf-editor-static-*` | the application's own files for offline use |
  *
@@ -45,7 +45,7 @@ async function emptyObjectStore(database: string, store: string): Promise<void> 
   }
 }
 
-/** Remove a database nothing uses any more; one that does not exist is not created. */
+/** Remove a database nothing uses; one that does not exist is not created. */
 function deleteLeftoverDatabase(name: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.deleteDatabase(name);

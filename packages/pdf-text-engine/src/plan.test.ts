@@ -1,6 +1,6 @@
 /**
- * The edit planner against a block whose face is replaced by a wider one — the case that
- * rewrapped every line the reader did not touch. Faces here are fixed-pitch tables, so a
+ * The edit planner against a block whose face is replaced by a wider one — which must not rewrap
+ * the lines the reader did not touch. Faces here are fixed-pitch tables, so a
  * line's width is its character count times the advance: the arithmetic is visible.
  */
 
@@ -97,7 +97,7 @@ describe('planTextEdit with a wider substitute face', () => {
     expect(lines.map((line) => line.y)).toEqual(list.lines.map((line) => line.baseline));
   });
 
-  it('wraps as before when a block beside it leaves no room to widen', () => {
+  it('keeps the block width and wraps when a block beside it leaves no room to widen', () => {
     const list = block('b0', LIST);
     const neighbour = block('b1', ['Margin note'], list.rect[2] + 4, 100);
     const request = planTextEdit(

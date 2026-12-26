@@ -114,9 +114,9 @@ export async function restoreDraft(
       // without it a restored tab could only Export, never Save over its file.
       const fileHandle = await getRecentHandle(draft.id);
       // Nothing awaits from here to the tab being in: the check, the document in front and the
-      // opening all see one state. Read before the last await, "in front" was whatever was open
-      // then, and a document the user opened while the handle store answered lost the front to
-      // the restored one — whose export they then took for their own.
+      // opening all see one state. Read before the last await, "in front" would be stale: a
+      // document the user opens while the handle store answers would lose the front to the restored
+      // one, and its export would pass for theirs.
       if (options.cancelled?.() === true) {
         await handle.destroy();
         if (!isOpen()) disownDraft(draft.id);

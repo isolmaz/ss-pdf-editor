@@ -101,7 +101,7 @@ export interface PagesPanelProps {
   readonly version?: string;
   /**
    * The session's marks the file does not hold yet. The main view draws them over the
-   * page; a thumbnail without them showed a page the reader had already marked as clean.
+   * page; a thumbnail without them would show a marked page as clean.
    */
   readonly marks?: readonly AnnotationMark[];
 }

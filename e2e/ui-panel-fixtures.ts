@@ -1,10 +1,10 @@
-/** Fixtures of the round-15c panel specs. */
+/** Fixtures of the panel specs. */
 
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { buildTagged, type TPage, tagged } from '../packages/pdf-core/src/ops/tagged.fixtures';
-import { assemble } from './ui-panels15-helpers';
+import { assemble } from './ui-form-panel-helpers';
 
 const BASE_FONTS = [
   'Helvetica',

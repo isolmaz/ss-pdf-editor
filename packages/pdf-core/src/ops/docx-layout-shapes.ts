@@ -54,8 +54,8 @@ export function sceneItemXml(item: SceneItem, scale: number, registry: DocxRegis
 
 /**
  * A picture is a rectangle filled with the picture, like every other drawing here: LibreOffice
- * keeps a `pic:pic` in front of the shapes of the page whatever their `relativeHeight` (the
- * translucent panels laid over a photo were hidden behind it, SSIM 0.88 → 0.97), while shapes
+ * keeps a `pic:pic` in front of the shapes of the page whatever their `relativeHeight` (translucent
+ * panels laid over a photo would be hidden behind it), while shapes
  * stack among themselves by it. Like a shape it carries a VML fallback (`v:rect` with a
  * `v:fill` of the same relationship id, position, size and `z-index`).
  */

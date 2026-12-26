@@ -7,7 +7,7 @@ import type { Page } from 'playwright/test';
 import { expect, test } from './test';
 import { drag, exportBytes, openPdf, rail } from './ui-helpers';
 import { expectNear, ofSubtype, readAnnotations } from './ui-layers-helpers';
-import { runsPdf } from './ui-rest16-helpers';
+import { runsPdf } from './ui-text-runs-helpers';
 
 test.use({ viewport: { width: 1440, height: 1000 } });
 

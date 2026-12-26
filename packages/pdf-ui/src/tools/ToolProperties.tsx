@@ -196,9 +196,8 @@ const NUDGES: readonly {
 const TOOL_STYLES: Record<CanvasToolId, ToolStyleSpec> = {
   select: NO_STYLE,
   hand: NO_STYLE,
-  // Highlight was the one tool the engine's own editor owned, and that editor takes
-  // a colour and a thickness and nothing else (`HighlightEditor.typesMap`). The
-  // controlled creators draw it now, so the opacity control is its truth too.
+  // The controlled creators draw highlights, not the engine's own editor (which takes only a colour
+  // and a thickness, `HighlightEditor.typesMap`), so the opacity control applies to them too.
   highlight: { color: true, opacity: true, thickness: true, shape: false },
   underline: STROKE_STYLE,
   strikeout: STROKE_STYLE,

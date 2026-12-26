@@ -1,5 +1,5 @@
 /**
- * Fixtures and readbacks of the round-15 panel specs: a document with one field of every
+ * Fixtures and readbacks of the form panel specs: a document with one field of every
  * kind the form panel lists, and the values of its fields as an independent parser
  * (MuPDF, through the `pdf-core` manifest the repository root does not declare) reads them.
  */

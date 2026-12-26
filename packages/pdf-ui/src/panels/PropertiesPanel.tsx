@@ -72,8 +72,8 @@ export interface PropertiesPanelProps {
   readonly trustRoots?: readonly { readonly id: string; readonly label: string }[];
   /**
    * The parsed roots, not the files: reading a certificate needs pkijs, and this panel lives
-   * in a **dynamic** chunk while the shell must not carry the ASN.1 stack (measured: it put
-   * the entry chunk ~90 KiB gzip over the locked budget when the shell did the parsing).
+   * in a **dynamic** chunk while the shell must not carry the ASN.1 stack (parsing in the shell
+   * puts the entry chunk ~90 KiB gzip over budget).
    */
   readonly onImportTrustRoots?: (roots: readonly TrustRoot[]) => void;
   readonly onRemoveTrustRoot?: (id: string) => void;

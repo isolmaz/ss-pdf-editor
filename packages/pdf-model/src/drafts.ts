@@ -163,8 +163,8 @@ export async function encodeEngineValues(
   let dropped = 0;
   for (const [key, raw] of entries) {
     /**
-     * The budget is spent **per entry and only on success**. Charging as we go let an
-     * entry that was then refused keep the bytes it had already claimed, so a value that
+     * The budget is spent **per entry and only on success**. Charging as we go would let an entry
+     * that is then refused keep the bytes it has already claimed, so a value that
      * was never written could starve a later one that would have fitted.
      */
     let spent = 0;

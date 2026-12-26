@@ -26,7 +26,7 @@ describe('convert formats', () => {
   });
 
   it('does not mistake a file named after an Object.prototype member for a convertible one', () => {
-    // The lookup table is a plain object: `x.constructor` used to answer the Object function.
+    // The lookup table is a plain object: `x.constructor` would answer the Object function.
     for (const name of ['x.constructor', 'x.__proto__', 'X.CONSTRUCTOR', 'a.b.__proto__']) {
       expect(convertFormatOf(name)).toBeNull();
     }

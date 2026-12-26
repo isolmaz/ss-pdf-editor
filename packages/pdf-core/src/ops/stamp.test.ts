@@ -187,7 +187,7 @@ describe('stampDocument', () => {
     expect(alpha).toHaveLength(1);
     expect(alpha[0]).toBeCloseTo(0.3, 5);
     expect((await lines(out.bytes, 1)).lines.map((line) => line.text)).toEqual(['Existing 2']);
-    // Every report line reads as a sentence: the producer note once printed `{producer}`.
+    // Every report line reads as a sentence: the producer note must not print `{producer}`.
     const say = createTranslator();
     for (const entry of out.report.notes) expect(say(entry.key, entry.params)).not.toMatch(/\{[a-zA-Z]+\}/);
   });

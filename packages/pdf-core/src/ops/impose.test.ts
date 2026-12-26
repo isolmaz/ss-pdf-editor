@@ -101,7 +101,7 @@ describe('imposeDocument', () => {
     ]);
     expect(labels(result[0] ?? { words: [] })).toEqual(['P1', 'P2']);
     expect(labels(result[1] ?? { words: [] })).toEqual(['P3']);
-    // Every report line reads as a sentence: the producer note once printed `{producer}`.
+    // Every report line reads as a sentence: the producer note must not print `{producer}`.
     const say = createTranslator();
     const lines = out.report.notes.map((entry) => say(entry.key, entry.params));
     expect(lines.length).toBeGreaterThan(0);
@@ -176,7 +176,7 @@ describe('imposeDocument', () => {
       run,
     );
     // `/Rotate 90` carries the page's top-left label to the top right, so it is on the
-    // top-right tile; turned the other way, the poster was upside down and it was on the
+    // top-right tile; turned the other way, the poster is upside down and it is on the
     // bottom-left one.
     expect((await sheets(out.bytes)).map(labels)).toEqual([[], ['P1'], [], []]);
   });
@@ -288,8 +288,8 @@ describe('buildPrintDocument', () => {
       run,
     );
     const [sheet] = await sheets(out.bytes);
-    // `/Rotate 90` carries the top-left label to the top right; the print once turned the
-    // page the other way, upside down.
+    // `/Rotate 90` carries the top-left label to the top right; the print must not turn the page
+    // the other way, upside down.
     const label = sheet?.words.find((word) => word.text === 'P1');
     expect(label).toBeDefined();
     expect((label?.bbox.x ?? 0) + (label?.bbox.w ?? 0) / 2).toBeGreaterThan((sheet?.width ?? 0) / 2);

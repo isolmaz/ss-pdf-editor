@@ -435,11 +435,11 @@ export function pruneOverlays(overlays: PendingOverlays, request: MarkRemovalReq
  * annotation objects the selection named, and hand back the bytes with the mark lists
  * the caller must keep.
  *
- * Three rules hold this together, and each of them was a defect in the alternative:
+ * Three rules hold this together; dropping any of them is a defect:
  *
  *  - **Pending marks stay pending.** Only native form/editor values are materialized.
- *    Baking surviving marks while retaining their overlay copies made the next
- *    render paint them twice and could resurrect a mark after a later deletion.
+ *    Baking surviving marks while retaining their overlay copies would make the
+ *    next render paint them twice and could resurrect a mark after a later deletion.
  *  - **The file's annotations are deleted by the core writer**, not by the engine's
  *    storage: `removePdfAnnotations` resolves each id on its page and removes that
  *    object, refusing a target it cannot resolve instead of reporting a deletion that
@@ -1277,8 +1277,8 @@ async function checkForms(
   try {
     produced = await readFormFields(bytes, signal);
   } catch {
-    // A form read that failed is not evidence of "no fields" — the previous shape
-    // caught the error into `[]` and then reported a drop that never happened.
+    // A form read that failed is not evidence of "no fields" — catching the error into `[]` would
+    // report a drop that never happened.
     record('formFieldCount', 'unsupported', 'engine-cannot');
     record('formFieldValues', 'unsupported', 'engine-cannot');
     return;
@@ -1572,9 +1572,8 @@ export async function redactionNeedles(
 /**
  * The journal step and the result notice for a page action, with the count they
  * both need. Every one of these sentences interpolates `{count}`, so the params
- * travel with the key — the notice that showed a literal `{count}` and the
- * History rows that would have shown one are the same defect, and the fix is to
- * stop having two ways to name an action.
+ * travel with the key — so neither the notice nor the History rows can show a literal `{count}`:
+ * there is one way to name an action.
  */
 export function pageActionLabel(
   action: PageAction,

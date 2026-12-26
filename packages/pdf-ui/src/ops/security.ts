@@ -31,8 +31,8 @@ export const protectDialog: OperationDialogSpec = {
   introKey: 'security.intro',
   confirmKey: 'op.apply',
   // The encrypted copy is a file to hand over, not a new version of the open document: a
-  // protected file is read-only in the editor, so applying it ended in a password prompt
-  // for the document the user was still editing.
+  // protected file is read-only in the editor, so applying it would end in a password prompt for
+  // the document the user is still editing.
   resultKind: 'download',
   fields: [
     {

@@ -106,9 +106,8 @@ export interface MarkedRedaction {
  * **view box** (`viewBox[3]`), which is what `ViewerApi.pointToPage` flips against.
  * `null` when the viewer cannot answer for that page yet.
  *
- * `pageGeometry().y + pageGeometry().height` is that same number read from the fields
- * the viewer has always returned, so this conversion does not depend on the added
- * `top`/`originX` members to be correct.
+ * `pageGeometry().y + pageGeometry().height` is that same number, so this conversion does not
+ * depend on the `top`/`originX` members to be correct.
  */
 export type PageTopReader = (pageIndex: number) => number | null;
 

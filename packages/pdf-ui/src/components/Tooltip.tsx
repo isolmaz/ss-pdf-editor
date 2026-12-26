@@ -2,12 +2,11 @@ import { Tooltip as BaseTooltip } from '@cloudflare/kumo/primitives/tooltip';
 import type { ReactElement, ReactNode } from 'react';
 
 /**
- * The shell's one tooltip: Kumo's tooltip primitive (base-ui), wrapped so
- * the three things the hand-rolled chips got wrong cannot come back.
+ * The shell's one tooltip: Kumo's tooltip primitive (base-ui), wrapped for three properties.
  *
  * 1. **It portals.** The popup is appended to `document.body` and positioned
  *    against the viewport, so the `overflow-hidden` viewer, a scrolling tool rail
- *    or a dock panel can no longer clip it. Collisions flip and shift the chip
+ *    or a dock panel cannot clip it. Collisions flip and shift the chip
  *    back inside the viewport (`collisionPadding` keeps 8px of daylight).
  * 2. **It is a chip, not a title.** `bg-kumo-contrast` / `text-kumo-inverse` are
  *    the pair Kumo declares for the highest-contrast surface — near-black on

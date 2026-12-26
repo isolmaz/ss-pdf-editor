@@ -162,8 +162,8 @@ export interface MeasureLayerProps {
   /**
    * End the tool. Escape calls it once the chain is empty — an overlay that covers the
    * viewer and swallows every pointer event must have a way out that is not “find the
-   * settings strip” (measured: with the tool armed, the command palette underneath it was
-   * unclickable, and the palette is the shell's own route to everything).
+   * settings strip” (with the tool armed, the command palette underneath it is unclickable, and the
+   * palette is the shell's own route to everything).
    */
   readonly onStop?: () => void;
 }

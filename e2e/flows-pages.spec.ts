@@ -200,7 +200,7 @@ test('export as text: the text file holds every page in order', async ({ page })
 test('export options: the image format chosen in the export dialog is the one the form starts with', async ({
   page,
 }) => {
-  // The choice was read and then dropped: choosing JPG opened the form on PNG.
+  // The chosen format fills the form: choosing JPG opens it on JPG.
   await open(page, 'choice.pdf', labelledPdf('Pic', 1));
   await page.getByRole('button', { name: 'Export options' }).click();
   const dialog = page.getByRole('dialog', { name: 'Export options' });
@@ -348,8 +348,8 @@ test('reordering by drag: two selected pages dropped after the last page keep th
 test("a thumbnail's own rotate and delete buttons act on that thumbnail's page, not the selected one", async ({
   page,
 }) => {
-  // The buttons selected their page and ran the action in the same tick, so the action
-  // read the previous selection: rotating page 2 turned page 1, deleting page 3 deleted 1.
+  // The buttons select their page and run the action in the same tick, so the action takes the page
+  // with it: rotating page 2 turns page 2, deleting page 3 deletes page 3.
   await open(page, 'hover.pdf', labelledPdf('Hover', 3));
   await thumbs(page).nth(1).hover();
   await thumbs(page).nth(1).getByRole('button', { name: 'Rotate right' }).click();
@@ -448,8 +448,8 @@ test('thumbnails follow the page: a turn of an already-turned page, an insert, a
   await expect(thumbs(page)).toHaveCount(6);
   for (const index of [0, 1, 2, 3, 4, 5]) await expectThumbnailMatchesPage(page, index);
 
-  // Two freshly opened files are both state "source": a file of the same length kept the
-  // first file's pictures.
+  // Two freshly opened files are both state "source": a file of the same length must
+  // not keep the first file's pictures.
   await openAnother(page, 'wide.pdf', labelledPdf('Wide', 6, { size: [842, 595] }));
   for (const index of [0, 5]) await expectThumbnailMatchesPage(page, index);
 });

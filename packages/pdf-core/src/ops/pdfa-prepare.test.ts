@@ -437,9 +437,9 @@ describe('prepareForPdfA on a file with everything PDF/A forbids', () => {
   });
 
   it('stops with the flattener’s error when a filled field cannot be flattened, instead of dropping its widget', async () => {
-    // The checked box's on-state appearance has an empty box: the flattener refuses it. Before,
-    // the error was swallowed and the page's widget, with its state, was removed and called a
-    // button. (A text field under an empty appearance is no longer such a case: the flattener
+    // The checked box's on-state appearance has an empty box: the flattener refuses it. Swallowing
+    // the error would remove the page's widget, with its state, and call it a button. (A text field
+    // under an empty appearance is not such a case: the flattener
     // draws its value again, see the field whose value sat under an empty appearance above.)
     const bytes = formPdf({
       fields: '[10 0 R]',

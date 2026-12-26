@@ -1,5 +1,5 @@
 /**
- * Shared code of the `ui-rest16-*.spec.ts` specs: a hand-built one-page PDF whose text runs
+ * Shared code of the text-run specs: a hand-built one-page PDF whose text runs
  * sit exactly where a spec wants them, so a text selection has a known number of spans.
  */
 

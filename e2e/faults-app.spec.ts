@@ -13,9 +13,9 @@ import { notice } from './app-helpers';
 import { failNext, firedCount, injectEngineFaults } from './engine-faults';
 import { expect, test } from './test';
 import { readProducedEntry, readProducedPdf, toolFixturePdf } from './tool-fixture';
+import { utf8, withEmbedded } from './ui-document-helpers';
+import { FORM_FIELDS, formFixturePdf, formValues } from './ui-form-panel-helpers';
 import { exportBytes, openDockTab, openPdf } from './ui-helpers';
-import { utf8, withEmbedded } from './ui-panels9-helpers';
-import { FORM_FIELDS, formFixturePdf, formValues } from './ui-panels15-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
 test.describe.configure({ timeout: 180_000 });

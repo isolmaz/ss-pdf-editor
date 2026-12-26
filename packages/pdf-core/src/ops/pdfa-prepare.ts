@@ -5,17 +5,17 @@
  * new file. Each step here exists because a fixture lost something, or kept something it
  * should not have, without it (`docs/architecture.md`, "PDF/A"):
  *
- *  - **Form fields.** `pdfwrite` drops every widget, field value and all, so a filled form
- *    came back blank. The fields are flattened first (`flattenForm`), which paints each
+ *  - **Form fields.** `pdfwrite` drops every widget, field value and all, so a filled form would
+ *    come back blank. The fields are flattened first (`flattenForm`), which paints each
  *    value into the page, and the leftover widgets (signature fields and push buttons the
  *    flattener refuses, widgets no field lists) are removed and counted, those that held a
  *    value separately. A form the flattener fails on stops the conversion with its error: the
  *    engine would drop the widgets, and the values with them, without a word.
- *  - **Script and actions.** An `OpenAction` that ran JavaScript was copied into the new
- *    catalog under a stray `/A` key. Forbidden actions are removed from the catalog, pages,
+ *  - **Script and actions.** An `OpenAction` that runs JavaScript is copied into the new catalog
+ *    under a stray `/A` key. Forbidden actions are removed from the catalog, pages,
  *    annotations and outline here, so nothing of them reaches the engine.
- *  - **Annotations.** An annotation without the Print flag was dropped (`Annotation set to
- *    non-printing`), which also took every link and sticky note that never printed. PDF/A
+ *  - **Annotations.** Ghostscript drops an annotation without the Print flag (`Annotation set
+ *    to non-printing`), every link and sticky note that never prints included. PDF/A
  *    requires the flag, so it is set on the ones that are visible; one that is hidden stays
  *    hidden and is reported as left out. An annotation with no appearance stream (a
  *    highlight some tools write bare) is given one, or removed when none can be drawn.
@@ -193,7 +193,7 @@ interface ToUnicodeWork {
 /**
  * Find the fonts that need a `/ToUnicode`. This reads **a document of its own**, never the one
  * that is written: reading a page's fonts resolves its XObjects, and MuPDF 1.28.1 saves an
- * image it has resolved as a dictionary without its stream (`doc-fonts.ts`), which turned
+ * image it has resolved as a dictionary without its stream (`doc-fonts.ts`), which would turn
  * every picture of a page into a render error. The ids are the same in both documents because
  * both are opened from the same bytes.
  */
@@ -515,7 +515,7 @@ function drawMissingAppearances(doc: PDFDocument, tally: Tally): number {
       // An annotation written inline in `/Annots` becomes an object of its own first. Loading the
       // page synthesises appearances into a scratch copy of whatever it touches, so an inline
       // dictionary — and the page holding it — would be drawn, and deleted from, only in that
-      // copy: the file kept it without an appearance while the report counted it removed.
+      // copy: the file would keep it without an appearance while the report counts it removed.
       const entry = annotations.get(at);
       if (!entry.isIndirect()) annotations.put(at, doc.addObject(entry));
       needing.push(at);

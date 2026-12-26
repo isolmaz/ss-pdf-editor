@@ -5,7 +5,7 @@
 import { expect, test } from './test';
 import { labelledPdf, readProducedPageTexts } from './tool-fixture';
 import { applyForm, exportBytes, openPdf } from './ui-helpers';
-import { pageContentOf } from './ui-rest16-helpers';
+import { pageContentOf } from './ui-text-runs-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 120_000 });

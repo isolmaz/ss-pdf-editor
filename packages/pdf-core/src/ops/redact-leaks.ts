@@ -3,11 +3,10 @@
  * file lives in, and the places a redacted page keeps a second copy of its text.
  *
  * MuPDF's `applyRedactions` erases glyphs, images and line art. It does not touch any of these,
- * and the saved file kept them:
+ * and the saved file would keep them:
  *
- *  - **Attachments.** `/Root /Names /EmbeddedFiles` was all the "clean attachments" step removed
- *    (through MuPDF's `deleteEmbeddedFile`, which also leaves an empty name tree and never touches
- *    `/AF`). A file attached by this editor is also listed in `/Root /AF`; a file can be listed in
+ *  - **Attachments.** `/Root /Names /EmbeddedFiles` is all that MuPDF's `deleteEmbeddedFile`
+ *    clears, and it leaves an empty name tree behind and never touches `/AF`. A file attached by this editor is also listed in `/Root /AF`; a file can be listed in
  *    the `/AF` of any other object too (a page, an annotation, a structure element, an image, a
  *    form), and a `/FileAttachment` annotation carries its own file specification.
  *    `purgeAttachments` takes every attached file out of all of them, with the file

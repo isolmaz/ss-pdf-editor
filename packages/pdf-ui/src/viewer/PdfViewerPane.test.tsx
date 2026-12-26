@@ -844,9 +844,9 @@ describe('a viewer chunk the browser cannot fetch', () => {
     const pane = mountNow(makeDocument());
     pane.unmount();
     // The failure is late only once the import has reached the broken chunk. A test that ends
-    // before that leaves its import in flight while `afterEach` repairs the chunk; measured, the
-    // next test's pane then failed to load with this test's broken chunk and published
-    // `onReady(null)` — which `mount` took for its stack — in about one run in six.
+    // before that leaves its import in flight while `afterEach` repairs the chunk; the next test's
+    // pane can then fail to load with this test's broken chunk and publish `onReady(null)`, which
+    // `mount` takes for its stack.
     await act(async () => {
       await vi.waitFor(() => expect(reached).toHaveBeenCalled());
       await new Promise<void>((resolve) => setTimeout(resolve, 0));

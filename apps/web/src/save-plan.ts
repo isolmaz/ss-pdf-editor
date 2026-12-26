@@ -120,12 +120,12 @@ export interface SignatureWarning<Signature> {
  *     broken its signatures, and the save is where that is said, even when the output is
  *     exactly the edited version;
  *   - the version the session **produced** (`produced`), e.g. by signing — compared with
- *     the opened file instead, a document signed in the session never extends it, and the
- *     export of the very file the signing wrote was reported as breaking its signature.
+ *     the opened file instead, a document signed in the session never extends it, and the export of
+ *     the very file the signing wrote would be reported as breaking its signature.
  *
  *   - every **earlier** version the session passed through (`earlier`): a signature made
  *     in the session and rewritten by a later edit is no longer in the newest version at
- *     all, and judging only the newest one reported the broken file as untouched.
+ *     all, and judging only the newest one would report the broken file as untouched.
  *   - every version the session **signed** (`signed`, `signedVersionsOf`), which is known by its
  *     size and hash: the memory budget may have dropped its bytes from `earlier`.
  *

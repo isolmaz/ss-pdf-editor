@@ -31,8 +31,8 @@
  *     `0` at the top edge and `box.height` at the bottom edge. `box.y` is *not* added —
  *     it is already inside the user-space y the top edge is measured from.
  *
- * For a page whose box starts at the origin the two descriptions agree, which is why a
- * reader that added `box.y` again went unnoticed until a page was cropped. The writer
+ * For a page whose box starts at the origin the two descriptions agree, so a reader that adds
+ * `box.y` again looks right until a page is cropped. The writer
  * (`engines/mupdf.ts > topLeftToUserPoint`), the verifier (`ops/text-edit.ts`), the
  * tagger's show-operator match (`ops/accessibility.ts > matchBlocks`), the reading-order
  * layout (`ops/structure.ts`) and the overlay (`pdf-ui … TextLayer > displayedBox`) all
@@ -118,7 +118,7 @@ interface MeasuredPage {
  * MuPDF reports it. A block without one gets pdf.js's page-dominant text colour; an
  * **empty** map means no colour was detected and the consumer falls back to black (the
  * UI reports the substitution). Reading the page's one dominant colour for every block
- * turned a red heading black when it was edited.
+ * would turn a red heading black when it is edited.
  */
 export async function readPageText(
   bytes: Uint8Array,
@@ -319,7 +319,7 @@ function readBlocks(
       },
       // The binding builds every glyph colour as an RGB triple (`colorFromNumber`), although
       // its declared `Color` also allows grey and CMYK shapes. `ch` is one whole code point, so an
-      // emoji or a mathematical letter is two UTF-16 units: the stock binding cut it to 16 bits
+      // emoji or a mathematical letter is two UTF-16 units: the stock binding cuts it to 16 bits
       // (U+1F600 read as U+F600), and `patches/mupdf@1.28.1.patch` is what keeps the rune whole.
       onChar(ch, origin, font, size, quad, color: [number, number, number]) {
         const at = pointToUser(box, rotation, origin);

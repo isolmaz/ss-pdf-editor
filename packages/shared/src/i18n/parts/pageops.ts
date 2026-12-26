@@ -9,15 +9,15 @@
  * and `mergeDocuments` because both put back the same document settings and
  * therefore cannot keep the same ones.
  *
- * Wired into `tr.ts` by the integration owner (the keys arrive with the ops).
+ * `tr.ts` includes this part.
  */
 
 export const pageopsPart = {
   // Progress: real units, never a synthetic percentage.
   'op.progress.compose.extract': 'Sayfalar bileştiriliyor…',
-  // Counts belong to the banner's own template (`op.progress`): a label that also
-  // interpolated them printed the placeholder twice — "Döndürme uygulanıyor:
-  // {done}/{total} (1/1)" — because the label was translated with no params.
+  // Counts belong to the banner's own template (`op.progress`): a label that also interpolates them
+  // prints the placeholder twice — "Döndürme uygulanıyor:
+  // {done}/{total} (1/1)" — because the label is translated with no params.
   'op.progress.compose.rotate': 'Döndürme uygulanıyor',
   'op.progress.merge.documents': 'Belgeler birleştiriliyor…',
   'op.progress.split.parts': 'Parça üretiliyor',

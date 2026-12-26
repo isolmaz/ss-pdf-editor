@@ -1,7 +1,7 @@
 /**
  * Document properties panel: font inventory, embedded files, security summary and the
- * four-state signature status. Turkish, like every other part; merged into `tr.ts` by the integration
- * owner, never imported from it.
+ * four-state signature status. Turkish, like every other part; `tr.ts` includes it, never
+ * the other way round.
  *
  * The signature keys never collapse into one "valid" badge: integrity, trust, revocation evidence and
  * post-signing modification are four separate statements, and the two that this build

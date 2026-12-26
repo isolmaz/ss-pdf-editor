@@ -7,7 +7,7 @@ import type { Page } from 'playwright/test';
 import { pdfFile } from './app-helpers';
 import { expect, test } from './test';
 import { openPdf, runCommand } from './ui-helpers';
-import { runsPdf } from './ui-rest16-helpers';
+import { runsPdf } from './ui-text-runs-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 180_000 });

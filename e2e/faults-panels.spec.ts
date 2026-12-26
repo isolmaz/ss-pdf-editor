@@ -9,8 +9,8 @@ import { notice } from './app-helpers';
 import { failNext, firedCount, injectEngineFaults } from './engine-faults';
 import { expect, test } from './test';
 import { labelledPdf } from './tool-fixture';
+import { layerTreePdf } from './ui-form-panel-helpers';
 import { openDockTab, openPdf } from './ui-helpers';
-import { layerTreePdf } from './ui-panels15-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
 test.describe.configure({ timeout: 120_000 });

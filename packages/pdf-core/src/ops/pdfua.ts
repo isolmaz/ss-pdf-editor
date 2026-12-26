@@ -1418,7 +1418,7 @@ function setInfoTitle(doc: PDFDocument, title: string): void {
   if (info === null) {
     const created = doc.addObject(doc.newDictionary());
     // A trailer handle taken before `addObject` is stale: a `put` through it reads back but is
-    // not saved, so a file without an Info dictionary lost its title. Fetch the trailer afresh.
+    // not saved, so a file without an Info dictionary would lose its title. Fetch the trailer afresh.
     doc.getTrailer().put('Info', created);
     info = created;
   }

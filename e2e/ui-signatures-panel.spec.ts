@@ -6,9 +6,9 @@
 import type { Locator, Page } from 'playwright/test';
 import { expect, test } from './test';
 import { toolFixturePdf } from './tool-fixture';
+import { clickTabsTogether, cmsBy, fromNow, signedDocument, signingPki } from './ui-document-helpers';
+import { signatureFieldsPdf } from './ui-form-panel-helpers';
 import { openDockTab, openPdf } from './ui-helpers';
-import { clickTabsTogether, cmsBy, fromNow, signedDocument, signingPki } from './ui-panels9-helpers';
-import { signatureFieldsPdf } from './ui-panels15-helpers';
 
 const list = (page: Page): Locator => page.getByRole('list', { name: 'Signatures' });
 const entry = (page: Page, name: string): Locator => list(page).getByRole('button').filter({ hasText: name });

@@ -172,9 +172,9 @@ export function partFileName(baseName: string, index: number, total: number, suf
 
 /**
  * Name of the file an extraction writes: the pages it holds, spelled so they cannot be
- * mistaken for a part counter or break a file system. `partFileName` put the counter
- * first, so extracting page 2 of `rapor.pdf` gave `rapor-1-2.pdf` (which reads as pages
- * 1 to 2) and pages "1-3, 5" gave a name holding a comma and a space.
+ * mistaken for a part counter or break a file system. With the counter first, extracting page 2 of
+ * `rapor.pdf` would give `rapor-1-2.pdf` (which reads as pages 1 to 2), and pages "1-3, 5" a name
+ * holding a comma and a space.
  */
 export function extractedFileName(baseName: string, pages: readonly number[]): string {
   const stem = baseName.replace(/\.pdf$/i, '');

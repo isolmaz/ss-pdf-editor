@@ -202,7 +202,7 @@ export async function saveDocument(
      * The conflict baseline belongs to the file that is about to be written, not to
      * the document that was opened. A newly picked destination is normally empty, and
      * another file the user chose explicitly is theirs to overwrite — comparing either
-     * against the *source* hash rejected every Save As that was not a re-save of the
+     * against the *source* hash would reject every Save As that was not a re-save of the
      * original. The in-place path keeps the original/last-written protection.
      */
     const destination =

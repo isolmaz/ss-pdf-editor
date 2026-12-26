@@ -11,7 +11,6 @@ import { notice } from './app-helpers';
 import { makeSignerContainer, SIGNER } from './signer-fixture';
 import { expect, test } from './test';
 import { readProducedPdf } from './tool-fixture';
-import { applyForm, exportBytes, openDockTab, openPdf } from './ui-helpers';
 import {
   cmsBy,
   cmsWithTimestamp,
@@ -28,7 +27,8 @@ import {
   utf8,
   withEmbedded,
   withFonts,
-} from './ui-panels9-helpers';
+} from './ui-document-helpers';
+import { applyForm, exportBytes, openDockTab, openPdf } from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 180_000 });

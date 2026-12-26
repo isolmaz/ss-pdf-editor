@@ -1,5 +1,5 @@
 /**
- * Page insertion and replacement — page management v2 ("add page (from file/document/blank/image), replace").
+ * Page insertion and replacement — add a page (from a file, document, blank or image) or replace one.
  *
  * Both operations are **compositions**, not rebuilds: the output is produced by
  * pdf.js's own `extractPages` running on the *live* document that owns the

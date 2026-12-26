@@ -4,9 +4,8 @@
  * MuPDF's `applyRedactions` erases glyphs, images and line art, and deletes the links it
  * touches — nothing else. A text field's widget keeps its `/V` and its appearance stream,
  * a sticky note keeps its `/Contents`, a highlight keeps the words it highlighted, and the
- * form's `/AcroForm /Fields` tree keeps pointing at the widget. Measured in the built app:
- * after "Apply" the field value and the note text were still in the saved file while the
- * report said the targeted content no longer existed.
+ * form's `/AcroForm /Fields` tree keeps pointing at the widget. Without a sweep, the field value
+ * and the note text stay in the saved file while the report says the targeted content is gone.
  *
  * So the writer sweeps each marked page itself, **in PDF user space**: a mark is turned
  * into the page box's coordinates once (`topLeftRectToUserSpace`) and compared with the

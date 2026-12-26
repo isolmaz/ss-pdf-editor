@@ -29,9 +29,9 @@
  * is drawn as) and a text box's font do not travel; JSON keeps them all.
  *
  * **The reader takes three shapes**, told apart by the file itself (`parseAnnotationData`):
- * JSON; an FDF with `/Annots` (what Acrobat and this app write now); and the FDF this app
- * wrote before it wrote Acrobat's, whose `/Fields` hold `ann.<index>.<field>` records. Those
- * older files are still read, through the same record reader JSON uses (`markFromRecords`).
+ * JSON; an FDF with `/Annots` (what Acrobat and this app write); and the FDF of this app's
+ * older files, whose `/Fields` hold `ann.<index>.<field>` records, read through the same record
+ * reader JSON uses (`markFromRecords`).
  *
  * XFDF, the XML form every review tool exchanges, is `annotation-xfdf.ts`: it carries
  * the file's own annotations as well as the session's, with their replies and states.
@@ -105,7 +105,7 @@ export interface AnnotationDataResult {
   /**
    * The space the geometry is in. This app's own JSON and its older FDF records are written
    * in the app's page space (top-left origin, y down). Acrobat's comment FDF (the one this
-   * app writes now too) and XFDF carry PDF **user space** (bottom-left origin, y up), and
+   * app writes too) and XFDF carry PDF **user space** (bottom-left origin, y up), and
    * only the importer, which knows each page's top edge, can turn it the right way up
    * ({@link toAppSpace}).
    */
@@ -115,8 +115,8 @@ export interface AnnotationDataResult {
 /**
  * One mark from PDF user space into the app's page space, given the page's top edge
  * (`viewBox[3]`): every y is mirrored and each box is re-ordered so y0 is its top.
- * An Acrobat import that skipped this landed every comment mirrored about the page's
- * middle — a note at the top of a page arrived at the bottom.
+ * An Acrobat import that skips this lands every comment mirrored about the page's
+ * middle — a note at the top of a page arrives at the bottom.
  */
 export function toAppSpace(mark: AnnotationMark, pageTop: number): AnnotationMark {
   const flip = (box: MarkBox): MarkBox => [
@@ -158,7 +158,7 @@ export function keepMarksOnPages(result: AnnotationDataResult, pageCount: number
 }
 
 // ---------------------------------------------------------------------------
-// The record model (JSON, and the FDF this app wrote before Acrobat's form)
+// The record model (JSON, and the FDF records of this app's older files)
 // ---------------------------------------------------------------------------
 
 /** A quad as one string: `x0 y0 x1 y1`, the form the JSON carries. */
@@ -696,8 +696,8 @@ export function serializeAnnotationsFdf(input: AnnotationFdfInput): AnnotationFd
 // ---------------------------------------------------------------------------
 
 /**
- * The FDF this app wrote before it wrote Acrobat's: `ann.<index>.<field>` form records.
- * Read for the files that are already out there; nothing writes it any more.
+ * The FDF of this app's older files: `ann.<index>.<field>` form records. Nothing writes it;
+ * existing files are read.
  */
 export function parseAnnotationsFdf(bytes: Uint8Array): AnnotationDataResult {
   const records = parseFdf(bytes);
@@ -754,8 +754,8 @@ export function parseAnnotationData(file: Uint8Array): AnnotationDataResult {
   const bytes = file[0] === 0xef && file[1] === 0xbb && file[2] === 0xbf ? file.subarray(3) : file;
   const head = new TextDecoder('latin1').decode(bytes.slice(0, 16)).trimStart();
   if (head.startsWith('%FDF')) {
-    // Acrobat's comment file (and this app's now) holds `/Annots`; the one this app wrote
-    // before holds `ann.*` records under `/Fields`. The file itself says which it is.
+    // Acrobat's comment file (and this app's) holds `/Annots`; an older file of this app
+    // holds `ann.*` records under `/Fields`. The file itself says which it is.
     const file = readCommentFile(bytes);
     const annots = fdfAnnotsOf(file);
     if (annots !== null) return commentsFromFile(file, annots);
@@ -806,7 +806,7 @@ interface AcrobatKind {
 
 /**
  * A `Map`, because the key is a name out of a file: `constructor` or `__proto__` is found on a
- * plain object's prototype and used to import as a mark of no kind at all.
+ * plain object's prototype and would import as a mark of no kind at all.
  */
 const ACROBAT_KINDS: ReadonlyMap<string, AcrobatKind> = new Map<string, AcrobatKind>([
   ['Highlight', { kind: 'highlight' }],

@@ -31,8 +31,8 @@ export interface LayersPanelProps {
   /**
    * Fired after the engine accepted a visibility change. The engine alone does not
    * repaint: pdf.js only re-renders when its `optionalContentConfigPromise` is
-   * re-assigned, so the shell wires this to the viewer. Measured before it existed:
-   * the checkbox flipped while the canvas stayed byte-identical.
+   * re-assigned, so the shell wires this to the viewer. Without it the checkbox flips while the
+   * canvas stays byte-identical.
    */
   readonly onLayersChanged?: () => void;
   /**

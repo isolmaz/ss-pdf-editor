@@ -1,8 +1,8 @@
 /**
  * Writing a PAdES B-B signature into a PDF.
  *
- * The operation is the last thing that may touch the file — the plan's save order says so
- * (“… metadata after the final MuPDF write, **signature last**”) — because
+ * The operation is the last thing that may touch the file — metadata goes after the final MuPDF write and
+ * the **signature last** — because
  * a signature covers the bytes it was made over: any later rewrite, even one that changes
  * nothing a reader sees, breaks it. Everything here is therefore arranged around one
  * number, the `/ByteRange`, and the file is serialised **once**, with the numbers written
@@ -621,9 +621,9 @@ export async function signPdf(
    * ByteRange semantics (§7.5.5, the convention every verifier follows): the gap between the
    * two segments is the **whole `/Contents` string, its delimiters included** — so the signed
    * bytes are `[0, '<')` and `(>, end]`, and the placeholder in between is what the signature
-   * is written into. Measured against this product's own verifier first: a range that kept
-   * the `<` and `>` inside the signed half was answered `layout`, because the `/Contents`
-   * value no longer sat in the gap.
+   * is written into. Measured against this product's own verifier: a range that keeps
+   * the `<` and `>` inside the signed half is answered `layout`, because the `/Contents`
+   * value then does not sit in the gap.
    */
   const hexStart = contentsAt + 1;
   const gapStart = contentsAt;

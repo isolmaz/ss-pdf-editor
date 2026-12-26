@@ -13,7 +13,7 @@
  * it forgets its handle; removing an entry or clearing the list forgets theirs at once.
  *
  * Every call tolerates a missing or failing IndexedDB (private windows, Firefox/Safari
- * without the API): the recent entry then falls back to the file picker, as it always did.
+ * without the API): the recent entry then falls back to the file picker.
  */
 
 const DB_NAME = 'pdf-editor-recent';

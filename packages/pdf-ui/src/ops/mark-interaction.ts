@@ -344,7 +344,7 @@ export const PROTECTED_TARGETS =
  * refused every anchor, the annotation layer's own handler would win the click and
  * the link would navigate instead of being selected. So the layer decides: a press
  * it **consumes** (a target under the pointer) cancels the click that follows it,
- * and a link nobody handled navigates exactly as before.
+ * and a link nobody handled navigates as the browser has it.
  */
 export const LINK_TARGETS = 'a[href], area[href]';
 

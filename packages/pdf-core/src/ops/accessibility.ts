@@ -325,7 +325,7 @@ export interface TagDocumentOptions {
    * What the reading-order editor decided for an untagged file: the order of the
    * elements in the tree, the role of each block and the alt text of each figure.
    * Without a plan the order is the content stream's and the roles are the size-based
-   * guess, exactly as before.
+   * guess.
    */
   readonly plan?: TagPlan;
 }
@@ -2329,10 +2329,10 @@ export async function planPages(
   };
   if (readPage !== undefined) await readEach(readPage);
   else {
-    // The engine's own reader walks pages through **one** MuPDF document per batch. Reading
-    // page by page re-opened (and copied) the file once per page, and went to pdf.js for a text
-    // colour that tagging never looks at. A batch bounds what is held at once: the glyphs of a
-    // batch are reduced to regions before the next one is read, as they were page by page.
+    // The engine's own reader walks pages through **one** MuPDF document per batch. Reading page by
+    // page would re-open (and copy) the file once per page, and go to pdf.js for a text colour that
+    // tagging never looks at. A batch bounds what is held at once: the glyphs of a
+    // batch are reduced to regions before the next one is read.
     try {
       for (let first = 0; first < pageCount; first += PAGE_READ_BATCH) {
         const batch = Array.from(

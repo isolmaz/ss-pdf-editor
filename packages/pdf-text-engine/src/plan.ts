@@ -232,8 +232,8 @@ function widened(
  *
  * The block's width is its ink in the **original** face. The replacement is drawn in the
  * matched face, usually Noto Sans, which is wider; a box of the original width would break every
- * full line the reader never touched, and a six-line list came back as eleven lines over
- * the content below it. The box grows by what the widest hard line needs, away from the
+ * full line the reader never touched, turning a six-line list into eleven lines over the content
+ * below it. The box grows by what the widest hard line needs, away from the
  * side its alignment anchors (right for left and justified text, left for right-aligned,
  * both for centred), but never past the page edge, never into a block beside it, and
  * never by more than {@link MAX_WIDEN_RATIO}: a line past that really is longer than the

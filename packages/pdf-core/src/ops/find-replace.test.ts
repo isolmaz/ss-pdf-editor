@@ -1314,8 +1314,8 @@ describe('findReplace on a page box that does not start at the origin', () => {
         .join('')
         .replace(/\s+/g, ''),
     ).toBe('Betalinebelow');
-    // Every piece of the edited line sits on the old baseline (±1 pt) — the `box.y` of the old
-    // reader would have drawn it 200 pt lower — and the line below has not moved.
+    // Every piece of the edited line sits on the old baseline (±1 pt) — a reader that added `box.y`
+    // would draw it 200 pt lower — and the line below has not moved.
     for (const entry of upper) expect(Math.abs(entry.y - 100)).toBeLessThanOrEqual(1);
     for (const entry of lower) expect(Math.abs(entry.y - 200)).toBeLessThanOrEqual(1);
   });

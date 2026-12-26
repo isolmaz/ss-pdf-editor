@@ -208,10 +208,10 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
     let bytes: Uint8Array | null = null;
     try {
       /**
-       * The size gate runs **inside** the guarded block. Thrown before it, the
-       * error escaped the function itself: the drop zone, the home screen and the file
-       * input all call this fire-and-forget, so an oversized file produced no notice at
-       * all — the one failure the limit exists to explain.
+       * The size gate runs **inside** the guarded block. Thrown before it, the error would escape
+       * the function itself: the drop zone, the home screen and the file
+       * input all call this fire-and-forget, so an oversized file would produce no notice at all —
+       * the one failure the limit exists to explain.
        */
       if (earlyVerdict.kind === 'blocked') {
         throw new ToolError('file-too-large', { engine: 'model' });
@@ -418,8 +418,8 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
    *
    * Four surfaces open a file — the picker, the drop zone, the home screen and the
    * hidden input — and three of them have no promise to await, so `void openFile(...)`
-   * there left a rejection with nowhere to go: the browser's unhandled-rejection report
-   * is not a notice, and the user saw a document that simply did not open. One wrapper
+   * there would leave a rejection with nowhere to go: the browser's unhandled-rejection report is
+   * not a notice, and the user would see a document that simply does not open. One wrapper
    * for the four, so the handling cannot be forgotten at one of them.
    */
   async function openAny(file: File, handle?: FileSystemFileHandle): Promise<string | null> {

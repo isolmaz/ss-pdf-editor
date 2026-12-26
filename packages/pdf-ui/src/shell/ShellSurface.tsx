@@ -3,7 +3,7 @@
  *
  * The library's root export re-exports every panel, dialog and tool, and a barrel
  * over a large surface is what the bundler cannot reduce: importing one component
- * through it brought the whole graph into the first paint (measured: 206 KiB gzip
+ * through it brings the whole graph into the first paint (measured: 206 KiB gzip
  * for the barrel against 15 KiB for the viewer pane alone). The
  * shell therefore imports the group it needs, and each group is a plain
  * re-export of the components in it — no behaviour lives here.

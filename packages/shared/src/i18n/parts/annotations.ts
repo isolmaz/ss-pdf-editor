@@ -8,7 +8,7 @@
  * in the panel, and the writer's report is the product's honesty contract
  * rather than decoration.
  *
- * Wired into `tr.ts` by the integration owner (the keys arrive with the ops).
+ * `tr.ts` includes this part.
  */
 
 export const annotationsPart = {

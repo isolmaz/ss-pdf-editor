@@ -62,8 +62,7 @@ export interface ViewerApi {
    * Re-applies the document's optional-content configuration so the viewer repaints.
    * pdf.js's own layer toggle works by re-assigning this promise
    * (`pdf_viewer.mjs`: `setOCGState` then `optionalContentConfigPromise = Promise.resolve(config)`):
-   * mutating the config alone leaves the canvas exactly as it was, which is what the
-   * layer panel measured before this existed.
+   * mutating the config alone leaves the canvas exactly as it was, so the layer panel needs this.
    */
   refreshOptionalContent(): Promise<void>;
   /**
@@ -101,9 +100,8 @@ export interface ViewerApi {
    * the page's offset inside the scrolled content, which does not change while the reader
    * scrolls. That is the point: the overlays are mounted *inside* the scroll container
    * (the pane's `overlay` slot), so the browser carries them with the pages on the
-   * compositor. The earlier contract answered the scroll container's *viewport* box and
-   * the layers sat outside it; a mark was then placed once per React render and stayed
-   * where it was on screen while the page scrolled away underneath it.
+   * compositor. Layers outside the scroll container would place a mark once per React render, and
+   * it would stay put on screen while the page scrolls away underneath it.
    */
   containerRect(): {
     readonly x: number;
@@ -203,10 +201,9 @@ const LINK_TARGET_BLANK = 2;
  * are defined in `build/pdf.mjs` (`AnnotationEditorType` = {DISABLE −1, NONE 0,
  * FREETEXT 3, HIGHLIGHT 9, STAMP 13, INK 15, POPUP 16, SIGNATURE 101, COMMENT 102};
  * `AnnotationMode` = {DISABLE 0, ENABLE 1, ENABLE_FORMS 2, ENABLE_STORAGE 3}), and
- * reading them off that module would make the whole 1.7 MB engine a static import —
- * the entry chunk measured 237 → 582 kB gzip when it was (the
- * reason this shim exists at all). The numbers therefore live here, as the one
- * place the app spells them.
+ * reading them off that module would make the whole 1.7 MB engine a static import
+ * and more than double the entry chunk. The numbers therefore live here, as the one place the
+ * app spells them.
  *
  * `DISABLE` is the value this pane passes, and it is load-bearing rather than tidy:
  * `PDFViewer` only constructs its `AnnotationEditorUIManager` when this option is
@@ -361,8 +358,8 @@ export function PdfViewerPane({
    *
    * The pdf.js stack is built once per document: its load effect must not re-run
    * because a tool setting or a selected mark changed the identity of a callback the
-   * shell passed down. It did — the takeover callback closes over the annotation
-   * style state, so picking a colour rebuilt the whole document.
+   * shell passed down. The takeover callback closes over the annotation
+   * style state, so without this picking a colour would rebuild the whole document.
    * The ref is refreshed every render, so the closure that runs is still the
    * shell's current one.
    */
@@ -569,7 +566,7 @@ export function PdfViewerPane({
       // stack it holds is going away: an api over a dead viewer is worse than none,
       // and every overlay mounted with it must follow. The freeze path says nothing —
       // the pane stays live across the write, and a `null` in between would unmount
-      // the very layers whose mounting is part of the fix.
+      // the very layers that have to stay mounted.
       retained?.dispose();
       frozenStackRef.current = null;
       liveStackRef.current = null;
@@ -765,8 +762,7 @@ export function PdfViewerPane({
         setFindState(null);
         // A rewritten document (same identity: the shell's `documentKey`, else the
         // handle's fingerprint) resumes where the reader was; a first open or a
-        // different document starts at fit-width on page 1, exactly as this pane
-        // always did.
+        // different document starts at fit-width on page 1, like any new document.
         const remembered = viewStateRef.current;
         viewStateRef.current = null;
         const restore =
@@ -941,9 +937,8 @@ export function PdfViewerPane({
           // Read through `serializable`, not the entry iterator: iterating yields
           // the **live** `AnnotationEditor` objects, whose `quadPoints` is still
           // `null` (a highlight's geometry is produced by `serialize()`, which is
-          // what the `serializable` getter calls — `build/pdf.mjs`). Reading the
-          // live objects produced empty captures and a highlight that never
-          // reached the file.
+          // what the `serializable` getter calls — `build/pdf.mjs`). Reading the live objects gives
+          // empty captures and a highlight that never reaches the file.
           const { map } = document.raw.annotationStorage.serializable as unknown as { map?: unknown };
           if (!(map instanceof Map)) return [];
           const entries: { id: string; value: Record<string, unknown> }[] = [];

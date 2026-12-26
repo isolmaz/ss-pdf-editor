@@ -41,8 +41,8 @@ test('Ctrl+= , Ctrl+-, Ctrl+1 and Ctrl+0 step the zoom through the standard stop
       return Math.round(((factor * 72) / 96) * 100);
     });
   // A document opens at fit width, and the status bar reports the scale it is drawn at.
-  // On a 1440 px window that is not 100%: before, the open reset the report to 100% after
-  // the viewer had already applied fit width.
+  // On a 1440 px window that is not 100%: an open must not reset the report to 100% after the
+  // viewer has applied fit width.
   const fit = await drawn();
   expect(fit).not.toBe(100);
   await expect(zoom(new RegExp(`^Zoom level \\(${fit}%\\)$`))).toBeVisible();

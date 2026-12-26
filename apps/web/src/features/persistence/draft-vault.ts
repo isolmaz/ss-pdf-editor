@@ -106,7 +106,7 @@ export async function forgetDraft(session: SessionStore, tabId: string): Promise
   const inventory = await readInventory();
   const known = inventory.drafts.find((draft) => draft.id === tabId);
   // The source blob is stored when the document opens, so a tab closed before its first
-  // automatic save owns one with no manifest to name it: without this it stayed in the vault
+  // automatic save owns one with no manifest to name it: without this it would stay in the vault
   // for good. It goes only if nothing else references it — the plan below applies the same
   // test (other manifests, other open documents, other windows) to every key it is given.
   const stored = storedSourceKeyFor(tabId);

@@ -1,13 +1,11 @@
 /**
  * Measurement tools — the ruler, the perimeter chain, the area polygon — and the
- * real PDF `/Measure` annotations they become (`M` = measure: "measurement tools,
- * ruler/grid/snap").
+ * real PDF `/Measure` annotations they become (`M` = measure).
  *
  * ## The three coordinate spaces, and why this file names all of them
  *
- * Two coordinate-space defects once made every text edit silent, and the
- * annotation writer already settled the rule for this
- * app: a pointer produces **one** space, and it is converted once, explicitly.
+ * Confusing the spaces fails silently. The rule of this app, shared with the annotation
+ * writer: a pointer produces **one** space, and it is converted once, explicitly.
  *
  *  - **app space** — what `ViewerApi.pointToPage` answers and therefore what
  *    `AnnotationMark.quads` and `PageRect` hold: pdf.js's own
@@ -79,8 +77,8 @@
  *
  * What the probe proves is that the dictionary, its three arrays, the ratio text,
  * the unit and the geometry survive a real write and a re-read of the produced
- * bytes (`measure.test.ts`). No independent reader's rendering of the dictionary
- * was observed in this environment.
+ * bytes (`measure.test.ts`). How an independent reader renders the dictionary
+ * is not covered.
  *
  * ## `/UserUnit`
  *
@@ -1181,10 +1179,9 @@ function annotationSubtype(mark: MeasureMark): string {
  * The annotation's `/Rect`: the chain's box, grown by half the stroke width plus a
  * hair.
  *
- * Growing the rect is what keeps a stroke inside its own annotation — the earlier
- * `annotation-shapes.ts` approach clamped the *stroke* against the shape instead,
- * which for a horizontal ruler (a box with no height) silently reduced a requested
- * 2 pt line to 0.5 pt. A measurement is often exactly that: a straight line.
+ * Growing the rect is what keeps a stroke inside its own annotation — clamping the *stroke* against
+ * the shape instead would, for a horizontal ruler (a box with no height), silently reduce a
+ * requested 2 pt line to 0.5 pt. A measurement is often exactly that: a straight line.
  */
 function annotateRect(measurement: Measurement, stroke: number): readonly [number, number, number, number] {
   const [x0, y0, x1, y1] = measurement.rect;
@@ -1307,7 +1304,7 @@ function measureNotes(count: number): readonly OperationNote[] {
  *
  * The report carries the document's **real** page count. A batch chain caches
  * `report.pageCount` and resolves the next step's `'all'` against it, so a `0` here
- * made every later page-scoped step select no pages at all.
+ * would make every later page-scoped step select no pages at all.
  */
 async function nothingToDo(bytes: Uint8Array): Promise<OperationOutcome> {
   const { doc } = await openForWrite(bytes);

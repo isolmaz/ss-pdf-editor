@@ -98,9 +98,8 @@ export interface RedactionAudit {
 }
 
 /**
- * The audit's sentence keys. `parts/audit.ts` is folded into `tr.ts` by the
- * integration owner, so `MessageKey` cannot name these literals yet — `finding()` is
- * this file's single assertion seam, and every key below is a key of that part.
+ * The audit's sentence keys. Every key below is a key of `parts/audit.ts`, which `tr.ts` includes;
+ * `finding()` is this file's single assertion seam.
  */
 const KEYS = {
   residual: 'audit.residual',
@@ -364,8 +363,7 @@ export async function auditRedactedDocument(
 
 /**
  * One finding. `key` is typed `string` and asserted here: the audit's sentences live in
- * `packages/shared/src/i18n/parts/audit.ts`, which is merged into `tr.ts` by the
- * integration owner, so `MessageKey` cannot name them in this file yet. `undefined`
+ * `packages/shared/src/i18n/parts/audit.ts`, which `tr.ts` includes. `undefined`
  * never lands in the object — a finding is data another layer may serialize.
  */
 function finding(

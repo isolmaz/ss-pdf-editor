@@ -41,7 +41,7 @@ import { toggleReading, useReading } from '../features/reading/reading-store';
  * show none (convert, sign). The toggles read their state from the stores they flip (the right
  * dock, the reading store, the armed tool), so the shell carries none of it down to the header.
  */
-export interface ModernEditorHeaderProps {
+export interface EditorHeaderProps {
   readonly t: Translator;
   readonly docName: string;
   /** The name is being edited in place (the Rename command); Enter or blur commits, Escape cancels. */
@@ -112,7 +112,7 @@ function TaskButton({
   );
 }
 
-export function ModernEditorHeader({
+export function EditorHeader({
   t,
   docName,
   renaming = false,
@@ -138,7 +138,7 @@ export function ModernEditorHeader({
   onSelectTab,
   onCloseTab,
   onSettings,
-}: ModernEditorHeaderProps) {
+}: EditorHeaderProps) {
   const [showTabMenu, setShowTabMenu] = useState(false);
   const toolsOpen = useCore((state) => state.rightDock && state.rightTab === 'tools');
   const editingText = useCore((state) => state.canvasTool === 'text');

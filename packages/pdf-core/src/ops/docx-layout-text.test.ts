@@ -668,7 +668,7 @@ describe('grouping lines into text boxes', () => {
   });
 
   it('keeps a line within about 26° of the vertical a vertical box, and turns a line beyond it', async () => {
-    // 20° off vertical (dir.y 0.94) was and stays a vertical box; 30° off (dir.y 0.87) is at a slant.
+    // 20° off vertical (dir.y 0.94) is a vertical box; 30° off (dir.y 0.87) is at a slant.
     const turn = (degrees: number, x: number): string => {
       const s = Math.sin((degrees * Math.PI) / 180);
       const c = Math.cos((degrees * Math.PI) / 180);

@@ -199,8 +199,7 @@ export function verificationNotices(verification: WriteVerification): readonly N
 /**
  * What a redaction audit covered: how many terms the scan was given, and
  * whether it reported residual text. A clean report over zero terms says nothing about
- * the file, and the previous call site passed an empty needle list — the sentence has
- * to separate "we looked and found nothing" from "we had nothing to look for".
+ * the file, so the sentence has to separate "we looked and found nothing" from "we had nothing to look for".
  */
 export function auditNotice(input: {
   readonly terms: number;

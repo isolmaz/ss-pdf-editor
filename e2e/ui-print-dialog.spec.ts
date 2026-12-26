@@ -6,7 +6,6 @@
 import type { Locator, Page } from 'playwright/test';
 import { expect, test } from './test';
 import { labelledPdf } from './tool-fixture';
-import { openPdf } from './ui-helpers';
 import {
   heldSheetDropped,
   holdPrintRaster,
@@ -14,7 +13,8 @@ import {
   printRasterHeld,
   releasePrintRaster,
   spyOnPrint,
-} from './ui-panels9-helpers';
+} from './ui-document-helpers';
+import { openPdf } from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 180_000 });

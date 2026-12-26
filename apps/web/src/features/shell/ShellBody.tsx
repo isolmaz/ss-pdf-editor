@@ -108,8 +108,8 @@ export function ShellBody(props: ShellBodyProps) {
         />
       )}
       {/* Mounted outside the home/editor split: the batch dialog starts from files on disk, so it
-          has to open with no document too. Each host mounts only while its dialog is open: a
-          static import here is what put Kumo's dialog primitives on the first-paint graph, and a
+          has to open with no document too. Each host mounts only while its dialog is open: a static
+          import here would put Kumo's dialog primitives on the first-paint graph, and a
           `lazy` boundary that is mounted unconditionally still fetches immediately. */}
       <StartDialogHost t={t} onResult={props.startResult} />
       <ReportDialogHost t={t} />

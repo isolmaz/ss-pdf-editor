@@ -133,7 +133,7 @@ describe('convert-text', () => {
   });
 
   it('refuses a CSV with a row wider than the column limit, however few its rows are', () => {
-    // 100 001 fields: padded to every row of a long file, this was two billion cells.
+    // 100 001 fields: padded to every row of a long file, this would be two billion cells.
     const hundredThousand = refusal(() => csvToHtml(bytes(`x,y\n${','.repeat(100_000)}`), false, LINE));
     expect(hundredThousand).toMatchObject({
       code: 'file-too-large',

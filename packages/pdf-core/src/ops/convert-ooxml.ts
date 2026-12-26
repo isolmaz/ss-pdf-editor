@@ -2,8 +2,8 @@
  * Office Open XML read into HTML, for the conversion to PDF (`ops/convert.ts`).
  *
  * MuPDF opens `.docx`/`.xlsx`/`.pptx` itself, but only as reflowed text: a spreadsheet
- * came out as its numbers with every label and the grid gone, a slide as one paragraph,
- * and a Word table as a list of cells (measured with MuPDF 1.28.1). So each format is
+ * comes out as its numbers with every label and the grid gone, a slide as one paragraph, and a Word
+ * table as a list of cells (measured with MuPDF 1.28.1). So each format is
  * read here into the HTML MuPDF's own layout engine does well — tables with borders,
  * headings, lists, images as data URIs — and MuPDF lays that out and writes the PDF.
  *
@@ -277,7 +277,7 @@ function inflate(entry: JSZip.JSZipObject, budget: ReadBudget, keep: boolean): P
 /** A ZIP entry as text, or `null` when absent. */
 async function entryText(zip: JSZip, name: string): Promise<string | null> {
   const bytes = await entryBytes(zip, name);
-  // A byte-order mark stays in the text, as it did when JSZip decoded it.
+  // A byte-order mark stays in the text.
   return bytes === null ? null : new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
 }
 
@@ -420,7 +420,7 @@ export async function docxToHtml(bytes: Uint8Array, path: string): Promise<Ooxml
   const result = await mammoth.convertToHtml(input, {
     externalFileAccess: false,
     // Word's title styles are headings to a reader; mammoth's default map leaves them as
-    // paragraphs, so a document's title was neither large nor in the outline.
+    // paragraphs, so a document's title would be neither large nor in the outline.
     styleMap: ["p[style-name='Title'] => h1:fresh", "p[style-name='Subtitle'] => h2:fresh"],
   });
   // mammoth leaves a picture outside the file out without a word.
@@ -642,7 +642,7 @@ export async function xlsxToHtml(bytes: Uint8Array, path: string): Promise<Ooxml
           const value = grid.get(r)?.get(c) ?? '';
           const numeric = value !== '' && Number.isFinite(Number(value));
           // An empty cell still holds a no-break space: MuPDF draws a cell with no content
-          // with no width and no border, which broke the sheet's grid.
+          // with no width and no border, which breaks the sheet's grid.
           html += `<td${attributes}${numeric ? ' class="n"' : ''}>${value === '' ? '&#160;' : escapeHtml(value)}</td>`;
           if (built + html.length > MAX_WORKBOOK_HTML) throw tooMuchHtml(path, MAX_WORKBOOK_HTML);
         }

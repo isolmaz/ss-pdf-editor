@@ -6,7 +6,7 @@
  * the AcroForm widgets of a *static* XFA form are only the picture of that. So a tool that
  * changes a widget's `/V` and nothing else leaves the XFA data stale, and an XFA-aware
  * reader shows the old value (iText, SetaPDF and PDFBox document the same trap). This file
- * is the pure half of the fix — XML in, XML out, no PDF engine — so it runs in Node.
+ * is the pure half of the answer — XML in, XML out, no PDF engine — so it runs in Node.
  *
  * What the binding follows is XFA's *normal* data binding, the one Designer produces:
  *

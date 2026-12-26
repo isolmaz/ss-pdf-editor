@@ -9,7 +9,7 @@
  * `destructive` is a **spec-level** flag, so choosing the raster mode makes the
  * whole dialog ask twice. The alternative — a lost note
  * the user only reads afterwards — is exactly the "report told me later"
- * behaviour the phase exists to remove, so the flag is set and `introKey` carries
+ * behaviour to avoid, so the flag is set and `introKey` carries
  * the sentence the confirmation is about.
  */
 

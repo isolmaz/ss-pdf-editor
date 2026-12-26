@@ -49,8 +49,8 @@ export function useDraftAutosave({ session, store, persist, translator }: Autosa
 
 /**
  * Cross-window vault coordination (`vault-channel.ts`). The effect owns creation and disposal
- * together; a render-owned channel stayed closed after StrictMode's setup → cleanup → setup
- * cycle and crashed the next announcement.
+ * together; a render-owned channel stays closed after StrictMode's setup → cleanup → setup cycle
+ * and crashes the next announcement.
  *
  * Then it tells the other windows which vault keys this one is holding, so their sweeps treat
  * them as live, and keeps this window's claim on the draft of every tab it has open, so no other

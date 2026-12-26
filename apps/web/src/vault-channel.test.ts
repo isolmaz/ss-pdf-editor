@@ -272,7 +272,7 @@ describe('a probe waits for every window the lock manager lists, not for a timer
     expect(locks.names()).toEqual([]);
   });
 
-  it('keeps waiting for a live window that answers long after the old 250 ms window, then learns its keys', async () => {
+  it('keeps waiting for a live window that answers long after the fixed 250 ms window, then learns its keys', async () => {
     const locks = fakeLocks();
     vi.stubGlobal('navigator', { locks });
     locks.held.set(Symbol('slow'), `${WINDOW_LOCK}slow`);

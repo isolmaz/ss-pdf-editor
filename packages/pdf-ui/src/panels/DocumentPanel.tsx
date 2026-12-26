@@ -166,8 +166,8 @@ export function DocumentPanel({
 
   useEffect(() => {
     let disposed = false;
-    // A document whose outline cannot be read says so in the tab: without the second
-    // handler the rejection was unhandled and the tab said "reading" for good.
+    // A document whose outline cannot be read says so in the tab: without the second handler the
+    // rejection is unhandled and the tab says "reading" for good.
     void document.getOutline().then(
       (entries) => {
         if (!disposed) setOutline({ entries, failure: null });

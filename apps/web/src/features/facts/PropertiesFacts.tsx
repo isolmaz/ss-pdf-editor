@@ -14,7 +14,7 @@ import {
 /**
  * The properties panel is the only consumer of the font reader, the signature verifier and the
  * embedded-file writer; loading them with the shell would put a capability nobody has asked for
- * into the first paint. The budget is a locked decision, so the split is where it belongs: in
+ * into the first paint. The budget is fixed, so the split is where it belongs: in
  * the module graph.
  */
 const PropertiesPanel = lazy(async () => {

@@ -84,8 +84,8 @@ function roundTrip(marks: readonly AnnotationMark[]): readonly AnnotationMark[] 
 }
 
 /**
- * The FDF this app wrote before it wrote Acrobat's: one `ann.<index>.<field>` record per
- * field in a form-data FDF. Nothing writes it now; the files that are out there are read.
+ * The FDF of this app's older files: one `ann.<index>.<field>` record per field in a
+ * form-data FDF. Nothing writes it; existing files are read.
  */
 function legacyFdf(marks: readonly AnnotationMark[], pageCount: number): Uint8Array {
   const boxes = (list: readonly (readonly number[])[]) =>

@@ -570,8 +570,8 @@ function startOfTextObjectBefore(instructions: readonly Instruction[], index: nu
  * span** count: a neighbouring column's line is never an anchor. Each such object is
  * wrapped in `q … Q` with the inverse of the matrix in force there and a reset text state,
  * so it draws exactly where it would on a clean page. Text with no run of its line to
- * follow (a redrawn paragraph), and a page whose content cannot be read, keep the old
- * behaviour: one new stream after the page's own.
+ * follow (a redrawn paragraph), and a page whose content cannot be read, get
+ * one new stream after the page's own.
  */
 function drawInReadingOrder(doc: PDFDocument, page: PDFObject, drawn: readonly DrawnText[]): void {
   if (drawn.length === 0) return;

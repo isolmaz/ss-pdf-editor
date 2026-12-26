@@ -213,7 +213,7 @@ describe('writeShapeAnnotations', () => {
 
   it('paints a translucent shape translucent: the appearance carries the opacity, not only /CA', async () => {
     // A reader paints the `/AP`; with the alpha only on the annotation's `/CA` a 40 %
-    // rectangle came out of the export as a solid one.
+    // rectangle would come out of the export as a solid one.
     const out = await writeShapeAnnotations(
       await blank(),
       [

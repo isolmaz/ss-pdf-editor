@@ -229,8 +229,8 @@ describe('splitDocument', () => {
     doc.destroy();
 
     // The limit sits halfway between the real size of one heavy page and of the two together
-    // (kilobytes apart: the same pages are not always produced at the same byte count, so a
-    // limit one byte under the pair was a coin toss on CI), and the size estimate is told the
+    // (kilobytes apart: the same pages are not always produced at the same byte count, so a limit
+    // one byte under the pair would be a coin toss), and the size estimate is told the
     // average page weighs 2/5 of the limit: two pages are estimated, produced, found too big,
     // and produced again as one.
     const sizeOf = async (chunkSize: number) =>

@@ -60,7 +60,7 @@ export interface OperationFormProps {
    * The run input: bytes, document facts, the translator and whatever the tool
    * laid on the page. Deliberately the *run* context — without `signal` and
    * `onProgress`, which the run hook creates and owns — so the form forwards the whole
-   * object. A hand-written field list here is how `redactions` was dropped once.
+   * object. A hand-written field list here would drop fields such as `redactions`.
    */
   readonly context: OperationRunContext;
   /** Leaves without applying anything. A running form has no such way out: it offers Cancel, which stops the run. */

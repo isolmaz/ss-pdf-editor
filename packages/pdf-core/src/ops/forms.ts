@@ -1,5 +1,5 @@
 /**
- * Form v2: field inventory, filling, validation,
+ * Forms: field inventory, filling, validation,
  * locking, **creation**, flattening and simple calculation fields.
  *
  * MuPDF's object model carries every write here (`engines/mupdf-write.ts`); the field
@@ -13,7 +13,7 @@
  *  - **Every appearance this file writes is drawn with the embedded Noto Sans**
  *    (`embedNotoSans`), registered in `/AcroForm /DR` as `/NotoForm` and named in the
  *    field's `/DA`: Turkish needs `ş ğ ı İ`, which the WinAnsi Helvetica most forms
- *    name cannot encode. MuPDF's own appearance synthesis was measured and not used: it
+ *    name cannot encode. MuPDF's own appearance synthesis is not used: it
  *    embeds a Nimbus face but places the baseline outside the widget box, so the value
  *    it draws is clipped away.
  *  - **A value and its appearance are two different writes.** Setting the value is
@@ -1014,7 +1014,7 @@ function writeValue(doc: PDFDocument, field: FieldNode, { value, stateName }: Fo
   if (kind === 'radio' && typeof value === 'string') {
     // A text is an option's text. A **name** (`/V /2`) is a widget's state — which is not the
     // option of the same spelling when `/Opt` is present (`/Opt [(1)(2)(3)]`, states `/0 /1 /2`) —
-    // and only a name no widget has falls back to an option's text, as it always did.
+    // and only a name no widget has falls back to an option's text.
     const options = radioOptions(field);
     const option =
       stateName === undefined

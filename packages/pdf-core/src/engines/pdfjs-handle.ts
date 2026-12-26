@@ -283,7 +283,7 @@ export async function openWithPdfjs(
     verbosity: pdfjs.VerbosityLevel.WARNINGS,
     ...(options.enableXfa === true ? { enableXfa: true } : {}),
     // **On purpose, and it is the difference between smooth and unusable scrolling.**
-    // Turning this off (an earlier workaround for a render stall) forbids pdf.js from
+    // Turning this off forbids pdf.js from
     // decoding images into `ImageBitmap`s in the worker: it then ships raw RGB to the
     // main thread, which converts it with `convertRGBToRGBA` **in JavaScript** — a
     // measured ~170 ms per 1240x1754 page, i.e. 16 s of main-thread work inside a 19.7 s
@@ -313,10 +313,10 @@ export async function openWithPdfjs(
   /**
    * pdf.js settles the loading task **only** through this callback: `updatePassword` takes
    * a string to try again, or an `Error` to fail the load (its own `PasswordRequest`
-   * handler rejects the password capability with whatever it is given). The previous
-   * version answered with the same rejected password, or with nothing at all, so a
-   * password-protected document left `loadingTask.promise` pending forever — and every
-   * `await openWithPdfjs(...)` in the application with it.
+   * handler rejects the password capability with whatever it is given). Answering with the same
+   * rejected password, or with nothing at all, would leave `loadingTask.promise` pending forever
+   * for a password-protected document — and every `await openWithPdfjs(...)` in the application
+   * with it.
    *
    * One attempt per supplied password, then the honest failure: `wrong-password` when the
    * engine said the previous one was wrong, `password-required` when none was supplied.
@@ -531,7 +531,7 @@ export async function openWithPdfjs(
       };
 
       // pdf.js answers  for a document without an outline (the loose types say
-      // `Array`); both browsers threw 'not iterable' on that until this was handled.
+      // `Array`); iterating that throws 'not iterable'.
       const nodes = (await document.getOutline()) ?? [];
       const walk = async (entries: typeof nodes): Promise<PdfOutlineEntry[]> => {
         const result: PdfOutlineEntry[] = [];

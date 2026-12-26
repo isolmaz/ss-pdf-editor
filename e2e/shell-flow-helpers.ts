@@ -1,5 +1,5 @@
 /**
- * Driving code of the `app15-*.spec.ts` specs: a save picker the test holds open, and files
+ * Driving code of the `shell-*.spec.ts` specs: a save picker the test holds open, and files
  * handed to the home screen's input that are too big to ship through the test protocol.
  */
 

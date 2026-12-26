@@ -5,7 +5,7 @@ import type { DeviceTier, Translator } from 'pdf-shared';
 import type { Command } from 'pdf-ui';
 import { MenuBar } from 'pdf-ui/ui';
 import { menuCommands } from '../../commands';
-import { ModernEditorHeader } from '../../components/ModernEditorHeader';
+import { EditorHeader } from '../../components/EditorHeader';
 import { cancelOperationSaying, showNotice, useCore } from '../core/core-store';
 import { openExportDialog } from '../export/export-store';
 import { HomeHeader } from '../open/OpenSurfaces';
@@ -48,7 +48,7 @@ export function ShellHeader({ session, tier, t, commands, actions }: ShellHeader
     );
   }
   return (
-    <ModernEditorHeader
+    <EditorHeader
       t={t}
       docName={activeTab.name}
       renaming={renamingId === activeTab.id}

@@ -717,9 +717,8 @@ try {
     /**
      * Deterministic, because the editor's appearance is not instant: the row marks itself
      * selected at once, and the inline control arrives with the inventory reload after it.
-     * Waiting for the input alone made this step pass or fail by timing — the same build
-     * measured 10/16 and 12/16 on consecutive runs. So: select, wait for
-     * the selection to be *visible*, give the control a bounded window to arrive, and retry
+     * Waiting for the input alone makes this step pass or fail by timing — the result varies between
+     * runs of one build. So: select, wait for the selection to be *visible*, give the control a bounded window to arrive, and retry
      * like a user would instead of guessing a delay.
      */
     for (let attempt = 0; attempt < 3 && (await input.count()) === 0; attempt += 1) {
@@ -929,8 +928,7 @@ try {
     await file.saveAs(path);
 
     // Read the file the way a reader does. A writer may put objects in compressed
-    // object streams, so a raw-byte `/Subtype` search proves nothing either way — the
-    // first version of this check "failed" a file that carried the annotation.
+    // object streams, so a raw-byte `/Subtype` search proves nothing either way.
     const reopened = readFixture(mupdf, readFileSync(path));
     const found = [];
     for (let index = 0; index < reopened.pageCount; index += 1) {

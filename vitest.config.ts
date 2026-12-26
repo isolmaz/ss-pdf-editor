@@ -8,7 +8,7 @@ import { reactCompiler } from './apps/web/react-compiler.ts';
 /**
  * Phosphor's icons as one file. The package's ES entry imports about 4,500 modules (an SSR, a
  * client and a definition file per icon), and every isolated test file that draws an icon, or a
- * Kumo control that does, had Node load them again: more than half of the suite's time. Its CommonJS
+ * Kumo control that does, would have Node load them again, which dominates the suite's time. Its CommonJS
  * build is the same icons in a single file, but named `.js` in a package Node reads as ES modules,
  * so it is copied under a `.cjs` name, next to `pdf-ui`'s own `react`, and the tests import that.
  * Kumo is inlined so its own icon imports take the same alias. The build is untouched. The copy is

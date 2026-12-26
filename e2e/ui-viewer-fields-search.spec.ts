@@ -8,8 +8,8 @@ import type { Page } from 'playwright/test';
 import { pdfFile } from './app-helpers';
 import { expect, test } from './test';
 import { encryptedPdf } from './tool-fixture';
+import { assemble } from './ui-form-panel-helpers';
 import { openDockTab, openPdf } from './ui-helpers';
-import { assemble } from './ui-panels15-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 180_000 });

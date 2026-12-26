@@ -1,7 +1,7 @@
 /**
- * Reading mode, step 2: local-only read-aloud.
+ * Reading mode: local-only read-aloud.
  *
- * Web Speech can speak through remote voices, so the locked decision is enforced here
+ * Web Speech can speak through remote voices, so the local-voice rule is enforced here
  * at the only place that picks a voice: a voice is eligible when
  * `localService === true` **and** its language is the requested one. If none is
  * installed the hook reports `available: false` and the caller disables the controls

@@ -4,7 +4,7 @@
  * The OCR layer is drawn with the embedded Noto Sans (`mupdf-write.ts`), which encodes each
  * character as its glyph id and lets MuPDF derive `/ToUnicode` from the font's own cmap. A
  * character Noto Sans has no glyph for — Arabic, Hebrew, Devanagari, Chinese, Japanese,
- * Korean — becomes glyph 0, and glyph 0 maps back to nothing: the words were on the page
+ * Korean — becomes glyph 0, and glyph 0 maps back to nothing: the words would be on the page
  * and could not be found or copied.
  *
  * The answer is Tesseract's own (`src/api/pdfrenderer.cpp`, its "GlyphLessFont"): a

@@ -189,10 +189,8 @@ export function CommandPalette({
 
   /**
    * One command per opening. Enter reaches both the input's own handler and the
-   * primitive's item activation, so a command chosen with the keyboard ran twice — the
-   * second run of an operation was refused as "another operation is running" while the
-   * first one opened (measured through the palette only; the menu and the header were
-   * clean).
+   * primitive's item activation, so without this a command chosen with the keyboard runs twice, and
+   * an operation's second run is refused as "another operation is running".
    */
   const ran = useRef(false);
   useEffect(() => {

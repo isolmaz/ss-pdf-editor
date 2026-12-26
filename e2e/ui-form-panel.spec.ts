@@ -6,8 +6,8 @@
 
 import type { Locator, Page } from 'playwright/test';
 import { expect, test } from './test';
+import { FORM_FIELDS, formFixturePdf, formValues } from './ui-form-panel-helpers';
 import { exportBytes, openDockTab, openPdf } from './ui-helpers';
-import { FORM_FIELDS, formFixturePdf, formValues } from './ui-panels15-helpers';
 
 const list = (page: Page): Locator => page.locator('ul[aria-label="Form fields"]');
 const rows = (page: Page): Locator => list(page).locator('> li');

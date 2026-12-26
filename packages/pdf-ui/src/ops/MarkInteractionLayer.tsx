@@ -41,7 +41,7 @@
  * consumption cancels the click's own navigation (`clickSuppression` in
  * `mark-interaction.ts`), because navigation is the *click's* default action and
  * survives the pointerdown a tool cancels. A link nobody handled, and every link
- * while no mark tool is armed, navigates exactly as it did before.
+ * while no mark tool is armed, navigates as the browser has it.
  *
  * ## Gestures are atomic
  *
@@ -444,9 +444,8 @@ export function MarkInteractionLayer({
      * The marquee's own rectangles, one per page any target lives on.
      *
      * `MarkPageFrame.toPage` answers in content pixels — the frame `marqueeBox` returns.
-     * Feeding it client pixels put every marquee a dock-width down and to the right of
-     * the pointer, which selected marks the gesture never crossed and missed the ones
-     * it did.
+     * Feeding it client pixels would put every marquee a dock-width down and to the right of the
+     * pointer, selecting marks the gesture never crosses and missing the ones it does.
      */
     const marqueeAreas = (gesture: MarqueeGesture): readonly MarkArea[] => {
       const { viewer: currentViewer, targets: currentTargets } = latest.current;
@@ -728,8 +727,8 @@ export function MarkInteractionLayer({
   return (
     <div ref={layerRef} className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
       {/* Redaction intents are drawn whenever they exist, tools or no tools: the
-          mark *is* the area that will be erased, and until now nothing on the page
-          showed it — only a panel row did. Seeing the mark is what makes marking
+          mark *is* the area that will be erased, so the page shows it, not only a panel row. Seeing
+          the mark is what makes marking
           destructive-later-but-visible-now honest; applying it stays a separate,
           explicit step. */}
       {targets

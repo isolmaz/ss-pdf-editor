@@ -6,8 +6,8 @@
 import type { Locator, Page } from 'playwright/test';
 import { expect, test } from './test';
 import { readProducedEntry, toolFixturePdf } from './tool-fixture';
+import { layerTreePdf } from './ui-form-panel-helpers';
 import { exportBytes, openDockTab, openPdf } from './ui-helpers';
-import { layerTreePdf } from './ui-panels15-helpers';
 
 const layers = (page: Page): Locator => page.getByRole('group', { name: 'Layers' });
 

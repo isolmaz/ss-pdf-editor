@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { compressionPresets } from './export-presets';
 
 /**
- * Regression: the export dialog's compression level (HIGH / MEDIUM / LOW) was read and
- * dropped, so every level opened the same Optimize form.
+ * The export dialog's compression level (HIGH / MEDIUM / LOW) fills the Optimize form, so each
+ * level opens its own.
  */
 describe('compressionPresets', () => {
   it('gives each level its own form values', () => {

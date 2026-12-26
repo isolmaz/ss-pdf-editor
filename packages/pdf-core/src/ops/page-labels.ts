@@ -7,8 +7,8 @@
  *  - **Write with MuPDF**: `PDFDocument.setPageLabels(index, style, prefix, start)`
  *    and `PDFDocument.deletePageLabels(index)` (`mupdf.d.ts:526-527`), with the style
  *    constants `PDFDocument.PAGE_LABEL_{NONE,DECIMAL,ROMAN_UC,ROMAN_LC,ALPHA_UC,ALPHA_LC}`
- *    (`mupdf.d.ts:520-525`). The earlier brief's `PDFPageLabelStyle` enum does **not**
- *    exist in the installed 1.28.1 typings — the constants live on `PDFDocument`, and
+ *    (`mupdf.d.ts:520-525`). A `PDFPageLabelStyle` enum does **not** exist in the installed 1.28.1
+ *    typings — the constants live on `PDFDocument`, and
  *    the wrapper maps the first character of the string to the C enum
  *    (`mupdf.js:2072`: `style.charCodeAt(0)`), which is why `PAGE_LABEL_NONE` is the
  *    string `"\0"`: char code 0 means "no `/S` entry".

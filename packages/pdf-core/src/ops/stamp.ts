@@ -255,7 +255,7 @@ function requireRange(value: number, min: number, max: number, field: string): n
   if (!Number.isFinite(value) || value < min || value > max) {
     // Its own code, not `range-invalid`: a numeric field out of bounds has nothing
     // to do with a page range, and the page-range hint ("type 1-3, 5 or 8-10")
-    // told the user to fix the wrong control.
+    // would tell the user to fix the wrong control.
     throw new ToolError('value-out-of-range', {
       engine: 'model',
       engineMessage: `${field} must be between ${min} and ${max}`,

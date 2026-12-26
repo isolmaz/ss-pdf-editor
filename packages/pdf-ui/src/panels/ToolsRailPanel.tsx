@@ -119,9 +119,8 @@ function InlineToolRunner({
         context={context}
         onClose={onBack}
         // The host applies the result and closes the form itself once the result has
-        // landed. Going "back" here as well aborted the apply that had just started — the
-        // back path cancels the operation in flight — so a result applied from this panel
-        // never reached the document.
+        // landed. Going "back" here as well would abort the apply — the back path cancels the
+        // operation in flight — and the result would never reach the document.
         onResult={(result) => onResult?.(result)}
         onRunningChange={onRunningChange}
         onDropped={onRunDropped}

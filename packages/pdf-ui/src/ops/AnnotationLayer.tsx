@@ -36,9 +36,8 @@
  *
  * A highlight is a **tint over the page's own pixels**, not a cover over them: in
  * the file it is a `/Highlight` with `/BM /Multiply`, so the overlay paints it in
- * the same blend mode (`mix-blend-mode: multiply`). A solid fill — what this layer
- * drew before — hid the words it marked at every opacity, and the words only came
- * back when something else repainted the page; multiplied, the glyphs stay dark and
+ * the same blend mode (`mix-blend-mode: multiply`). A solid fill hides the words it marks at every
+ * opacity; multiplied, the glyphs stay dark and
  * the tint darkens them the way a real marker does, at opacity 1 and where two
  * highlights overlap. The blend reaches the page only while nothing between them
  * isolates it, so the blended marks live in their **own root with no `z-index`**: a
@@ -48,7 +47,7 @@
  *
  * A highlight has **two creators, and one press decides which**: the browser's own
  * text selection when the press began on the text layer and produced one (the mark
- * carries the selected lines as `quads`, exactly as before), and a freehand marker
+ * carries the selected lines as `quads`), and a freehand marker
  * stroke over everything else — a scan, an image, an area that is not text — where
  * there is nothing to select. Both produce the same kind, so selecting, moving,
  * rotating and deleting need no special case, and the freehand variant is one flat
@@ -67,9 +66,7 @@
  *
  * `mark-interaction.ts` owns the projection and the layer uses nothing else: a
  * mark's stored box goes through the same `appToDisplayPoint` × page scale pair
- * `MeasureLayer` draws with, at every zoom and for all four rotations. (The old
- * hand-written table here subtracted the container offset twice on the 270° row,
- * so every mark on a `/Rotate 270` page was drawn one dock-width to the left.)
+ * `MeasureLayer` draws with, at every zoom and for all four rotations.
  *
  * ## No interception surface
  *
@@ -313,7 +310,7 @@ export function AnnotationLayer({
         thickness,
         ...extra,
       });
-      // Pen and marker remain armed for the next stroke, as their native predecessors did.
+      // Pen and marker remain armed for the next stroke, as the engine's own tools do.
       if (kind !== 'ink' && kind !== 'highlight') callbacks.current.onDone?.();
     },
     [author, color, opacity, thickness],
@@ -752,7 +749,7 @@ export function AnnotationLayer({
         positioned element with a `z-index` is, because a stacking context is an
         isolated group. A multiply inside the `z-20` root below would therefore blend
         against an empty backdrop: the tint would paint solid and hide the words it
-        marks, which is exactly the bug. So a highlight lives here instead: above the
+        marks. So a highlight lives here instead: above the
         page's own canvas by document order (this layer is mounted after the viewer),
         below every other mark and below the shell's chrome (`z-30` and up). Nothing in
         this root may set `opacity`, `transform`, `filter`, `isolation`, `will-change`
@@ -987,8 +984,8 @@ function markTurn(mark: AnnotationMark): Turn | null {
  *
  * That difference is the whole point for the directional marks. An underline is a bar
  * *under* its line, a strikeout crosses the middle of it and a squiggle runs along the
- * baseline, so painting them into the axis-aligned box of a turned mark left them lying
- * flat under turned text; a note's box and a diagonal `/Line` have to turn with the
+ * baseline, so painting them into the axis-aligned box of a turned mark would leave them lying flat
+ * under turned text; a note's box and a diagonal `/Line` have to turn with the
  * geometry too. For a quarter turn the turned rectangle and the axis-aligned one cover
  * the same pixels, so nothing here is an approximation of the file's own appearance —
  * it is the same rotation the writer bakes, about the same centre.

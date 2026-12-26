@@ -1,5 +1,5 @@
 /**
- * Driving code shared by the `ui-viewer15-*.spec.ts` specs: a PDF that carries images of
+ * Driving code shared by the image, import, office and page-source specs: a PDF that carries images of
  * every kind the image dialog distinguishes (binary-safe, unlike the ASCII fixtures), and the
  * browser's own JPEG encoder.
  */

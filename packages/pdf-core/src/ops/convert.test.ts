@@ -137,10 +137,10 @@ describe('convertToPdf', () => {
   });
 
   it('scans a hostile run of <title with no closing bracket linearly', async () => {
-    // The old `/<title[^>]*>/` rescanned to the end of the head from every occurrence; this
+    // A `/<title[^>]*>/` regex rescans to the end of the head from every occurrence; this
     // input is a megabyte of them and must return, not hang.
-    // No '>' anywhere after the first '<title': the old regex rescanned from every
-    // occurrence to the end of the head and never found a close.
+    // No '>' anywhere after the first '<title': such a regex rescans from every occurrence to the
+    // end of the head and never finds a close.
     const bytes = encode(`<html><head>${'<title'.repeat(80_000)}`);
     const out = await convertToPdf({ ...base, name: 'hostile.html', bytes }, run);
     expect(out.format).toBe('html');

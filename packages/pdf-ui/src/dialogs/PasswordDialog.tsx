@@ -7,9 +7,9 @@ import { Button } from '../components/Button';
  * The open password for a protected document.
  *
  * pdf.js asks for the password through its loading task, and the adapter answers with
- * the one the caller supplied (`openWithPdfjs`). Before this dialog existed the shell
- * supplied none: the open failed with "enter the password and try again" and there was
- * no place to enter it. The password is held for this session only — it opens the
+ * the one the caller supplied (`openWithPdfjs`). Without it the open fails with "enter the password
+ * and try again" and there is no place to enter it. The password is held for this session only — it
+ * opens the
  * document and, on request, produces an unlocked copy; it is never written to a draft.
  */
 export interface PasswordDialogProps {

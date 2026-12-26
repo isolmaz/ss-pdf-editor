@@ -109,8 +109,8 @@ export function ContextMenu({
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [position, setPosition] = useState({ left: x, top: y });
 
-  // Kept inside the viewport by its **measured** size: a fixed guess let the longer
-  // menu (with the selection block) run past the bottom edge.
+  // Kept inside the viewport by its **measured** size: a fixed guess would let the longer menu
+  // (with the selection block) run past the bottom edge.
   useLayoutEffect(() => {
     // A layout effect runs after the `div` is attached, and the menu always renders it.
     const { width, height } = (menuRef.current as HTMLDivElement).getBoundingClientRect();
@@ -120,8 +120,8 @@ export function ContextMenu({
     });
   }, [x, y]);
 
-  // A menu that opens takes the keyboard: without focus inside it the arrow keys went to the
-  // page behind it. The first live entry is the way in; a menu with none (everything it
+  // A menu that opens takes the keyboard: without focus inside it the arrow keys go to the page
+  // behind it. The first live entry is the way in; a menu with none (everything it
   // offers writes, and the document is read-only) is focused itself so Escape still reaches it.
   useLayoutEffect(() => {
     const menu = menuRef.current as HTMLDivElement;

@@ -1224,7 +1224,7 @@ describe('FDF values written and read under the form’s own state names', () =>
     expect(source).toContain('/T (color) /V /1 >>');
     expect(source).toContain('/T (size) /V /L >>');
     expect(source).not.toContain('/Yes');
-    // JSON keeps what it always had: true, and the option's own text.
+    // JSON keeps the typed value: true, and the option's own text.
     const json = JSON.parse(new TextDecoder().decode((await exportFormData(filled.bytes, 'json')).bytes)) as {
       fields: { name: string; value: unknown }[];
     };

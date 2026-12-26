@@ -35,8 +35,8 @@
  *    page whose only ink is a 150×100 rectangle reports [0,0,400,600] — the page's own
  *    clip is part of the list), and the structured-text walk fires `beginTextBlock`
  *    but **no** `onVector` event for those same rectangles (measured: zero events), so
- *    a text+image union would crop away vector art (rules, charts, filled shapes). The
- *    brief's alternative, `page.getBounds(stroke)`, does not exist in 1.28.1: the
+ *    a text+image union would crop away vector art (rules, charts, filled shapes).
+ *    `page.getBounds(stroke)` does not exist in 1.28.1: the
  *    installed signature is `Page.getBounds(box?: PageBox): Rect` (`mupdf.d.ts:445`),
  *    i.e. a *page* box, which is the clamp bound here, not the measurement. So the
  *    measurement is `page.toPixmap(Matrix.scale(dpi/72, dpi/72), ColorSpace.DeviceRGB,
@@ -796,7 +796,7 @@ function applyAutoCropPage(
   // intersection keeps at least the ink's own area.
   const next = intersect(enlarged, readBox(page, 'media'));
   const trimUpToDate = plan.alsoTrim ? sameRect(readBox(page, 'trim'), next) : true;
-  // The caller counts an unchanged page; counting it here too reported it twice.
+  // The caller counts an unchanged page; counting it here too would report it twice.
   if (sameRect(readBox(page, 'crop'), next) && trimUpToDate) return { box: null, changed: false };
   writeBox(page, 'crop', next);
   if (plan.alsoTrim) writeBox(page, 'trim', next);

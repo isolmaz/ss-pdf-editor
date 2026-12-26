@@ -1,14 +1,14 @@
 /**
  * The document-information tab's three buttons that open the browser's file chooser: add an
- * attachment, import a trust root, import a revocation list. The earlier specs set the hidden
- * inputs directly; here a user clicks.
+ * attachment, import a trust root, import a revocation list. Other specs set the hidden inputs
+ * directly; here a user clicks.
  */
 
 import type { Locator, Page } from 'playwright/test';
 import { expect, test } from './test';
 import { toolFixturePdf } from './tool-fixture';
+import { cmsBy, crlBy, fromNow, pem, signedDocument, signingPki, utf8 } from './ui-document-helpers';
 import { openDockTab, openPdf } from './ui-helpers';
-import { cmsBy, crlBy, fromNow, pem, signedDocument, signingPki, utf8 } from './ui-panels9-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 180_000 });

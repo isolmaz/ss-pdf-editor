@@ -386,9 +386,8 @@ async function createWorkerEntry(
    * The entry exists *before* the worker is created, and its `worker` is filled in
    * afterwards. It has to: tesseract reports progress ("initializing tesseract",
    * "loading language traineddata") **while `createWorker` is still resolving**, so
-   * a `logger` that read the binding being initialised threw
-   * `Cannot access 'entry' before initialization` on every run — an error the user
-   * never saw, but one that made OCR log a page error each time.
+   * a `logger` that read the binding being initialised would throw `Cannot access 'entry' before
+   * initialization` on every run — a page error the user never sees.
    */
   const entry: WorkerEntry = { pool, onProgress: undefined, worker: undefined as unknown as TesseractWorker };
   entry.worker = await tesseract.createWorker([...languages], undefined, {
@@ -489,7 +488,7 @@ async function closePool(pool: Pool): Promise<void> {
     [...pool.workers].map(async (entry) => {
       // Awaited, not fired and forgotten: `terminate()` resolves once the worker's wasm
       // heap is actually released, and an OCR operation's caller treats the resolution of
-      // its claim's `release` as “the memory is back”. Returning early made that a lie.
+      // its claim's `release` as “the memory is back”. Returning early would make that a lie.
       await entry.worker.terminate().catch(() => undefined);
     }),
   );
@@ -698,7 +697,7 @@ export function mapTesseractError(error: unknown, context: string): ToolError {
  *
  * It is a GET and not a HEAD because the service worker answers GETs only
  * (`public/sw.js` `isCacheable`): a HEAD goes straight to the network, so a pack the device
- * holds in the worker's cache was reported missing offline and the run was refused as
+ * holds in the worker's cache would be reported missing offline and the run refused as
  * `ocr-language-missing`. The pack is a multi-megabyte model the worker downloads for itself
  * when it starts, so the body is cancelled unread as soon as the status is known.
  */
