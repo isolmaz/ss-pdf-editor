@@ -10,6 +10,7 @@ import type { ScannedDocument } from 'pdf-ui/scan';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import { lazy, Suspense } from 'react';
 import { showNotice } from '../core/core-store';
+import { DialogBoundary } from '../shell/SurfaceBoundaries';
 import type { AccessibilityOutcome, PrintedFile } from './results-actions';
 import { closePrintDialog, closeScanDialog, useResults } from './results-store';
 
@@ -63,7 +64,7 @@ export function PrintDialogHost({ t, viewer, read, onProduced }: PrintDialogHost
   const printOpen = useResults((state) => state.printOpen);
   if (!printOpen) return null;
   return (
-    <Suspense fallback={null}>
+    <DialogBoundary t={t} onClose={closePrintDialog}>
       <PrintDialog
         t={t}
         viewer={viewer}
@@ -73,7 +74,7 @@ export function PrintDialogHost({ t, viewer, read, onProduced }: PrintDialogHost
         onNotice={showNotice}
         onProduced={(file) => void onProduced(file)}
       />
-    </Suspense>
+    </DialogBoundary>
   );
 }
 
@@ -88,9 +89,9 @@ export function ScanDialogHost({ t, onDocument }: ScanDialogHostProps) {
   const scanOpen = useResults((state) => state.scanOpen);
   if (!scanOpen) return null;
   return (
-    <Suspense fallback={null}>
+    <DialogBoundary t={t} onClose={closeScanDialog}>
       <ScanDialog t={t} mode="document" onClose={closeScanDialog} onDocument={onDocument} />
-    </Suspense>
+    </DialogBoundary>
   );
 }
 

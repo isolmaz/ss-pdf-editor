@@ -752,3 +752,122 @@ describe('readPageBoxes in unusual files', () => {
     expect(report?.media).toEqual([0, 0, 612, 792]);
   });
 });
+
+/** A 60×40 pt black rectangle, 40 pt right of and 30 pt above the lower-left corner of the visible box. */
+async function boxedPage(page: {
+  readonly rotate: 0 | 90 | 180 | 270;
+  readonly crop?: readonly [number, number, number, number];
+  readonly userUnit?: number;
+  readonly annotation?: Readonly<Record<string, unknown>>;
+}): Promise<Uint8Array> {
+  const mupdf = await import('mupdf');
+  const doc = new mupdf.PDFDocument();
+  const [x, y] = page.crop ?? [0, 0];
+  const dict = doc.addPage([0, 0, 800, 1200], page.rotate, {}, `0 g ${x + 40} ${y + 30} 60 40 re f`);
+  if (page.crop !== undefined) dict.put('CropBox', [...page.crop]);
+  if (page.userUnit !== undefined) dict.put('UserUnit', page.userUnit);
+  if (page.annotation !== undefined) dict.put('Annots', [doc.addObject(page.annotation)]);
+  doc.insertPage(0, dict);
+  const bytes = new Uint8Array(doc.saveToBuffer('').asUint8Array());
+  doc.destroy();
+  return bytes;
+}
+
+/** The box of the dark pixels of the displayed page, in points of the paper (top-left origin). */
+async function inkOf(bytes: Uint8Array): Promise<number[]> {
+  const mupdf = await import('mupdf');
+  const doc = mupdf.PDFDocument.openDocument(bytes.slice(), 'application/pdf');
+  try {
+    const pixmap = doc.loadPage(0).toPixmap(mupdf.Matrix.identity, mupdf.ColorSpace.DeviceGray, false, false);
+    const [width, height, pixels] = [pixmap.getWidth(), pixmap.getHeight(), pixmap.getPixels()];
+    let [x0, y0, x1, y1] = [width, height, 0, 0];
+    for (let at = 0; at < width * height; at += 1) {
+      if ((pixels[at] ?? 255) >= 128) continue;
+      const [column, row] = [at % width, Math.floor(at / width)];
+      [x0, y0] = [Math.min(x0, column), Math.min(y0, row)];
+      [x1, y1] = [Math.max(x1, column + 1), Math.max(y1, row + 1)];
+    }
+    return [x0, y0, x1, y1];
+  } finally {
+    doc.destroy();
+  }
+}
+
+const CROPPED = [400, 600, 800, 1200] as const;
+const GEOMETRIES = ([0, 90, 180, 270] as const).flatMap((rotate) => [
+  { rotate },
+  { rotate, crop: CROPPED },
+  { rotate, userUnit: 2 },
+  { rotate, crop: CROPPED, userUnit: 2 },
+]);
+const expectNear = (actual: readonly number[] | null | undefined, expected: readonly number[], by = 1) => {
+  expect(actual).toHaveLength(expected.length);
+  for (const [index, value] of expected.entries()) {
+    const off = Math.abs((actual?.[index] ?? Number.NaN) - value);
+    expect(off, `${actual} is not ${expected}`).toBeLessThanOrEqual(by);
+  }
+};
+
+describe('applyPageBoxes on turned and cropped pages and pages with /UserUnit', () => {
+  it.each(GEOMETRIES)('auto-crops to the ink, in user space: %j', async (page) => {
+    const [x, y] = page.crop ?? [0, 0];
+    const out = await applyPageBoxes(await boxedPage(page), { mode: 'auto-crop', pages: [0] }, run);
+    expectNear((await facts(out.bytes, 0)).crop, [x + 40, y + 30, x + 100, y + 70], 0.5);
+  });
+
+  it('pads an auto-crop by millimetres of the paper, where a unit is larger than a point', async () => {
+    const input = await boxedPage({ rotate: 0, crop: CROPPED, userUnit: 2 });
+    const out = await applyPageBoxes(input, { mode: 'auto-crop', pages: [0], paddingMm: 5 }, run);
+    // 5 mm are 14.17 pt, or 7.09 units of 2 pt.
+    expectNear((await facts(out.bytes, 0)).crop, [432.9, 622.9, 507.1, 677.1], 0.5);
+  });
+
+  it.each(GEOMETRIES)('shifts right and up as shown, by millimetres of the paper: %j', async (page) => {
+    const input = await boxedPage(page);
+    const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = await inkOf(input);
+    // Away from the edge the rectangle stands at, whichever that is once the page is turned.
+    const dx = page.rotate === 180 || page.rotate === 270 ? -20 : 20;
+    const dy = page.rotate === 90 || page.rotate === 180 ? -10 : 10;
+    const options = { mode: 'shift', pages: [0], offsetXmm: dx, offsetYmm: dy } as const;
+    const out = await applyPageBoxes(input, options, run);
+    const [right, up] = [(dx * 72) / 25.4, (dy * 72) / 25.4];
+    expectNear(await inkOf(out.bytes), [x0 + right, y0 - up, x1 + right, y1 - up], 1.5);
+  });
+
+  it.each(GEOMETRIES)('scales the content towards a corner of the visible page: %j', async (page) => {
+    const [x, y] = page.crop ?? [0, 0];
+    const input = await boxedPage({
+      ...page,
+      annotation: {
+        Type: 'Annot',
+        Subtype: 'FreeText',
+        Rect: [x + 40, y + 30, x + 100, y + 70],
+        RD: [2, 4, 6, 8],
+        CL: [x + 10, y + 20, x + 40, y + 50],
+      },
+    });
+    const before = await inkOf(input);
+    const out = await applyPageBoxes(input, { mode: 'scale', pages: [0], factor: 0.5 }, run);
+    const after = await inkOf(out.bytes);
+    const [width, height] = [(after[2] ?? 0) - (after[0] ?? 0), (after[3] ?? 0) - (after[1] ?? 0)];
+    const [fullWidth, fullHeight] = [
+      (before[2] ?? 0) - (before[0] ?? 0),
+      (before[3] ?? 0) - (before[1] ?? 0),
+    ];
+    expectNear([width, height], [fullWidth / 2, fullHeight / 2]);
+    // The rectangle stands half as far from the box's lower-left corner, and so does the comment on it.
+    const cropped = await applyPageBoxes(out.bytes, { mode: 'auto-crop', pages: [0] }, run);
+    expectNear((await facts(cropped.bytes, 0)).crop, [x + 20, y + 15, x + 50, y + 35], 1);
+    expectNear((await facts(out.bytes, 0)).annotRect, [x + 20, y + 15, x + 50, y + 35], 0.01);
+
+    const mupdf = await import('mupdf');
+    const doc = mupdf.PDFDocument.openDocument(out.bytes.slice(), 'application/pdf').asPDF();
+    const annotation = doc?.findPage(0).get('Annots').get(0);
+    const numbers = (key: string) =>
+      Array.from({ length: 4 }, (_unused, index) => annotation?.get(key).get(index).asNumber() ?? Number.NaN);
+    // The insets are lengths, not places: they only shrink.
+    expectNear(numbers('RD'), [1, 2, 3, 4], 0.01);
+    expectNear(numbers('CL'), [x + 5, y + 10, x + 20, y + 25], 0.01);
+    doc?.destroy();
+  });
+});

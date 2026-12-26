@@ -216,7 +216,7 @@ describe('scanDocument', () => {
 
     const failure = await actions().scanDocument({ ...scanned, offerOcr: true });
 
-    expect(failure).toBe('error.file-too-large.message {} error.file-too-large.hint {}');
+    expect(failure).toBe('error.file-too-large.message error.file-too-large.hint');
     expect(resultsStore.get().scanOpen).toBe(true);
     expect(notice()).toBeNull();
     expect(busy()).toBe(false);
@@ -335,7 +335,7 @@ describe('printProduced', () => {
 
     await actions().printProduced(printed);
 
-    expect(notice()).toBe('error.internal.message {}');
+    expect(notice()).toBe('error.internal.message error.internal.hint');
     expect(resultsStore.get().printOpen).toBe(true);
     expect(busy()).toBe(false);
   });

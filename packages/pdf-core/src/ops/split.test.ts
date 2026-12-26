@@ -117,14 +117,6 @@ describe('planSplit', () => {
     expect(planSplit({ ...base, mode: 'everyN', chunkSize: 2 }).parts).toEqual([[0, 1], [2, 3], [4]]);
   });
 
-  it('plans booklet signatures of four pages unless told otherwise', () => {
-    expect(planSplit({ ...base, mode: 'booklet' }).parts).toEqual([[0, 1, 2, 3], [4]]);
-    expect(planSplit({ ...base, mode: 'booklet', chunkSize: 3 }).parts).toEqual([
-      [0, 1, 2],
-      [3, 4],
-    ]);
-  });
-
   it('plans by size from the page-count proportion, at least one page per part', () => {
     expect(planSplit({ ...base, mode: 'size', maxBytes: 250, totalBytes: 500 }).parts).toEqual([
       [0, 1],
@@ -218,11 +210,6 @@ describe('splitDocument', () => {
       [1, 3],
       [2, 3],
     ]);
-  });
-
-  it('splits booklet signatures', async () => {
-    const result = await splitDocument(pages(5), { ...base, mode: 'booklet' }, run);
-    expect(result.files.map((file) => widths(file.bytes))).toEqual([[100, 101, 102, 103], [104]]);
   });
 
   it('in size mode keeps every part under the limit and corrects an oversized estimate from its measured size', async () => {

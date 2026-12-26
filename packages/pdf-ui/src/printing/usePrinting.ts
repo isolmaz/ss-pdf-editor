@@ -1,3 +1,4 @@
+import { fittingScale } from 'pdf-core/engines/render-limit';
 import { buildPrintDocument, type PrintImpositionOptions } from 'pdf-core/ops/impose';
 import { type ToolError, toToolError } from 'pdf-shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -86,6 +87,8 @@ export interface UsePrintingOptions {
   readonly signal?: AbortSignal;
   /** After the browser's print dialog closed and the sheets are gone. */
   readonly onFinished?: () => void;
+  /** Before the browser's dialog: the pages (1-based) too large to be drawn at the full resolution. */
+  readonly onReduced?: (pages: readonly number[]) => void;
 }
 
 export interface PrintController {
@@ -172,7 +175,7 @@ function impositionOf(request: PrintRequest): PrintImpositionOptions {
 }
 
 export function usePrinting(viewer: ViewerApi | null, options: UsePrintingOptions): PrintController {
-  const { read, signal, onFinished } = options;
+  const { read, signal, onFinished, onReduced } = options;
   const [state, setState] = useState<PrintState>(IDLE);
   const jobRef = useRef<ActiveJob | null>(null);
   const produceRef = useRef<AbortController | null>(null);
@@ -262,14 +265,18 @@ export function usePrinting(viewer: ViewerApi | null, options: UsePrintingOption
         // never holds 500 backing stores.
         const canvas = document.createElement('canvas');
         let rendered = 0;
+        const reduced: number[] = [];
         try {
           for (const pageNumber of request.pages) {
             if (controller.signal.aborted) return;
             const size = await pages.source.getPageSize(pageNumber - 1, 1);
             const scale = sheetScale(request.scale, size);
+            // A page past the pixel cap keeps its size on paper and gets fewer pixels per inch.
+            const pixelRatio = fittingScale(size, scale * PRINT_PIXEL_RATIO) / scale;
+            if (pixelRatio < PRINT_PIXEL_RATIO) reduced.push(pageNumber);
             await pages.source.renderPage(pageNumber - 1, canvas, {
               scale,
-              devicePixelRatio: PRINT_PIXEL_RATIO,
+              devicePixelRatio: pixelRatio,
               signal: controller.signal,
             });
             if (controller.signal.aborted) return;
@@ -290,6 +297,7 @@ export function usePrinting(viewer: ViewerApi | null, options: UsePrintingOption
           for (const image of root.querySelectorAll('img')) await image.decode();
           if (controller.signal.aborted) return;
           setState({ phase: 'printing', done: rendered, total: request.pages.length, failure: null });
+          if (reduced.length > 0) onReduced?.(reduced);
           window.print();
         } catch {
           // An abort is control flow, not a failure: whoever aborted has already
@@ -311,7 +319,7 @@ export function usePrinting(viewer: ViewerApi | null, options: UsePrintingOption
         }
       })();
     },
-    [cancel, onFinished, read, signal, viewer],
+    [cancel, onFinished, onReduced, read, signal, viewer],
   );
 
   /**

@@ -25,6 +25,38 @@ import type { JournalEntry, JsonValue } from './journal';
 /** The journal op kind document capabilities write. Data only — never functions. */
 export const DOCUMENT_CHANGE_KIND = 'document.change';
 
+/** Who signed and where, as the save warning names it. */
+export interface SignatureName {
+  readonly signer: string | null;
+  readonly fieldName: string;
+}
+
+/**
+ * A signed file a step produced. The warning a save owes about it needs only its size and hash —
+ * an output keeps the signature exactly when it starts with that file — so the warning does not
+ * depend on the budget still holding the bytes.
+ */
+export interface SignedVersion {
+  readonly size: number;
+  readonly sha256: string;
+  readonly signatures: readonly SignatureName[];
+}
+
+/** Whether a stored value is a `SignedVersion`: storage is untrusted input. */
+export function isSignedVersion(value: unknown): value is SignedVersion {
+  if (typeof value !== 'object' || value === null) return false;
+  const { size, sha256, signatures } = value as Partial<SignedVersion>;
+  return (
+    Number.isSafeInteger(size) &&
+    typeof sha256 === 'string' &&
+    Array.isArray(signatures) &&
+    signatures.every(
+      (item: Partial<SignatureName> | null) =>
+        typeof item?.fieldName === 'string' && (item.signer === null || typeof item.signer === 'string'),
+    )
+  );
+}
+
 export interface DocumentChangePayload {
   /** Snapshot id of the bytes in effect before the operation; `null` = the source master. */
   readonly before: string | null;
@@ -36,6 +68,8 @@ export interface DocumentChangePayload {
   /** What the producing engine did, for the History panel and the save report. */
   readonly engine: string;
   readonly steps: readonly string[];
+  /** Set when the operation signed the document. */
+  readonly signed?: SignedVersion;
 }
 
 /** Bytes produced by an applied operation; held for undo/redo and for saving. */
@@ -70,20 +104,20 @@ export type HistoryResult =
 
 /**
  * Snapshot retention budget. Undo history is worth memory, but never unbounded:
- * a 100 MB document keeps its most recent versions inside `max(3 × file, 64 MB)`
- * and older steps are reported as unavailable rather than silently dropped.
+ * a 100 MB document keeps its most recent versions inside `max(3 × file, 64 MB)`, all open
+ * documents together stay inside `totalBytes`, and `SessionSnapshot.reach` says how far the
+ * history of the active one still reaches.
+ *
+ * Two versions of a document are never dropped, whatever the budget says: the one it shows and
+ * the one its next undo returns to. That floor makes a single undo always possible; it is also
+ * what lets documents whose versions are each larger than the budget exceed it, which
+ * `tools/measure` reports as a number rather than hiding.
  */
 export const SNAPSHOT_BUDGET = {
   minBytes: 64 * 1024 * 1024,
   factor: 3,
-  /**
-   * Always keep this many newest snapshots, whatever the budget says. The floor is what
-   * makes a single undo always possible; it is also what lets a document whose versions
-   * are each larger than the budget exceed it, which `tools/measure` reports as a number
-   * rather than hiding. There is exactly **one** of these constants — a second copy in
-   * `session.ts` had drifted to a different value.
-   */
-  keepNewest: 2,
+  /** All open documents together; the ones in the background give up versions first. */
+  totalBytes: 512 * 1024 * 1024,
 } as const;
 
 export function snapshotBudgetFor(documentBytes: number): number {

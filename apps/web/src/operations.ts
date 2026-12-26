@@ -26,8 +26,8 @@ import {
   type AnnotationMark,
   type ComposeSource,
   type OperationContext,
+  type OperationNote,
   type OperationOutcome,
-  type OperationProgress,
   type OutputFile,
   openWithPdfjs,
   type PdfDocumentHandle,
@@ -45,6 +45,7 @@ import {
   type PageRef,
   type SessionStore,
   type SessionTab,
+  sha256Hex,
 } from 'pdf-model';
 import { checkDocumentLimits, detectDeviceTier, ToolError, type Translator } from 'pdf-shared';
 import type { PageMoveAction } from 'pdf-ui';
@@ -53,13 +54,15 @@ import { type MarkRemovalRequest, normalizePendingMarks } from './annotation-int
 // barrel nor a static module import may put it in the shell's first paint.
 import {
   composeDocument,
+  drawSavedValues,
+  readDocumentText,
   readFormFields,
-  readPageText,
   removePdfAnnotations,
   syncXfaDatasets,
+  verifySignatures,
   writeAnnotationsToFile,
 } from './lazy-ops';
-import type { SaveStepDescription } from './save-plan';
+import { type SaveStepDescription, withStepWarnings } from './save-plan';
 
 export interface PendingOverlays {
   readonly engineValues?: EngineValuesDraft;
@@ -80,13 +83,6 @@ export interface DocumentContext {
   readonly tab: SessionTab;
   readonly handle: PdfDocumentHandle;
   readonly isCurrent?: () => boolean;
-}
-
-export interface OperationHost {
-  /** Swap the tab's engine handle, destroying the previous one. */
-  readonly setHandle: (tabId: string, handle: PdfDocumentHandle) => void;
-  readonly setNotice: (message: string) => void;
-  readonly setProgress: (progress: OperationProgress | null) => void;
 }
 
 /**
@@ -111,16 +107,21 @@ export async function materializeBase(
     : produced === null
       ? copyForEngine(context.tab.source.master)
       : produced.bytes;
-  if (engineDirty)
-    executedSteps?.push({ id: 'pdfjs.saveDocument', engine: 'pdfjs', note: 'pending engine values' });
   if (engineDirty) {
     // A static XFA form keeps its data apart from the widgets pdf.js just wrote: bring the
     // data in step (a document without XFA comes back as the same bytes, untouched).
     const synced = await syncXfaDatasets(bytes);
+    const drawn = await drawSavedValues(synced.bytes, produced?.bytes ?? context.tab.source.master);
+    executedSteps?.push({
+      id: 'pdfjs.saveDocument',
+      engine: 'pdfjs',
+      note: 'pending engine values',
+      ...(drawn.notes.length === 0 ? {} : { warnings: drawn.notes }),
+    });
     if (synced.bytes !== bytes) {
-      bytes = synced.bytes;
       executedSteps?.push({ id: 'xfa.datasets', engine: 'mupdf', note: 'static XFA data kept in step' });
     }
+    bytes = drawn.bytes;
   }
   // Recovered snapshots may retain measurements already present in their bytes.
   // Normalize here, not only in the shell's current inventory: dialogs, page actions
@@ -265,13 +266,19 @@ export function planPageAction(
   }
 }
 
+/** What a page action leaves: the engine handle over the new bytes, and what they could not keep. */
+export interface AppliedPageAction {
+  readonly handle: PdfDocumentHandle;
+  readonly lost: readonly OperationNote[];
+}
+
 /** Apply a page action to the active tab: compose, journal, and hand back the new handle. */
 export async function applyPageAction(
   context: DocumentContext,
   selected: readonly number[],
   action: PageAction,
   operation: OperationContext,
-): Promise<PdfDocumentHandle | null> {
+): Promise<AppliedPageAction | null> {
   const { pages, rotations } = planPageAction(context.tab.working.pageOrder, selected, action);
   if (action.kind === 'delete' && pages.length === 0) return null;
   if (action.kind === 'move' && selected.length === 0) return null;
@@ -282,8 +289,14 @@ export async function applyPageAction(
   if (unchanged) return null;
 
   const overlays = pendingOverlays(context.tab);
-  const pending = overlays.annotations.length > 0 || overlays.measures.length > 0;
-  const handle = pending ? await openWithPdfjs(await materializeBase(context, operation)) : context.handle;
+  // `extractPages` reads new annotations from the engine's storage but never a form value, so
+  // whatever the storage holds is written into the bytes first.
+  const pending =
+    overlays.annotations.length > 0 || overlays.measures.length > 0 || hasEngineEdits(context.handle);
+  const executedSteps: SaveStepDescription[] = [];
+  const handle = pending
+    ? await openWithPdfjs(await materializeBase(context, operation, executedSteps))
+    : context.handle;
   let outcome: OperationOutcome;
   try {
     outcome = await composeDocument(
@@ -304,7 +317,7 @@ export async function applyPageAction(
     if (pending) await handle.destroy();
   }
   const label = pageActionLabel(action, selected.length);
-  return applyProducedBytes(
+  const mounted = await applyProducedBytes(
     context,
     outcome.bytes,
     outcome.report.pageCount,
@@ -324,6 +337,12 @@ export async function applyPageAction(
       ),
     },
   );
+  return {
+    handle: mounted,
+    lost: withStepWarnings(outcome, executedSteps).report.notes.filter(
+      (entry) => entry.kind === 'lost' || entry.kind === 'warning',
+    ),
+  };
 }
 
 /** Mount produced bytes as the tab's new working version (dialog results). */
@@ -345,6 +364,16 @@ export async function applyProducedBytes(
     });
   }
 
+  const signed = steps.includes('cms')
+    ? {
+        size: bytes.byteLength,
+        sha256: await sha256Hex(bytes),
+        signatures: (await verifySignatures(bytes, operation?.signal)).map(({ signer, fieldName }) => ({
+          signer,
+          fieldName,
+        })),
+      }
+    : undefined;
   const next = await openWithPdfjs(bytes);
   try {
     const current = context.store.getSnapshot().tabs.find((tab) => tab.id === context.tab.id);
@@ -365,6 +394,7 @@ export async function applyProducedBytes(
       engine,
       steps,
       overlays: remaining as unknown as JsonValue,
+      ...(signed === undefined ? {} : { signed }),
     });
     return next;
   } catch (error) {
@@ -895,7 +925,7 @@ const OPERATION_TABLE: readonly OperationDeclaration[] = [
       'mupdf:save',
       'text.font',
       'save',
-      'save(garbage=compact,compress,clean)',
+      'save(garbage,compress)',
       'producer',
       'metadata',
       'xmp',
@@ -1510,9 +1540,10 @@ export async function redactionNeedles(
     const trimmed = run.trim();
     if (trimmed.length > 1) needles.push(trimmed);
   };
-  for (const [pageIndex, pageMarks] of byPage) {
-    if (operation.signal.aborted) throw new ToolError('aborted', { engine: 'model' });
-    const page = await readPageText(bytes, pageIndex, operation);
+  if (operation.signal.aborted) throw new ToolError('aborted', { engine: 'model' });
+  const pages = await readDocumentText(bytes, [...byPage.keys()], operation);
+  for (const [at, pageMarks] of [...byPage.values()].entries()) {
+    const page = pages[at] as (typeof pages)[number];
     for (const block of page.blocks) {
       for (const line of block.lines) {
         let run = '';

@@ -1,10 +1,9 @@
 /**
  * Splitting.
  *
- * Five modes: ranges, every N pages, by approximate size, booklet
- * signatures, and the bookmarks of the outline. Range parsing and part naming come from `page-ranges.ts`, so the
- * Turkish error text and the file-name width rule are shared with every other
- * range consumer.
+ * Four modes: ranges, every N pages, by approximate size, and the bookmarks of the
+ * outline. Range parsing and part naming come from `page-ranges.ts`, so the Turkish
+ * error text and the file-name width rule are shared with every other range consumer.
  *
  * Every part is produced through the composition path (`composeDocument`) on a
  * pdf.js document opened from the bytes being split — the document that owns the
@@ -16,9 +15,9 @@ import { ToolError } from 'pdf-shared';
 import { openWithPdfjs, type PdfOutlineEntry } from '../engines/pdfjs-handle';
 import { composeDocument } from './compose';
 import { chunkPages, parsePageRanges, partFileName, splitRangeSegments } from './page-ranges';
-import { type OperationContext, type OutputFile, throwIfAborted } from './types';
+import { type OperationContext, type OperationNote, type OutputFile, throwIfAborted } from './types';
 
-export type SplitMode = 'ranges' | 'everyN' | 'size' | 'booklet' | 'bookmarks';
+export type SplitMode = 'ranges' | 'everyN' | 'size' | 'bookmarks';
 
 /** A bookmark that starts a part: its title and the 0-based page it points to. */
 export interface SplitBookmark {
@@ -30,7 +29,7 @@ export interface SplitOptions {
   readonly mode: SplitMode;
   /** `ranges` mode: e.g. `1-3, 5`. */
   readonly ranges?: string;
-  /** `everyN` and `booklet` modes: pages per part / pages per signature. */
+  /** `everyN` mode: pages per part. */
   readonly chunkSize?: number;
   /** `size` mode: the largest part, in bytes. */
   readonly maxBytes?: number;
@@ -56,9 +55,6 @@ export interface SplitPlan {
   readonly names: readonly string[];
 }
 
-/** A booklet signature is two folded sheets: four pages. */
-const DEFAULT_SIGNATURE_PAGES = 4;
-
 /**
  * Compute the parts without producing bytes — what the dialog previews before
  * the user commits, and what validation errors are reported against.
@@ -82,6 +78,8 @@ export interface SplitResult {
    * limit does not hold for it. Empty in every other mode.
    */
   readonly oversizedPages: readonly number[];
+  /** What the parts do not carry over from the document, each kind once. */
+  readonly notes: readonly OperationNote[];
 }
 
 /** Produce one PDF per part. Progress is per part; cancellation stops between parts. */
@@ -100,10 +98,12 @@ export async function splitDocument(
     let suffixes: readonly string[] | undefined;
     const blobs: Uint8Array[] = [];
     const oversizedPages: number[] = [];
+    const losses = new Map<string, OperationNote>();
     const composePart = async (partPages: readonly number[]): Promise<Uint8Array> => {
       const outcome = await composeDocument(
         {
           pageCount: partPages.length,
+          extract: true,
           sources: [
             {
               pages: partPages,
@@ -114,6 +114,7 @@ export async function splitDocument(
         handle.raw,
         context,
       );
+      for (const entry of outcome.report.notes) if (entry.kind === 'lost') losses.set(entry.key, entry);
       return outcome.bytes;
     };
 
@@ -166,7 +167,12 @@ export async function splitDocument(
       bytes: partBytes,
       mime: 'application/pdf',
     }));
-    return { files, plan: { parts, names: files.map((file) => file.name) }, oversizedPages };
+    return {
+      files,
+      plan: { parts, names: files.map((file) => file.name) },
+      oversizedPages,
+      notes: [...losses.values()],
+    };
   } finally {
     await handle.destroy();
   }
@@ -225,9 +231,7 @@ function planParts(options: SplitOptions): PlannedParts {
     case 'ranges':
       return { parts: planRanges(options) };
     case 'everyN':
-      return { parts: chunkPages(all, requireChunkSize(options, null)) };
-    case 'booklet':
-      return { parts: chunkPages(all, requireChunkSize(options, DEFAULT_SIGNATURE_PAGES)) };
+      return { parts: chunkPages(all, requireChunkSize(options)) };
     case 'size':
       return { parts: planBySize(options) };
     case 'bookmarks':
@@ -365,9 +369,9 @@ function assertSelection(options: SplitOptions): void {
   }
 }
 
-function requireChunkSize(options: SplitOptions, fallback: number | null): number {
-  const size = options.chunkSize ?? fallback;
-  if (size === null) {
+function requireChunkSize(options: SplitOptions): number {
+  const size = options.chunkSize;
+  if (size === undefined) {
     throw new ToolError('range-invalid', {
       engine: 'model',
       engineMessage: 'splitting every N pages needs the page count per part',

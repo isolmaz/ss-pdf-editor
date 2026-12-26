@@ -64,7 +64,7 @@ export const extractPagesDialog: OperationDialogSpec = {
     let outcome: OperationOutcome;
     try {
       outcome = await composeDocument(
-        { pageCount: pages.length, sources: [{ pages }] },
+        { pageCount: pages.length, sources: [{ pages }], extract: true },
         // The proxy, not the wrapper: `extractPages` is pdf.js's own writer and the
         // composition must run on the document that owns the annotation storage.
         handle.raw,
@@ -88,7 +88,7 @@ export const extractPagesDialog: OperationDialogSpec = {
 /**
  * Split the document.
  *
- * Five modes, one operation. Only the fields the chosen mode reads are visible,
+ * Four modes, one operation. Only the fields the chosen mode reads are visible,
  * and the ranges mode takes its text through the shared page-range parser, so a
  * duplicate (`'1,1'`) is refused here rather
  * than producing two identical parts.
@@ -110,7 +110,6 @@ export const splitDialog: OperationDialogSpec = {
         { value: 'ranges', labelKey: 'split.mode.ranges' },
         { value: 'everyN', labelKey: 'split.mode.everyN' },
         { value: 'size', labelKey: 'split.mode.size' },
-        { value: 'booklet', labelKey: 'split.mode.booklet' },
         { value: 'bookmarks', labelKey: 'split.mode.bookmarks' },
       ],
     },
@@ -134,7 +133,7 @@ export const splitDialog: OperationDialogSpec = {
       min: 1,
       max: 5000,
       step: 1,
-      visibleWhen: { field: 'mode', equals: ['everyN', 'booklet'] },
+      visibleWhen: { field: 'mode', equals: ['everyN'] },
     },
     {
       id: 'maxSizeMb',
@@ -184,7 +183,7 @@ export const splitDialog: OperationDialogSpec = {
       totalBytes: context.bytes.length,
       ...(mode === 'ranges' ? { ranges: typedRangeText(String(params.ranges), context) } : {}),
       ...(mode === 'size' ? { maxBytes: Math.round(Number(params.maxSizeMb) * 1024 * 1024) } : {}),
-      ...(mode === 'everyN' || mode === 'booklet' ? { chunkSize: Number(params.chunkSize) } : {}),
+      ...(mode === 'everyN' ? { chunkSize: Number(params.chunkSize) } : {}),
     };
     let skippedBookmarks = 0;
     if (mode === 'bookmarks') {
@@ -209,7 +208,7 @@ export const splitDialog: OperationDialogSpec = {
       });
     }
 
-    const { files, oversizedPages } = await splitDocument(context.bytes, options, {
+    const { files, oversizedPages, notes } = await splitDocument(context.bytes, options, {
       signal: context.signal,
       onProgress: context.onProgress,
     });
@@ -220,9 +219,7 @@ export const splitDialog: OperationDialogSpec = {
         engine: 'pdfjs',
         steps: ['pdfjs.extractPages'],
         notes: [
-          // Every part is its own composition, so the catalog entry the engine
-          // rebuilds is lost once per part (`op.note.compose.catalog`).
-          note('lost', 'op.note.compose.catalog'),
+          ...notes,
           note('preserved', 'op.note.compose.storage'),
           note('changed', 'split.done', { count: files.length }),
           // A bookmark with no page of this document cannot start a part; the user asked for

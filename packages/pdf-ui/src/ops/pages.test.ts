@@ -88,12 +88,6 @@ describe('splitDialog', () => {
     });
   });
 
-  it('folds a document into booklet parts', async () => {
-    const result = await runDialog(splitDialog, { mode: 'booklet', chunkSize: 4 }, await five());
-    expect(result.files.length).toBeGreaterThan(0);
-    expect(result.noticeParams).toEqual({ count: result.files.length });
-  });
-
   it('refuses a rule that would produce more parts than the ceiling, before reading any page', async () => {
     const run = runDialog(splitDialog, { mode: 'everyN', chunkSize: 1 }, new Uint8Array(), {
       pageCount: 201,

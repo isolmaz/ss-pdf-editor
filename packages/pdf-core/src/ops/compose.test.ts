@@ -289,7 +289,11 @@ describe('composeDocument plans its pages', () => {
   });
 
   it('refuses a composition the engine cannot produce', async () => {
-    const handle: PdfComposeHandle = { numPages: 1, extractPages: async () => null };
+    const handle: PdfComposeHandle = {
+      numPages: 1,
+      getData: async () => new Uint8Array(),
+      extractPages: async () => null,
+    };
     const error = await refusal(composeDocument({ sources: [{ pages: [0] }], pageCount: 1 }, handle, run));
     expect(error.code).toBe('verification-failed');
     expect(error.details.engine).toBe('pdfjs');
@@ -297,7 +301,11 @@ describe('composeDocument plans its pages', () => {
 
   it('refuses a turned composition whose page count is not the planned one', async () => {
     const two = await pages(2);
-    const handle: PdfComposeHandle = { numPages: 2, extractPages: async () => two };
+    const handle: PdfComposeHandle = {
+      numPages: 2,
+      getData: async () => two,
+      extractPages: async () => two,
+    };
     const error = await refusal(
       composeDocument({ sources: [{ pages: [0], rotations: { 0: 90 } }], pageCount: 1 }, handle, run),
     );
@@ -352,7 +360,11 @@ describe('composeDocument across sources and odd outlines', () => {
     doc.findPage(0).delete('Rotate');
     const composed = new Uint8Array(doc.saveToBuffer('').asUint8Array());
     doc.destroy();
-    const stub: PdfComposeHandle = { numPages: 1, extractPages: async () => composed };
+    const stub: PdfComposeHandle = {
+      numPages: 1,
+      getData: async () => composed,
+      extractPages: async () => composed,
+    };
     const out = await composeDocument(
       { sources: [{ pages: [0], rotations: { 0: 90 } }], pageCount: 1 },
       stub,
@@ -1086,7 +1098,7 @@ async function stubWithOutline(build: (doc: PDFDocument) => BookmarkSpec[]): Pro
   putOutline(doc, build(doc));
   const composed = new Uint8Array(doc.saveToBuffer('').asUint8Array());
   doc.destroy();
-  return { numPages: 1, extractPages: async () => composed };
+  return { numPages: 1, getData: async () => composed, extractPages: async () => composed };
 }
 
 describe('mergeDocuments keeps every page’s label', () => {

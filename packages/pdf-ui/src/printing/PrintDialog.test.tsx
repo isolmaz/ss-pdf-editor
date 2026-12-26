@@ -205,6 +205,18 @@ describe('PrintDialog printing', () => {
     expect(given.onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('says which pages are too large to be printed at the full resolution', async () => {
+    source.getPageSize.mockResolvedValue({ width: 2384, height: 3370 });
+    const onNotice = vi.fn();
+    show({ onNotice });
+    await user.click(screen.getByRole('radio', { name: 'Actual size' }));
+    await user.click(button('Print'));
+    await waitFor(() => expect(printCalls).toBe(1));
+    expect(onNotice).toHaveBeenCalledExactlyOnceWith(
+      'Too large for full resolution, printed with less detail: page(s) 1, 2, 3.',
+    );
+  });
+
   it('prints the pages the viewer shows for the current view', async () => {
     paintViewer();
     show();
@@ -365,14 +377,14 @@ describe('PrintDialog printing', () => {
   });
 
   it('says why the document itself could not be read, with the engine’s own sentence and hint', async () => {
-    const failure = new ToolError('value-out-of-range', { engine: 'pdf-core' });
+    const failure = new ToolError('glyph-missing', { engine: 'pdf-core', params: { chars: '😀' } });
     const onNotice = vi.fn();
     const read = vi.fn(async () => {
       throw failure;
     });
     show({ read, onNotice });
     await user.click(button('Print'));
-    const text = `${t(failure.messageKey)} ${t(failure.hintKey)}`;
+    const text = `${t('error.glyph-missing.message', { chars: '😀' })} ${t('error.glyph-missing.hint')}`;
     expect((await screen.findByRole('alert')).textContent).toBe(text);
     expect(onNotice).toHaveBeenCalledExactlyOnceWith(text);
     expect(source.renderPage).not.toHaveBeenCalled();
@@ -465,6 +477,31 @@ describe('PrintDialog producing', () => {
     expect(impose.calls[0]?.options).toMatchObject({ perSheet: 4, booklet: true });
   });
 
+  it('makes a booklet two-sided on its own and does not offer the single-sided choice', async () => {
+    const onProduced = vi.fn();
+    show({ onProduced });
+    const sides = screen.getByRole('combobox', { name: 'Two-sided (duplex)' });
+    const tick = screen.getByRole('checkbox', { name: 'Booklet (imposition)' });
+    expect(sides.textContent).toBe('Single-sided');
+    await user.click(tick);
+    expect(sides.textContent).toBe('Flip on short edge');
+    await user.click(sides);
+    const single = await screen.findByRole('option', { name: 'Single-sided' });
+    expect(single.getAttribute('aria-disabled')).toBe('true');
+    await user.click(await screen.findByRole('option', { name: 'Flip on short edge' }));
+    await user.click(button('Generate printable PDF'));
+    await waitFor(() => expect(onProduced).toHaveBeenCalledTimes(1));
+    expect(impose.calls[0]?.options).toMatchObject({ booklet: true, duplex: 'short-edge' });
+  });
+
+  it('leaves the single-sided choice as it was when the booklet is unticked again', async () => {
+    show({ onProduced: vi.fn() });
+    const tick = screen.getByRole('checkbox', { name: 'Booklet (imposition)' });
+    await user.click(tick);
+    await user.click(tick);
+    expect(screen.getByRole('combobox', { name: 'Two-sided (duplex)' }).textContent).toBe('Single-sided');
+  });
+
   it('produces only the typed range, and not at all for a refused one', async () => {
     const onProduced = vi.fn();
     show({ onProduced });
@@ -538,12 +575,12 @@ describe('PrintDialog producing', () => {
   });
 
   it('states what a refused imposition got wrong, with its hint, in the dialog and the shell notice', async () => {
-    impose.failure = new ToolError('value-out-of-range', { engine: 'pdf-core' });
+    impose.failure = new ToolError('measurement-refused', { engine: 'pdf-core', params: { page: 3 } });
     const onProduced = vi.fn();
     const onNotice = vi.fn();
     show({ onProduced, onNotice });
     await user.click(button('Generate printable PDF'));
-    const expected = `${t('error.value-out-of-range.message')} ${t('error.value-out-of-range.hint')}`;
+    const expected = `${t('error.measurement-refused.message', { page: 3 })} ${t('error.measurement-refused.hint')}`;
     expect((await screen.findByRole('alert')).textContent).toBe(expected);
     expect(onNotice).toHaveBeenCalledExactlyOnceWith(expected);
     expect(onProduced).not.toHaveBeenCalled();

@@ -73,6 +73,7 @@ import type { PDFDocument, PDFObject } from 'mupdf';
 import { ToolError } from 'pdf-shared';
 import { loadMupdf, mapMupdfError, openPdf } from '../engines/mupdf';
 import {
+  annotsOf,
   copyDocumentInfo,
   openForWrite,
   pageAsForm,
@@ -436,6 +437,9 @@ function sourceEmbedder(
 ): (pageIndex: number) => EmbeddedSource {
   const pages = pageObjects(source);
   const graft = out.newGraftMap();
+  // The pages are grafted with the same map, so their layers are the ones these settings hide.
+  const layers = source.getTrailer().get('Root', 'OCProperties');
+  if (!layers.isNull()) out.getTrailer().get('Root').put('OCProperties', graft.graftObject(layers));
   const embedded = new Map<number, EmbeddedSource>();
   return (pageIndex) => {
     const cached = embedded.get(pageIndex);
@@ -939,6 +943,23 @@ export async function buildPrintDocument(
   }
 }
 
+/**
+ * Put the layer of each annotation on its appearances: the bake draws the appearance and drops
+ * the annotation, and with it the entry that hides it.
+ */
+function keepAnnotationLayers(source: PDFDocument, page: PDFObject): void {
+  annotsOf(source, page)?.forEach((annotation) => {
+    const layer = annotation.get('OC');
+    const look = annotation.get('AP').isNull() ? layer : annotation.get('AP', 'N');
+    if (layer.isNull() || look.isNull()) return;
+    if (look.isStream()) look.put('OC', layer);
+    else
+      look.forEach((state) => {
+        state.put('OC', layer);
+      });
+  });
+}
+
 function printOpened(
   source: PDFDocument,
   out: PDFDocument,
@@ -950,6 +971,7 @@ function printOpened(
   // filled field would stay behind on the source page: drawn into the content first, they print.
   // `source` is only read from here on (it is never saved), so the bake touches nothing but this
   // in-memory copy.
+  for (const page of pageObjects(source)) keepAnnotationLayers(source, page);
   source.bake(true, true);
   const plan = planPrintSheets(source.countPages(), options);
   const size = sheetSize(options.paper, plan.orientation);

@@ -230,6 +230,25 @@ describe('usePrinting start', () => {
     expect(sheets()[0]?.style.height).toBe('2133px');
   });
 
+  it('prints an A0 page at its own size with fewer pixels, and names the pages it did that to', async () => {
+    source.getPageSize.mockImplementation(async (pageIndex: number) =>
+      pageIndex === 1 ? { width: 2384, height: 3370 } : LETTER_ISH,
+    );
+    const onReduced = vi.fn(() => expect(printCalls).toBe(0));
+    const { result } = mount(viewerOf(), { onReduced });
+    await startAndPrint(result, request({ scale: 'actual', pages: [1, 2] }));
+
+    const [small, large] = source.renderPage.mock.calls.map(
+      (call) => call[2] as { scale: number; devicePixelRatio: number },
+    );
+    expect(must(small).devicePixelRatio).toBe(2);
+    const ratio = must(large).scale * must(large).devicePixelRatio;
+    expect(2384 * ratio * (3370 * ratio)).toBeCloseTo(40 * 1024 * 1024, 0);
+    expect(sheets()[1]?.style.width).toBe('3179px');
+    expect(onReduced).toHaveBeenCalledExactlyOnceWith([2]);
+    expect(printCalls).toBe(1);
+  });
+
   it('reports the pages rendered so far while it works', async () => {
     const gate = Promise.withResolvers<void>();
     blobGate = gate.promise;

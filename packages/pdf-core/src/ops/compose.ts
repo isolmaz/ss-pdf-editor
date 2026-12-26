@@ -33,18 +33,18 @@
  *    labels, destinations, embedded files, structure tree, AcroForm — but the page
  *    labels only for a **single-document** composition (`#collectPageLabels` returns
  *    when `!isSingleFile`), so a merge, and `ops/page-insert.ts` which composes with a
- *    second source, write them back themselves (`ops/page-labels.ts`). Everything
- *    else the source catalog carried — viewer preferences, `Lang`, output
- *    intents, OCG/`OCProperties`, `OpenAction`, `MarkInfo` — is gone, and the
- *    report says so;
+ *    second source, write them back themselves (`ops/page-labels.ts`). The rest of the
+ *    source catalog — viewer preferences, `Lang`, output intents, `OCProperties`,
+ *    `OpenAction`, `MarkInfo` — is put back from the source (`compose-restore.ts`), and the
+ *    report names what cannot be;
  *  - Info is copied from the base document only when the composition is
  *    single-document, and the engine stamps its own `Creator`/`Producer`
  *    (`PDF.js`/`Firefox`), which is why the rotation pass merges the product
  *    producer line back in.
  *
- * The rotation pass and the merge's metadata step run on MuPDF's object model
- * (`engines/mupdf-write.ts`); a composition that turns nothing is only counted, never
- * re-serialised.
+ * The rotation pass, the restoration and the merge's metadata step run on MuPDF's object
+ * model (`engines/mupdf-write.ts`); a composition with nothing to turn or restore is only
+ * counted, never re-serialised.
  */
 
 import type { PDFDocument, PDFObject } from 'mupdf';
@@ -52,7 +52,14 @@ import { ToolError } from 'pdf-shared';
 import { loadMupdf, mapMupdfError, openPdf } from '../engines/mupdf';
 import { annotsOf, openForWrite, pageObjects, readName, resolved, saveRewrite } from '../engines/mupdf-write';
 import { openWithPdfjs, type PdfDocumentHandle } from '../engines/pdfjs-handle';
-import { fieldNamesOf } from './forms';
+import {
+  joinFields,
+  type RestoredSettings,
+  relinkTags,
+  restoreLayers,
+  restoreSettings,
+} from './compose-restore';
+import { fieldNamesOf, redrawFields } from './forms';
 import {
   composeLabelRanges,
   type LabelPlacement,
@@ -98,6 +105,11 @@ export interface ComposeOptions {
   readonly sources: readonly ComposeSource[];
   /** Page count of the composed result; must match the sources' page totals. */
   readonly pageCount: number;
+  /**
+   * The result is a file of its own made of some pages, not the document itself with its pages
+   * changed: the attachments of the document stay out of it.
+   */
+  readonly extract?: boolean;
 }
 
 /** One page of the composition, resolved before any engine work happens. */
@@ -150,6 +162,8 @@ export interface PdfComposeHandle {
     }[],
     copyLevels?: Int32Array,
   ): Promise<Uint8Array | null>;
+  /** `PDFDocumentProxy.getData` — the bytes of the loaded file. */
+  getData(): Promise<Uint8Array>;
   /** `PDFDocumentProxy.getDownloadInfo` — byte length of the loaded file. */
   getDownloadInfo?(): Promise<{ readonly length: number }>;
 }
@@ -191,34 +205,61 @@ export async function composeDocument(
     });
   }
 
-  // When no rotation is asked for and no page is repeated, nothing may be written back at all
-  // — the page count is read and the engine's bytes go out as they are.
+  // When there is nothing to turn, repeat or restore, nothing may be written back at all: the
+  // page count is read and the engine's bytes go out as they are.
   const plan = planCopies(planned);
-  const rewrite = rotated.length > 0 || plan.copies.length > 0;
   let bytes: Uint8Array = produced;
+  let rewrite = rotated.length > 0 || plan.copies.length > 0;
   let unresolved = false;
-  if (rewrite) {
-    const { doc } = await openForWrite(produced);
-    try {
-      const pages = pageObjects(doc);
-      assertPageCount(pages.length, options.pageCount);
-      applyRotation(pages, rotated, context);
-      unresolved = restoreCopies(doc, pages, plan);
-      // The engine stamped its own producer line; `saveRewrite` puts ours back.
-      bytes = saveRewrite(doc, 'composeDocument.rewrite');
-    } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError') throw error;
-      throw mapMupdfError(error, 'composeDocument.rewrite');
-    } finally {
-      doc.destroy();
+  let settings: RestoredSettings = { changed: false, lost: false, droppedAttachments: 0 };
+  let sharedFields = 0;
+  let drawingNotes: readonly OperationNote[] = [];
+  const opened = await openForWrite(produced);
+  const { doc } = opened;
+  try {
+    assertPageCount(countPages(doc), options.pageCount);
+    const pages = pageObjects(doc);
+    applyRotation(pages, rotated, context);
+    for (const [index, source] of options.sources.entries()) {
+      throwIfAborted(context.signal);
+      const placed = planned.filter((page) => page.source === index);
+      const original = (await openForWrite(source.bytes ?? (await handle.getData()))).doc;
+      try {
+        const originalPages = pageObjects(original);
+        rewrite = (await restoreLayers(doc, pages, original, originalPages, placed, context)) || rewrite;
+        if (index !== baseIndex) continue;
+        const kind = options.extract === true ? 'extract' : 'edit';
+        settings = restoreSettings(doc, pages, original, originalPages, placed, kind);
+        rewrite ||= settings.changed;
+      } finally {
+        original.destroy();
+      }
     }
-  } else {
-    assertPageCount(await countPages(produced), options.pageCount);
+    if (plan.copies.length > 0 || options.sources.length > 1) {
+      const fields = joinFields(doc);
+      drawingNotes = (await redrawFields(opened, (widget) => fields.stale.has(widget.asIndirect()))).notes;
+      sharedFields = fields.joined;
+      rewrite ||= fields.joined > 0;
+    }
+    unresolved = restoreCopies(doc, pages, plan);
+    rewrite = (await relinkTags(doc, context)) || rewrite;
+    // The engine stamped its own producer line; `saveRewrite` puts ours back.
+    if (rewrite) bytes = saveRewrite(doc, 'composeDocument.rewrite');
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') throw error;
+    throw mapMupdfError(error, 'composeDocument.rewrite');
+  } finally {
+    doc.destroy();
   }
 
   const notes: OperationNote[] = [];
   if (baseIndex >= 0) notes.push(note('preserved', 'op.note.compose.storage'));
-  notes.push(note('lost', 'op.note.compose.catalog'));
+  if (settings.lost) notes.push(note('lost', 'op.note.compose.catalog'));
+  if (settings.droppedAttachments > 0) {
+    notes.push(note('lost', 'op.note.compose.attachments', { count: settings.droppedAttachments }));
+  }
+  if (sharedFields > 0) notes.push(note('changed', 'op.note.compose.sharedFields', { count: sharedFields }));
+  notes.push(...drawingNotes);
   if (rotated.length > 0) {
     notes.push(note('changed', 'op.note.compose.rotation', { count: rotated.length }));
   }
@@ -341,14 +382,15 @@ async function mergeWithLayout(
       });
     }
 
-    // Read once the engine has accepted every source: it needs only the sources' bytes and
-    // the layout the engine was asked for, and a document pdf.js refuses keeps its own error.
-    const inputs = await readMergeInputs([base.bytes, ...others.map((other) => other.bytes)], context);
-    const labels = composeLabelRanges(inputs.labelRanges, layout.placements);
     const baseMetadata = await readBaseMetadata(handle);
-    const { mupdf, doc: document } = await openForWrite(produced);
+    const opened = await openForWrite(produced);
+    const { mupdf, doc: document } = opened;
     let bytes: Uint8Array;
     let structure: StructureMeasure;
+    let inputs: MergeInputs;
+    let labels: readonly PageLabelRange[];
+    let apart: number;
+    let drawingNotes: readonly OperationNote[];
     try {
       const actual = document.countPages();
       if (actual !== pageCount) {
@@ -357,18 +399,37 @@ async function mergeWithLayout(
           engineMessage: `merged document has ${actual} pages, expected ${pageCount}`,
         });
       }
+      const pages = pageObjects(document);
+      inputs = await readMergeInputs(
+        [base.bytes, ...others.map((other) => other.bytes)],
+        async (input, index) => {
+          const placed = layout.placements.filter((page) => page.source === index);
+          const inputPages = pageObjects(input);
+          await restoreLayers(document, pages, input, inputPages, placed, context);
+          if (index > 0) return false;
+          return restoreSettings(document, pages, input, inputPages, placed, 'merge').lost;
+        },
+        context,
+      );
+      labels = composeLabelRanges(inputs.labelRanges, layout.placements);
       applyBaseMetadata(document, baseMetadata);
+      const fields = joinFields(document);
+      drawingNotes = (await redrawFields(opened, (widget) => fields.stale.has(widget.asIndirect()))).notes;
+      apart = fields.apart;
+      await relinkTags(document, context);
       if (labels.length > 0) replaceLabelRanges(mupdf, document, labels);
       // Measured on the document the caller receives, so the numbers describe the
       // file rather than the engine's intent.
       structure = measureStructure(document);
       bytes = saveRewrite(document, 'mergeDocuments');
     } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') throw error;
       throw mapMupdfError(error, 'mergeDocuments');
     } finally {
       document.destroy();
     }
     const notes: OperationNote[] = [note('lost', 'op.note.merge.metadata')];
+    if (inputs.lost) notes.push(note('lost', 'op.note.compose.catalog'));
     if (inputs.encrypted) notes.push(note('lost', 'op.note.merge.encryptionDropped'));
     notes.push(
       note('preserved', 'op.note.merge.structure', {
@@ -397,6 +458,8 @@ async function mergeWithLayout(
     if (inputs.sharedFieldNames > 0) {
       notes.push(note('changed', 'op.note.merge.sharedFields', { count: inputs.sharedFieldNames }));
     }
+    if (apart > 0) notes.push(note('warning', 'op.note.merge.fieldsApart', { count: apart }));
+    notes.push(...drawingNotes);
     notes.push(note('preserved', 'op.note.merge.verified', { pages: pageCount }));
 
     return {
@@ -495,28 +558,35 @@ interface MergeInputs {
    * field, and fields with one name share one value, so typing in one changes the other.
    */
   readonly sharedFieldNames: number;
+  /** Whether the base document had a setting the merged file cannot keep. */
+  readonly lost: boolean;
 }
 
 /**
  * Open each input once, read-only, and take its label ranges, its encryption and its field
- * names from that one document. The signal is checked between documents.
+ * names from that one document; `restore` puts back from it what the engine left out and says
+ * whether something is lost. The signal is checked between documents.
  */
 async function readMergeInputs(
   inputs: readonly Uint8Array[],
+  restore: (input: PDFDocument, index: number) => Promise<boolean>,
   context: OperationContext,
 ): Promise<MergeInputs> {
   const mupdf = await loadMupdf();
   const labelRanges: (readonly PageLabelRange[])[] = [];
   const documentsOf = new Map<string, number>();
   let encrypted = false;
-  for (const bytes of inputs) {
+  let lost = false;
+  for (const [index, bytes] of inputs.entries()) {
     throwIfAborted(context.signal);
     const doc = openPdf(mupdf, bytes);
     try {
       labelRanges.push(readLabelRanges(doc));
       encrypted = isEncrypted(mupdf, doc) || encrypted;
       for (const name of new Set(fieldNamesOf(doc))) documentsOf.set(name, (documentsOf.get(name) ?? 0) + 1);
+      lost = (await restore(doc, index)) || lost;
     } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') throw error;
       throw mapMupdfError(error, 'mergeDocuments');
     } finally {
       doc.destroy();
@@ -526,6 +596,7 @@ async function readMergeInputs(
     labelRanges,
     encrypted,
     sharedFieldNames: [...documentsOf.values()].filter((count) => count > 1).length,
+    lost,
   };
 }
 
@@ -932,16 +1003,12 @@ function applyRotation(
   }
 }
 
-/** The page count of produced bytes, read without writing anything back. */
-async function countPages(bytes: Uint8Array): Promise<number> {
-  const mupdf = await loadMupdf();
-  const doc = openPdf(mupdf, bytes);
+/** The page count of the composed document. */
+function countPages(doc: PDFDocument): number {
   try {
     return doc.countPages();
   } catch (error) {
     throw mapMupdfError(error, 'composeDocument.verify');
-  } finally {
-    doc.destroy();
   }
 }
 

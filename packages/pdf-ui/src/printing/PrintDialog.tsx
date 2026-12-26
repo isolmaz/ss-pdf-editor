@@ -5,7 +5,7 @@ import { Radio } from '@cloudflare/kumo/components/radio';
 import { Select } from '@cloudflare/kumo/components/select';
 import { Printer } from '@phosphor-icons/react';
 import type { PrintDuplex, PrintImpositionOptions } from 'pdf-core';
-import { type Translator, toToolError } from 'pdf-shared';
+import { failureLine, type Translator } from 'pdf-shared';
 import { useEffect, useState } from 'react';
 import { Button } from '../components/Button';
 import type { ViewerApi } from '../viewer/PdfViewerPane';
@@ -70,7 +70,7 @@ const PER_SHEET_CHOICES: readonly PrintImpositionOptions['perSheet'][] = [1, 2, 
  */
 function failureSentence(t: Translator, failure: PrintFailure): string {
   if (failure.kind === 'page') return t('print.pageFailed', { page: failure.page });
-  return `${t(failure.error.messageKey)} ${t(failure.error.hintKey)}`;
+  return failureLine(failure.error, t);
 }
 
 export function PrintDialog({ t, viewer, read, open, onClose, onNotice, onProduced }: PrintDialogProps) {
@@ -83,7 +83,14 @@ export function PrintDialog({ t, viewer, read, open, onClose, onNotice, onProduc
   const [duplex, setDuplex] = useState<PrintDuplex>('simplex');
   const [marginMm, setMarginMm] = useState(0);
   const [produceError, setProduceError] = useState<string | null>(null);
-  const printing = usePrinting(viewer, { read, onFinished: onClose });
+  // A folded sheet carries pages on both sides, so a booklet cannot be single-sided. The short
+  // edge gives the usual one: two pages side by side on a landscape sheet.
+  const sides: PrintDuplex = booklet && duplex === 'simplex' ? 'short-edge' : duplex;
+  const printing = usePrinting(viewer, {
+    read,
+    onFinished: onClose,
+    onReduced: (pages) => onNotice?.(t('print.reduced', { pages: pages.join(', ') })),
+  });
 
   const source = resolvePrintSource(viewer);
   const busy = printing.phase === 'preparing' || printing.phase === 'producing';
@@ -142,7 +149,7 @@ export function PrintDialog({ t, viewer, read, open, onClose, onNotice, onProduc
     // cannot contradict it (the core refuses anything else).
     perSheet: booklet ? (4 as const) : perSheet,
     booklet,
-    duplex,
+    duplex: sides,
     marginMm,
   });
 
@@ -165,8 +172,7 @@ export function PrintDialog({ t, viewer, read, open, onClose, onNotice, onProduc
     } catch (error) {
       // The engine's own sentence and hint (`pdf-shared/errors.ts`): a refused
       // combination states exactly which value is wrong.
-      const failure = toToolError(error, 'ui');
-      const text = `${t(failure.messageKey)} ${t(failure.hintKey)}`;
+      const text = failureLine(error, t);
       setProduceError(text);
       onNotice?.(text);
     }
@@ -257,7 +263,7 @@ export function PrintDialog({ t, viewer, read, open, onClose, onNotice, onProduc
             size="sm"
             label={t('print.duplex')}
             description={booklet ? t('print.bookletHint') : t('print.duplexHint')}
-            value={duplex}
+            value={sides}
             // Kumo's trigger prints the raw value unless it is told the label.
             renderValue={(value) =>
               t(
@@ -271,7 +277,9 @@ export function PrintDialog({ t, viewer, read, open, onClose, onNotice, onProduc
             // A single-choice select reports the option chosen, never an empty value.
             onValueChange={(next) => setDuplex(next as PrintDuplex)}
           >
-            <Select.Option value="simplex">{t('print.duplex.simplex')}</Select.Option>
+            <Select.Option value="simplex" disabled={booklet}>
+              {t('print.duplex.simplex')}
+            </Select.Option>
             <Select.Option value="long-edge">{t('print.duplex.longEdge')}</Select.Option>
             <Select.Option value="short-edge">{t('print.duplex.shortEdge')}</Select.Option>
           </Select>
