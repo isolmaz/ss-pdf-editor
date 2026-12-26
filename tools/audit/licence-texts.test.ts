@@ -3,9 +3,17 @@
  * a notice that is listed and absent, and code that is bundled and not listed, must each be named.
  */
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { bundledPackages, LICENCE_SOURCES, licenceTexts, unlistedPackages } from '../licence-texts.mjs';
 
@@ -33,6 +41,19 @@ describe('licence texts', () => {
     expect(textOf('@floating-ui/dom')).toContain('MIT');
     expect(textOf('tesseract.js (worker)')).toContain('ieee754. BSD-3-Clause');
     expect(textOf('Tesseract language models')).toContain('Apache License');
+  });
+
+  it('covers every licence text beside the pdf.js files the distribution copies', () => {
+    const listed = licenceTexts().texts.map(({ source }) => source);
+    const home = dirname(listed.find((source) => /pdfjs-dist.LICENSE$/.test(source)) ?? '');
+    const shipped = ['cmaps', 'standard_fonts', 'wasm'].flatMap((folder) =>
+      readdirSync(join(home, folder))
+        .filter((name) => name.startsWith('LICENSE'))
+        .map((name) => join(home, folder, name)),
+    );
+    expect(shipped).toContain(join(home, 'standard_fonts', 'LICENSE_FOXIT'));
+    expect(shipped).toContain(join(home, 'standard_fonts', 'LICENSE_LIBERATION'));
+    expect(shipped.filter((source) => !listed.includes(source))).toEqual([]);
   });
 
   it('names a listed component whose package or text is not there', () => {

@@ -59,6 +59,17 @@ export const LICENCE_SOURCES = [
   { component: '@expo-google-fonts/roboto-mono', file: 'LICENSE' },
   { component: '@expo-google-fonts/roboto-mono (font)', file: 'LICENSE_FONT' },
   { component: 'pdfjs-dist', file: 'LICENSE' },
+  // The files pdf.js loads at run time (`engines/pdfjs/`) keep their own authors' terms: the
+  // character maps, the standard fonts, and the image and colour decoders with Mozilla's wrappers.
+  { component: 'pdfjs-dist (cmaps)', file: 'cmaps/LICENSE' },
+  { component: 'pdfjs-dist (foxit)', file: 'standard_fonts/LICENSE_FOXIT' },
+  { component: 'pdfjs-dist (liberation)', file: 'standard_fonts/LICENSE_LIBERATION' },
+  { component: 'pdfjs-dist (jbig2)', file: 'wasm/LICENSE_JBIG2' },
+  { component: 'pdfjs-dist (jbig2_wrapper)', file: 'wasm/LICENSE_PDFJS_JBIG2' },
+  { component: 'pdfjs-dist (openjpeg)', file: 'wasm/LICENSE_OPENJPEG' },
+  { component: 'pdfjs-dist (openjpeg_wrapper)', file: 'wasm/LICENSE_PDFJS_OPENJPEG' },
+  { component: 'pdfjs-dist (qcms)', file: 'wasm/LICENSE_QCMS' },
+  { component: 'pdfjs-dist (qcms_wrapper)', file: 'wasm/LICENSE_PDFJS_QCMS' },
   { component: 'pkijs', file: 'LICENSE' },
   { component: '@noble/hashes', file: 'LICENSE' },
   { component: 'asn1js', file: 'LICENSE' },
