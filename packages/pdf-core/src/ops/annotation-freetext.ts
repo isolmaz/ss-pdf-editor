@@ -32,6 +32,7 @@ import {
   pageObjects,
   pdfDate,
   readName,
+  requireGlyphs,
   resolved,
   saveRewrite,
   subsetEmbeddedFaces,
@@ -164,7 +165,9 @@ export async function writeFreeTextAnnotations(
         const left = Math.min(box[0], box[2]);
         const width = Math.max(Math.abs(box[2] - box[0]), size + 2 * FREETEXT_PADDING);
         const top = Math.min(box[1], box[3]);
-        const layout = planFreeTextLayout(mark.contents, width, size, (value) =>
+        const contents = mark.contents.normalize('NFC');
+        requireGlyphs(font, contents, mark.pageIndex);
+        const layout = planFreeTextLayout(contents, width, size, (value) =>
           font.widthOfTextAtSize(value, size),
         );
 

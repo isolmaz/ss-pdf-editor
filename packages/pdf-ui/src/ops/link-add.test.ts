@@ -57,11 +57,19 @@ describe('linkAddDialog', () => {
   it('refuses an empty address', async () => {
     const run = runDialog(linkAddDialog, { kind: 'uri', uri: '   ' }, await pdf(), { link });
     await expect(run).rejects.toMatchObject({
-      code: 'selection-empty',
+      code: 'link-address-missing',
       details: { engineMessage: 'request.uri is empty' },
     });
     const missing = linkAddDialog.run({}, await runContext(await pdf(), { link }));
-    await expect(missing).rejects.toMatchObject({ code: 'selection-empty' });
+    await expect(missing).rejects.toMatchObject({ code: 'link-address-missing' });
+  });
+
+  it('says that an address a link cannot open is the problem', async () => {
+    const run = runDialog(linkAddDialog, { kind: 'uri', uri: 'example.com' }, await pdf(), { link });
+    await expect(run).rejects.toMatchObject({
+      code: 'link-address-refused',
+      messageKey: 'error.link-address-refused.message',
+    });
   });
 
   it('refuses to invent a rectangle when the host handed none', async () => {

@@ -48,8 +48,9 @@
  *   180        (box.x + W − u,         box.y + v)
  *   270        (box.x + W − v,         box.y + H − u)
  *
- * — the same mapping `pageSpaceToUser` in `ops/page-boxes.ts` applies to MuPDF page
- * space, and the same one `ops/link-edit.ts` uses for a link's `/Rect`. `/Rotate` is
+ * — `measureDisplayToUserPoint` in `ops/measure.ts`, the same mapping `pageSpaceToUser` in
+ * `ops/page-boxes.ts` applies to MuPDF page space, and the one `ops/link-edit.ts` uses for a
+ * link's `/Rect`. `/Rotate` is
  * never assumed to be 0: a page without one is a plain flip, a rotated page is not.
  *
  * ## Refusals (never a half-rewritten outline)
@@ -77,9 +78,9 @@ import {
   resolved,
   saveRewrite,
   text,
-  visibleBox,
 } from '../engines/mupdf-write';
 import { hexToRgb } from './annotations';
+import { measureDisplayToUserPoint, measureGeometry } from './measure';
 import {
   note,
   type OperationContext,
@@ -133,59 +134,6 @@ interface WriteContext {
   readonly pages: readonly PDFObject[];
   /** Destination page indices that had to be clamped into the document. */
   clamped: number;
-}
-
-/* ------------------------------------------------------------------ *
- * displayed page space → unrotated user space
- * ------------------------------------------------------------------ */
-
-/** The four values `/Rotate` can hold. */
-type PageRotation = 0 | 90 | 180 | 270;
-
-interface PageGeometry {
-  readonly rotation: PageRotation;
-  readonly box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
-}
-
-/** `/Rotate` is a multiple of 90; anything else is rounded to the nearest quarter turn. */
-function quarterTurns(angle: number): PageRotation {
-  const normalized = (((Math.round(angle / 90) * 90) % 360) + 360) % 360;
-  return normalized === 90 || normalized === 180 || normalized === 270 ? normalized : 0;
-}
-
-/**
- * The visible box (`visibleBox`: `/CropBox` clipped to the `/MediaBox`, both inheritable)
- * and the page's inheritable `/Rotate`.
- */
-function pageGeometry(page: PDFObject): PageGeometry {
-  const rotate = resolved(page.getInheritable('Rotate'));
-  return {
-    rotation: quarterTurns(rotate?.isNumber() === true ? rotate.asNumber() : 0),
-    box: visibleBox(page),
-  };
-}
-
-/**
- * Displayed-space point → unrotated user space: the table in the file header, written
- * once. `u` grows right and `v` down from the displayed page's upper-left corner; the
- * box is the unrotated CropBox, so `W`/`H` are its extents before the rotation.
- */
-function displayToUserPoint(
-  geometry: PageGeometry,
-  u: number,
-  v: number,
-): { readonly x: number; readonly y: number } {
-  const { x, y, width, height } = geometry.box;
-  switch (geometry.rotation) {
-    case 90:
-      return { x: x + v, y: y + u };
-    case 180:
-      return { x: x + width - u, y: y + v };
-    case 270:
-      return { x: x + width - v, y: y + height - u };
-    default:
-      return { x: x + u, y: y + height - v };
-  }
 }
 
 function isFiniteNumber(value: number | undefined): value is number {
@@ -437,10 +385,10 @@ function destinationArray(doc: PDFDocument, destination: PageDestination, write:
   const page = pages[index];
   if (page === undefined) refuse('the document has no pages to point an outline item at', '/Root/Outlines');
   if (index !== destination.pageIndex) write.clamped += 1;
-  const geometry = pageGeometry(page);
+  const geometry = measureGeometry(page);
   const point =
     isFiniteNumber(destination.x) && isFiniteNumber(destination.y)
-      ? displayToUserPoint(geometry, destination.x, destination.y)
+      ? measureDisplayToUserPoint(geometry, destination.x, destination.y)
       : null;
   const array = doc.newArray();
   array.push(page);

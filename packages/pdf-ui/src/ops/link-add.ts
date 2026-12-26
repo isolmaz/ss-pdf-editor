@@ -35,7 +35,7 @@ function destinationFor(params: DialogParams): LinkDestination {
   }
   const uri = String(params.uri ?? '').trim();
   if (uri === '') {
-    throw new ToolError('selection-empty', { engine: 'ui', engineMessage: 'request.uri is empty' });
+    throw new ToolError('link-address-missing', { engine: 'ui', engineMessage: 'request.uri is empty' });
   }
   return { kind: 'uri', uri };
 }
@@ -46,6 +46,7 @@ export const linkAddDialog: OperationDialogSpec = {
   introKey: 'link.intro',
   confirmKey: 'op.apply',
   resultKind: 'replace',
+  refusalFields: { 'link-address-missing': 'uri', 'link-address-refused': 'uri' },
   fields: [
     {
       kind: 'radio',

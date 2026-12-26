@@ -218,6 +218,18 @@
   box-sizing: content-box;
 }
 
+/* On a turned page a note's icon hangs from the upper-left corner of its rect, upright for the
+ * reader (ISO 32000-1 §12.5.6.4). pdf.js turns it inside the rect, one icon away from there. */
+.pdfViewer .annotationLayer[data-main-rotation="90"] .textAnnotation.norotate {
+  transform: rotate(270deg);
+}
+.pdfViewer .annotationLayer[data-main-rotation="180"] .textAnnotation.norotate {
+  transform: rotate(180deg);
+}
+.pdfViewer .annotationLayer[data-main-rotation="270"] .textAnnotation.norotate {
+  transform: rotate(90deg);
+}
+
 /* The reduced-motion override has to beat every component's own animation and transition,
    whatever their specificity — the one place `!important` is the rule rather than a shortcut. */
 @media (prefers-reduced-motion: reduce) {

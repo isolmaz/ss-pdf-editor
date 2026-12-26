@@ -114,6 +114,7 @@ function targetsOf(input: {
     redactions: input.redactions ?? [],
     existing: input.existing ?? [],
     pageTop: () => PAGE_TOP,
+    pageRotation: () => 0,
     labelFor: (_family, messageKey) => messageKey,
   });
 }
@@ -294,13 +295,18 @@ function fileAnnotation(id: string, overrides: Partial<ExistingAnnotation> = {})
 }
 
 describe('buildMarkTargets over the file’s own annotations', () => {
-  const targetOf = (annotation: ExistingAnnotation, pageTop: number | null = PAGE_TOP) =>
+  const targetOf = (
+    annotation: ExistingAnnotation,
+    pageTop: number | null = PAGE_TOP,
+    rotation: 0 | 90 | 180 | 270 = 0,
+  ) =>
     buildMarkTargets({
       annotations: [],
       measures: [],
       redactions: [],
       existing: [annotation],
       pageTop: () => pageTop,
+      pageRotation: () => rotation,
       labelFor: (_family, messageKey) => messageKey,
     }).find((target) => target.key === `existing:0:${annotation.id}`);
 
@@ -308,6 +314,23 @@ describe('buildMarkTargets over the file’s own annotations', () => {
     // pageTop 800: a PDF rect 20…26 from the bottom is 774…780 from the top.
     expect(targetOf(fileAnnotation('e1'))?.boxes).toEqual([[10, 774, 30, 780]]);
   });
+
+  it.each([
+    [0, [100, 676, 124, 700]],
+    [90, [100, 652, 124, 676]],
+    [180, [76, 652, 100, 676]],
+    [270, [76, 676, 100, 700]],
+  ] as const)(
+    'meets a note where its icon hangs from the corner of its /Rect, at /Rotate %i',
+    (rotation, box) => {
+      // The /Rect's upper-left corner is (100, 124) in the file, (100, 676) from the page's top.
+      const note = fileAnnotation('n', { subtype: 'Text', kind: 'note', rect: [100, 100, 124, 124] });
+      expect(targetOf(note, PAGE_TOP, rotation)?.boxes).toEqual([box]);
+      // Every other annotation turns with the page and covers its /Rect.
+      const square = fileAnnotation('s', { subtype: 'Square', kind: 'shapes', rect: [100, 100, 124, 124] });
+      expect(targetOf(square, PAGE_TOP, rotation)?.boxes).toEqual([[100, 676, 124, 700]]);
+    },
+  );
 
   it('prefers /QuadPoints over /Rect, and the annotation’s own page box over the reader’s', () => {
     // One quad (upper edge first), PDF y 420…426, on a page whose own box top is 500: the
@@ -434,6 +457,7 @@ describe('buildMarkTargets geometry of the session’s own marks', () => {
         redactions: [],
         existing: [annotation],
         pageTop: () => pageTop,
+        pageRotation: () => 0,
         labelFor: (_family, messageKey) => messageKey,
       })[0]?.resizable;
     expect(resizable(fileAnnotation('s', { subtype: 'Stamp', kind: null }))).toBe(true);

@@ -1,5 +1,6 @@
 import type { Translator } from 'pdf-shared';
-import { lazy, Suspense } from 'react';
+import { lazy } from 'react';
+import { DialogBoundary } from '../shell/SurfaceBoundaries';
 import {
   chooseMeasureMode,
   setMeasureGrid,
@@ -54,7 +55,7 @@ export function MeasureSettingsStrip({
   const snapPoints = useMeasure((state) => state.snapPoints);
   const reading = useMeasure((state) => state.reading);
   return (
-    <Suspense fallback={null}>
+    <DialogBoundary t={t} onClose={stopMeasure}>
       <MeasureSettings
         t={t}
         mode={mode}
@@ -78,6 +79,6 @@ export function MeasureSettingsStrip({
         reading={reading}
         onStop={stopMeasure}
       />
-    </Suspense>
+    </DialogBoundary>
   );
 }

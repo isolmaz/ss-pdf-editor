@@ -11,7 +11,6 @@ import { openWithPdfjs } from '../engines/pdfjs-handle';
 import { readAnnotations } from './annotations';
 import { handPdf } from './forms.fixtures';
 import {
-  formatArea,
   formatNumber,
   type MeasureMark,
   measureChain,
@@ -309,14 +308,6 @@ describe('measurement readouts', () => {
     }
   });
 
-  it('prints an area as — under a scale that cannot convert points', () => {
-    expect(formatArea(10000, scale)).toMatch(/cm²$/);
-    for (const pointsPerUnit of [0, -2, Number.POSITIVE_INFINITY, Number.NaN]) {
-      expect(formatArea(10000, { ...scale, pointsPerUnit })).toBe('—');
-    }
-    expect(formatArea(Number.NaN, scale)).toBe('—');
-  });
-
   it('keeps the requested number of decimals, within 0…6', () => {
     expect(formatNumber(1.5, 2)).toBe('1,50');
     expect(formatNumber(1.5, 0)).toBe('2');
@@ -487,7 +478,7 @@ describe('an area whose edges cross', () => {
     await expect(
       writeMeasureAnnotations(await blank(), [mark({ id: 'bow', mode: 'area', points: bowTie })], run),
     ).rejects.toMatchObject({
-      code: 'value-out-of-range',
+      code: 'measurement-refused',
       details: { engineMessage: expect.stringContaining('crosses itself') },
     });
   });

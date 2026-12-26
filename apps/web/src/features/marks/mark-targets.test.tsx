@@ -63,6 +63,15 @@ describe('useMarkTargets', () => {
     expect(unknown.result.current[0]?.boxes).toEqual([]);
   });
 
+  it('places a note by the way the viewer turns its page, and unturned while it cannot say', () => {
+    const note = { ...fileAnnotation('n'), subtype: 'Text', kind: 'note' as const };
+    vi.mocked(viewer.pageGeometry).mockReturnValueOnce({ rotation: 180 } as never);
+    const turned = renderHook(() => useMarkTargets(input({ existing: [note] })));
+    expect(turned.result.current[0]?.boxes).toEqual([[30, 80, 60, 110]]);
+    const without = renderHook(() => useMarkTargets(input({ existing: [note], viewer: null })));
+    expect(without.result.current[0]?.boxes).toEqual([[60, 110, 90, 140]]);
+  });
+
   it('hands back the published list when a new derivation finds the same targets, and wakes nobody', () => {
     const { result, rerender } = renderHook((props: MarkTargetsInput) => useMarkTargets(props), {
       initialProps: input({ redactions: [redactionMark('r1')] }),

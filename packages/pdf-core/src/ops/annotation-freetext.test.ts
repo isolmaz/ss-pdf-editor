@@ -230,6 +230,26 @@ describe('writeFreeTextAnnotations', () => {
     expect(outcome.report.steps).toEqual(['annotations.freetext.skipped']);
   });
 
+  it('refuses a text with characters the face lacks, naming them, instead of painting boxes', async () => {
+    await expect(
+      writeFreeTextAnnotations(await blankPdf(), [mark(), mark({ id: 'text-2', contents: 'Not: 好 😀' })], {
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toMatchObject({ code: 'glyph-missing', details: { params: { chars: '好 😀' }, pageIndex: 0 } });
+  });
+
+  it('paints accents written apart on their letters', async () => {
+    const signal = new AbortController().signal;
+    const contents = 'Değişiklik ÖĞÜŞÇİ';
+    const composed = await writeFreeTextAnnotations(await blankPdf(), [mark({ contents })], { signal });
+    const apart = await writeFreeTextAnnotations(
+      await blankPdf(),
+      [mark({ contents: contents.normalize('NFD') })],
+      { signal },
+    );
+    expect(await inkOf(apart.bytes)).toEqual(await inkOf(composed.bytes));
+  });
+
   it('refuses a mark on a page the document does not have', async () => {
     await expect(
       writeFreeTextAnnotations(await blankPdf(1), [mark({ pageIndex: 3 })], {

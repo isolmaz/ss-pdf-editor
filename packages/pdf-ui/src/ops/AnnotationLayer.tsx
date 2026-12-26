@@ -7,7 +7,10 @@
  *  - **input**: the armed tool draws a mark. Text-selection tools (highlight,
  *    underline, strikeout, squiggly) measure the real selection in the text
  *    layer, so a mark covers exactly the words the user selected; ink and the
- *    shapes are pointer gestures in page points; a note is a single click.
+ *    shapes are pointer gestures in page points; a note is a single click. A shape
+ *    or a link area is a drag, or a click on each of two opposite corners. Enter
+ *    places a text box, a note, a shape or a link area in the middle of the visible
+ *    part of the page.
  *  - **review**: the marks the session has not written to the file yet are drawn
  *    on top of the page, in the same space the writer converts from, so what the
  *    user sees before saving is what the file will contain afterwards.
@@ -93,16 +96,21 @@ import { annotationBounds, type MarkTransform, transformPoint } from 'pdf-core/o
 import type { AnnotationKind, AnnotationMark, MarkBox } from 'pdf-core/ops/annotations';
 import { annotationKindKey } from 'pdf-core/ops/annotations';
 import type { LinkTargetRect } from 'pdf-core/ops/link-edit';
+import { appToDisplayPoint } from 'pdf-core/ops/measure';
 import type { MessageKey, Translator } from 'pdf-shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ViewerApi } from '../viewer/PdfViewerPane';
 import {
   clickSuppression,
+  KEYBOARD_BOX,
   type MarkPageFrame,
+  type MarkPoint,
   markPageFrameOf,
   pageFramesAt,
   pageGestureAt,
+  placesMark,
   releaseFocusHolder,
+  visibleMiddle,
 } from './mark-interaction';
 import { selectionBoxes } from './selection-boxes';
 
@@ -126,6 +134,8 @@ export interface AnnotationLayerProps {
   /** The armed tool; `null` renders only the marks the session already holds. */
   readonly tool: AnnotationTool | null;
   readonly viewer: ViewerApi;
+  /** The page a mark placed from the keyboard goes on (0-based). */
+  readonly currentPage: number;
   /**
    * The shell's layout revision: it moves each time the pages are laid out again. The marks
    * are placed while the layer renders, and the viewer answers where a page is through one
@@ -139,8 +149,8 @@ export interface AnnotationLayerProps {
   readonly onDone?: () => void;
   /**
    * A dragged rectangle for a tool that is not a mark — only the link tool. The rect
-   * is in the same space `ops/link-edit.ts` documents (`LinkTargetRect`), because both
-   * sides measure on the rendered page.
+   * is converted to the space `ops/link-edit.ts` documents (`LinkTargetRect`): points
+   * on the displayed page, which on a turned or cropped page is not the marks' own space.
    */
   readonly onRegion?: (region: LinkTargetRect) => void;
   /** Colour and opacity new marks inherit from the tool settings. */
@@ -176,6 +186,11 @@ const TEXT_FACE = '"Pdf Noto Sans", "Noto Sans", sans-serif';
 
 interface DragState {
   readonly pointerId: number;
+  /**
+   * The button is down. `false` once a click placed the first corner of a shape or a link
+   * area: the box then follows the pointer until the click that places the opposite corner.
+   */
+  readonly held: boolean;
   readonly pageIndex: number;
   readonly startX: number;
   readonly startY: number;
@@ -187,7 +202,7 @@ interface DragState {
   points: number[] | null;
 }
 
-/** Below this (in page points) a drag is a click, not a rectangle. */
+/** Below this (in page points) a drag is a click, not a rectangle or a line. */
 const MIN_MARK_POINTS = 3;
 
 /** The side of a note placed with a click, in page points. */
@@ -210,6 +225,18 @@ function markBoxes(mark: AnnotationMark): readonly MarkBox[] {
   return mark.rect === undefined ? [] : [mark.rect];
 }
 
+/** The note's box around the clicked point, kept whole inside the page. */
+function noteBox(viewer: ViewerApi, pageIndex: number, point: MarkPoint): MarkBox {
+  const geometry = viewer.pageGeometry(pageIndex);
+  if (geometry === null) return [point.x, point.y, point.x + NOTE_SIZE, point.y + NOTE_SIZE];
+  return [
+    Math.min(Math.max(point.x - NOTE_SIZE / 2, geometry.x), geometry.x + geometry.width - NOTE_SIZE),
+    Math.min(Math.max(point.y - NOTE_SIZE / 2, 0), geometry.height - NOTE_SIZE),
+    Math.min(Math.max(point.x + NOTE_SIZE / 2, geometry.x + NOTE_SIZE), geometry.x + geometry.width),
+    Math.min(Math.max(point.y + NOTE_SIZE / 2, NOTE_SIZE), geometry.height),
+  ];
+}
+
 /** A stored `0 … 1` opacity, as CSS wants it. */
 function cssOpacity(value: number): number {
   return Math.min(1, Math.max(0, value));
@@ -219,6 +246,7 @@ export function AnnotationLayer({
   t,
   tool,
   viewer,
+  currentPage,
   layout,
   marks,
   onCreate,
@@ -252,9 +280,10 @@ export function AnnotationLayer({
   const [preview, setPreview] = useState<{ readonly pageIndex: number; readonly rect: MarkBox } | null>(null);
   // Parent renders (including scroll/history completion) may replace callbacks,
   // but must not cancel an in-flight stroke. Only tool/geometry changes do that.
-  const callbacks = useRef({ onCreate, onDone, onRegion });
+  // The page being read changes while the reader scrolls, so it is read the same way.
+  const callbacks = useRef({ onCreate, onDone, onRegion, currentPage });
   useEffect(() => {
-    callbacks.current = { onCreate, onDone, onRegion };
+    callbacks.current = { onCreate, onDone, onRegion, currentPage };
   });
 
   // Mount lifetime, not armed-session lifetime: see `click` above.
@@ -293,7 +322,7 @@ export function AnnotationLayer({
   useEffect(() => {
     // Nothing of ours to listen for: no tool is armed.
     if (tool === null) return;
-    const layer = layerRef.current;
+    const layer = layerRef.current as HTMLDivElement;
 
     /**
      * The pointer of the press a text tool is waiting to see released: the press that
@@ -323,8 +352,50 @@ export function AnnotationLayer({
       window.getSelection()?.removeAllRanges();
     };
 
+    /** Open the text box with its top-left corner, as the reader sees the page, at this point. */
+    const openDraft = (pageIndex: number, corner: MarkPoint): void => {
+      const frame = markPageFrameOf(viewer, pageIndex);
+      const room =
+        frame === null ? TEXT_BOX_WIDTH : (frame.left + frame.width - frame.toScreen(corner).x) / frame.scale;
+      setDraft({
+        pageIndex,
+        x: corner.x,
+        y: corner.y,
+        width: Math.max(Math.min(TEXT_BOX_WIDTH, room), 40),
+      });
+    };
+
+    /** The shape or the link area between two opposite corners, in app space. */
+    const finishBox = (pageIndex: number, from: MarkPoint, to: MarkPoint): void => {
+      const rect: MarkBox = [
+        Math.min(from.x, to.x),
+        Math.min(from.y, to.y),
+        Math.max(from.x, to.x),
+        Math.max(from.y, to.y),
+      ];
+      if (tool === 'link') {
+        const frame = markPageFrameOf(viewer, pageIndex);
+        if (frame === null) return;
+        const first = appToDisplayPoint(frame.geometry, { x: rect[0], y: rect[1] });
+        const second = appToDisplayPoint(frame.geometry, { x: rect[2], y: rect[3] });
+        // The rectangle is the whole gesture; what it links to is the shell's dialog.
+        callbacks.current.onRegion?.({ pageIndex, rect: [first.u, first.v, second.u, second.v] });
+        callbacks.current.onDone?.();
+        return;
+      }
+      // A line's `rect` is its two ends in the direction it was drawn: the file's `/L`
+      // (`annotation-shapes.ts` `lineEndpoints`) and the overlay both read them from there.
+      // The same two ends as a stroke let the hit test follow the visible line instead of the
+      // whole rectangle around it. The writer ignores `strokes` for shapes.
+      const ends: MarkBox = [from.x, from.y, to.x, to.y];
+      finishMark('shapes', pageIndex, [rect], {
+        shape,
+        ...(shape === 'line' ? { rect: ends, strokes: [[...ends]] } : {}),
+      });
+    };
+
     const onPointerDown = (event: PointerEvent): void => {
-      if (event.button !== 0 || dragRef.current !== null) return;
+      if (event.button !== 0 || dragRef.current?.held === true) return;
       const point = viewer.pointToPage(event.clientX, event.clientY);
       if (point === null) return;
       // A link is not protected — a mark has to be drawable over one — but a press
@@ -358,54 +429,33 @@ export function AnnotationLayer({
           draftRef.current.blur();
           return;
         }
-        const frame = markPageFrameOf(viewer, point.pageIndex);
-        const room =
-          frame === null
-            ? TEXT_BOX_WIDTH
-            : (frame.left + frame.width - frame.toScreen({ x: point.x, y: point.y }).x) / frame.scale;
-        setDraft({
-          pageIndex: point.pageIndex,
-          x: point.x,
-          y: point.y,
-          width: Math.max(Math.min(TEXT_BOX_WIDTH, room), 40),
-        });
+        openDraft(point.pageIndex, point);
         if (owner.onLink) click.suppress();
         return;
       }
 
       if (tool === 'note') {
-        const geometry = viewer.pageGeometry(point.pageIndex);
-        const box: MarkBox =
-          geometry === null
-            ? [point.x, point.y, point.x + NOTE_SIZE, point.y + NOTE_SIZE]
-            : [
-                Math.min(
-                  Math.max(point.x - NOTE_SIZE / 2, geometry.x),
-                  geometry.x + geometry.width - NOTE_SIZE,
-                ),
-                Math.min(Math.max(point.y - NOTE_SIZE / 2, 0), geometry.height - NOTE_SIZE),
-                Math.min(
-                  Math.max(point.x + NOTE_SIZE / 2, geometry.x + NOTE_SIZE),
-                  geometry.x + geometry.width,
-                ),
-                Math.min(Math.max(point.y + NOTE_SIZE / 2, NOTE_SIZE), geometry.height),
-              ];
-        finishMark('note', point.pageIndex, [], { rect: box });
+        finishMark('note', point.pageIndex, [], { rect: noteBox(viewer, point.pageIndex, point) });
         if (owner.onLink) click.suppress();
         return;
       }
 
       try {
-        if (!isTextTool(tool)) layer?.setPointerCapture(event.pointerId);
+        if (!isTextTool(tool)) layer.setPointerCapture(event.pointerId);
       } catch {
         // Capture only keeps a drag that leaves the window; the window listeners
         // deliver the rest of the gesture either way.
       }
+      // The press after a first corner places the opposite one; on another page it is a new first corner.
+      const waiting = dragRef.current;
+      const { startX, startY } =
+        waiting?.pageIndex === point.pageIndex ? waiting : { startX: point.x, startY: point.y };
       dragRef.current = {
         pointerId: event.pointerId,
+        held: true,
         pageIndex: point.pageIndex,
-        startX: point.x,
-        startY: point.y,
+        startX,
+        startY,
         onLink: owner.onLink,
         currentX: point.x,
         currentY: point.y,
@@ -413,7 +463,7 @@ export function AnnotationLayer({
       };
       setLive(stroke ? { pageIndex: point.pageIndex, points: [point.x, point.y] } : null);
       // A stroke draws itself; only the rectangle tools show a rectangle while dragging.
-      setPreview(stroke ? null : { pageIndex: point.pageIndex, rect: [point.x, point.y, point.x, point.y] });
+      setPreview(stroke ? null : { pageIndex: point.pageIndex, rect: [startX, startY, point.x, point.y] });
     };
 
     const onPointerMove = (event: PointerEvent): void => {
@@ -430,20 +480,12 @@ export function AnnotationLayer({
         setLive({ pageIndex: drag.pageIndex, points: [...points] });
         return;
       }
-      setPreview({
-        pageIndex: drag.pageIndex,
-        rect: [
-          Math.min(drag.startX, point.x),
-          Math.min(drag.startY, point.y),
-          Math.max(drag.startX, point.x),
-          Math.max(drag.startY, point.y),
-        ],
-      });
+      setPreview({ pageIndex: drag.pageIndex, rect: [drag.startX, drag.startY, point.x, point.y] });
     };
 
     const onPointerUp = (event: PointerEvent): void => {
       const drag = dragRef.current;
-      if (drag === null || drag.pointerId !== event.pointerId) {
+      if (drag === null || !drag.held || drag.pointerId !== event.pointerId) {
         // The release of a text tool's press: it ends that press, and commits only as the
         // primary button's (a chord's last release is another button's).
         const pressed = textPress === event.pointerId;
@@ -495,33 +537,56 @@ export function AnnotationLayer({
         return;
       }
 
-      const rect: MarkBox = [
-        Math.min(drag.startX, drag.currentX),
-        Math.min(drag.startY, drag.currentY),
-        Math.max(drag.startX, drag.currentX),
-        Math.max(drag.startY, drag.currentY),
-      ];
-      const [x0, y0, x1, y1] = rect;
-      if (Math.abs(x1 - x0) < MIN_MARK_POINTS || Math.abs(y1 - y0) < MIN_MARK_POINTS) return;
-      if (tool === 'link') {
-        // The rectangle is the whole gesture; what it links to is the shell's dialog.
-        callbacks.current.onRegion?.({ pageIndex: drag.pageIndex, rect });
-        callbacks.current.onDone?.();
-        if (drag.onLink) click.suppress();
+      // Only the shapes and link tools press into a rectangle drag (the text tools
+      // return, ink and the marker sample a stroke, text and notes finish on the press).
+      // Both a first corner and a finished box are this press's, so a link under it stays shut.
+      if (drag.onLink) click.suppress();
+      const width = Math.abs(drag.currentX - drag.startX);
+      const height = Math.abs(drag.currentY - drag.startY);
+      // A line has a length and no area: straight across the page it is 0 points high.
+      const drawn =
+        tool === 'shapes' && shape === 'line'
+          ? Math.hypot(width, height) >= MIN_MARK_POINTS
+          : Math.min(width, height) >= MIN_MARK_POINTS;
+      if (!drawn) {
+        // A click placed the first corner: the box waits for the opposite one.
+        dragRef.current = { ...drag, held: false };
+        setPreview({
+          pageIndex: drag.pageIndex,
+          rect: [drag.startX, drag.startY, drag.currentX, drag.currentY],
+        });
         return;
       }
-      // A line is a line, not a box: the file draws it corner to corner
-      // (`annotation-shapes.ts` `lineEndpoints`), so the mark carries that same
-      // diagonal as a stroke — the hit test then tests the visible line instead of
-      // the whole rectangle around it. The writer ignores `strokes` for shapes.
-      // Only the shapes and link tools press into a rectangle drag (the text tools
-      // return, ink and the marker sample a stroke, text and notes finish on the
-      // press), and the link tool returned above.
-      finishMark('shapes', drag.pageIndex, [rect], {
-        shape,
-        ...(shape === 'line' ? { strokes: [[...rect]] } : {}),
-      });
-      if (drag.onLink) click.suppress();
+      finishBox(drag.pageIndex, { x: drag.startX, y: drag.startY }, { x: drag.currentX, y: drag.currentY });
+    };
+
+    /** Enter places what the armed tool makes on the page being read; Escape drops a first corner. */
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape' && dragRef.current !== null) resetGesture();
+      if (!placesMark(event, layer)) return;
+      const place = (
+        size: { readonly width: number; readonly height: number },
+        at: (pageIndex: number, from: MarkPoint, to: MarkPoint) => void,
+      ): void => {
+        const pageIndex = callbacks.current.currentPage;
+        const middle = visibleMiddle(viewer, pageIndex, layer, size);
+        if (middle === null) return;
+        event.preventDefault();
+        at(pageIndex, ...middle);
+      };
+      if (tool === 'freetext') {
+        place(
+          { width: TEXT_BOX_WIDTH, height: fontSize * FREETEXT_LINE_HEIGHT + 2 * FREETEXT_PADDING },
+          openDraft,
+        );
+      } else if (tool === 'note') {
+        place({ width: 0, height: 0 }, (pageIndex, point) =>
+          finishMark('note', pageIndex, [], { rect: noteBox(viewer, pageIndex, point) }),
+        );
+      } else if (tool === 'link' || tool === 'shapes') {
+        const level = tool === 'shapes' && shape === 'line';
+        place(level ? { ...KEYBOARD_BOX, height: 0 } : KEYBOARD_BOX, finishBox);
+      }
     };
 
     const cancel = (event: PointerEvent): void => {
@@ -547,15 +612,17 @@ export function AnnotationLayer({
     window.addEventListener('pointerup', onPointerUp, true);
     window.addEventListener('pointercancel', cancel, true);
     window.addEventListener('blur', onBlur);
+    window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('pointermove', onPointerMove, true);
       window.removeEventListener('pointerup', onPointerUp, true);
       window.removeEventListener('pointercancel', cancel, true);
       window.removeEventListener('blur', onBlur);
+      window.removeEventListener('keydown', onKeyDown);
       resetGesture();
     };
-  }, [click, finishMark, shape, tool, viewer]);
+  }, [click, finishMark, fontSize, shape, tool, viewer]);
 
   // Disarming the tool drops a box nobody committed.
   useEffect(() => {
@@ -786,6 +853,14 @@ export function AnnotationLayer({
               if (frame === null) return null;
               const placed = frame.toScreenBox(preview.rect);
               if (placed.width <= 4 && placed.height <= 4) return null;
+              if (tool === 'shapes' && shape === 'line') {
+                const [x0, y0, x1, y1] = preview.rect;
+                return lineVisual(frame.toScreen({ x: x0, y: y0 }), frame.toScreen({ x: x1, y: y1 }), {
+                  color,
+                  opacity: cssOpacity(opacity),
+                  stroke: Math.max(1, thickness * frame.scale),
+                });
+              }
               return (
                 <span
                   aria-hidden="true"
@@ -818,10 +893,17 @@ export function markVisual(mark: AnnotationMark, frame: MarkPageFrame, identity 
           y: (turn.bounds[1] + turn.bounds[3]) / 2,
         });
   const kind = mark.kind;
-  if (kind === 'freetext') {
+  if (kind === 'freetext' || kind === 'shapes') {
     return (
-      <div key={mark.id} className="contents" data-ann={identity ? mark.id : undefined}>
-        {textVisual(mark, frame)}
+      // The box is placed whole and only its painting is cut off at the page's edge: a box
+      // shortened to the page has another centre, and a turned one would be drawn elsewhere.
+      <div
+        key={mark.id}
+        className="pointer-events-none absolute inset-0 z-10"
+        style={{ clipPath: pageClip(frame) }}
+        data-ann={identity ? mark.id : undefined}
+      >
+        {kind === 'freetext' ? textVisual(mark, frame) : shapeVisual(mark, frame, turn, centre)}
       </div>
     );
   }
@@ -854,16 +936,14 @@ export function markVisual(mark: AnnotationMark, frame: MarkPageFrame, identity 
               />
             </svg>
           ))
-        : kind === 'shapes'
-          ? shapeVisual(mark, frame, turn, centre)
-          : markBoxes(mark).map((box) => (
-              <span
-                key={`${mark.id}:${box.join(',')}`}
-                aria-hidden="true"
-                className="pointer-events-none absolute z-10"
-                style={markStyle(kind, mark, box, frame, turn, centre)}
-              />
-            ))}
+        : markBoxes(mark).map((box) => (
+            <span
+              key={`${mark.id}:${box.join(',')}`}
+              aria-hidden="true"
+              className="pointer-events-none absolute z-10"
+              style={markStyle(kind, mark, box, frame, turn, centre)}
+            />
+          ))}
     </div>
   );
 }
@@ -930,7 +1010,42 @@ function turnVisual(
   };
 }
 
-/** A shape in the page's own pixels: a bordered box, a circle, or the file's own diagonal. */
+/** The page's own rectangle as a clip, in the coordinates the marks are placed in. */
+function pageClip({ left, top, width, height }: MarkPageFrame): string {
+  const [right, bottom] = [left + width, top + height];
+  return `polygon(${left}px ${top}px, ${right}px ${top}px, ${right}px ${bottom}px, ${left}px ${bottom}px)`;
+}
+
+/** A line between two points in container pixels, with the round ends the file's line has. */
+function lineVisual(
+  from: MarkPoint,
+  to: MarkPoint,
+  paint: { readonly color: string; readonly opacity: number; readonly stroke: number },
+): React.ReactNode {
+  return (
+    <svg
+      aria-hidden="true"
+      className="pointer-events-none absolute overflow-visible z-10"
+      style={{ left: 0, top: 0, width: 1, height: 1 }}
+    >
+      <line
+        x1={from.x}
+        y1={from.y}
+        x2={to.x}
+        y2={to.y}
+        stroke={paint.color}
+        strokeOpacity={paint.opacity}
+        strokeWidth={paint.stroke}
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+/**
+ * A shape in the page's own pixels: a rectangle, an ellipse or a line, its stroke centred on the
+ * outline as the file paints it.
+ */
 function shapeVisual(
   mark: AnnotationMark,
   frame: MarkPageFrame,
@@ -939,9 +1054,10 @@ function shapeVisual(
 ): React.ReactNode {
   const stored = mark.rect ?? mark.quads[0];
   if (stored === undefined) return null;
-  const placed = frame.toScreenBox(stored);
   const stroke = Math.max(1, (mark.thickness ?? 2) * frame.scale);
   const opacity = cssOpacity(mark.opacity);
+  const from = { x: stored[0], y: stored[1] };
+  const to = { x: stored[2], y: stored[3] };
 
   if (mark.shape === 'line') {
     // `/Line` is written from the stored rect's first corner to its last
@@ -949,45 +1065,36 @@ function shapeVisual(
     // diagonal — a box around it would show a line the file does not contain. Both
     // corners are turned before the projection, so a rotated line keeps its own ends
     // rather than the corners of the turned bounding box.
-    const from = { x: stored[0], y: stored[1] };
-    const to = { x: stored[2], y: stored[3] };
-    const first = frame.toScreen(turn === null ? from : transformPoint(from, turn.bounds, turn.transform));
-    const second = frame.toScreen(turn === null ? to : transformPoint(to, turn.bounds, turn.transform));
-    return (
-      <svg
-        aria-hidden="true"
-        className="pointer-events-none absolute overflow-visible z-10"
-        style={{ left: 0, top: 0, width: 1, height: 1 }}
-      >
-        <line
-          x1={first.x}
-          y1={first.y}
-          x2={second.x}
-          y2={second.y}
-          stroke={mark.color}
-          strokeOpacity={opacity}
-          strokeWidth={stroke}
-          strokeLinecap="round"
-        />
-      </svg>
+    return lineVisual(
+      frame.toScreen(turn === null ? from : transformPoint(from, turn.bounds, turn.transform)),
+      frame.toScreen(turn === null ? to : transformPoint(to, turn.bounds, turn.transform)),
+      { color: mark.color, opacity, stroke },
     );
   }
+  const first = frame.toScreen(from);
+  const second = frame.toScreen(to);
+  const width = Math.abs(second.x - first.x);
+  const height = Math.abs(second.y - first.y);
+  const placed = {
+    left: Math.min(first.x, second.x) - stroke / 2,
+    top: Math.min(first.y, second.y) - stroke / 2,
+    width: width + stroke,
+    height: height + stroke,
+  };
+  const paint = { fill: 'none', stroke: mark.color, strokeOpacity: opacity, strokeWidth: stroke };
   return (
-    <span
+    <svg
       aria-hidden="true"
       className="pointer-events-none absolute z-10"
-      style={{
-        left: placed.left,
-        top: placed.top,
-        width: placed.width,
-        height: placed.height,
-        border: `${stroke}px solid ${mark.color}`,
-        opacity,
-        ...(mark.shape === 'circle' ? { borderRadius: '50%' } : {}),
-        // A box or a circle is its own centre's shape, so it turns about the mark's.
-        ...turnVisual(placed, 0, centre, turn),
-      }}
-    />
+      // A box or a circle is its own centre's shape, so it turns about the mark's.
+      style={{ ...placed, ...turnVisual(placed, 0, centre, turn) }}
+    >
+      {mark.shape === 'circle' ? (
+        <ellipse cx={placed.width / 2} cy={placed.height / 2} rx={width / 2} ry={height / 2} {...paint} />
+      ) : (
+        <rect x={stroke / 2} y={stroke / 2} width={width} height={height} {...paint} />
+      )}
+    </svg>
   );
 }
 
@@ -1074,15 +1181,13 @@ function textBoxPlacement(
   box: MarkBox,
   extraTurn = 0,
 ): { left: number; top: number; width: number; height: number; transform?: string } {
-  const projected = frame.toScreenBox(box);
   const width = Math.abs(box[2] - box[0]) * frame.scale;
   const height = Math.abs(box[3] - box[1]) * frame.scale;
-  const centreX = projected.left + projected.width / 2;
-  const centreY = projected.top + projected.height / 2;
+  const centre = frame.toScreen({ x: (box[0] + box[2]) / 2, y: (box[1] + box[3]) / 2 });
   const turn = (frame.geometry.rotation + extraTurn) % 360;
   return {
-    left: centreX - width / 2,
-    top: centreY - height / 2,
+    left: centre.x - width / 2,
+    top: centre.y - height / 2,
     width,
     height,
     ...(turn === 0 ? {} : { transform: `rotate(${turn}deg)` }),

@@ -24,6 +24,9 @@ import { markPageFrameOf } from './mark-interaction';
 const t = createTranslator('en');
 
 let page: HTMLElement;
+/** The scrolling pane the layer is mounted in, and the part of the screen it covers. */
+let host: HTMLElement;
+let pane: DOMRect;
 /** What `document.elementFromPoint` answers: the element under the pointer. */
 let under: Element | null;
 /** Where the pointer events of a gesture are dispatched: the page, or a link on it. */
@@ -34,6 +37,13 @@ beforeEach(() => {
   page = document.createElement('div');
   page.className = 'page';
   document.body.append(page);
+  const scroller = document.createElement('div');
+  host = document.createElement('div');
+  host.dataset.viewerOverlay = '';
+  scroller.append(host);
+  document.body.append(scroller);
+  pane = new DOMRect(0, 0, 1000, 1000);
+  scroller.getBoundingClientRect = () => pane;
   under = page;
   gestureTarget = page;
   document.elementFromPoint = () => under;
@@ -70,6 +80,7 @@ function show(overrides: Partial<AnnotationLayerProps> = {}) {
     t,
     tool: null,
     viewer: fakeViewer(),
+    currentPage: 0,
     layout: 0,
     marks: [],
     onCreate,
@@ -81,7 +92,7 @@ function show(overrides: Partial<AnnotationLayerProps> = {}) {
     author: 'Ada',
     ...overrides,
   };
-  const view = render(<AnnotationLayer {...props} />);
+  const view = render(<AnnotationLayer {...props} />, { container: host });
   const rerender = (next: Partial<AnnotationLayerProps>) =>
     view.rerender(<AnnotationLayer {...props} {...next} />);
   return { onCreate, onDone, onRegion, view, props, rerender, content: view.container };
@@ -252,7 +263,7 @@ describe('what the layer draws for held marks', () => {
     expect(ann(content, 'empty').children).toHaveLength(0);
   });
 
-  it('draws a square and a circle as bordered boxes and a line as the stored diagonal', () => {
+  it('draws a square and a circle with the stroke centred on their outline, and a line as the stored diagonal', () => {
     const rect = [100, 100, 300, 200] as const;
     const { content } = show({
       marks: [
@@ -264,17 +275,25 @@ describe('what the layer draws for held marks', () => {
     });
     const [square] = parts(content, 'sq');
     expect([square?.style.left, square?.style.top, square?.style.width, square?.style.height]).toEqual([
-      '150px',
-      '100px',
-      '100px',
-      '50px',
+      '149px',
+      '99px',
+      '102px',
+      '52px',
     ]);
-    expect(square?.style.border).toBe('2px solid #ff0000');
-    expect(square?.style.opacity).toBe('1');
-    expect(square?.style.borderRadius).toBe('');
+    const attributes = (element: Element | null | undefined, ...names: string[]) =>
+      names.map((name) => element?.getAttribute(name));
+    const outline = square?.querySelector('rect');
+    expect(attributes(outline, 'x', 'y', 'width', 'height')).toEqual(['1', '1', '100', '50']);
+    expect(attributes(outline, 'stroke', 'stroke-width', 'stroke-opacity', 'fill')).toEqual([
+      '#ff0000',
+      '2',
+      '1',
+      'none',
+    ]);
     const [circle] = parts(content, 'ci');
-    expect(circle?.style.borderRadius).toBe('50%');
-    expect(circle?.style.border).toBe('1px solid #ff0000');
+    const ellipse = circle?.querySelector('ellipse');
+    expect(attributes(ellipse, 'cx', 'cy', 'rx', 'ry')).toEqual(['50.5', '25.5', '50', '25']);
+    expect(attributes(ellipse, 'stroke', 'stroke-width', 'stroke-opacity')).toEqual(['#ff0000', '1', '0.5']);
     const [line] = parts(content, 'li');
     const segment = line?.querySelector('line');
     expect(['x1', 'y1', 'x2', 'y2', 'stroke-width'].map((name) => segment?.getAttribute(name))).toEqual([
@@ -285,7 +304,7 @@ describe('what the layer draws for held marks', () => {
       '1',
     ]);
     const [fallback] = parts(content, 'plain');
-    expect(fallback?.style.width).toBe('100px');
+    expect(fallback?.style.width).toBe('101px');
   });
 
   it('draws a shape that carries no geometry as nothing', () => {
@@ -357,6 +376,23 @@ describe('what the layer draws for held marks', () => {
     expect(ann(content, 'nobox').children).toHaveLength(0);
   });
 
+  it('keeps typed text and shapes that cross the page edge in place, and cuts off only their painting', () => {
+    const { content } = show({
+      marks: [
+        markOf('f', 'freetext', { rect: [500, 100, 720, 120], contents: 'Total' }),
+        markOf('s', 'shapes', { rect: [500, 100, 720, 200], thickness: 2 }),
+      ],
+    });
+    const [text] = parts(content, 'f');
+    expect([text?.style.left, text?.style.width]).toEqual(['350px', '110px']);
+    const [square] = parts(content, 's');
+    expect([square?.style.left, square?.style.width]).toEqual(['349.5px', '111px']);
+    // The page covers 100…400 by 50…450 px.
+    const clip = 'polygon(100px 50px, 400px 50px, 400px 450px, 100px 450px)';
+    expect(ann(content, 'f').style.clipPath).toBe(clip);
+    expect(ann(content, 's').style.clipPath).toBe(clip);
+  });
+
   it('turns typed text by its own rotation about its centre', () => {
     const { content } = show({
       marks: [markOf('f', 'freetext', { rect: [100, 100, 300, 160], contents: 'Hello', rotation: 90 })],
@@ -405,7 +441,7 @@ describe('what the layer draws for held marks', () => {
     expect(parts(content, 'q')[0]?.style.transformOrigin).toBe('25px -25px');
     expect(parts(content, 'n')[0]?.style.transformOrigin).toBe('25px 25px');
     expect(parts(content, 'sq')[0]?.style.transform).toBe('rotate(90deg)');
-    expect(parts(content, 'sq')[0]?.style.transformOrigin).toBe('25px 25px');
+    expect(parts(content, 'sq')[0]?.style.transformOrigin).toBe('25.5px 25.5px');
   });
 
   it("turns ink and a line's own corners, not the box around them", () => {
@@ -937,7 +973,7 @@ describe('shapes and the link tool', () => {
   it.each<[AnnotationLayerProps['shape'], Record<string, unknown>]>([
     [undefined, { shape: 'square' }],
     ['circle', { shape: 'circle' }],
-    ['line', { shape: 'line', strokes: [[100, 100, 300, 200]] }],
+    ['line', { shape: 'line', rect: [300, 200, 100, 100], strokes: [[300, 200, 100, 100]] }],
   ])('draws a %s from a drag and disarms the tool', async (shape, extra) => {
     const { onCreate, onDone } = show({ tool: 'shapes', ...(shape === undefined ? {} : { shape }) });
     await drag(at(300, 200), at(100, 100));
@@ -970,6 +1006,108 @@ describe('shapes and the link tool', () => {
     expect(content.querySelector('span[aria-hidden]')).toBeNull();
     await release(at(300, 300));
     expect(onCreate).not.toHaveBeenCalled();
+  });
+
+  it('draws a line straight across and straight down the page', async () => {
+    const { onCreate } = show({ tool: 'shapes', shape: 'line' });
+    await drag(at(100, 100), at(250, 100));
+    await drag(at(100, 100), at(100, 250));
+    expect(onCreate.mock.calls.map(([mark]) => mark.rect)).toEqual([
+      [100, 100, 250, 100],
+      [100, 100, 100, 250],
+    ]);
+  });
+
+  it('shows a line while it is dragged, from the first point to the pointer', async () => {
+    const { content } = show({ tool: 'shapes', shape: 'line' });
+    await press(at(100, 200));
+    await moveTo(at(300, 100));
+    const line = content.querySelector('line');
+    expect(['x1', 'y1', 'x2', 'y2', 'stroke-width'].map((name) => line?.getAttribute(name))).toEqual([
+      '150',
+      '150',
+      '250',
+      '100',
+      '1.5',
+    ]);
+    expect(content.querySelector('span[aria-hidden]')).toBeNull();
+  });
+
+  it.each<[AnnotationTool, AnnotationLayerProps['shape']]>([
+    ['shapes', 'square'],
+    ['shapes', 'circle'],
+    ['shapes', 'line'],
+    ['link', undefined],
+  ])('draws with the %s tool (%s) from a click on each of two corners', async (tool, shape) => {
+    const { onCreate, onRegion, onDone, content } = show({
+      tool,
+      ...(shape === undefined ? {} : { shape }),
+    });
+    await click(at(100, 100));
+    expect(onDone).not.toHaveBeenCalled();
+    // Between the clicks the box follows the pointer.
+    await moveTo(at(300, 200));
+    expect(content.querySelector(shape === 'line' ? 'line' : 'span[aria-hidden]')).not.toBeNull();
+    await click(at(400, 250));
+    if (tool === 'link') {
+      expect(onRegion).toHaveBeenCalledExactlyOnceWith({ pageIndex: 0, rect: [100, 100, 400, 250] });
+    } else {
+      expect(onCreate).toHaveBeenCalledTimes(1);
+      expect(onCreate.mock.calls[0]?.[0]).toMatchObject({ shape, quads: [[100, 100, 400, 250]] });
+    }
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(content.querySelector('span[aria-hidden], line')).toBeNull();
+  });
+
+  it('takes two taps, which report no movement between them', async () => {
+    const { onCreate } = show({ tool: 'shapes' });
+    for (const [pointerId, point] of [at(100, 100), at(300, 200)].entries()) {
+      fireEvent.pointerDown(page, { ...point, button: 0, pointerId });
+      fireEvent.pointerUp(page, { ...point, button: 0, pointerId });
+    }
+    expect(onCreate.mock.calls[0]?.[0].quads).toEqual([[100, 100, 300, 200]]);
+  });
+
+  it('starts again on another page: a shape belongs to one', async () => {
+    const { onCreate } = show({ tool: 'shapes' });
+    await click(at(100, 100));
+    await click(at(200, 200, 1));
+    expect(onCreate).not.toHaveBeenCalled();
+    await click(at(300, 300, 1));
+    expect(onCreate.mock.calls[0]?.[0]).toMatchObject({ pageIndex: 1, quads: [[200, 200, 300, 300]] });
+  });
+
+  it('leaves a click beside the page to the shell while the first corner waits', async () => {
+    const { onCreate } = show({ tool: 'shapes' });
+    await click(at(100, 100));
+    await moveTo(at(300, 200));
+    const button = document.createElement('button');
+    document.body.append(button);
+    under = button;
+    await press(at(300, 200), button);
+    await release(at(300, 200), button);
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+
+  it('drops the first corner on Escape', async () => {
+    const { onCreate, content } = show({ tool: 'shapes' });
+    await click(at(100, 100));
+    await moveTo(at(300, 200));
+    await user().keyboard('{Escape}');
+    expect(content.querySelector('span[aria-hidden]')).toBeNull();
+    await click(at(300, 200));
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+
+  it('hands over no link area for a page that left the screen during the drag', async () => {
+    const { viewer, state } = switchable();
+    const { onRegion, onDone } = show({ tool: 'link', viewer });
+    await press(at(100, 100));
+    await moveTo(at(300, 200));
+    state.hidden = true;
+    await release(at(300, 200));
+    expect(onRegion).not.toHaveBeenCalled();
+    expect(onDone).not.toHaveBeenCalled();
   });
 
   it('treats a drag under three points on either side as a click', async () => {
@@ -1069,9 +1207,16 @@ describe('clicks that belong to a link', () => {
 
   it("leaves the link's click alone when the gesture produced nothing", async () => {
     const { opened } = linkOnPage();
-    show({ tool: 'shapes' });
-    await drag(at(100, 100), at(101, 101));
+    show({ tool: 'ink' });
+    await click(at(100, 100));
     expect(opened).toHaveBeenCalledTimes(1);
+  });
+
+  it('swallows the click that placed the first corner over a link', async () => {
+    const { opened } = linkOnPage();
+    show({ tool: 'shapes' });
+    await click(at(100, 100));
+    expect(opened).not.toHaveBeenCalled();
   });
 
   it('leaves clicks alone when the gesture did not start on a link', async () => {
@@ -1254,7 +1399,7 @@ describe('typed text', () => {
     const { rerender } = show({ tool: 'freetext', viewer });
     await click(at(100, 100));
     state.hidden = true;
-    rerender({ tool: 'freetext', viewer });
+    rerender({ tool: 'freetext', viewer, layout: 1 });
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 
@@ -1281,5 +1426,98 @@ describe('typed text', () => {
     const rect = mark.rect as readonly number[];
     expect((rect[2] as number) - (rect[0] as number)).toBeCloseTo(width, 6);
     expect((rect[3] as number) - (rect[1] as number)).toBeCloseTo(19, 6);
+  });
+});
+
+describe('placing a mark with Enter', () => {
+  const editor = () => screen.getByRole('textbox', { name: 'Text to add to the page' });
+
+  it('opens a text box in the middle of the visible part of the page, with the caret in it', async () => {
+    // The page covers 100…400 by 50…450 px; the pane shows it from y = 250 down.
+    pane = new DOMRect(0, 250, 1000, 1000);
+    const { onCreate } = show({ tool: 'freetext', fontSize: 12 });
+    await user().keyboard('{Enter}');
+    const field = editor();
+    expect(document.activeElement).toBe(field);
+    // 220 × 19 pt is 110 × 9.5 px around (250, 350).
+    expect([field.style.left, field.style.top, field.style.width]).toEqual(['195px', '345.25px', '110px']);
+    // The Enter that opened the box types nothing into it.
+    await user().keyboard('Hello');
+    expect((field as HTMLTextAreaElement).value).toBe('Hello');
+    await user().keyboard('{Control>}{Enter}{/Control}');
+    expect(onCreate.mock.calls[0]?.[0]).toMatchObject({ kind: 'freetext', contents: 'Hello' });
+  });
+
+  it('places a note, a shape, a line and a link area there', async () => {
+    const { onCreate, onRegion, onDone, rerender } = show({ tool: 'note', currentPage: 1 });
+    await user().keyboard('{Enter}');
+    rerender({ tool: 'shapes', shape: 'square', currentPage: 1 });
+    await user().keyboard('{Enter}');
+    rerender({ tool: 'shapes', shape: 'line', currentPage: 1 });
+    await user().keyboard('{Enter}');
+    rerender({ tool: 'link', currentPage: 1 });
+    await user().keyboard('{Enter}');
+    // The page's middle is (300, 400) pt; a box is 144 × 72 pt.
+    expect(
+      onCreate.mock.calls.map(([mark]) => [mark.kind, mark.pageIndex, mark.rect ?? mark.quads[0]]),
+    ).toEqual([
+      ['note', 1, [288, 388, 312, 412]],
+      ['shapes', 1, [228, 364, 372, 436]],
+      ['shapes', 1, [228, 400, 372, 400]],
+    ]);
+    expect(onRegion).toHaveBeenCalledExactlyOnceWith({ pageIndex: 1, rect: [228, 364, 372, 436] });
+    expect(onDone).toHaveBeenCalledTimes(4);
+  });
+
+  it('shrinks a box to the part of the page that shows', async () => {
+    pane = new DOMRect(380, 440, 1000, 1000);
+    const { onCreate } = show({ tool: 'shapes' });
+    await user().keyboard('{Enter}');
+    expect(onCreate.mock.calls[0]?.[0].quads).toEqual([[560, 780, 600, 800]]);
+  });
+
+  it('places nothing when none of the page shows', async () => {
+    pane = new DOMRect(0, 460, 1000, 1000);
+    const { viewer, state } = switchable();
+    const { onCreate } = show({ tool: 'shapes', viewer });
+    await user().keyboard('{Enter}');
+    pane = new DOMRect(410, 0, 1000, 1000);
+    await user().keyboard('{Enter}');
+    pane = new DOMRect(0, 0, 1000, 1000);
+    state.hidden = true;
+    await user().keyboard('{Enter}');
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+
+  it.each<[AnnotationTool]>([['ink'], ['highlight'], ['underline']])(
+    'does nothing for the %s tool, which needs a stroke or a selection',
+    async (tool) => {
+      const { onCreate, onDone } = show({ tool });
+      await user().keyboard('{Enter}');
+      expect(onCreate).not.toHaveBeenCalled();
+      expect(onDone).not.toHaveBeenCalled();
+    },
+  );
+
+  it('is heard on the page, and left to a control, a link or a shortcut that has the key', async () => {
+    const { onCreate } = show({ tool: 'note' });
+    const text = document.createElement('div');
+    text.className = 'textLayer';
+    text.tabIndex = 0;
+    const link = document.createElement('a');
+    link.href = '#target';
+    const field = document.createElement('input');
+    page.append(text, link, field);
+    const button = document.createElement('button');
+    document.body.append(button);
+    for (const target of [link, field, button]) fireEvent.keyDown(target, { key: 'Enter' });
+    fireEvent.keyDown(window, { key: 'Enter' });
+    for (const held of ['ctrlKey', 'metaKey', 'altKey', 'shiftKey', 'repeat']) {
+      fireEvent.keyDown(text, { key: 'Enter', [held]: true });
+    }
+    expect(onCreate).not.toHaveBeenCalled();
+    text.focus();
+    await user().keyboard('{Enter}');
+    expect(onCreate).toHaveBeenCalledTimes(1);
   });
 });

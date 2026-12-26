@@ -37,7 +37,7 @@ import { ToolError } from 'pdf-shared';
 import type { AnnotationDataResult } from './annotation-data';
 import { isoFromAcrobatDate } from './annotation-data';
 import { stateContents } from './annotation-review';
-import { commentThreads } from './annotation-threads';
+import { commentThreads, formatPdfDate } from './annotation-threads';
 import {
   type AnnotationKind,
   type AnnotationMark,
@@ -119,14 +119,9 @@ function num(value: number): string {
   return String(Number(value.toFixed(3)));
 }
 
-/** `D:YYYYMMDDHHmmSSZ` from ISO 8601 — the form XFDF dates take. */
+/** `D:YYYYMMDDHHmmSSZ` from ISO 8601 — the form XFDF dates take; empty when it names no time. */
 function xfdfDate(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '';
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return `D:${date.getUTCFullYear()}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}${pad(
-    date.getUTCHours(),
-  )}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`;
+  return formatPdfDate(Date.parse(iso)) ?? '';
 }
 
 /** A pdf.js date (`D:…`) passed through, or written from ISO 8601. */
@@ -403,12 +398,6 @@ const ELEMENT_KINDS: Readonly<
   freetext: { kind: 'freetext' },
 };
 
-/** Whether bytes look like XFDF: an XML document whose root is `xfdf`. */
-export function isXfdf(bytes: Uint8Array): boolean {
-  const head = new TextDecoder('utf-8').decode(bytes.slice(0, 512)).replace(/^\uFEFF/, '');
-  return /^\s*(<\?xml[^>]*\?>\s*)?(<!--[\s\S]*?-->\s*)*<xfdf[\s>]/.test(head);
-}
-
 interface Parser {
   parseFromString(text: string, type: string): Document;
 }
@@ -582,7 +571,7 @@ export async function parseXfdf(bytes: Uint8Array): Promise<AnnotationDataResult
   const root = document.documentElement;
   const parseError = document.getElementsByTagName('parsererror').length > 0;
   if (failure !== null || parseError || root === null || root.localName !== 'xfdf') {
-    throw new ToolError('unsupported-format', {
+    throw new ToolError('data-file-invalid', {
       engine: 'model',
       engineMessage: failure ?? 'not an XFDF document',
     });

@@ -376,7 +376,7 @@ export function quarterTurns(angle: number): MeasureRotation {
   return normalized === 90 || normalized === 180 || normalized === 270 ? normalized : 0;
 }
 
-/** The page geometry, read the one way this codebase reads it (`ops/link-edit.ts`). */
+/** The page geometry, as the ruler and the link and outline writers read it. */
 export function measureGeometry(page: PDFObject): MeasurePageGeometry {
   const rotate = resolved(page.getInheritable('Rotate'));
   // `/UserUnit` is a page-level key, not an inheritable one (ISO 32000-1 Table 30).
@@ -392,23 +392,20 @@ export function measureGeometry(page: PDFObject): MeasurePageGeometry {
  * App space → PDF user space, and back: one flip about the page box's top edge.
  *
  * The map is its own inverse (`y = box.y + box.height − y` twice is the identity),
- * which is why `userToAppPoint` is the same function and not a second table. An
- * app point's `x` is already a user-space `x` — pdf.js's `convertToPdfPoint`
- * answers user space, only its `y` is measured downwards.
+ * which is why one function serves both directions. An app point's `x` is already a
+ * user-space `x` — pdf.js's `convertToPdfPoint` answers user space, only its `y` is
+ * measured downwards.
  */
 export function appToUserPoint(geometry: MeasurePageGeometry, point: MeasurePoint): MeasurePoint {
   return { x: point.x, y: geometry.box.y + geometry.box.height - point.y };
 }
 
-/** The inverse of {@link appToUserPoint}; the same map. */
-export const userToAppPoint = appToUserPoint;
-
 /**
  * Display space → PDF user space, for the four rotations.
  *
- * The table is `ops/link-edit.ts`'s (and `ops/page-boxes.ts`'s `pageSpaceToUser`)
- * to the letter, so a point the link tool measured and a point the ruler measured
- * convert identically. `W`/`H` are the box extents **before** the rotation.
+ * The link and outline writers convert through it too, and `pageSpaceToUser` in
+ * `ops/page-boxes.ts` is the same table, so a point the link tool measured and a point
+ * the ruler measured convert identically. `W`/`H` are the box extents **before** the rotation.
  */
 export function measureDisplayToUserPoint(geometry: MeasurePageGeometry, u: number, v: number): MeasurePoint {
   const { x, y, width, height } = geometry.box;
@@ -833,17 +830,6 @@ export function formatLength(userUnits: number, scale: MeasureScale, options?: M
   return `${formatValue(userUnits / perUnit, options)} ${scale.unit}`;
 }
 
-/** A user-space area in real-world square units: `1,25 m²`. */
-export function formatArea(
-  squareUserUnits: number,
-  scale: MeasureScale,
-  options?: MeasureFormatOptions,
-): string {
-  const perUnit = userUnitsPerReal(scale, options?.userUnit);
-  if (!Number.isFinite(squareUserUnits) || !Number.isFinite(perUnit) || perUnit <= 0) return UNMEASURED;
-  return `${formatValue(squareUserUnits / (perUnit * perUnit), options)} ${scale.unit}²`;
-}
-
 /** A direction: `45,0°`. */
 export function formatAngle(degrees: number, options?: MeasureFormatOptions): string {
   if (!Number.isFinite(degrees)) return UNMEASURED;
@@ -858,7 +844,7 @@ export function formatAngle(degrees: number, options?: MeasureFormatOptions): st
  * One function, because a file whose `/D` precision disagreed with the digits the
  * measure tool shows would be a silent lie about precision. The page's `/UserUnit`
  * (`Measurement.userUnit`) is applied here, through the same conversion
- * `formatLength` and `formatArea` use.
+ * `formatLength` uses.
  */
 export function measuredValue(measurement: Measurement, scale: MeasureScale): number {
   const perUnit = userUnitsPerReal(scale, measurement.userUnit);
@@ -1113,8 +1099,34 @@ function abortIf(signal: AbortSignal): void {
   }
 }
 
-/** A measurement nobody can act on is refused, never written as an empty annotation. */
+/** Whether {@link writeMeasureAnnotations} writes this mark on a page with this geometry. */
+export function isMeasurable(mark: MeasureMark, geometry: MeasurePageGeometry): boolean {
+  try {
+    checkMeasurable(mark, geometry);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * What the mark measures. A refusal names the page the mark is on, because it stops every write
+ * of the document until the user finds that mark and deletes it.
+ */
 function requireMeasurable(mark: MeasureMark, geometry: MeasurePageGeometry): Measurement {
+  try {
+    return checkMeasurable(mark, geometry);
+  } catch (error) {
+    throw new ToolError('measurement-refused', {
+      ...(error as ToolError).details,
+      pageIndex: mark.pageIndex,
+      params: { page: mark.pageIndex + 1 },
+    });
+  }
+}
+
+/** A measurement nobody can act on is refused, never written as an empty annotation. */
+function checkMeasurable(mark: MeasureMark, geometry: MeasurePageGeometry): Measurement {
   const where = `measure.write[${mark.id}]`;
   if (!MEASURE_MODES.includes(mark.mode)) {
     throw new ToolError('unsupported', {

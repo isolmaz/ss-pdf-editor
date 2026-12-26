@@ -40,6 +40,8 @@ import { commentThreads } from 'pdf-core/ops/annotation-threads';
 import {
   annotationBounds,
   type MarkTransform,
+  notePlace,
+  type QuarterTurn,
   transformAnnotationMark,
   transformPoint,
 } from 'pdf-core/ops/annotation-transform';
@@ -120,6 +122,8 @@ export interface MarkTargetInput {
   readonly redactions: readonly MarkedRedaction[];
   readonly existing: readonly ExistingAnnotation[];
   readonly pageTop: PageTopReader;
+  /** The page's own `/Rotate`: a note's icon stands beside its `/Rect` on a turned page (`notePlace`). */
+  readonly pageRotation: (pageIndex: number) => QuarterTurn;
   /** The already-translated family name; a target's label is never a raw id. */
   readonly labelFor: (family: MarkFamily, messageKey: MessageKey, subtype?: string) => string;
 }
@@ -482,7 +486,14 @@ export function buildMarkTargets(input: MarkTargetInput): readonly MarkTarget[] 
             ? pdfQuadsToAppBoxes(quads, top)
             : annotation.rect === null
               ? []
-              : [pdfRectToAppBox(annotation.rect, top)],
+              : [
+                  pdfRectToAppBox(
+                    annotation.subtype === 'Text'
+                      ? notePlace(annotation.rect, input.pageRotation(annotation.pageIndex))
+                      : annotation.rect,
+                    top,
+                  ),
+                ],
       ...(top === null || strokes === null
         ? {}
         : { paths: strokes.map((stroke) => pdfStrokeToApp(stroke, top)) }),

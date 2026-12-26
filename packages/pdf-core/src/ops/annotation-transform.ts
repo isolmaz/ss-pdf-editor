@@ -304,13 +304,63 @@ function withTurn(mark: AnnotationMark, turn: QuarterTurn): AnnotationMark {
 export function transformAnnotationMark(mark: AnnotationMark, transform: MarkTransform): AnnotationMark {
   const { dx, dy, rotation } = checkedTransform(transform);
   const place = (x: number, y: number) => ({ x: x + dx, y: y + dy });
+  // A line's `rect` is its two ends in the direction it was drawn, not a box to put in order.
+  const line = mark.kind === 'shapes' && mark.shape === 'line';
+  const placeRect = (rect: MarkBox): MarkBox =>
+    line ? [rect[0] + dx, rect[1] + dy, rect[2] + dx, rect[3] + dy] : placeBox(rect, place);
   const moved: AnnotationMark = {
     ...mark,
     quads: mark.quads.map((quad) => placeBox(quad, place)),
-    ...(mark.rect === undefined ? {} : { rect: placeBox(mark.rect, place) }),
+    ...(mark.rect === undefined ? {} : { rect: placeRect(mark.rect) }),
     ...(mark.strokes === undefined ? {} : { strokes: mark.strokes.map((stroke) => placeRun(stroke, place)) }),
   };
   return withTurn(moved, quarterTurn((mark.rotation ?? 0) + rotation, 'mark.rotation'));
+}
+
+// ---------------------------------------------------------------------------
+// note icons on a turned page
+// ---------------------------------------------------------------------------
+
+/**
+ * The `/Rect` that makes a reader draw a note icon over `place`, on a page with this `/Rotate`.
+ * Both are PDF user space, lower-left corner first.
+ *
+ * A `/Text` annotation behaves as if its NoRotate flag were set (ISO 32000-1 §12.5.6.4): the
+ * upper-left corner of its `/Rect` stays where it is on the page and the icon is drawn upright
+ * from there, right and down as the reader sees the page. On a turned page the icon is
+ * therefore beside its `/Rect`, not over it.
+ */
+export function noteRect(place: MarkBox, rotation: QuarterTurn): MarkBox {
+  const [x0, y0, x1, y1] = place;
+  const width = x1 - x0;
+  const height = y1 - y0;
+  switch (rotation) {
+    case 90:
+      return [x0, y0 - width, x0 + height, y0];
+    case 180:
+      return [x1, y0 - height, x1 + width, y0];
+    case 270:
+      return [x1, y1 - width, x1 + height, y1];
+    default:
+      return place;
+  }
+}
+
+/** Where a reader draws the icon of a note with this `/Rect`: the inverse of {@link noteRect}. */
+export function notePlace(rect: MarkBox, rotation: QuarterTurn): MarkBox {
+  const [x0, y0, x1, y1] = rect;
+  const width = x1 - x0;
+  const height = y1 - y0;
+  switch (rotation) {
+    case 90:
+      return [x0, y1, x0 + height, y1 + width];
+    case 180:
+      return [x0 - width, y1, x0, y1 + height];
+    case 270:
+      return [x0 - height, y1 - width, x0, y1];
+    default:
+      return rect;
+  }
 }
 
 // ---------------------------------------------------------------------------
