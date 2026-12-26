@@ -269,13 +269,23 @@ describe('importPkcs12', () => {
 
   it('refuses a wrong password', async () => {
     const identity = await identityFor({ kind: 'EC', curve: 'P-256' });
-    await expect(importPkcs12(await container(identity), 'yanlis')).rejects.toThrow();
+    await expect(importPkcs12(await container(identity), 'yanlis')).rejects.toMatchObject({
+      code: 'certificate-unreadable',
+    });
+  });
+
+  it('refuses a file that is ASN.1 but no container, such as a bare certificate', async () => {
+    const identity = await identityFor({ kind: 'EC', curve: 'P-256' });
+    await expect(importPkcs12(identity.der, PASSWORD)).rejects.toMatchObject({
+      code: 'certificate-unreadable',
+    });
   });
 
   it('refuses bytes that are not ASN.1 at all', async () => {
-    await expect(importPkcs12(new Uint8Array([0xff, 0xff, 0xff]), PASSWORD)).rejects.toThrow(
-      'the file is not a PKCS#12 container: its ASN.1 does not parse',
-    );
+    await expect(importPkcs12(new Uint8Array([0xff, 0xff, 0xff]), PASSWORD)).rejects.toMatchObject({
+      code: 'certificate-unreadable',
+      details: { engineMessage: 'the file is not a PKCS#12 container: its ASN.1 does not parse' },
+    });
   });
 
   it('refuses a container without a certificate and one without a private key', async () => {

@@ -2086,7 +2086,7 @@ describe('the raw scan of a file', () => {
     return { view, reads: () => reads };
   }
 
-  it('finds the signature ranges and the last startxref in one pass over the bytes', async () => {
+  it('finds the signature ranges and the last startxref without walking the bytes one by one', async () => {
     const signer = await identity();
     const bytes = await signedPdf(cmsBy(signer), {
       extraObjects: [streamObject(6, new Uint8Array(128 * 1024))],
@@ -2097,8 +2097,8 @@ describe('the raw scan of a file', () => {
     expect(scan.ranges).toHaveLength(1);
     expect(scan.ranges[0]?.gapIsContents).toBe(true);
     expect(scan.lastStartxref).toBe(latin1(bytes).lastIndexOf('startxref'));
-    // One pass, plus the /Contents string the one signature's parse walks: never a second sweep.
-    expect(reads()).toBeLessThan(bytes.length * 1.2);
+    // Only the dictionary and the /Contents string of the one signature are walked, not the 128 KB beside it.
+    expect(reads()).toBeLessThan(bytes.length - 100 * 1024);
   });
 
   it('pairs at most 64 ranges however many a file names, and still sees the ones after them', () => {
@@ -2117,6 +2117,28 @@ describe('the raw scan of a file', () => {
     expect(scan.ranges).toHaveLength(64);
     expect(scan.ranges.every((entry) => entry.gapIsContents)).toBe(true);
     expect(scan.lastStartxref).toBe(text.indexOf('startxref'));
+  });
+
+  it('finds a key wherever it falls, also across the pieces a large file is read in', () => {
+    const piece = 4 * 1024 * 1024;
+    const file = (at: number, last: number) => {
+      const bytes = new Uint8Array(2 * piece + 64).fill(0x20);
+      bytes.set(fromLatin1('/ByteRange'), at);
+      bytes.set(fromLatin1('startxref'), 40);
+      bytes.set(fromLatin1('startxref'), last);
+      return bytes;
+    };
+    for (const at of [0, piece - 9, piece - 1, piece, 2 * piece + 10]) {
+      const last = at + 20;
+      expect(scanRaw(file(at, Math.max(last, 60))), String(at)).toEqual({
+        mentionsByteRange: true,
+        ranges: [],
+        lastStartxref: Math.max(last, 60),
+      });
+    }
+    for (const last of [piece - 8, piece - 1, piece]) {
+      expect(scanRaw(file(100, last)).lastStartxref, String(last)).toBe(last);
+    }
   });
 
   it('answers a file with no /ByteRange and no startxref with nothing', () => {

@@ -603,10 +603,13 @@ describe('createFormFields refusals', () => {
     ).rejects.toMatchObject(refused('field name "  " is empty or contains a period'));
     await expect(
       create({ kind: 'text', name: 'a.b', pageIndex: 0, rect: [0, 0, 10, 10] }),
-    ).rejects.toMatchObject(refused('field name "a.b" is empty or contains a period'));
+    ).rejects.toMatchObject({
+      code: 'field-name-invalid',
+      ...refused('field name "a.b" is empty or contains a period'),
+    });
     await expect(
       create({ kind: 'text', name: 'ad', pageIndex: 0, rect: [0, 0, 10, 10] }),
-    ).rejects.toMatchObject(refused('a field named ad already exists'));
+    ).rejects.toMatchObject({ code: 'field-name-taken', details: { params: { name: 'ad' } } });
     await expect(
       create({ kind: 'text', name: 'n', pageIndex: -1, rect: [0, 0, 10, 10] }),
     ).rejects.toMatchObject({
@@ -618,8 +621,8 @@ describe('createFormFields refusals', () => {
     await expect(
       create({ kind: 'radio', name: 'r', pageIndex: 0, rect: [0, 0, 10, 30] }),
     ).rejects.toMatchObject({
-      code: 'selection-empty',
-      ...refused('radio group r was created without options'),
+      code: 'options-missing',
+      ...refused('radio r was created without options'),
     });
   });
 
@@ -898,19 +901,32 @@ describe('applyCalculations', () => {
       },
     });
 
+  it('refuses a target or an operand the form has no field for, naming each once', async () => {
+    await expect(
+      applyCalculations(
+        sheet(),
+        [
+          { target: 'total', expression: 'prize * a + max(prize, word)' },
+          { target: 'ghost', expression: '1' },
+        ],
+        run,
+      ),
+    ).rejects.toMatchObject({ code: 'field-unknown', details: { params: { names: 'prize, ghost' } } });
+  });
+
   it('writes the result into a text target only, keeping it for later expressions', async () => {
     const out = await applyCalculations(
       sheet(),
       [
         { target: 'total', expression: 'a + dd + word + ck' },
         { target: 'ck', expression: '1' },
-        { target: 'ghost', expression: 'total * 2' },
+        { target: 'word', expression: 'total * 2' },
         { target: 'total', expression: '1 / 3' },
       ],
       run,
     );
     // A checkbox, a list and a text that is not a number read as their number or 0.
-    expect(out.results).toEqual({ total: '0.33', ck: '1', ghost: '19' });
+    expect(out.results).toEqual({ total: '0.33', ck: '1', word: '19' });
     const byName = new Map((await readFormFields(out.bytes)).map((field) => [field.name, field]));
     expect(byName.get('total')?.value).toBe('0.33');
     expect(byName.get('ck')?.value).toBe(false);
@@ -1024,19 +1040,14 @@ describe('form data interchange', () => {
     const withGhost = JSON.stringify({
       fields: [...JSON.parse(new TextDecoder().decode(json.bytes)).fields, { name: 'ghost', value: 'x' }],
     });
-    const inputs: readonly [Uint8Array | string, 'fdf' | 'json'][] = [
-      [new TextDecoder().decode(fdf.bytes), 'fdf'],
-      [fdf.bytes, 'fdf'],
-      [json.bytes, 'json'],
-      [new TextDecoder().decode(json.bytes), 'json'],
-    ];
-    for (const [data, format] of inputs) {
-      const imported = await importFormData(choices(), data, format, run);
+    const inputs = [fdf.bytes, json.bytes].flatMap((data) => [data, new TextDecoder().decode(data)]);
+    for (const data of inputs) {
+      const imported = await importFormData(choices(), data, run);
       expect(imported.missing).toEqual([]);
       expect(imported.applied).toBe(fdf.fields);
       expect((await readFormFields(imported.bytes)).find((field) => field.name === 'ad')?.value).toBe('Ali');
     }
-    const missing = await importFormData(choices(), withGhost, 'json', run);
+    const missing = await importFormData(choices(), withGhost, run);
     expect(missing.missing).toEqual(['ghost']);
   });
 });
@@ -1089,21 +1100,20 @@ describe('FDF values written and read under the form’s own state names', () =>
     (await readFormFields(bytes)).find((field) => field.name === name)?.value;
 
   it('turns a checkbox whose on-state is On on with /V /On and off with /V /Off', async () => {
-    const on = await importFormData(buttons(), fdfOf('<< /T (cbOn) /V /On >>'), 'fdf', run);
+    const on = await importFormData(buttons(), fdfOf('<< /T (cbOn) /V /On >>'), run);
     expect(on.applied).toBe(1);
     expect(await valueOfField(on.bytes, 'cbOn')).toBe(true);
-    const off = await importFormData(on.bytes, fdfOf('<< /T (cbOn) /V /Off >>'), 'fdf', run);
+    const off = await importFormData(on.bytes, fdfOf('<< /T (cbOn) /V /Off >>'), run);
     expect(off.applied).toBe(1);
     expect(await valueOfField(off.bytes, 'cbOn')).toBe(false);
   });
 
   it('takes the name of the on-state it has, whatever it is called, and /Yes for on whatever it is called', async () => {
-    const named = await importFormData(buttons(), fdfOf('<< /T (cbEvet) /V /Evet >>'), 'fdf', run);
+    const named = await importFormData(buttons(), fdfOf('<< /T (cbEvet) /V /Evet >>'), run);
     expect(await valueOfField(named.bytes, 'cbEvet')).toBe(true);
     const legacy = await importFormData(
       buttons(),
       fdfOf('<< /T (cbEvet) /V /Yes >> << /T (cbOn) /V /Yes >>'),
-      'fdf',
       run,
     );
     expect(legacy.applied).toBe(2);
@@ -1115,13 +1125,12 @@ describe('FDF values written and read under the form’s own state names', () =>
     const picked = await importFormData(
       buttons(),
       fdfOf('<< /T (color) /V /1 >> << /T (size) /V /L >>'),
-      'fdf',
       run,
     );
     expect(picked.applied).toBe(2);
     expect(await valueOfField(picked.bytes, 'color')).toBe('Blue');
     expect(await valueOfField(picked.bytes, 'size')).toBe('L');
-    const cleared = await importFormData(picked.bytes, fdfOf('<< /T (color) /V /Off >>'), 'fdf', run);
+    const cleared = await importFormData(picked.bytes, fdfOf('<< /T (color) /V /Off >>'), run);
     expect(cleared.applied).toBe(1);
     expect(await valueOfField(cleared.bytes, 'color')).toBeNull();
     expect(await valueOfField(cleared.bytes, 'size')).toBe('L');
@@ -1134,25 +1143,25 @@ describe('FDF values written and read under the form’s own state names', () =>
     expect(await valueOfField(third.bytes, 'pick')).toBe('3');
     const fdf = new TextDecoder().decode((await exportFormData(third.bytes, 'fdf')).bytes);
     expect(fdf).toContain('/T (pick) /V /2 >>');
-    const fromFdf = await importFormData(buttons(), fdf, 'fdf', run);
+    const fromFdf = await importFormData(buttons(), fdf, run);
     expect(await valueOfField(fromFdf.bytes, 'pick')).toBe('3');
 
     const second = await fillFormFields(buttons(), [{ name: 'pick', value: '2' }], run);
     expect(await valueOfField(second.bytes, 'pick')).toBe('2');
     const json = new TextDecoder().decode((await exportFormData(second.bytes, 'json')).bytes);
-    const fromJson = await importFormData(buttons(), json, 'json', run);
+    const fromJson = await importFormData(buttons(), json, run);
     expect(await valueOfField(fromJson.bytes, 'pick')).toBe('2');
   });
 
   it('reads a text as an option and a name as a state: a name no widget has falls back to the option of that spelling', async () => {
-    const asText = await importFormData(buttons(), fdfOf('<< /T (color) /V (Blue) >>'), 'fdf', run);
+    const asText = await importFormData(buttons(), fdfOf('<< /T (color) /V (Blue) >>'), run);
     expect(await valueOfField(asText.bytes, 'color')).toBe('Blue');
-    const asName = await importFormData(buttons(), fdfOf('<< /T (color) /V /Blue >>'), 'fdf', run);
+    const asName = await importFormData(buttons(), fdfOf('<< /T (color) /V /Blue >>'), run);
     expect(await valueOfField(asName.bytes, 'color')).toBe('Blue');
     // The text "1" is the first option (state /0); the name /1 is the second widget.
-    const textOne = await importFormData(buttons(), fdfOf('<< /T (pick) /V (1) >>'), 'fdf', run);
+    const textOne = await importFormData(buttons(), fdfOf('<< /T (pick) /V (1) >>'), run);
     expect(await valueOfField(textOne.bytes, 'pick')).toBe('1');
-    const nameOne = await importFormData(buttons(), fdfOf('<< /T (pick) /V /1 >>'), 'fdf', run);
+    const nameOne = await importFormData(buttons(), fdfOf('<< /T (pick) /V /1 >>'), run);
     expect(await valueOfField(nameOne.bytes, 'pick')).toBe('2');
   });
 
@@ -1160,7 +1169,6 @@ describe('FDF values written and read under the form’s own state names', () =>
     const out = await importFormData(
       buttons(),
       fdfOf('<< /T (agree) /V /Yes >> << /T (size) /V /Yes >>'),
-      'fdf',
       run,
     );
     expect(out.applied).toBe(1);
@@ -1175,14 +1183,13 @@ describe('FDF values written and read under the form’s own state names', () =>
     const again = await importFormData(
       buttons(),
       new TextDecoder().decode((await exportFormData(out.bytes, 'fdf')).bytes),
-      'fdf',
       run,
     );
     expect(await valueOfField(again.bytes, 'agree')).toBe('Yes');
   });
 
   it('exports the on-state a checkbox with several widgets is in, not its first one', async () => {
-    const out = await importFormData(buttons(), fdfOf('<< /T (grp) /V /B >>'), 'fdf', run);
+    const out = await importFormData(buttons(), fdfOf('<< /T (grp) /V /B >>'), run);
     expect(await valueOfField(out.bytes, 'grp')).toBe(true);
     const fdf = new TextDecoder().decode((await exportFormData(out.bytes, 'fdf')).bytes);
     expect(fdf).toContain('/T (grp) /V /B >>');
@@ -1192,12 +1199,7 @@ describe('FDF values written and read under the form’s own state names', () =>
   it('takes a checkbox state, or Off, written as JSON text', async () => {
     const on = await fillFormFields(buttons(), [{ name: 'cbEvet', value: true }], run);
     expect(await valueOfField(on.bytes, 'cbEvet')).toBe(true);
-    const out = await importFormData(
-      on.bytes,
-      JSON.stringify({ cbOn: 'On', cbEvet: 'Off', grp: 'B' }),
-      'json',
-      run,
-    );
+    const out = await importFormData(on.bytes, JSON.stringify({ cbOn: 'On', cbEvet: 'Off', grp: 'B' }), run);
     expect(out.applied).toBe(3);
     expect(await valueOfField(out.bytes, 'cbOn')).toBe(true);
     expect(await valueOfField(out.bytes, 'cbEvet')).toBe(false);
@@ -1231,7 +1233,7 @@ describe('FDF values written and read under the form’s own state names', () =>
     expect(json.fields.find((field) => field.name === 'color')).not.toHaveProperty('stateName');
 
     // Round trip: the file this app wrote puts the same states back in a blank form.
-    const back = await importFormData(buttons(), fdf.bytes, 'fdf', run);
+    const back = await importFormData(buttons(), fdf.bytes, run);
     expect(back.applied).toBe(fdf.fields);
     expect(await valueOfField(back.bytes, 'cbOn')).toBe(true);
     expect(await valueOfField(back.bytes, 'cbEvet')).toBe(false);
@@ -1249,7 +1251,6 @@ describe('FDF values written and read under the form’s own state names', () =>
         '<< /T (ad) /V [ (a) ] >>',
         '<< /T (ghost) /V /On >>',
       ),
-      'fdf',
       run,
     );
     expect(out.applied).toBe(2);
@@ -1267,7 +1268,6 @@ describe('FDF values written and read under the form’s own state names', () =>
     const out = await importFormData(
       buttons(),
       fdfOf('<< /V <FEFF00C700FC> /T (ad) >>', '<< /T (p) /Kids [ << /T (c) /V (inside) >> ] >>'),
-      'fdf',
       run,
     );
     expect(out.applied).toBe(2);
@@ -1282,10 +1282,10 @@ describe('FDF values written and read under the form’s own state names', () =>
       details: { engine: 'model', engineMessage: 'the form-data file carries no field values' },
     };
     await expect(
-      importFormData(buttons(), fdfOf('<< /T (ad) >> << /T (cbOn) /V 5 >>'), 'fdf', run),
+      importFormData(buttons(), fdfOf('<< /T (ad) >> << /T (cbOn) /V 5 >>'), run),
     ).rejects.toMatchObject(noMessage);
-    await expect(importFormData(buttons(), fdfOf(), 'fdf', run)).rejects.toMatchObject(noMessage);
-    await expect(importFormData(buttons(), '{"fields":[]}', 'json', run)).rejects.toMatchObject(noMessage);
+    await expect(importFormData(buttons(), fdfOf(), run)).rejects.toMatchObject(noMessage);
+    await expect(importFormData(buttons(), '{"fields":[]}', run)).rejects.toMatchObject(noMessage);
   });
 });
 

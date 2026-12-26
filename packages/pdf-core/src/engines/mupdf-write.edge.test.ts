@@ -6,7 +6,7 @@
 
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { Font, PDFDocument, type PDFObject } from 'mupdf';
+import { Font, PDFDocument, type PDFObject, PDFPage } from 'mupdf';
 import { isToolError, type ToolError } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadMupdf } from './mupdf';
@@ -19,7 +19,9 @@ import {
   pageResources,
   readNumberSlots,
   readNumbers,
+  resolved,
   saveIncremental,
+  saveRewrite,
   standardFace,
   subsetEmbeddedFaces,
   transformedBounds,
@@ -50,6 +52,44 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe('saveRewrite', () => {
+  it('keeps the picture of a redacted page that a writer had resolved before', () => {
+    const doc = new PDFDocument();
+    // An object nothing refers to: a save that closes up over it renumbers what follows.
+    doc.addObject([0]);
+    const image = doc.addStream(new Uint8Array(300).fill(200), {
+      Type: 'XObject',
+      Subtype: 'Image',
+      Width: 10,
+      Height: 10,
+      ColorSpace: doc.addObject(['CalRGB', { WhitePoint: [0.95, 1, 1.08] }]),
+      BitsPerComponent: 8,
+    });
+    const content = 'q 50 0 0 50 100 100 cm /Im0 Do Q';
+    doc.insertPage(0, doc.addPage([0, 0, 200, 200], 0, { XObject: { Im0: image } }, content));
+    const open = (bytes: Uint8Array) =>
+      PDFDocument.openDocument(bytes, 'application/pdf').asPDF() as PDFDocument;
+    const reopened = open(doc.saveToBuffer('').asUint8Array().slice());
+    doc.destroy();
+    const picture = resolved(reopened.findPage(0).get('Resources', 'XObject', 'Im0'));
+    expect(picture?.get('Width').asNumber()).toBe(10);
+
+    const page = reopened.loadPage(0);
+    page.createAnnotation('Redact').setRect([0, 0, 20, 20]);
+    page.applyRedactions(false, PDFPage.REDACT_IMAGE_PIXELS);
+    const saved = open(saveRewrite(reopened, 'test').slice());
+    // The redaction names the page's resources anew.
+    const pictures: boolean[] = [];
+    saved
+      .findPage(0)
+      .get('Resources', 'XObject')
+      .forEach((entry) => void pictures.push(entry.isStream()));
+    expect(pictures).toEqual([true]);
+    saved.destroy();
+    reopened.destroy();
+  });
 });
 
 describe('saveIncremental', () => {
@@ -304,6 +344,20 @@ describe('fonts', () => {
     expect(regular.widthOfTextAtSize('Ab', 10)).toBeGreaterThan(0);
     expect(regular.heightAtSize(10)).toBeGreaterThan(regular.heightAtSize(10, { descender: false }));
     expect(regular.usedGlyphs()).toHaveLength(2);
+    doc.destroy();
+  });
+
+  it('draws an accent written apart as part of its letter, and any white space it lacks as a space', async () => {
+    const mupdf = await loadMupdf();
+    const doc = new mupdf.PDFDocument();
+    const face = await embedNotoSans(mupdf, doc);
+    const apart = 'ğışçöüİ'.normalize('NFD');
+    expect(face.encode(apart)).toBe(face.encode('ğışçöüİ'));
+    expect(face.widthOfTextAtSize(apart, 10)).toBeCloseTo(face.widthOfTextAtSize('ğışçöüİ', 10), 6);
+    expect(face.covers(apart)).toBe(true);
+    expect(face.encode('a\tb\nc')).toBe(face.encode('a b c'));
+    expect(face.widthOfTextAtSize('a\tb\nc', 10)).toBeCloseTo(face.widthOfTextAtSize('a b c', 10), 6);
+    expect(face.covers('a\tb\nc')).toBe(true);
     doc.destroy();
   });
 

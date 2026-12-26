@@ -37,6 +37,8 @@ import {
   dictionaryIn,
   type EmbeddedFace,
   embedNotoSans,
+  missingGlyphs,
+  namedCharacters,
   pdfNumber as num,
   openForWrite,
   pageObjects,
@@ -45,11 +47,20 @@ import {
   readNumbers,
   readText,
   resolved,
+  rotationMatrix,
   saveRewrite,
+  userUnitOf,
   type WritableDocument,
 } from '../engines/mupdf-write';
-import { type FormDataRecord, parseFdf, parseFormJson, serializeFdf, serializeFormJson } from './form-data';
-import { note, type OperationContext, type OperationOutcome, throwIfAborted } from './types';
+import { type FormDataRecord, parseFormData, serializeFdf, serializeFormJson } from './form-data';
+import { displayToUserRect, type PageGeometry, pageGeometry } from './stamp';
+import {
+  note,
+  type OperationContext,
+  type OperationNote,
+  type OperationOutcome,
+  throwIfAborted,
+} from './types';
 import { dropUsageRights } from './usage-rights';
 import type { XfaFieldSnapshot } from './xfa-data';
 
@@ -117,6 +128,12 @@ export interface FieldCreation {
   readonly optionRects?: readonly (readonly [number, number, number, number])[];
   /** The page's `/Rotate`: the widget draws upright on a turned page (`/MK /R`). */
   readonly rotation?: 0 | 90 | 180 | 270;
+  /**
+   * `rect`, `optionRects` and `fontSize` count real points on the page as it is shown: from the
+   * lower-left corner of its visible box, after `/Rotate` and `/UserUnit`. The widget then takes
+   * the page's own turn, whatever `rotation` says.
+   */
+  readonly displayed?: boolean;
 }
 
 export interface FormCalculation {
@@ -485,6 +502,8 @@ function describeField(pages: PageIndex, field: FieldNode): FormFieldInfo {
 /** What a widget is drawn with: the embedded face, the size and colour its `/DA` names. */
 interface Style {
   readonly face: EmbeddedFace;
+  /** Collects the characters drawn as an empty box because the face has no glyph for them. */
+  readonly missing: Set<string>;
   /** 0 = automatic. */
   readonly size: number;
   readonly color: string;
@@ -557,20 +576,6 @@ function frameOf(widget: PDFObject): WidgetFrame {
   return { width, height, rotation, chrome, border };
 }
 
-/** `/Matrix` turning the drawn box by the widget's `/MK /R`. */
-function rotationMatrix(rotation: 0 | 90 | 180 | 270): number[] {
-  switch (rotation) {
-    case 90:
-      return [0, 1, -1, 0, 0, 0];
-    case 180:
-      return [-1, 0, 0, -1, 0, 0];
-    case 270:
-      return [0, -1, 1, 0, 0, 0];
-    default:
-      return [1, 0, 0, 1, 0, 0];
-  }
-}
-
 function formXObject(
   doc: PDFDocument,
   frame: WidgetFrame,
@@ -614,6 +619,7 @@ function wrapLines(value: string, width: number, measure: (text: string) => numb
 
 /** One line of text at `(x, baseline)`. */
 function textRun(style: Style, size: number, x: number, baseline: number, value: string): string {
+  for (const character of missingGlyphs(style.face, value)) style.missing.add(character);
   return `BT /${FORM_FONT} ${num(size)} Tf ${style.color} ${num(x)} ${num(baseline)} Td ${style.face.encode(value)} Tj ET`;
 }
 
@@ -622,7 +628,7 @@ function textAppearance(field: FieldNode, frame: WidgetFrame, style: Style, valu
   const flags = flagsOf(field.dict);
   const pad = 2 + frame.border;
   const inner = { width: Math.max(1, frame.width - 2 * pad), height: Math.max(1, frame.height - 2 * pad) };
-  const shown = (flags & FF.password) !== 0 ? '•'.repeat(characterCount(value)) : value;
+  const shown = (flags & FF.password) !== 0 ? '•'.repeat(characterCount(value)) : value.normalize('NFC');
   const alignment = inherited(field.dict, 'Q');
   const quadding = alignment?.isNumber() === true ? alignment.asNumber() : 0;
   const lineRatio = style.face.heightAtSize(1);
@@ -740,6 +746,8 @@ function radioAppearance(frame: WidgetFrame, color: string, on: boolean): string
 /** The embedded face, registered once per operation in `/AcroForm /DR /Font`. */
 class FormFace {
   private face: EmbeddedFace | null = null;
+  /** The characters of the drawn values the face has no glyph for. */
+  readonly missing = new Set<string>();
 
   constructor(private readonly opened: WritableDocument) {}
 
@@ -751,6 +759,12 @@ class FormFace {
     dictionaryIn(doc, dictionaryIn(doc, form, 'DR'), 'Font').put(FORM_FONT, face.ref);
     this.face = face;
     return face;
+  }
+
+  /** The warning that names the characters drawn as empty boxes; nothing when there are none. */
+  notes(): readonly OperationNote[] {
+    if (this.missing.size === 0) return [];
+    return [note('warning', 'form.note.glyphsMissing', { chars: namedCharacters([...this.missing]) })];
   }
 }
 
@@ -801,7 +815,7 @@ async function updateAppearances(doc: PDFDocument, fonts: FormFace, field: Field
   }
   if (kind !== 'text' && kind !== 'dropdown' && kind !== 'optionlist') return;
   const face = await fonts.get();
-  const style: Style = { face, size: da.size, color: da.color };
+  const style: Style = { face, missing: fonts.missing, size: da.size, color: da.color };
   const value = inherited(field.dict, 'V');
   const pairs = optionPairs(field);
   for (const widget of field.widgets) {
@@ -817,6 +831,28 @@ async function updateAppearances(doc: PDFDocument, fonts: FormFace, field: Field
     widget.dict.put('AP', { N: formXObject(doc, frame, content, face) });
     widget.dict.put('DA', pdfText(doc, `/${FORM_FONT} ${num(da.size)} Tf ${da.color}`));
   }
+}
+
+/**
+ * Draw the text and choice fields that have a visible widget `stale` picks, each from its
+ * value, and count them. A password is never drawn. `notes` names the characters that now show
+ * as boxes, for the caller's report.
+ */
+export async function redrawFields(
+  opened: WritableDocument,
+  stale: (widget: PDFObject) => boolean,
+): Promise<{ readonly drawn: number; readonly notes: readonly OperationNote[] }> {
+  const fonts = new FormFace(opened);
+  let drawn = 0;
+  for (const field of collectFields(opened.doc)) {
+    if (!['text', 'dropdown', 'optionlist'].includes(kindOf(field))) continue;
+    if ((flagsOf(field.dict) & FF.password) !== 0) continue;
+    if (field.widgets.some(({ dict, entry }) => !isHiddenWidget(dict) && stale(entry))) {
+      await updateAppearances(opened.doc, fonts, field);
+      drawn += 1;
+    }
+  }
+  return { drawn, notes: fonts.notes() };
 }
 
 // ---------------------------------------------------------------------------
@@ -1038,9 +1074,9 @@ async function fillCounted(
     }
 
     let appearancesUpdated = false;
+    const fonts = new FormFace(opened);
     if (applied.length > 0) {
       try {
-        const fonts = new FormFace(opened);
         for (const field of applied) await updateAppearances(doc, fonts, field);
         appearancesUpdated = true;
       } catch (error) {
@@ -1075,6 +1111,7 @@ async function fillCounted(
       appearancesUpdated
         ? note('preserved', 'form.note.appearanceNoto')
         : note('warning', 'form.note.appearance'),
+      ...fonts.notes(),
     );
     return {
       outcome: {
@@ -1097,6 +1134,17 @@ async function fillCounted(
   });
 }
 
+/** Whether `inner` lies in `outer`, but for rounding. */
+function isWithin(outer: PageGeometry['box'], inner: PageGeometry['box']): boolean {
+  const slack = 0.01;
+  return (
+    inner.x >= outer.x - slack &&
+    inner.y >= outer.y - slack &&
+    inner.x + inner.width <= outer.x + outer.width + slack &&
+    inner.y + inner.height <= outer.y + outer.height + slack
+  );
+}
+
 /**
  * Create fields ("creation").
  *
@@ -1117,6 +1165,8 @@ export async function createFormFields(
     // Every name in use, read once: a created field's name is its whole qualified name (a period
     // is refused below), so adding it here is what the form would report for it.
     const taken = new Set(fieldNamesOf(doc));
+    /** The fields with a widget that is not wholly on the visible page. */
+    const outside = new Set<string>();
 
     for (const [index, spec] of fields.entries()) {
       throwIfAborted(context.signal);
@@ -1127,6 +1177,7 @@ export async function createFormFields(
           engineMessage: `field ${spec.name} targets page ${spec.pageIndex + 1} of ${pageCount}`,
         });
       }
+      const geometry = pageGeometry(page);
       const [x, y, width, height] = spec.rect;
       if (width <= 0 || height <= 0) {
         throw new ToolError('value-out-of-range', {
@@ -1135,40 +1186,52 @@ export async function createFormFields(
         });
       }
       if (spec.name.trim() === '' || spec.name.includes('.')) {
-        throw new ToolError('value-out-of-range', {
+        throw new ToolError('field-name-invalid', {
           engine: 'mupdf',
           engineMessage: `field name "${spec.name}" is empty or contains a period`,
         });
       }
       if (taken.has(spec.name)) {
-        throw new ToolError('value-out-of-range', {
+        throw new ToolError('field-name-taken', {
           engine: 'mupdf',
           engineMessage: `a field named ${spec.name} already exists`,
+          params: { name: spec.name },
+        });
+      }
+      const options = spec.options ?? [];
+      if (['dropdown', 'optionlist', 'radio'].includes(spec.kind) && options.length === 0) {
+        throw new ToolError('options-missing', {
+          engine: 'mupdf',
+          engineMessage: `${spec.kind} ${spec.name} was created without options`,
         });
       }
       await fonts.get();
       const form = ensureAcroForm(doc);
-      const size = Math.min(Math.max(spec.fontSize ?? 12, MIN_FONT_SIZE), MAX_FONT_SIZE);
-      const turn = spec.rotation === undefined || spec.rotation === 0 ? {} : { R: spec.rotation };
+      const unit = spec.displayed === true ? userUnitOf(page) : 1;
+      const size = Math.min(Math.max(spec.fontSize ?? 12, MIN_FONT_SIZE), MAX_FONT_SIZE) / unit;
+      const rotation = spec.displayed === true ? geometry.rotation : (spec.rotation ?? 0);
+      const turn = rotation === 0 ? {} : { R: rotation };
       const chrome =
         spec.plain === true
           ? Object.keys(turn).length === 0
             ? {}
             : { MK: turn }
           : { MK: { BC: [0, 0, 0], BG: [1, 1, 1], ...turn }, BS: { W: 1 } };
-      const widget = (rect: readonly number[], extra: Record<string, unknown>) =>
-        doc.addObject({
+      const widget = (rect: FieldCreation['rect'], extra: Record<string, unknown>) => {
+        const asked = { x: rect[0] / unit, y: rect[1] / unit, width: rect[2] / unit, height: rect[3] / unit };
+        const place = spec.displayed === true ? displayToUserRect(geometry, asked) : asked;
+        if (!isWithin(geometry.box, place)) outside.add(spec.name);
+        return doc.addObject({
           Type: 'Annot',
           Subtype: 'Widget',
-          Rect: [...rect],
+          Rect: [place.x, place.y, place.x + place.width, place.y + place.height],
           P: page,
           F: 4,
           ...chrome,
           ...extra,
         });
+      };
       const required = spec.required === true ? FF.required : 0;
-      const rect = [x, y, x + width, y + height];
-      const options = spec.options ?? [];
       const da = pdfText(doc, `/${FORM_FONT} ${num(size)} Tf 0 g`);
       const title = pdfText(doc, spec.name);
       let entry: PDFObject;
@@ -1177,17 +1240,17 @@ export async function createFormFields(
       switch (spec.kind) {
         case 'checkbox': {
           const checked = spec.defaultValue === 'true' || spec.defaultValue === '1';
-          entry = widget(rect, { FT: 'Btn', T: title, Ff: required, V: checked ? 'Yes' : 'Off', DA: da });
+          entry = widget(spec.rect, {
+            FT: 'Btn',
+            T: title,
+            Ff: required,
+            V: checked ? 'Yes' : 'Off',
+            DA: da,
+          });
           widgets = [entry];
           break;
         }
         case 'radio': {
-          if (options.length === 0) {
-            throw new ToolError('selection-empty', {
-              engine: 'mupdf',
-              engineMessage: `radio group ${spec.name} was created without options`,
-            });
-          }
           // One option per slot so the group is usable the moment it exists; a single
           // widget per option is what a reader expects from a group. The on-states are
           // indices and `/Opt` carries the option texts, so any option text works.
@@ -1205,11 +1268,7 @@ export async function createFormFields(
           widgets = options.map((_option, optionIndex) => {
             const top = y + height - optionIndex * slot;
             const own = spec.optionRects?.[optionIndex];
-            const place =
-              own === undefined
-                ? [x, top - slot, x + Math.min(width, slot), top]
-                : [own[0], own[1], own[0] + own[2], own[1] + own[3]];
-            const kid = widget(place, { Parent: entry });
+            const kid = widget(own ?? [x, top - slot, Math.min(width, slot), slot], { Parent: entry });
             entry.get('Kids').push(kid);
             return kid;
           });
@@ -1230,7 +1289,7 @@ export async function createFormFields(
         case 'optionlist': {
           const selected =
             spec.defaultValue !== undefined && options.includes(spec.defaultValue) ? spec.defaultValue : null;
-          entry = widget(rect, {
+          entry = widget(spec.rect, {
             FT: 'Ch',
             T: title,
             Ff: (spec.kind === 'dropdown' ? FF.combo : 0) | required,
@@ -1242,13 +1301,13 @@ export async function createFormFields(
           break;
         }
         case 'signature': {
-          entry = widget(rect, { FT: 'Sig', T: title, Ff: required });
+          entry = widget(spec.rect, { FT: 'Sig', T: title, Ff: required });
           widgets = [entry];
           break;
         }
         default: {
           const comb = spec.comb !== undefined && spec.comb > 1 ? Math.floor(spec.comb) : 0;
-          entry = widget(rect, {
+          entry = widget(spec.rect, {
             FT: 'Tx',
             T: title,
             Ff: required | (spec.multiline === true ? FF.multiline : 0) | (comb > 0 ? FF.comb : 0),
@@ -1292,6 +1351,10 @@ export async function createFormFields(
         notes: [
           note('changed', 'form.note.created', { count: created.length }),
           note('warning', 'form.note.createdAppearance'),
+          ...(outside.size === 0
+            ? []
+            : [note('warning', 'form.note.outsidePage', { names: [...outside].join(', ') })]),
+          ...fonts.notes(),
         ],
         inputBytes: bytes.byteLength,
         outputBytes: saved.byteLength,
@@ -1651,8 +1714,8 @@ export async function flattenForm(
  * ident   := [A-Za-z_] [A-Za-z0-9_.]*
  * ```
  *
- * An undefined identifier is `0` (a form with an empty optional field must still
- * compute), a division by zero is `0` rather than `Infinity`, and any
+ * An identifier without a value is `0` (`applyCalculations` refuses a name the form does not
+ * have before it evaluates anything), a division by zero is `0` rather than `Infinity`, and any
  * non-finite result is `0` — a field that shows `NaN` is worse than a field that
  * shows nothing. A malformed expression throws `value-out-of-range` naming the
  * offending token, because "the calculation is broken" is not a user sentence.
@@ -1745,6 +1808,12 @@ export function evaluateCalculation(expression: string, values: Readonly<Record<
   const result = sum();
   if (position !== tokens.length) fail(peek());
   return Number.isFinite(result) ? result : 0;
+}
+
+/** The field names an expression reads, each once. */
+export function calculationNames(expression: string): readonly string[] {
+  const names = tokenize(expression).filter((token) => /^[A-Za-z_]/.test(token));
+  return [...new Set(names)].filter((name) => name !== 'min' && name !== 'max');
 }
 
 /** Numbers, identifiers, the four operators, parentheses and the comma. */
@@ -1874,7 +1943,11 @@ function separatorStyleOf(field: FieldNode): SeparatorStyle | null {
   return null;
 }
 
-/** Read the current values as numbers, then write each target's result. */
+/**
+ * Read the current values as numbers, then write each target's result. A target or an operand the
+ * form has no field for is refused (`field-unknown`, naming it): counted as 0, a misspelled name
+ * would write a wrong total.
+ */
 export async function applyCalculations(
   bytes: Uint8Array,
   calculations: readonly FormCalculation[],
@@ -1892,6 +1965,19 @@ export async function applyCalculations(
       values[field.name] = Number.isFinite(parsed) ? parsed : 0;
     }
 
+    const known = new Set(fields.map((field) => field.name));
+    const unknown = calculations
+      .flatMap(({ target, expression }) => [target, ...calculationNames(expression)])
+      .filter((name) => !known.has(name));
+    if (unknown.length > 0) {
+      const names = [...new Set(unknown)].join(', ');
+      throw new ToolError('field-unknown', {
+        engine: 'mupdf',
+        engineMessage: `calculation: no field named ${names}`,
+        params: { names },
+      });
+    }
+
     const results: Record<string, string> = {};
     const written: FieldNode[] = [];
     for (const [index, calculation] of calculations.entries()) {
@@ -1902,8 +1988,8 @@ export async function applyCalculations(
       const text = Number.isInteger(result)
         ? String(result)
         : result.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
-      const field = fields.find((candidate) => candidate.name === calculation.target);
-      if (field !== undefined && kindOf(field) === 'text') {
+      const field = fields.find((candidate) => candidate.name === calculation.target) as FieldNode;
+      if (kindOf(field) === 'text') {
         field.dict.put('V', pdfText(doc, text));
         written.push(field);
       }
@@ -1917,8 +2003,8 @@ export async function applyCalculations(
       });
     }
 
+    const fonts = new FormFace(opened);
     try {
-      const fonts = new FormFace(opened);
       for (const field of written) await updateAppearances(doc, fonts, field);
     } catch (error) {
       if (error instanceof Error && error.name === 'AbortError') throw error;
@@ -2038,18 +2124,15 @@ export async function exportFormData(
  * `missing`, and a value the field cannot hold (text for a checkbox that has no such state, an
  * array for a text field) is neither applied nor missing: the fill reports it as a warning in the
  * notes. A file from which no value could be read at all is refused with `input-missing`, so
- * that "0 values applied" is never shown as a success.
+ * that "0 values applied" is never shown as a success. The file itself says which of the two
+ * formats it is.
  */
 export async function importFormData(
   bytes: Uint8Array,
   data: Uint8Array | string,
-  format: 'fdf' | 'json',
   context: OperationContext,
 ): Promise<OperationOutcome & { readonly applied: number; readonly missing: readonly string[] }> {
-  const records =
-    format === 'fdf'
-      ? parseFdf(typeof data === 'string' ? new TextEncoder().encode(data) : data)
-      : parseFormJson(typeof data === 'string' ? data : new TextDecoder().decode(data));
+  const records = parseFormData(typeof data === 'string' ? new TextEncoder().encode(data) : data);
   if (records.length === 0) {
     throw new ToolError('input-missing', {
       engine: 'model',

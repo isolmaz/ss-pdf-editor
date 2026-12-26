@@ -15,6 +15,7 @@
 
 import {
   applyCalculations,
+  calculationNames,
   createFormFields,
   exportFormData,
   type FormCalculation,
@@ -66,9 +67,11 @@ function parseFills(text: string, fields: readonly FormFieldInfo[]): readonly Fo
     if (line.length === 0) continue;
     const separator = line.indexOf('=');
     if (separator <= 0) {
-      throw new ToolError('range-invalid', {
+      throw new ToolError('line-invalid', {
         engine: 'ui',
+        path: 'fills',
         engineMessage: `form fill line ${index + 1} has no "name=value" assignment`,
+        params: { line: index + 1 },
       });
     }
     // The line is trimmed and `separator > 0`, so the name has at least one character.
@@ -91,9 +94,11 @@ function parseCalculations(text: string): readonly FormCalculation[] {
     if (line.length === 0) continue;
     const separator = line.indexOf('=');
     if (separator <= 0) {
-      throw new ToolError('range-invalid', {
+      throw new ToolError('line-invalid', {
         engine: 'ui',
+        path: 'calculations',
         engineMessage: `calculation line ${index + 1} has no "target = expression" form`,
+        params: { line: index + 1 },
       });
     }
     calculations.push({
@@ -112,7 +117,7 @@ interface Violation {
 
 /**
  * The rule check of the validate-only run: every fill against its field's rules, every
- * calculation target against the field list, and every required field that would still be
+ * name in a calculation against the field list, and every required field that would still be
  * empty once the fills are in (a read-only field the user cannot change is not counted).
  */
 function validationViolations(
@@ -135,12 +140,10 @@ function validationViolations(
       violations.push({ name: fill.name, reasonKey: verdict.reasonKey });
     }
   }
-  const calculated = new Set<string>();
-  for (const calculation of calculations) {
-    calculated.add(calculation.target);
-    if (!byName.has(calculation.target)) {
-      violations.push({ name: calculation.target, reasonKey: 'form.reason.unknownField' });
-    }
+  const calculated = new Set(calculations.map((calculation) => calculation.target));
+  const operands = calculations.flatMap((calculation) => calculationNames(calculation.expression));
+  for (const name of new Set([...calculated, ...operands])) {
+    if (!byName.has(name)) violations.push({ name, reasonKey: 'form.reason.unknownField' });
   }
   for (const field of fields) {
     if (!field.required || field.readOnly || filled.has(field.name) || calculated.has(field.name)) continue;
@@ -165,6 +168,7 @@ export const formFieldsDialog: OperationDialogSpec = {
   introKey: 'form.dialog.fields.intro',
   confirmKey: 'op.apply',
   resultKind: 'replace',
+  refusalFields: { 'field-unknown': 'calculations' },
   fields: [
     {
       id: 'fills',
@@ -195,7 +199,7 @@ export const formFieldsDialog: OperationDialogSpec = {
       kind: 'checkbox',
       labelKey: 'form.dialog.validateOnly',
       hintKey: 'form.dialog.validateOnlyHint',
-      defaultValue: true,
+      defaultValue: false,
     },
   ],
   run: async (params, context) => {
@@ -203,10 +207,10 @@ export const formFieldsDialog: OperationDialogSpec = {
     const fills = parseFills(String(params.fills ?? ''), fields);
     const calculations = parseCalculations(String(params.calculations ?? ''));
 
-    // Validate only: nothing below this block may write. The fills and calculations are
-    // checked against the rules the document declares, and the report is the whole result —
-    // no output file and no new bytes.
-    if (params.validateOnly === true) {
+    // Validate only, or nothing to write: nothing below this block may write. The fills and
+    // calculations are checked against the rules the document declares, and the report is the
+    // whole result — no output file and no new bytes.
+    if (params.validateOnly === true || (fills.length === 0 && calculations.length === 0)) {
       const violations = validationViolations(fields, fills, calculations);
       return {
         files: [],
@@ -279,8 +283,8 @@ export const formFieldsDialog: OperationDialogSpec = {
         pageCount: context.pageCount,
         incremental: false,
       },
-      noticeKey: 'form.note.filled',
-      noticeParams: { count: fills.length },
+      noticeKey: fills.length > 0 ? 'form.note.filled' : 'form.note.calculated',
+      noticeParams: { count: fills.length > 0 ? fills.length : calculations.length },
     };
   },
 };
@@ -291,6 +295,7 @@ export const formFieldsDialog: OperationDialogSpec = {
  * The rectangle is entered in points rather than dragged on the page: a drag
  * gesture for a widget belongs to a tool layer, and this dialog's job is the
  * creation itself (the field list, the appearance font and the AcroForm entry).
+ * The points are those of the page the user sees, cropped and turned as it is shown.
  */
 export const createFieldDialog: OperationDialogSpec = {
   id: 'form-create-field',
@@ -298,6 +303,7 @@ export const createFieldDialog: OperationDialogSpec = {
   introKey: 'form.dialog.create.intro',
   confirmKey: 'op.apply',
   resultKind: 'replace',
+  refusalFields: { 'options-missing': 'options', 'field-name-taken': 'name', 'field-name-invalid': 'name' },
   fields: [
     {
       id: 'kind',
@@ -424,6 +430,7 @@ export const createFieldDialog: OperationDialogSpec = {
         name: pages.length === 1 ? String(params.name) : `${String(params.name)}${page + 1}`,
         pageIndex: page,
         rect: [Number(params.x), Number(params.y), Number(params.width), Number(params.height)],
+        displayed: true,
         defaultValue: String(params.defaultValue ?? ''),
         ...(options.length === 0 ? {} : { options }),
         fontSize: Number(params.fontSize),
@@ -456,6 +463,7 @@ export const formDataDialog: OperationDialogSpec = {
   introKey: 'form.dialog.data.intro',
   confirmKey: 'op.apply',
   resultKind: 'replace',
+  refusalFields: { 'input-missing': 'file', 'data-file-invalid': 'file' },
   fields: [
     {
       id: 'mode',
@@ -476,6 +484,8 @@ export const formDataDialog: OperationDialogSpec = {
         { value: 'json', labelKey: 'form.dialog.format.json' },
         { value: 'fdf', labelKey: 'form.dialog.format.fdf' },
       ],
+      // A file to import says itself which of the two it is.
+      visibleWhen: { field: 'mode', equals: ['export'] },
     },
     {
       id: 'flatten',
@@ -496,8 +506,8 @@ export const formDataDialog: OperationDialogSpec = {
     },
   ],
   run: async (params, context) => {
-    const format = params.format === 'fdf' ? 'fdf' : 'json';
     if (params.mode === 'export') {
+      const format = params.format === 'fdf' ? 'fdf' : 'json';
       const exported = await exportFormData(context.bytes, format, context.signal);
       return {
         files: [{ name: exported.name, bytes: exported.bytes, mime: exported.mime }],
@@ -524,7 +534,7 @@ export const formDataDialog: OperationDialogSpec = {
       throw new ToolError('input-missing', { engine: 'ui', engineMessage: 'no form-data file chosen' });
     }
     const data = new Uint8Array(await file.arrayBuffer());
-    const imported = await importFormData(context.bytes, data, format, {
+    const imported = await importFormData(context.bytes, data, {
       signal: context.signal,
       onProgress: context.onProgress,
     });
@@ -577,10 +587,3 @@ export const formDataDialog: OperationDialogSpec = {
     };
   },
 };
-
-/** Exported so the dialog registry and the tests speak the same ids. */
-export const FORM_DIALOG_IDS: readonly MessageKey[] = [
-  'form.dialog.fields.title',
-  'form.dialog.create.title',
-  'form.dialog.data.title',
-];

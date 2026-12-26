@@ -432,6 +432,49 @@ describe('signPdf', () => {
     expect(content).not.toContain('(yedi) Tj');
   });
 
+  it.each([
+    { rotation: 0, stated: undefined, turn: 0, box: [0, 0, 110, 30] },
+    { rotation: 90, stated: undefined, turn: 90, box: [0, 0, 30, 110] },
+    { rotation: 0, stated: 270, turn: 270, box: [0, 0, 30, 110] },
+    { rotation: 180, stated: -90, turn: 270, box: [0, 0, 30, 110] },
+  ])(
+    'draws in the turn an existing field states ($stated), else in the one of its page ($rotation)',
+    async ({ rotation, stated, turn, box }) => {
+      const source = await blank('', 1, (doc) => {
+        const page = doc.findPage(0);
+        page.put('Rotate', rotation);
+        const field = doc.addObject({
+          Type: 'Annot',
+          Subtype: 'Widget',
+          FT: 'Sig',
+          T: doc.newString('Mevcut'),
+          F: 4,
+          Rect: [10, 10, 120, 40],
+          P: page,
+          ...(stated === undefined ? {} : { MK: { R: stated } }),
+        });
+        page.put('Annots', [field]);
+        doc
+          .getTrailer()
+          .get('Root')
+          .put('AcroForm', { Fields: [field] });
+      });
+      const out = await signPdf(source, { identity: await identity(), field: { lines: ['Ada'] } }, run);
+      const [entry] = await widgetsOf(out.bytes);
+      const drawn = entry?.widget.get('AP').get('N').resolve();
+      expect(readNumbers(drawn?.get('BBox'))).toEqual(box);
+      const radians = (turn * Math.PI) / 180;
+      expect(readNumbers(drawn?.get('Matrix')).slice(0, 2)).toEqual([
+        Math.round(Math.cos(radians)) + 0,
+        Math.round(Math.sin(radians)) + 0,
+      ]);
+      const written = entry?.widget.get('MK', 'R');
+      expect(written?.isNumber() === true ? ((written.asNumber() % 360) + 360) % 360 : 0).toBe(turn);
+      expect((await verifySignatures(out.bytes, run.signal))[0]?.integrity).toBe('valid');
+      entry?.doc.destroy();
+    },
+  );
+
   it('fills an empty signature field that has no name and reports an empty one', async () => {
     const source = await blank('', 1, (doc) => {
       const field = doc.addObject({

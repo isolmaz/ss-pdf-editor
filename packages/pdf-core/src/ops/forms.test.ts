@@ -375,7 +375,7 @@ describe('forms', () => {
 
     const filled = await fillFormFields(await formFixture(), [{ name: 'ad', value: 'Işık' }], run);
     const exported = await exportFormData(filled.bytes, 'json');
-    const imported = await importFormData(await formFixture(), exported.bytes, 'json', run);
+    const imported = await importFormData(await formFixture(), exported.bytes, run);
     expect(imported.missing).toEqual([]);
     expect((await widgets(imported.bytes)).values.ad).toBe('Işık');
   });

@@ -56,7 +56,8 @@
 import type { PDFDocument, PDFObject } from 'mupdf';
 import type { MessageKey } from 'pdf-shared';
 import { ToolError } from 'pdf-shared';
-import { loadMupdf, mapMupdfError, openPdf } from '../engines/mupdf';
+import { loadMupdf, mapMupdfError } from '../engines/mupdf';
+import { openForReading } from '../engines/mupdf-read';
 import { pageObjects, readName, readNumbers, readText, resolved } from '../engines/mupdf-write';
 import type { SignerCertificate } from '../signature-evidence';
 import type { RevocationCertCheck, RevocationSummary } from '../signature-revocation';
@@ -298,30 +299,36 @@ export interface RawScan {
   readonly lastStartxref: number;
 }
 
+/** How much of the file is searched as one string. */
+const SCAN_PIECE = 4 * 1024 * 1024;
+
 /**
  * The raw facts the verdicts need, read in **one pass**: this runs as soon as a document opens,
  * and a pass per question (is there a `/ByteRange`? where are they? where does the last
- * cross-reference section start?) read the whole file once for each. Exported for the test that
- * counts the reads.
+ * cross-reference section start?) read the whole file once for each. The search is the engine's own
+ * string search over pieces of the file: a loop over the bytes held the page for a second on a
+ * 100 MB file. Exported for the test that counts the reads.
  */
 export function scanRaw(bytes: Uint8Array): RawScan {
   const ranges: ScannedRange[] = [];
   let mentionsByteRange = false;
   let lastStartxref = -1;
-  const rangeFirst = BYTE_RANGE_KEY.charCodeAt(0);
-  const startxrefFirst = STARTXREF_KEY.charCodeAt(0);
-  for (let at = 0; at < bytes.length; at += 1) {
-    const byte = bytes[at];
-    if (byte === rangeFirst && matchesAt(bytes, at, BYTE_RANGE_KEY)) {
+  // One character per byte, and ASCII as it is: a position in the text is a position in the bytes.
+  const decoder = new TextDecoder('latin1');
+  for (let start = 0; start < bytes.length; start += SCAN_PIECE) {
+    // A key that starts in this piece may end in the next one.
+    const piece = decoder.decode(bytes.subarray(start, start + SCAN_PIECE + BYTE_RANGE_KEY.length - 1));
+    let found = piece.indexOf(BYTE_RANGE_KEY);
+    while (found >= 0) {
       mentionsByteRange = true;
+      const at = start + found;
       const parsed = ranges.length < MAX_SIGNATURES ? readByteRange(bytes, at + BYTE_RANGE_KEY.length) : null;
       const paired = parsed === null ? null : pairWithContents(bytes, at, parsed.range);
       if (paired !== null) ranges.push(paired);
-      at += BYTE_RANGE_KEY.length - 1;
-    } else if (byte === startxrefFirst && matchesAt(bytes, at, STARTXREF_KEY)) {
-      lastStartxref = at;
-      at += STARTXREF_KEY.length - 1;
+      found = piece.indexOf(BYTE_RANGE_KEY, found + BYTE_RANGE_KEY.length);
     }
+    const last = piece.lastIndexOf(STARTXREF_KEY);
+    if (last >= 0) lastStartxref = start + last;
   }
   return { mentionsByteRange, ranges, lastStartxref };
 }
@@ -1588,7 +1595,7 @@ export async function verifySignatures(
   if (!raw.mentionsByteRange) return [];
 
   const mupdf = await loadMupdf();
-  const doc = openPdf(mupdf, bytes);
+  const { doc, close } = openForReading(mupdf, bytes);
   let fields: readonly SignatureField[];
   let dss: DssData = { certs: [], crls: [], ocsps: [] };
   try {
@@ -1606,7 +1613,7 @@ export async function verifySignatures(
     if (error instanceof Error && error.name === 'AbortError') throw error;
     throw mapMupdfError(error, 'verify signatures');
   } finally {
-    doc.destroy();
+    close();
   }
   if (fields.length === 0) return [];
 
@@ -1665,7 +1672,7 @@ export async function verifySignatures(
      * `signature-trust` carries pkijs and asn1js, and this module is on the **first paint**
      * (the shell asks for the document's verdicts as soon as a document opens). Loading it
      * here keeps ~900 kB of ASN.1 machinery out of the entry chunk: a static import would
-     * put the first paint over its locked ≤ 250 KiB gzip budget.
+     * put the first paint over its budget.
      */
     const trust =
       evidence?.trust ??

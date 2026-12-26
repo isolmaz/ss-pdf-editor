@@ -703,15 +703,102 @@ describe('stampDocument refusals', () => {
 
   it('refuses stamp text that resolves to nothing, and a text with no measurable width', async () => {
     await expect(stampDocument(await twoPages(), footer({ template: '  ' }), run)).rejects.toMatchObject({
-      code: 'selection-empty',
+      code: 'text-empty',
       details: { engineMessage: 'stamp text resolved to an empty string' },
     });
     await expect(
       stampDocument(await twoPages(), textWatermark({ text: '\u200B' }), run),
     ).rejects.toMatchObject({
-      code: 'unsupported',
+      code: 'text-empty',
       details: { engineMessage: 'watermark text has no measurable width' },
     });
+  });
+
+  it('names the first dozen missing characters and says that there are more', async () => {
+    await expect(
+      stampDocument(await twoPages(), textWatermark({ text: '一丁七万丈三上下不与丐丑专' }), run),
+    ).rejects.toMatchObject({
+      code: 'glyph-missing',
+      details: { params: { chars: '一 丁 七 万 丈 三 上 下 不 与 丐 丑 …' } },
+    });
+  });
+
+  it('refuses a text with characters the face lacks, naming them, instead of drawing boxes', async () => {
+    const bates = {
+      kind: 'bates',
+      pages: [0],
+      anchor: 'top-right',
+      prefix: '中-',
+      startAt: 1,
+      digits: 4,
+      fontSize: 9,
+      marginMm: 8,
+    } as const;
+    const cases: [StampOptions, string][] = [
+      [textWatermark({ text: 'GİZLİ سري 😀' }), 'س ر ي 😀'],
+      [footer({ template: 'Sayfa {page} 第' }), '第'],
+      [bates, '中'],
+    ];
+    for (const [options, chars] of cases) {
+      await expect(stampDocument(await twoPages(), options, run)).rejects.toMatchObject({
+        code: 'glyph-missing',
+        details: { params: { chars } },
+      });
+    }
+  });
+
+  it('draws each line of a watermark on its own, the block centred on the page', async () => {
+    const out = await stampDocument(
+      await twoPages(),
+      textWatermark({ text: 'ÇOK\r\nGİZLİ TASLAK\nBİR' }),
+      run,
+    );
+    const page = await lines(out.bytes, 0);
+    expect(page.lines.map((line) => line.text)).toEqual(['ÇOK', 'GİZLİ TASLAK', 'BİR']);
+    const boxes = page.lines.map((line) => line.bbox);
+    for (const box of boxes) expect(Math.abs(box.x + box.w / 2 - page.width / 2)).toBeLessThan(2);
+    const [first, middle, last] = boxes.map((box) => box.y + box.h / 2);
+    // One line height apart, and the longest line has the width the scale asks for.
+    expect(Math.abs((middle ?? 0) - (first ?? 0) - (boxes[0]?.h ?? 0))).toBeLessThanOrEqual(2);
+    expect(Math.abs((last ?? 0) - (middle ?? 0) - (boxes[0]?.h ?? 0))).toBeLessThanOrEqual(2);
+    expect(Math.abs((middle ?? 0) - page.height / 2)).toBeLessThan(10);
+    expect(Math.abs((boxes[1]?.w ?? 0) - page.width / 2)).toBeLessThan(5);
+  });
+
+  it('draws a header written with separate accents as composed letters', async () => {
+    const out = await stampDocument(
+      await twoPages(),
+      footer({ template: 'Değişiklik ÖĞÜŞÇİ'.normalize('NFD') }),
+      run,
+    );
+    expect((await lines(out.bytes, 0)).lines.map((line) => line.text)).toEqual(['Değişiklik ÖĞÜŞÇİ']);
+  });
+
+  it('keeps the margin, the type size and the tile spacing in real points on a page with a user unit', async () => {
+    const withUnit = async (unit: number) => {
+      const mupdf = await import('mupdf');
+      const doc = new mupdf.PDFDocument();
+      doc.insertPage(0, doc.addPage([0, 0, 600 / unit, 800 / unit], 0, {}, ''));
+      if (unit !== 1) doc.findPage(0).put('UserUnit', unit);
+      const bytes = new Uint8Array(doc.saveToBuffer('').asUint8Array());
+      doc.destroy();
+      return bytes;
+    };
+    for (const options of [
+      footer({ anchor: 'top-right', marginMm: 25.4 }),
+      textWatermark({ scale: 0.1, tile: true, tileSpacing: 60 }),
+    ]) {
+      const plain = await lines((await stampDocument(await withUnit(1), options, run)).bytes, 0);
+      const scaled = await lines((await stampDocument(await withUnit(2), options, run)).bytes, 0);
+      // MuPDF measures a page in real points, so the same sheet reads the same in both files.
+      expect(scaled.width).toBeCloseTo(plain.width, 3);
+      expect(scaled.lines).toHaveLength(plain.lines.length);
+      for (const [index, line] of plain.lines.entries()) {
+        for (const side of ['x', 'y', 'w', 'h'] as const) {
+          expect(Math.abs((scaled.lines[index]?.bbox[side] ?? 0) - line.bbox[side])).toBeLessThanOrEqual(1);
+        }
+      }
+    }
   });
 
   it('stops with an AbortError, not a tool error, when the signal aborts between pages', async () => {

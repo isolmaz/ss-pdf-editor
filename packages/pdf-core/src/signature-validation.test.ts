@@ -2,7 +2,7 @@
  * `signature-validation.ts`: the order the offline evidence is put together in.
  *
  * Real CMS, timestamp tokens and CRLs (`signature-revocation.fixtures.ts`). These tests
- * protect docs/architecture.md §5.3.2: the validation time is `timestamp` > `timestamp-untrusted` >
+ * protect docs/architecture.md, "Signatures": the validation time is `timestamp` > `timestamp-untrusted` >
  * claimed `signing-time` > `clock`, a revocation after the signature is excused only by a
  * trusted timestamp (a back-dated claimed time never earns it), and a document timestamp is
  * judged at its own time.
@@ -31,7 +31,10 @@ import {
   issueCertificate,
   subjectKeyIdentifierExtension,
 } from './signature-trust.fixtures';
-import { evaluateDocumentTimestamp, evaluateEvidence, NO_DSS } from './signature-validation';
+import { type DssData, evaluateDocumentTimestamp, evaluateEvidence } from './signature-validation';
+
+/** A document that carries no `/DSS`. */
+const NO_DSS: DssData = { certs: [], crls: [], ocsps: [] };
 
 const day = (month: number, date: number): Date => new Date(Date.UTC(2026, month - 1, date));
 const VALID = { notBefore: day(1, 1), notAfter: new Date(Date.UTC(2030, 0, 1)) };
@@ -409,7 +412,7 @@ describe('evaluateEvidence along the trusted path', () => {
     signer: CertificateFixture,
     chain: readonly Uint8Array[],
     roots: readonly CertificateFixture[],
-    extra: { importedCrls?: Uint8Array[]; dss?: Partial<typeof NO_DSS> } = {},
+    extra: { importedCrls?: Uint8Array[]; dss?: Partial<DssData> } = {},
   ) =>
     evaluateEvidence({
       contents: new Uint8Array([1, 2, 3]),

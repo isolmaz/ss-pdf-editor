@@ -44,10 +44,12 @@ import {
   embedNotoSans,
   openForWrite,
   pageObjects,
+  pdfDate,
   readName,
   readNumbers,
   readText,
   resolved,
+  rotationMatrix,
   saveIncremental,
   saveRewrite,
   subsetEmbeddedFaces,
@@ -55,6 +57,7 @@ import {
 } from '../engines/mupdf-write';
 import { detachedCmsSignature, type SignatureDigest, type SignatureIdentity } from '../signature-cms';
 import { countSignedFields, verifySignatures } from './signature-status';
+import { type PageRotation, pageGeometry } from './stamp';
 import {
   note,
   type OperationContext,
@@ -82,7 +85,8 @@ export interface SignatureFieldRequest {
    */
   readonly name?: string;
   /**
-   * Where the visible signature goes, in PDF user space (bottom-left origin). Absent
+   * Where the visible signature goes, in PDF user space (bottom-left origin, before `/Rotate`;
+   * the lines are drawn upright on the page as it is shown). Absent
    * leaves a new field invisible, which is what a machine-checked signature usually is.
    * An existing field that already has an area keeps the place its form gave it (the
    * report says so); one without an area is moved here, to `pageIndex`.
@@ -110,15 +114,6 @@ export interface SignRequest {
   readonly date?: Date;
 }
 
-/** A PDF date (§7.9.3.1), the form a signature dictionary's `/M` carries. */
-function pdfDate(date: Date): string {
-  const pad = (value: number, width = 2): string => String(value).padStart(width, '0');
-  return (
-    `D:${date.getUTCFullYear()}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}` +
-    `${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`
-  );
-}
-
 /** The lines a visible signature shows, when the caller did not say. */
 function appearanceLines(request: SignRequest, date: Date): readonly string[] {
   const given = request.field?.lines;
@@ -141,12 +136,17 @@ const STAMP_ROWS = 6;
  * with any other letter (`ş`, `İ`, `ğ`) is outside what that face spells, so the stamp is
  * drawn in the embedded Noto Sans instead, cut to the glyphs it shows. A character that face
  * lacks, a control character or a space other than the plain one is drawn as `?`.
+ *
+ * `turn` is the widget's `/MK /R`: on a page with `/Rotate` the same turn keeps the lines upright.
  */
 async function appearance(
   doc: PDFDocument,
   rect: { readonly width: number; readonly height: number },
+  turn: PageRotation,
   lines: readonly string[],
 ): Promise<PDFObject> {
+  // The box as its lines see it: a quarter turn swaps the sides of the widget's `/Rect`.
+  const [width, height] = turn === 90 || turn === 270 ? [rect.height, rect.width] : [rect.width, rect.height];
   const rows = lines.slice(0, STAMP_ROWS);
   const mupdf = await loadMupdf();
   const face = rows.some((line) => /\P{ASCII}/u.test(line)) ? await embedNotoSans(mupdf, doc) : null;
@@ -160,7 +160,7 @@ async function appearance(
     face === null ? `(${escapeLiteral(safe(text))})` : face.encode(safe(text));
   const step = 11;
   const size = rows.length > 3 ? 8 : 9;
-  const top = rect.height - 12;
+  const top = height - 12;
   const body = rows
     .map((line, index) => {
       const y = top - index * step;
@@ -169,11 +169,12 @@ async function appearance(
     })
     .join('');
   if (face !== null) subsetEmbeddedFaces(mupdf, doc, [face]);
-  return doc.addStream(`0.92 0.92 0.92 rg 0.75 w 0 0 ${rect.width} ${rect.height} re B\n0 0 0 rg\n${body}`, {
+  return doc.addStream(`0.92 0.92 0.92 rg 0.75 w 0 0 ${width} ${height} re B\n0 0 0 rg\n${body}`, {
     Type: 'XObject',
     Subtype: 'Form',
     FormType: 1,
-    BBox: [0, 0, rect.width, rect.height],
+    BBox: [0, 0, width, height],
+    Matrix: rotationMatrix(turn),
     Resources: {
       Font: {
         Stamp: face?.ref ?? {
@@ -319,6 +320,24 @@ function areaOf(dict: PDFObject): { x: number; y: number; width: number; height:
   return width > 0 && height > 0 ? { x: Math.min(x0, x1), y: Math.min(y0, y1), width, height } : null;
 }
 
+/** The turn a widget states for its content (`/MK /R`), or `null` when it states none. */
+function statedTurn(dict: PDFObject): PageRotation | null {
+  const turn = resolved(resolved(dict.get('MK'))?.get('R'));
+  return turn?.isNumber() === true ? ((((turn.asNumber() % 360) + 360) % 360) as PageRotation) : null;
+}
+
+/** Draw `lines` into the widget, turned by `turn`, and state that turn in its `/MK`. */
+async function drawStamp(
+  doc: PDFDocument,
+  dict: PDFObject,
+  area: { readonly width: number; readonly height: number },
+  turn: PageRotation,
+  lines: readonly string[],
+): Promise<void> {
+  if ((statedTurn(dict) ?? 0) !== turn) dictionaryIn(doc, dict, 'MK').put('R', turn);
+  dict.put('AP', { N: await appearance(doc, area, turn, lines) });
+}
+
 /**
  * Give a field the document already had the look of the signature that fills it: an
  * appearance (`/AP`) drawn from `lines`, at the area the field has.
@@ -339,7 +358,8 @@ async function dressExistingField(
   const own = areaOf(field.dict);
   const asked = request.rect;
   if (own !== null) {
-    field.dict.put('AP', { N: await appearance(doc, own, lines) });
+    const turn = statedTurn(field.dict) ?? pageGeometry(pageAt(doc, field.pageIndex)).rotation;
+    await drawStamp(doc, field.dict, own, turn, lines);
     return asked !== undefined;
   }
   if (asked === undefined) return false;
@@ -353,7 +373,7 @@ async function dressExistingField(
     field.dict.put('P', page);
   }
   field.dict.put('Rect', [asked.x, asked.y, asked.x + asked.width, asked.y + asked.height]);
-  field.dict.put('AP', { N: await appearance(doc, asked, lines) });
+  await drawStamp(doc, field.dict, asked, pageGeometry(page).rotation, lines);
   return false;
 }
 
@@ -383,7 +403,7 @@ async function createSignatureField(
     Rect: box,
     P: page,
   });
-  if (rect !== undefined) dict.put('AP', { N: await appearance(doc, rect, lines) });
+  if (rect !== undefined) await drawStamp(doc, dict, rect, pageGeometry(page).rotation, lines);
   annotsOf(doc, page, true)?.push(dict);
 
   // Every PDF the engine opens has a catalog: a file without one is refused at open.
