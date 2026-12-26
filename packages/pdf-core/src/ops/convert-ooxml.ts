@@ -44,6 +44,13 @@ export interface OoxmlResult {
 export const MAX_SHEET_ROWS = 5000;
 export const MAX_SHEET_COLUMNS = 100;
 /**
+ * The most text one cell may contribute. A workbook can point half a million cells at one
+ * shared string; the row/column caps bound the cell count, not the value each cell copies.
+ */
+const MAX_CELL_TEXT = 64 * 1024;
+/** The most HTML one workbook may build before the conversion refuses it. */
+const MAX_SHEET_HTML = 64 * 1024 * 1024;
+/**
  * A ZIP entry that expands past this is not read (a zip bomb's whole point is the expansion).
  * The size counted is the one actually inflated, never the one the file declares.
  */
@@ -524,6 +531,13 @@ export async function xlsxToHtml(bytes: Uint8Array, path: string): Promise<Ooxml
           value = serialDate(Number(raw), date1904) ?? raw;
         } else value = raw;
         if (value === '') continue;
+        if (value.length > MAX_CELL_TEXT) {
+          throw new ToolError('file-too-large', {
+            engine: 'model',
+            path,
+            engineMessage: `a cell holds ${value.length} characters`,
+          });
+        }
         let line = grid.get(at.row);
         if (line === undefined) {
           line = new Map();
@@ -587,6 +601,13 @@ export async function xlsxToHtml(bytes: Uint8Array, path: string): Promise<Ooxml
           // An empty cell still holds a no-break space: MuPDF draws a cell with no content
           // with no width and no border, which broke the sheet's grid.
           html += `<td${attributes}${numeric ? ' class="n"' : ''}>${value === '' ? '&#160;' : escapeHtml(value)}</td>`;
+          if (html.length > MAX_SHEET_HTML) {
+            throw new ToolError('file-too-large', {
+              engine: 'model',
+              path,
+              engineMessage: `the sheet builds more than ${MAX_SHEET_HTML} characters of HTML`,
+            });
+          }
         }
         html += '</tr>';
       }

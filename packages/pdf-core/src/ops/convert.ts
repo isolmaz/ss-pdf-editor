@@ -102,12 +102,30 @@ function wrapHtml(part: HtmlPart): Part {
   return { bytes: new TextEncoder().encode(html), magic: 'text/html', page: part.page };
 }
 
-/** `http(s)://` or `//` in a `src`, `href` or `url(…)`: something MuPDF will not fetch. */
-const REMOTE_REFERENCE = /(?:src|href)\s*=\s*["']?\s*(?:https?:)?\/\/|url\(\s*["']?\s*(?:https?:)?\/\//i;
+/**
+ * `http(s)://` or `//` in a `src`, `href` or `url(…)`: something MuPDF will not fetch. The
+ * whitespace runs are bounded: an unbounded `\s*` before `=` backtracks over every prefix of
+ * a four-megabyte run of spaces, which is a hang rather than a match.
+ */
+const REMOTE_REFERENCE =
+  /(?:src|href)[\t\n\f\r ]{0,8}=[\t\n\f\r ]{0,8}["']?[\t\n\f\r ]{0,8}(?:https?:)?\/\/|url\([\t\n\f\r ]{0,8}["']?[\t\n\f\r ]{0,8}(?:https?:)?\/\//i;
 
 const SAFE_LINK = /^(?:https?:|mailto:)/i;
 
-const HTML_TITLE = /<title[^>]*>([^<]*)<\/title>/i;
+/**
+ * The page's `<title>`, found with `indexOf` rather than `/<title[^>]*>/`: the regex engine
+ * rescans to the end of the head from every `<title` in a hostile file (a megabyte of
+ * `<title` with no `>` is quadratic). A title that never closes is no title.
+ */
+function htmlTitle(head: string): string {
+  const lower = head.toLowerCase();
+  const at = lower.indexOf('<title');
+  if (at < 0) return '';
+  const open = head.indexOf('>', at + 6);
+  if (open < 0) return '';
+  const close = lower.indexOf('</title', open + 1);
+  return close < 0 ? '' : head.slice(open + 1, close);
+}
 
 /**
  * A character reference's code point as text. The page's own markup decides the number, and
@@ -194,10 +212,15 @@ export async function convertToPdf(
       const head = new TextDecoder('utf-8').decode(request.bytes.subarray(0, 4 * 1024 * 1024));
       if (REMOTE_REFERENCE.test(head)) notes.push(note('lost', 'op.note.convert.remoteSkipped'));
       // MuPDF reports no title for HTML; the page's own `<title>` is the one it shows.
-      const title = HTML_TITLE.exec(head)?.[1]?.replace(/\s+/g, ' ').trim() ?? '';
+      const title = htmlTitle(head).replace(/\s+/g, ' ').trim();
       if (title !== '') sourceTitle = decodeEntities(title);
     }
     parts = [{ bytes: request.bytes, magic: NATIVE_MAGIC[format], page: null }];
+  }
+  // The page limit below runs during layout, after every part has already been built. A
+  // 20 000-slide deck would hold all of its HTML before the first over-limit page is seen.
+  if (parts.length > MAX_CONVERT_PAGES) {
+    throw new ToolError('page-limit', { engine: 'model', path: request.name });
   }
   throwIfAborted(context.signal);
 

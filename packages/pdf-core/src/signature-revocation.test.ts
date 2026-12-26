@@ -595,6 +595,21 @@ describe('the chain and the summary', () => {
     expect(summarizeRevocation(early, false)).toBe('not-revoked-outdated');
   });
 
+  it('does not let a list with no nextUpdate clear a time the signer only claimed', () => {
+    // An OCSP response without nextUpdate is legal, but it says nothing about how long its
+    // "good" answer stands. With no trusted timestamp, that leaves the answer outdated.
+    const open = {
+      status: 'good',
+      coversValidationTime: true,
+      nextUpdate: null,
+      stale: false,
+    } as RevocationCertCheck;
+    expect(summarizeRevocation([open], false)).toBe('not-revoked-outdated');
+    // A trusted timestamp is the time the list has to speak for; the missing nextUpdate does
+    // not weaken that.
+    expect(summarizeRevocation([open], true)).toBe('not-revoked');
+  });
+
   it('summarises the empty and the all-unknown cases as indeterminate', () => {
     expect(summarizeRevocation([], true)).toBe('indeterminate');
     const unknown = { status: 'unknown' } as RevocationCertCheck;

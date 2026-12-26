@@ -42,6 +42,11 @@ type Phase = 'loading' | 'ready' | 'failed';
 /** pdf.js `AnnotationMode.ENABLE_FORMS`; the editors stay off (see `viewer/PdfViewerPane.tsx`). */
 const ANNOTATION_MODE_ENABLE_FORMS = 2;
 const ANNOTATION_EDITOR_DISABLE = -1;
+/**
+ * pdf.js `LinkTarget.BLANK`. A form's `<a href>` must not navigate the dialog's own tab away
+ * from the form (and the values typed into it), exactly as the main viewer decides.
+ */
+const LINK_TARGET_BLANK = 2;
 
 export function XfaFormDialog({ t, bytes, onClose, onSave, onExport }: XfaFormDialogProps) {
   // State, not refs: the dialog's content mounts in a portal after this component, so the
@@ -84,7 +89,7 @@ export function XfaFormDialog({ t, bytes, onClose, onSave, onExport }: XfaFormDi
         if (!handle.raw.isPureXfa) throw new ToolError('xfa-static', { engine: 'pdfjs' });
 
         const eventBus = new EventBus();
-        const linkService = new PDFLinkService({ eventBus });
+        const linkService = new PDFLinkService({ eventBus, externalLinkTarget: LINK_TARGET_BLANK });
         const viewer = new PDFViewer({
           container,
           viewer: viewerElement,

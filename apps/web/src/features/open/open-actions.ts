@@ -166,12 +166,16 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
         lockTab(tab.id, password);
         showNotice(t('locked.banner'));
       }
-      addRecentDocument({
-        id: tab.id,
-        name: file.name,
-        sizeBytes: file.size,
-        pageCount: handle.pageCount,
-      });
+      // A sensitive session leaves no trace on the device, and the recent entry is a trace:
+      // its file name, size and page count are metadata the UI says is not kept.
+      if (password === undefined) {
+        addRecentDocument({
+          id: tab.id,
+          name: file.name,
+          sizeBytes: file.size,
+          pageCount: handle.pageCount,
+        });
+      }
       hideStartScreen();
       let storageWarning: string | null = null;
       // A sensitive session is a document opened with its open password — the one the user had to
@@ -271,12 +275,14 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
     const tab = session.openDocument({ name, bytes, sha256, pageCount: handle.pageCount, unwritten: true });
     if (sensitive) session.setSensitive(tab.id, true);
     adoptHandle(tab.id, handle);
-    addRecentDocument({
-      id: tab.id,
-      name,
-      sizeBytes: bytes.byteLength,
-      pageCount: handle.pageCount,
-    });
+    if (!sensitive) {
+      addRecentDocument({
+        id: tab.id,
+        name,
+        sizeBytes: bytes.byteLength,
+        pageCount: handle.pageCount,
+      });
+    }
     hideStartScreen();
     let warning: string | null = null;
     if (!sensitive) {

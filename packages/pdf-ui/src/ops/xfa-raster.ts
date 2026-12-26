@@ -23,6 +23,11 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 
 const XHTML_NS = 'http://www.w3.org/1999/xhtml';
 
+/** The document page ceiling; a dynamic XFA's own page list is document-controlled. */
+const MAX_XFA_PAGES = 2000;
+/** One rasterised page's ceiling, as the page-image writer uses (40 MP). */
+const MAX_XFA_PIXELS = 40 * 1024 * 1024;
+
 const FACE_FILES = [
   { file: 'LiberationSans-Regular.ttf', weight: 'normal', style: 'normal' },
   { file: 'LiberationSans-Bold.ttf', weight: 'bold', style: 'normal' },
@@ -208,6 +213,9 @@ export async function rasterizeXfaPages(
   options: XfaRasterOptions,
 ): Promise<XfaRasterPage[]> {
   const { XfaLayer } = await import('pdfjs-dist');
+  if (pdf.numPages > MAX_XFA_PAGES) {
+    throw new ToolError('page-limit', { engine: 'pdfjs', path: `XFA pages: ${pdf.numPages}` });
+  }
   const css = `${await embeddedFontCss()}\n${xfaStyleRules()}`;
   const pages: XfaRasterPage[] = [];
 
@@ -234,6 +242,12 @@ export async function rasterizeXfaPages(
       const viewport = page.getViewport({ scale: options.scale, dontFlip: true });
       const width = Math.ceil(widthPt * options.scale);
       const height = Math.ceil(heightPt * options.scale);
+      if (!Number.isFinite(width) || !Number.isFinite(height) || width * height > MAX_XFA_PIXELS) {
+        throw new ToolError('out-of-memory', {
+          engine: 'pdfjs',
+          engineMessage: `a ${width}x${height} XFA page is past the ${MAX_XFA_PIXELS} pixel cap`,
+        });
+      }
 
       host.replaceChildren();
       host.style.width = `${width}px`;

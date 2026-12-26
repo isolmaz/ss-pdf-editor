@@ -1010,10 +1010,13 @@ export function summarizeRevocation(
     return allLater && trustedTime ? 'revoked-after-signing' : 'revoked';
   }
   if (checks.every((check) => check.status === 'good')) {
-    // A list issued before the signature cannot exclude a revocation in between; a list past
-    // its nextUpdate proves nothing about a time the signer could have chosen.
+    // A list issued before the signature cannot exclude a revocation in between. When the
+    // validation time is only the signer's claim, the list also has to say **how long** it
+    // speaks for: a response with no `nextUpdate` (RFC 6960 makes it optional) would
+    // otherwise clear a back-dated signature forever, however old it is.
     const outdated = checks.some(
-      (check) => check.coversValidationTime === false || (check.stale && !trustedTime),
+      (check) =>
+        check.coversValidationTime === false || (!trustedTime && (check.nextUpdate === null || check.stale)),
     );
     return outdated ? 'not-revoked-outdated' : 'not-revoked';
   }

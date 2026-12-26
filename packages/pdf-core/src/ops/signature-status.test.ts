@@ -836,8 +836,6 @@ describe('a CMS that is not what it should be never reads as valid', () => {
   });
 
   it.each([
-    ['a digest algorithm this build does not know', { digestOids: [OID.md5] }, REASON.digest],
-    ['an empty digestAlgorithms set', { digestOids: [] }, REASON.digest],
     ['neither a digestAlgorithms set nor signerInfos', { digestOids: null, signerInfos: null }, REASON.der],
     ['no SignerInfo', { signerInfos: [] }, REASON.der],
     ['a SignerInfo that is not a SEQUENCE', { signerInfos: [smallInteger(1)] }, REASON.der],
@@ -900,6 +898,16 @@ describe('a CMS that is not what it should be never reads as valid', () => {
       expect(await onlyVerdict(bytes)).toMatchObject({ integrity: 'unchecked', reasonKey });
     },
   );
+
+  it('does not let the unprotected digestAlgorithms set change which hash is checked', async () => {
+    // Every one of these leaves the SignerInfo's own SHA-256 in place; the digest of the
+    // covered bytes is still right, so the junk signature is what fails — not the hash.
+    for (const digestOids of [[OID.md5], [OID.sha1], []] as const) {
+      const signer = await identity();
+      const bytes = await signedPdf(async (covered) => await cmsWith(covered, signer, { digestOids }));
+      expect(await onlyVerdict(bytes)).toMatchObject({ integrity: 'invalid' });
+    }
+  });
 
   it('reads a messageDigest that is not the digest of the covered bytes as invalid', async () => {
     const signer = await identity();
@@ -1134,6 +1142,16 @@ describe('the signature value itself', () => {
   it('hashes with SHA-1 when the CMS says the digest is SHA-1', async () => {
     const signer = await identity();
     const bytes = await signedPdf(async (covered) => await handSignedCms({ signer, covered, hash: 'SHA-1' }));
+    expect((await onlyVerdict(bytes)).integrity).toBe('valid');
+  });
+
+  it('uses the SignerInfo digestAlgorithm, not a decoy entry in the unprotected digestAlgorithms set', async () => {
+    const signer = await identity();
+    // A SHA-1 entry beside a SHA-256 SignerInfo: the SET is outside the signature, so it must
+    // not choose the hash the byte range and the signature are checked with.
+    const bytes = await signedPdf(
+      async (covered) => await handSignedCms({ signer, covered, digestOids: [OID.sha1] }),
+    );
     expect((await onlyVerdict(bytes)).integrity).toBe('valid');
   });
 

@@ -14,6 +14,7 @@ import {
   workingPageCount,
 } from 'pdf-model';
 import type { DeviceTier, Translator } from 'pdf-shared';
+import { removeRecentDocument } from '../../recent';
 import { deleteRecentHandle } from '../../recent-handles';
 import { showNotice } from '../core/core-store';
 import { handleFor } from '../core/handles';
@@ -148,6 +149,9 @@ export function toggleSensitiveSession(session: SessionStore, t: Translator): vo
     return;
   }
   showNotice(t('redact.sensitive.on'));
+  // The recent entry names the document on the start screen: it goes with the draft and the
+  // handle, or the toggle would remove the bytes and keep their label.
+  removeRecentDocument(tab.id);
   queueVaultWrite(async () => {
     await deleteRecentHandle(tab.id);
     return forgetDraft(session, tab.id);

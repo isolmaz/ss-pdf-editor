@@ -181,6 +181,8 @@ describe('openFile', () => {
     expect(session.active?.sensitive).toBe(true);
     expect(storage.sources.size).toBe(0);
     expect(outside.putRecentHandle).not.toHaveBeenCalled();
+    // The recent list is metadata too: a sensitive session must not name the file on the start screen.
+    expect(outside.addRecentDocument).not.toHaveBeenCalled();
   });
 
   it('stores a file that only an owner password restricts like any other: it opened without a password', async () => {
@@ -380,6 +382,7 @@ describe('openProducedTab', () => {
     expect(session.active?.name).toBe('unlocked.pdf');
     expect(session.active?.sensitive).toBe(true);
     expect(storage.sources.size).toBe(0);
+    expect(outside.addRecentDocument).not.toHaveBeenCalled();
   });
 
   it('stores bytes not made from the sensitive tab in front as any other produced document', async () => {

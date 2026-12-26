@@ -229,8 +229,14 @@ function scanAttributes(
   return { attributes, openEnd: index, selfClosing };
 }
 
+/** The most XMP a document may carry before the reader refuses it. */
+const MAX_XMP_PACKET = 8 * 1024 * 1024;
+/** How deep an element may nest; a packet deeper than this is not an XMP description. */
+const MAX_XMP_DEPTH = 256;
+
 /** Read one element starting at `at` (which must be `<`). */
-function scanElement(packet: string, at: number): XmpNode | null {
+function scanElement(packet: string, at: number, depth = 0): XmpNode | null {
+  if (depth > MAX_XMP_DEPTH) return null;
   const nameEnd = scanName(packet, at + 1);
   if (nameEnd < 0) return null;
   const name = packet.slice(at + 1, nameEnd);
@@ -278,7 +284,7 @@ function scanElement(packet: string, at: number): XmpNode | null {
       position = close + 1;
       continue;
     }
-    const child = scanElement(packet, next);
+    const child = scanElement(packet, next, depth + 1);
     if (child === null) {
       position = next + 1;
       continue;
@@ -305,9 +311,20 @@ function parseXmp(packet: string): XmpNode | null {
   return null;
 }
 
+/**
+ * Every node below `root`, pre-order. Iterative: a wide packet's `push(...walk(child))`
+ * exceeds the engine's argument limit, and a deep one's recursion exceeds the stack.
+ */
 function walk(node: XmpNode): XmpNode[] {
-  const result: XmpNode[] = [node];
-  for (const child of node.children) result.push(...walk(child));
+  const result: XmpNode[] = [];
+  const stack: XmpNode[] = [node];
+  while (stack.length > 0) {
+    const current = stack.pop() as XmpNode;
+    result.push(current);
+    for (let index = current.children.length - 1; index >= 0; index -= 1) {
+      stack.push(current.children[index] as XmpNode);
+    }
+  }
   return result;
 }
 
@@ -595,7 +612,20 @@ function readXmpStream(doc: PDFDocument): string | undefined {
   // A `/Metadata` entry that is not a stream cannot be an XMP packet; treating it
   // as absent is the honest reading, not a swallowed error.
   if (object.isNull() || !object.isStream()) return undefined;
-  return new TextDecoder().decode(object.readStream().asUint8Array());
+  const buffer = object.readStream();
+  try {
+    const bytes = buffer.asUint8Array();
+    if (bytes.byteLength > MAX_XMP_PACKET) {
+      throw new ToolError('file-too-large', {
+        engine: 'mupdf',
+        path: 'Metadata',
+        engineMessage: `the XMP packet is ${bytes.byteLength} bytes`,
+      });
+    }
+    return new TextDecoder().decode(bytes);
+  } finally {
+    buffer.destroy();
+  }
 }
 
 /**
@@ -629,15 +659,18 @@ export async function readMetadata(bytes: Uint8Array): Promise<DocumentMetadata>
   const { doc } = await openForWrite(bytes);
   let xmp: string | undefined;
   let info: DocumentMetadata;
+  let xmpFields: XmpFields = {};
   try {
     xmp = readXmpStream(doc);
     info = readInfoValues(doc);
+    // The parser reads document bytes; keep its failure inside the mapping every other
+    // engine call gets instead of letting a raw exception escape the operation.
+    xmpFields = xmp === undefined ? {} : readXmpFields(xmp);
   } catch (error) {
     throw mapMupdfError(error, 'read metadata');
   } finally {
     doc.destroy();
   }
-  const xmpFields = xmp === undefined ? {} : readXmpFields(xmp);
   return {
     ...info,
     title: info.title ?? xmpFields.title,

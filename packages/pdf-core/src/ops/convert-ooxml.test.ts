@@ -337,6 +337,31 @@ describe('xlsx cells: types, dates, merges and limits', () => {
     });
   });
 
+  it('refuses a shared string longer than one cell may contribute', async () => {
+    const huge = 'x'.repeat(64 * 1024 + 1);
+    const bytes = await book(sheetXml('<row><c t="s"><v>0</v></c></row>'), {
+      'xl/sharedStrings.xml': `<sst xmlns="${NS_MAIN}"><si><t>${huge}</t></si></sst>`,
+    });
+    await expect(xlsxToHtml(bytes, 'huge.xlsx')).rejects.toMatchObject({
+      code: 'file-too-large',
+      details: { path: 'huge.xlsx' },
+    });
+  });
+
+  it('refuses a workbook whose generated HTML passes the output cap', async () => {
+    // One shared string of exactly the per-cell cap, pointed at by 1 100 cells: every cell is
+    // legal, the table they build is not.
+    const text = 'x'.repeat(64 * 1024);
+    const row = `<row>${'<c t="s"><v>0</v></c>'.repeat(100)}</row>`;
+    const bytes = await book(sheetXml(row.repeat(11)), {
+      'xl/sharedStrings.xml': `<sst xmlns="${NS_MAIN}"><si><t>${text}</t></si></sst>`,
+    });
+    await expect(xlsxToHtml(bytes, 'wide.xlsx')).rejects.toMatchObject({
+      code: 'file-too-large',
+      details: { path: 'wide.xlsx' },
+    });
+  });
+
   it('skips sheets whose relationship or part is missing, and refuses a workbook with no readable sheet', async () => {
     const bytes = await pack({
       'xl/workbook.xml': workbook(

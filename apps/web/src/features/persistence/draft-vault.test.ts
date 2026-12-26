@@ -115,22 +115,25 @@ describe('forgetDraft', () => {
     expect(storage.sources.has('src-shared')).toBe(true);
   });
 
-  it('deletes nothing without the channel', async () => {
+  it('removes the manifest without the channel, and keeps the blob it cannot plan', async () => {
     persistenceStore.set({ channel: null });
     storage.drafts.set('a', manifest('a'));
+    storage.sources.set('src-a', new Uint8Array([1]));
     expect(await forgetDraft(new SessionStore(), 'a')).toBeNull();
-    expect(storage.drafts.has('a')).toBe(true);
+    // The manifest is the restore key; the blob is left for a complete sweep.
+    expect(storage.drafts.has('a')).toBe(false);
+    expect(storage.sources.has('src-a')).toBe(true);
   });
 
   it.each([
     ['an unreadable manifest', { drafts: [manifest('a')], unreadable: ['damaged.json'] }],
     ['an enumeration that failed', { drafts: [], unreadable: [], enumerationFailed: true }],
-  ])('deletes nothing for %s', async (_name, inventory) => {
+  ])('removes the manifest but keeps the blob for %s', async (_name, inventory) => {
     storage.inventory = inventory;
     storage.drafts.set('a', manifest('a'));
     storage.sources.set('src-a', new Uint8Array([1]));
     expect(await forgetDraft(new SessionStore(), 'a')).toBeNull();
-    expect(storage.drafts.has('a')).toBe(true);
+    expect(storage.drafts.has('a')).toBe(false);
     expect(storage.sources.has('src-a')).toBe(true);
   });
 });
@@ -299,6 +302,19 @@ describe('announceOpenKeys', () => {
     const session = new SessionStore();
     const tab = openTab(session, 'one');
     persistedKeysRecorded(tab.id, ['snapshot-1']);
+    announceOpenKeys(session);
+    expect(announce).toHaveBeenCalledWith(['src-one', 'snapshot-1']);
+  });
+
+  it('does not announce a sensitive document key another window must not retain', () => {
+    const announce = vi.fn();
+    persistenceStore.set({ channel: fakeChannel({ announce }) });
+    const session = new SessionStore();
+    const visible = openTab(session, 'one');
+    persistedKeysRecorded(visible.id, ['snapshot-1']);
+    const sensitive = openTab(session, 'secret', 'secret.pdf');
+    session.setSensitive(sensitive.id, true);
+    persistedKeysRecorded(sensitive.id, ['snapshot-secret']);
     announceOpenKeys(session);
     expect(announce).toHaveBeenCalledWith(['src-one', 'snapshot-1']);
   });

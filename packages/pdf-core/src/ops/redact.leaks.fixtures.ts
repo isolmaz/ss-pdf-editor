@@ -25,6 +25,7 @@ export const DIRECT_PAYLOAD = 'DIRECTSPEC-PAYLOAD-2297';
 export const ELSEWHERE_PAYLOAD = {
   annotation: 'ANNOTAF-PAYLOAD-3305',
   element: 'ELEMENTAF-PAYLOAD-6618',
+  field: 'FIELDAF-PAYLOAD-9044',
 } as const;
 
 /**
@@ -55,7 +56,26 @@ export function associatedElsewhere(): Promise<Uint8Array> {
       doc.addEmbeddedFile(name, 'text/plain', encode(payload), new Date(0), new Date(0));
     const link = addLink(doc, OUTSIDE_LINK, [60, 60, 190, 80]);
     link.put('AF', [attach('on-annotation.txt', ELSEWHERE_PAYLOAD.annotation)]);
-    doc.findPage(0).put('Annots', [link, doc.newInteger(7), doc.newIndirect(9999)]);
+    const page = doc.findPage(0);
+    // A parent field is a dictionary under `/AcroForm /Fields`, not an annotation on the page:
+    // the `/AF` on it has no other owner that reaches it.
+    const widget = doc.addObject({
+      Type: 'Annot',
+      Subtype: 'Widget',
+      FT: 'Tx',
+      T: doc.newString('child'),
+      // Clear of the redaction mark (user y 290–315): the widget must survive, or the parent
+      // field is pruned with it and its `/AF` is never reached.
+      Rect: [20, 400, 200, 430],
+      P: page,
+    });
+    const field = doc.addObject({ FT: 'Tx', T: doc.newString('group'), Kids: [widget] });
+    field.put('AF', [attach('on-field.txt', ELSEWHERE_PAYLOAD.field)]);
+    page.put('Annots', [link, widget, doc.newInteger(7), doc.newIndirect(9999)]);
+    doc
+      .getTrailer()
+      .get('Root')
+      .put('AcroForm', { Fields: [field] });
     const tree = doc.addObject({ Type: 'StructTreeRoot' });
     const element = doc.addObject({ Type: 'StructElem', S: 'P', P: tree, K: 0 });
     element.put('AF', [attach('on-element.txt', ELSEWHERE_PAYLOAD.element)]);

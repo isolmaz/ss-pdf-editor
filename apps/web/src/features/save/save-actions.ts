@@ -251,12 +251,16 @@ export async function saveDocument(
 
     recordOutput(session, prepared);
     // The entry describes the file as it is now, so opening it again finds the same document.
-    addRecentDocument({
-      id: preparedTab.id,
-      name: preparedTab.name,
-      sizeBytes: bytes.byteLength,
-      pageCount: workingPageCount(preparedTab),
-    });
+    // A sensitive session leaves no trace on the device; its file is written because the user
+    // asked for it, but the start screen must not remember its name, size and page count.
+    if (!preparedTab.sensitive) {
+      addRecentDocument({
+        id: preparedTab.id,
+        name: preparedTab.name,
+        sizeBytes: bytes.byteLength,
+        pageCount: workingPageCount(preparedTab),
+      });
+    }
     showNotice(
       noticeLine(
         [{ key: 'save.done', params: { name: preparedTab.name } }, ...verificationNotices(verification)],

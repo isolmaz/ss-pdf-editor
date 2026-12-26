@@ -679,6 +679,21 @@ describe('sanitizeDocument: unusual actions', () => {
     expect(countOfCategory(out.counts, 'links')).toMatchObject({ found: 0 });
   });
 
+  it('treats a javascript:, data: or vbscript: URI as a script, not as an external link', async () => {
+    const bytes = build((doc, page) => {
+      page.put('Annots', [
+        link(doc, 'js', 0, { S: 'URI', URI: doc.newString(' JavaScript:app.alert(1)') }),
+        link(doc, 'data', 1, { S: 'URI', URI: doc.newString('data:text/html,<script>alert(1)</script>') }),
+        link(doc, 'vb', 2, { S: 'URI', URI: doc.newString('vbscript:msgbox(1)') }),
+        link(doc, 'web', 3, { S: 'URI', URI: doc.newString('https://example.com/') }),
+      ]);
+    });
+    const scripts = await sanitizeDocument(bytes, { ...NONE, javascript: true }, run);
+    expect(countOfCategory(scripts.counts, 'javascript')).toMatchObject({ found: 3, removed: 3, left: 0 });
+    // A script link keeps its rectangle (the page must not change) with no action behind it.
+    expect(actionsAfter(scripts.bytes)).toEqual({ js: null, data: null, vb: null, web: 'URI' });
+  });
+
   it('treats a URI action without an address as an external link, not as a file address', async () => {
     const bytes = build((doc, page) => {
       page.put('Annots', [link(doc, 'bare', 0, { S: 'URI' })]);
@@ -816,6 +831,27 @@ describe('sanitizeDocument: what each category counts', () => {
       read.destroy();
     }
     expect(out.report.notes.some((entry) => entry.key === 'op.note.sanitize.pictureChanges')).toBe(true);
+  });
+
+  it('removes a portfolio collection with the attached files it names', async () => {
+    const bytes = build((doc) => {
+      const spec = doc.addObject({
+        Type: 'Filespec',
+        F: doc.newString('salary-review-2024.xlsx'),
+        EF: { F: doc.addStream('PORTFOLIOPAYLOAD', { Type: 'EmbeddedFile' }) },
+      });
+      const root = doc.getTrailer().get('Root');
+      root.put('Collection', { D: { Names: [doc.newString('salary-review-2024.xlsx'), spec] } });
+      root.put('Names', {
+        EmbeddedFiles: { Names: [doc.newString('salary-review-2024.xlsx'), spec] },
+      });
+    });
+    const out = await sanitizeDocument(bytes, { ...NONE, files: true }, run);
+    // The portfolio wrapper and the one file specification behind it.
+    expect(countOfCategory(out.counts, 'files')).toMatchObject({ found: 2, removed: 2, left: 0 });
+    const text = haystack(out.bytes);
+    expect(text).not.toContain('salary-review-2024.xlsx');
+    expect(text).not.toContain('PORTFOLIOPAYLOAD');
   });
 
   it('counts an /AF entry that embeds nothing, once however many /AF arrays list it, and drops the key', async () => {
@@ -1048,7 +1084,9 @@ describe('sanitizeDocument: annotations', () => {
 });
 
 /** A form with a text field (value FIELDVALUE), optionally a push button, scripts and an XFA packet. */
-function formDocument(options: { button?: boolean; xfa?: string; fieldScript?: boolean } = {}): Uint8Array {
+function formDocument(
+  options: { button?: boolean; xfa?: string; xfaBytes?: Uint8Array; fieldScript?: boolean } = {},
+): Uint8Array {
   return build((doc, page) => {
     const helv = doc.addObject({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica' });
     const da = doc.newString('/Helv 12 Tf 0 g');
@@ -1082,7 +1120,8 @@ function formDocument(options: { button?: boolean; xfa?: string; fieldScript?: b
     }
     page.put('Annots', annots);
     const form: Record<string, unknown> = { Fields: fields, DR: { Font: { Helv: helv } }, DA: da };
-    if (options.xfa !== undefined) form.XFA = doc.addStream(options.xfa, {});
+    if (options.xfaBytes !== undefined) form.XFA = doc.addStream(options.xfaBytes, {});
+    else if (options.xfa !== undefined) form.XFA = doc.addStream(options.xfa, {});
     doc.getTrailer().get('Root').put('AcroForm', form);
   });
 }
@@ -1223,6 +1262,44 @@ describe('sanitizeDocument: forms', () => {
     const out = await sanitizeDocument(bytes, { ...NONE, javascript: true }, run);
     expect(countOfCategory(out.counts, 'javascript')).toMatchObject({ found: 1, removed: 1, left: 0 });
     expect(haystack(out.bytes)).not.toContain('ARRAYSCRIPT');
+  });
+
+  it('finds a script in a namespace-prefixed element and in a UTF-16 packet', async () => {
+    const prefixed =
+      '<template><subform><event><xfa:script>PREFIXEDSCRIPT</xfa:script></event></subform></template>';
+    const utf16 = (endian: 'le' | 'be', bom: boolean): Uint8Array => {
+      const text = '<template><subform><event><script>UTF16SCRIPT</script></event></subform></template>';
+      const prefix = bom ? 2 : 0;
+      const bytes = new Uint8Array(prefix + text.length * 2);
+      if (bom) {
+        bytes[0] = endian === 'le' ? 0xff : 0xfe;
+        bytes[1] = endian === 'le' ? 0xfe : 0xff;
+      }
+      for (let index = 0; index < text.length; index += 1) {
+        const code = text.charCodeAt(index);
+        const low = endian === 'le' ? code & 0xff : code >> 8;
+        const high = endian === 'le' ? code >> 8 : code & 0xff;
+        bytes[prefix + index * 2] = low;
+        bytes[prefix + index * 2 + 1] = high;
+      }
+      return bytes;
+    };
+    for (const bytes of [
+      formDocument({ xfa: prefixed }),
+      formDocument({ xfaBytes: utf16('le', true) }),
+      formDocument({ xfaBytes: utf16('be', true) }),
+      formDocument({ xfaBytes: utf16('le', false) }),
+      formDocument({ xfaBytes: utf16('be', false) }),
+    ]) {
+      const out = await sanitizeDocument(bytes, { ...NONE, javascript: true }, run);
+      expect(countOfCategory(out.counts, 'javascript')).toMatchObject({ found: 1, removed: 1, left: 0 });
+      const read = open(out.bytes);
+      try {
+        expect(read.getTrailer().get('Root').get('AcroForm').get('XFA').isNull()).toBe(true);
+      } finally {
+        read.destroy();
+      }
+    }
   });
 
   it('keeps an XFA that is neither a stream nor an array of packets, and one with no script, when scripts are the only target', async () => {
@@ -1577,6 +1654,27 @@ describe('sanitizeDocument: read-only count of the input matches the removing sw
     } finally {
       read.destroy();
     }
+  });
+});
+
+describe('sanitizeDocument: a catalog written in the trailer', () => {
+  it('removes the /OpenAction and /AA scripts of a direct Root, which the object walk cannot reach', async () => {
+    const bytes = build((doc) => {
+      const root = doc.getTrailer().get('Root');
+      const direct = doc.newDictionary();
+      direct.put('Type', doc.newName('Catalog'));
+      direct.put('Pages', root.get('Pages'));
+      direct.put('OpenAction', script(doc, 'DIRECTOPENJS'));
+      direct.put('AA', { WC: script(doc, 'DIRECTAAJS') });
+      doc.getTrailer().put('Root', direct);
+    });
+    expect(haystack(bytes)).toContain('DIRECTOPENJS');
+    expect(haystack(bytes)).toContain('DIRECTAAJS');
+    const out = await sanitizeDocument(bytes, { ...NONE, javascript: true }, run);
+    expect(countOfCategory(out.counts, 'javascript')).toMatchObject({ found: 2, removed: 2, left: 0 });
+    const text = haystack(out.bytes);
+    expect(text).not.toContain('DIRECTOPENJS');
+    expect(text).not.toContain('DIRECTAAJS');
   });
 });
 

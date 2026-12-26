@@ -186,6 +186,15 @@ const ACTIVE_ACTIONS: ReadonlySet<string> = new Set([
 /** Actions that name a destination outside the document. */
 const EXTERNAL_ACTIONS: ReadonlySet<string> = new Set(['GoToR', 'GoToE']);
 
+/**
+ * URI schemes that are code, a local file or an embedded document rather than a place to
+ * browse to. `javascript:` and `vbscript:` are scripts; `data:` can carry a whole HTML
+ * document; `file:` opens a local path. They belong to the script category, not to the
+ * optional "external links" one, or selecting "no scripts" would leave a script-bearing
+ * action behind while the report said none was found.
+ */
+const ACTIVE_URI_SCHEME = /^\s*(?:file|javascript|vbscript|data):/i;
+
 /** The chain behind one action is followed this deep, so a loop cannot run away. */
 const ACTION_DEPTH = 24;
 
@@ -202,8 +211,7 @@ function actionKind(action: PDFObject): ActionKind {
   if (ACTIVE_ACTIONS.has(type)) return 'active';
   if (EXTERNAL_ACTIONS.has(type)) return 'external';
   if (type === 'URI') {
-    // A `file:` address opens a local file: that is not a link to the outside world.
-    return /^\s*file:/i.test(readText(action.get('URI')) ?? '') ? 'active' : 'external';
+    return ACTIVE_URI_SCHEME.test(readText(action.get('URI')) ?? '') ? 'active' : 'external';
   }
   return 'safe';
 }
@@ -253,6 +261,31 @@ function nameTreeEntries(node: PDFObject, depth = 0): number {
   return count;
 }
 
+/** A `<script>` element, with or without an XML namespace prefix (`<xfa:script>`). */
+const XFA_SCRIPT_ELEMENT = /<(?:[A-Za-z_][\w.-]*:)?script\b/i;
+
+/**
+ * An XFA packet as text, for the one question "does it carry a script element?". XML may be
+ * UTF-16 with a BOM, or — without one — in UTF-16 with a NUL in every other byte; reading
+ * those bytes as latin1 produces `<\\0s\\0c…`, which no `<script` search finds. Anything else
+ * is read byte-for-byte, so an ASCII packet is unchanged.
+ */
+function xfaPacketText(bytes: Uint8Array): string {
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes.subarray(2));
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes.subarray(2));
+  const sample = bytes.subarray(0, 256);
+  let evenNul = 0;
+  let oddNul = 0;
+  for (let index = 0; index < sample.length; index += 1) {
+    if (sample[index] !== 0) continue;
+    if (index % 2 === 0) evenNul += 1;
+    else oddNul += 1;
+  }
+  if (oddNul > sample.length / 4 && evenNul <= 1) return new TextDecoder('utf-16le').decode(bytes);
+  if (evenNul > sample.length / 4 && oddNul <= 1) return new TextDecoder('utf-16be').decode(bytes);
+  return new TextDecoder('latin1').decode(bytes);
+}
+
 /** XFA packets (the form's XML) that contain a `<script`. */
 function xfaScripts(form: PDFObject): { readonly packets: number; readonly present: boolean } {
   const entry = form.get('XFA');
@@ -272,7 +305,7 @@ function xfaScripts(form: PDFObject): { readonly packets: number; readonly prese
     if (!stream.isStream()) continue;
     const buffer = stream.readStream();
     try {
-      if (/<script/i.test(new TextDecoder('latin1').decode(buffer.asUint8Array()))) packets += 1;
+      if (XFA_SCRIPT_ELEMENT.test(xfaPacketText(buffer.asUint8Array()))) packets += 1;
     } finally {
       buffer.destroy();
     }
@@ -502,6 +535,20 @@ function sweep(
 
   // ---- the catalog and the trailer -------------------------------------------------------
   const catalog = catalogOf(doc);
+  /**
+   * A catalog written **directly** in the trailer (`/Root << … >>`) has no object number, so
+   * the walk over objects above never visits it. Its actions are still actions, and its
+   * `/Collection` is still the portfolio wrapper the file category promises to remove.
+   */
+  if (catalog !== null && !catalog.isIndirect()) {
+    if (actionsWanted) {
+      for (const key of ['A', 'PA', 'OpenAction']) visitAction(catalog, key, -1, 0);
+      const additional = deref(catalog.get('AA'));
+      if (additional?.isDictionary() === true) {
+        for (const trigger of keysOf(additional)) visitAction(additional, trigger, -1, 0);
+      }
+    }
+  }
   const names = dictionaryUnder(catalog, 'Names');
   if (options.javascript) {
     const tree = dictionaryUnder(names, 'JavaScript');
@@ -523,6 +570,13 @@ function sweep(
   if (options.links && catalog?.get('URI').isNull() === false) {
     tally.links += 1;
     if (mutate) catalog.delete('URI');
+  }
+  // A portfolio (`/Collection`) carries the attachment names, descriptions and schema even
+  // after every payload is gone: it is part of "attached files" for the same reason the
+  // name tree is.
+  if (options.files && catalog?.get('Collection').isNull() === false) {
+    tally.files += 1;
+    if (mutate) catalog.delete('Collection');
   }
   if (options.metadata) {
     const info = dictionaryUnder(doc.getTrailer(), 'Info');

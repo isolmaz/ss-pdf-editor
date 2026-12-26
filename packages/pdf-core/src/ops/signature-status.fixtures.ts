@@ -278,6 +278,8 @@ export interface HandSignedOptions {
   readonly hash?: HashName;
   /** The signature algorithm OID written into the SignerInfo; ECDSA-with-SHA256 for EC keys, RSA otherwise. */
   readonly signatureOid?: string;
+  /** Replaces the `SignedData.digestAlgorithms` SET (default: the one hash actually used). */
+  readonly digestOids?: readonly string[];
   /** Replaces the `messageDigest` (default: the real digest of `covered`). */
   readonly messageDigest?: Uint8Array;
   /** Picks the raw ECDSA `r || s` the CMS carries: signing repeats until this accepts one. */
@@ -317,7 +319,7 @@ export async function handSignedCms(options: HandSignedOptions): Promise<Uint8Ar
   const signatureOid = options.signatureOid ?? (isEc ? OID.ecdsaSha256 : OID.rsaEncryption);
   return contentInfo(
     signedData({
-      digestOids: [HASH_OID[hash]],
+      digestOids: options.digestOids ?? [HASH_OID[hash]],
       certificates: [...(options.before ?? []), options.signer.der, ...(options.chain ?? [])],
       signerInfos: [
         signerInfo({

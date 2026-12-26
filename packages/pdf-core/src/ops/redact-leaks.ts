@@ -145,7 +145,7 @@ export function purgeAttachments(doc: PDFDocument): number {
   for (const spec of specs) removed += discardCounted(doc, spec, counted);
   finishSweep(doc, swept);
 
-  const owners = [root, ...pages, ...annotationsOf(pages), ...structureElements(root)];
+  const owners = [root, ...pages, ...annotationsOf(pages), ...structureElements(root), ...formFields(root)];
   for (const owner of owners) {
     for (const spec of entriesOf(owner.get('AF'))) removed += discardCounted(doc, spec, counted);
     owner.delete('AF');
@@ -163,6 +163,18 @@ function annotationsOf(pages: readonly PDFObject[]): PDFObject[] {
     }
   }
   return annotations;
+}
+
+/**
+ * The field dictionaries below `/AcroForm /Fields`. A field can carry `/AF` (`ISO 32000-2
+ * §14.13`), and a parent field is not an annotation: the page walk never reaches it.
+ */
+function formFields(root: PDFObject): PDFObject[] {
+  const form = resolved(root.get('AcroForm'));
+  if (form?.isDictionary() !== true) return [];
+  return reachable(entriesOf(form.get('Fields')), (node) => entriesOf(node.get('Kids'))).map(
+    ({ node }) => node,
+  );
 }
 
 /** The dictionaries of the structure tree below `/StructTreeRoot`, none for a document without tags. */

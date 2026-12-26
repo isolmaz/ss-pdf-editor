@@ -156,6 +156,26 @@ class OptionalContent {
     return !this.off.has(entry.asIndirect());
   }
 
+  /**
+   * The visibility a membership dictionary written **inline** in a content stream gives,
+   * from the group references it lists and its `/P` policy. The caller has already refused
+   * a `/VE` expression and an `/OCGs` value it could not read as references.
+   */
+  visibilityOfGroups(groups: readonly number[], policy: string): Visibility {
+    if (groups.length === 0) return 'visible';
+    const states = groups.map((number) => !this.off.has(number));
+    switch (policy) {
+      case 'AllOn':
+        return states.every(Boolean) ? 'visible' : 'hidden';
+      case 'AnyOff':
+        return states.some((state) => !state) ? 'visible' : 'hidden';
+      case 'AllOff':
+        return states.every((state) => !state) ? 'visible' : 'hidden';
+      default:
+        return states.some(Boolean) ? 'visible' : 'hidden';
+    }
+  }
+
   /** The visibility `/OC` (a group or a membership dictionary) gives what carries it. */
   visibility(entry: PDFObject): Visibility {
     const target = deref(entry);
@@ -237,6 +257,80 @@ function nameOperand(instruction: ContentInstruction, index: number): string | n
   return operand?.kind === 'name' ? operand.name : null;
 }
 
+/**
+ * The `<< … >>` at `start`, through its matching close, or `null` when it does not end.
+ * Strings and comments are stepped over so a `>>` inside one cannot close it early; a hex
+ * string is stepped over for the same reason.
+ */
+function inlineDictionary(text: string, start: number): string | null {
+  let depth = 0;
+  for (let at = start; at < text.length - 1; at += 1) {
+    const byte = text[at];
+    if (byte === '(') {
+      let open = 1;
+      at += 1;
+      while (at < text.length && open > 0) {
+        if (text[at] === '\\') at += 1;
+        else if (text[at] === '(') open += 1;
+        else if (text[at] === ')') open -= 1;
+        at += 1;
+      }
+      at -= 1;
+    } else if (byte === '%') {
+      while (at < text.length && text[at] !== '\n' && text[at] !== '\r') at += 1;
+    } else if (byte === '<' && text[at + 1] === '<') {
+      depth += 1;
+      at += 1;
+    } else if (byte === '>' && text[at + 1] === '>') {
+      depth -= 1;
+      at += 1;
+      if (depth === 0) return text.slice(start, at + 1);
+    } else if (byte === '<') {
+      // A hex string: skip to its `>`, which is not the dictionary's `>>`.
+      while (at < text.length && text[at] !== '>') at += 1;
+    }
+  }
+  return null;
+}
+
+/**
+ * The visibility an **inline** `/OC << … >>` property list gives. ISO 32000-1 §14.6.2 allows
+ * the property list to be a direct dictionary; only the shapes this module can decide are
+ * decided — a `/VE` expression, an `/OCGs` value that is not one or more indirect references,
+ * or an unknown `/P` policy make the answer `unknown`, never a guess.
+ */
+function inlineVisibility(context: Context, bytes: Uint8Array, instruction: ContentInstruction): Visibility {
+  const text = new TextDecoder('latin1').decode(bytes.subarray(instruction.start, instruction.end));
+  const start = text.indexOf('<<');
+  if (start < 0) return 'unknown';
+  const dictionary = inlineDictionary(text, start);
+  if (dictionary === null) return 'unknown';
+  if (/\/VE\b/.test(dictionary)) return 'unknown';
+
+  const policy = /\/P\s*\/([A-Za-z]+)/.exec(dictionary)?.[1] ?? 'AnyOn';
+  if (!/^(?:AnyOn|AllOn|AnyOff|AllOff)$/.test(policy)) return 'unknown';
+
+  const key = /\/OCGs\b/.exec(dictionary);
+  if (key === null) return 'visible';
+  const value = dictionary.slice(key.index + key[0].length).trimStart();
+  const references = (body: string): number[] | null => {
+    if (!/(?:^|\s)\d+\s+0\s+R(?:\s|$)/.test(body)) return null;
+    const numbers = [...body.matchAll(/(\d+)\s+0\s+R/g)].map((match) => Number(match[1]));
+    const rest = body.replace(/(\d+)\s+0\s+R/g, '').replace(/[\s,]/g, '');
+    return rest === '' && numbers.length > 0 ? numbers : null;
+  };
+  if (value.startsWith('[')) {
+    const close = value.indexOf(']');
+    if (close < 0) return 'unknown';
+    const body = value.slice(1, close).trim();
+    if (body === '') return 'visible';
+    const numbers = references(body);
+    return numbers === null ? 'unknown' : context.content.visibilityOfGroups(numbers, policy);
+  }
+  const single = /^(\d+)\s+0\s+R(?:\s|$)/.exec(value);
+  return single === null ? 'unknown' : context.content.visibilityOfGroups([Number(single[1])], policy);
+}
+
 /** The entry `/Properties /Name` or `/XObject /Name` of a resource dictionary. */
 function resourceEntry(resources: PDFObject | null, category: string, name: string): PDFObject | null {
   const entry = dictionaryUnder(resources, category)?.get(name);
@@ -259,6 +353,7 @@ function findRegions(
   context: Context,
   instructions: readonly ContentInstruction[],
   resources: PDFObject | null,
+  bytes: Uint8Array,
 ): Region[] {
   const regions: Region[] = [];
   const stack: boolean[] = [];
@@ -272,11 +367,20 @@ function findRegions(
     if (operator === 'BDC') {
       let hiddenBy: string | null = null;
       const property = nameOperand(instruction, 1);
-      if (nameOperand(instruction, 0) === 'OC' && property !== null) {
-        const entry = resourceEntry(resources, 'Properties', property);
-        if (entry !== null) {
-          const visibility = context.content.visibility(entry);
-          if (visibility === 'hidden') hiddenBy = property;
+      if (nameOperand(instruction, 0) === 'OC') {
+        if (property !== null) {
+          const entry = resourceEntry(resources, 'Properties', property);
+          if (entry !== null) {
+            const visibility = context.content.visibility(entry);
+            if (visibility === 'hidden') hiddenBy = property;
+            else if (visibility === 'unknown') context.sweep.undecided += 1;
+          }
+        } else if (instruction.operands.length >= 2) {
+          // A property list written in place (`/OC << … >> BDC`). It has no resource name to
+          // free afterwards, so the empty string stands for it. A bare `/OC BDC` names no
+          // property at all and is left as visible rather than counted as undecidable.
+          const visibility = inlineVisibility(context, bytes, instruction);
+          if (visibility === 'hidden') hiddenBy = '';
           else if (visibility === 'unknown') context.sweep.undecided += 1;
         }
       }
@@ -405,7 +509,7 @@ function processStream(
     return null;
   }
   const group = groupFor(context, groupKey, resources);
-  const regions = findRegions(context, instructions, resources);
+  const regions = findRegions(context, instructions, resources, bytes);
   const out: Uint8Array[] = [];
   let changed = false;
   let next = 0;
@@ -428,7 +532,8 @@ function processStream(
           if (inside.operator === 'Do' && name !== null) group.droppedXObjects.add(name);
           else noteUse(group, inside);
         }
-        group.droppedProperties.add(region.property);
+        // An inline property list has no `/Properties` entry to free.
+        if (region.property !== '') group.droppedProperties.add(region.property);
         index = inner;
         continue;
       }

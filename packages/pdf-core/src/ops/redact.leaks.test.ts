@@ -181,7 +181,8 @@ describe('redactDocument: attachments', () => {
     for (const leftover of ['/Filespec', '/EmbeddedFile']) expect(after, leftover).not.toContain(leftover);
     // The link carrying the list is not an attachment and stays.
     expect((await annotationsOf(outcome.bytes)).map((annotation) => annotation.subtype)).toContain('Link');
-    expect(outcome.report.notes).toContainEqual(removedFiles(2));
+    // Annotation, structure element and the parent field under /AcroForm /Fields.
+    expect(outcome.report.notes).toContainEqual(removedFiles(3));
   });
 
   it('removes a file-attachment annotation from a document whose Attachments panel lists nothing', async () => {

@@ -43,7 +43,8 @@
  */
 
 const CACHE_VERSION = '__CACHE_VERSION__';
-const CACHE_NAME = `pdf-editor-static-${CACHE_VERSION}`;
+const CACHE_PREFIX = 'pdf-editor-static-';
+const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
 const MANIFEST_URL = '/offline-manifest.json';
 
 const CORE_SHELL_URLS = [
@@ -182,9 +183,7 @@ async function pruneStaleCaches(except = []) {
   if (windows.some((client) => client.url.startsWith(scope) && !except.includes(client.id))) return;
   const keys = await caches.keys();
   await Promise.all(
-    keys
-      .filter((key) => key.startsWith('pdf-editor-static-') && key !== CACHE_NAME)
-      .map((key) => caches.delete(key)),
+    keys.filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME).map((key) => caches.delete(key)),
   );
 }
 
@@ -194,7 +193,17 @@ self.addEventListener('activate', (event) => {
 
 /** The cached answer for `request`: this release's cache first, then a previous release's that is still around. */
 async function cachedMatch(request) {
-  return (await caches.match(request, { cacheName: CACHE_NAME })) ?? (await caches.match(request));
+  const current = await caches.match(request, { cacheName: CACHE_NAME });
+  if (current) return current;
+  // Only this application's previous releases. `CacheStorage` is shared by the whole origin,
+  // and an unscoped `caches.match` would answer with another application's entry (the landing
+  // pages live on this host); that entry would then be served as the editor's own document.
+  for (const name of await caches.keys()) {
+    if (name === CACHE_NAME || !name.startsWith(CACHE_PREFIX)) continue;
+    const previous = await caches.match(request, { cacheName: name });
+    if (previous) return previous;
+  }
+  return undefined;
 }
 
 function isCacheable(request) {
@@ -334,7 +343,7 @@ self.addEventListener('fetch', (event) => {
             return response;
           })
           .catch(async () => {
-            const previous = await caches.match(key);
+            const previous = await cachedMatch(key);
             return previous ? withIsolationHeaders(previous) : offlineMissing();
           });
       }),

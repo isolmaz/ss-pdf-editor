@@ -17,6 +17,7 @@ import {
   sourceKeyFor,
 } from 'pdf-model';
 import { ToolError, type Translator } from 'pdf-shared';
+import { removeRecentDocument } from '../../recent';
 import { deleteRecentHandle } from '../../recent-handles';
 import { showNotice } from '../core/core-store';
 import {
@@ -61,7 +62,6 @@ export function openVaultKeys(session: SessionStore, excludedTabId?: string): re
  */
 export async function forgetDraft(session: SessionStore, tabId: string): Promise<readonly string[] | null> {
   const { channel } = persistenceStore.get();
-  if (channel === null) return null;
   const storage = draftStorage();
   const inventory = await readInventory();
   const known = inventory.drafts.find((draft) => draft.id === tabId);
@@ -78,16 +78,29 @@ export async function forgetDraft(session: SessionStore, tabId: string): Promise
   ];
   // The plan refuses an inventory it could not read completely, and it does so before anything
   // is deleted. It ignores the target's own manifest, so planning ahead of its removal is exact.
-  const removable = planDocumentCleanup(
-    { manifestId: tabId, keys: owned },
-    {
-      open: openVaultKeys(session, tabId),
-      storedSources: [],
-      inventory,
-      peerReferences: channel.peerReferences(),
-    },
-  );
-  if (removable === null) return null;
+  const removable =
+    channel === null
+      ? null
+      : planDocumentCleanup(
+          { manifestId: tabId, keys: owned },
+          {
+            open: openVaultKeys(session, tabId),
+            storedSources: [],
+            inventory,
+            peerReferences: channel.peerReferences(),
+          },
+        );
+  if (removable === null) {
+    /**
+     * The manifest is the key recovery uses. It goes even when the blobs cannot be planned — a
+     * missing channel, one unreadable manifest elsewhere, a failed enumeration — so a document
+     * marked sensitive (or purged) cannot come back as an ordinary tab on the next reload. The
+     * blobs stay for a complete sweep; deleting a live one would be worse than orphan bytes.
+     */
+    await storage.deleteDraft(tabId);
+    persistedKeysForgotten(tabId);
+    return null;
+  }
   await storage.deleteDraft(tabId);
   for (const key of removable) await storage.deleteSource(key);
   persistedKeysForgotten(tabId);
@@ -119,6 +132,7 @@ export async function purgeActiveDocument(session: SessionStore, t: Translator):
   try {
     await channel.runExclusive(async () => {
       const removed = await queueDraftWrite(async () => {
+        removeRecentDocument(tab.id);
         await deleteRecentHandle(tab.id);
         return forgetDraft(session, tab.id);
       });
@@ -208,11 +222,12 @@ export function syncDraftClaims(session: SessionStore, previous: ReadonlySet<str
  * live.
  */
 export function announceOpenKeys(session: SessionStore): void {
-  persistenceStore
-    .get()
-    .channel?.announce(
-      session
-        .getSnapshot()
-        .tabs.flatMap((tab) => [sourceKeyFor(tab.id, tab.source.sha256), ...persistedKeysFor(tab.id)]),
-    );
+  persistenceStore.get().channel?.announce(
+    session
+      .getSnapshot()
+      // A sensitive tab is not persisted, so it holds no blob another window must keep; if
+      // an older one survives, letting it be collected is the point.
+      .tabs.filter((tab) => !tab.sensitive)
+      .flatMap((tab) => [sourceKeyFor(tab.id, tab.source.sha256), ...persistedKeysFor(tab.id)]),
+  );
 }

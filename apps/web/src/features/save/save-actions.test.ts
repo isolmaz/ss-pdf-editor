@@ -401,11 +401,13 @@ describe('saveDocument', () => {
     const chosen = fakeFile([]);
     vi.stubGlobal('window', { showSaveFilePicker: vi.fn(async () => chosen.file) });
     prepareOutput.mockImplementation(async () => prepared(tab));
+    mocks.addRecentDocument.mockClear();
 
     expect(await saveDocument(host, tab.id)).toBe(true);
 
     expect(session.getSnapshot().tabs[0]?.source.handle).toBe(chosen.file);
     expect(mocks.putRecentHandle).not.toHaveBeenCalled();
+    expect(mocks.addRecentDocument).not.toHaveBeenCalled();
   });
 
   it('records the size and page count of the file it wrote on the recent entry, so reopening it finds the same document', async () => {

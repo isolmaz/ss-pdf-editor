@@ -312,6 +312,8 @@ function swHarness({
   const cached = new Map();
   /** What the cache of the previous release (`pdf-editor-static-old`) holds, which answers before this one in creation order. */
   const stale = new Map();
+  /** Another application's cache on the same origin (`another-app-v1`), created before both. */
+  const foreign = new Map();
   const deleted = [];
   const requests = [];
   let claims = 0;
@@ -352,11 +354,13 @@ function swHarness({
     caches: {
       open: async () => cache,
       match: async (request, { cacheName } = {}) => {
-        if (cacheName !== undefined)
-          return cacheName === 'pdf-editor-static-v1' ? cache.match(request) : undefined;
-        return (
-          stale.get(typeof request === 'string' ? request : request.url)?.clone() ?? cache.match(request)
-        );
+        const key = typeof request === 'string' ? request : request.url;
+        if (cacheName === 'pdf-editor-static-v1') return cache.match(request);
+        const named =
+          cacheName === 'pdf-editor-static-old' ? stale : cacheName === 'another-app-v1' ? foreign : null;
+        if (cacheName !== undefined) return named?.get(key)?.clone();
+        // Real `CacheStorage.match` walks every cache of the origin, in creation order.
+        return foreign.get(key)?.clone() ?? stale.get(key)?.clone() ?? cache.get(key);
       },
       keys: async () => ['another-app-v1', 'pdf-editor-static-old', 'pdf-editor-static-v1'],
       delete: async (key) => {
@@ -406,7 +410,7 @@ function swHarness({
     });
     return { lifetimes, response: () => response };
   }
-  return { dispatch, cached, stale, deleted, requests, claims: () => claims };
+  return { dispatch, cached, stale, foreign, deleted, requests, claims: () => claims };
 }
 
 async function main() {
@@ -669,6 +673,17 @@ async function main() {
     assert.equal(await answer(['tr-TR', 'en']), turkish);
     assert.equal(await answer(['de', 'fr']), turkish);
     assert.equal(await answer([]), turkish);
+  });
+  await check('a foreign cache on the origin cannot answer the editor', async () => {
+    const h = swHarness({ online: false });
+    h.foreign.set('/editor/index.html', new Response('another application shell'));
+    const event = h.dispatch('fetch', {
+      request: { method: 'GET', url: 'https://local.test/editor/', cache: 'default', mode: 'navigate' },
+    });
+    const response = await event.response();
+    // Only `pdf-editor-static-*` may answer: the landing pages' cache is not an editor build.
+    assert.equal(response.status, 503);
+    assert.equal(await response.text(), 'Çevrimdışı: Bu paket henüz hazırlanmadı.');
   });
   await check('offline hard refresh preserves cached content and isolation', async () => {
     const h = swHarness({ online: false });

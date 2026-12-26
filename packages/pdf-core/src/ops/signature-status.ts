@@ -706,6 +706,12 @@ interface SignerInfoFacts {
   readonly signedAttributes: Uint8Array | null;
   readonly signature: Uint8Array | null;
   readonly signatureAlgorithm: string;
+  /**
+   * The digest the **SignerInfo** names, not the first entry of `SignedData.digestAlgorithms`.
+   * The SET is outside the signature, so an added/removed entry there must not choose the hash
+   * this verifier runs; the SignerInfo's own `digestAlgorithm` is the one the signer used.
+   */
+  readonly digestOid: string;
 }
 
 const NO_SIGNER_INFO: SignerInfoFacts = {
@@ -713,6 +719,7 @@ const NO_SIGNER_INFO: SignerInfoFacts = {
   signedAttributes: null,
   signature: null,
   signatureAlgorithm: '',
+  digestOid: '',
 };
 
 /**
@@ -750,6 +757,11 @@ function readSignerInfo(bytes: Uint8Array, signedData: Tlv, budget: { nodes: num
       const after = parts.slice(parts.indexOf(signedAttrs) + 1);
       const algorithm = after.find((tlv) => tlv.tag === TAG_SEQUENCE);
       const algorithmOid = algorithm === undefined ? null : firstChild(bytes, algorithm);
+      // `digestAlgorithm` is the SEQUENCE immediately before the signed attributes in the
+      // `SignerInfo`; its first child is the OID (`RFC 5652 §5.3`).
+      const digest = parts[parts.indexOf(signedAttrs) - 1];
+      const digestOidTlv =
+        digest === undefined || digest.tag !== TAG_SEQUENCE ? null : firstChild(bytes, digest);
       const signature = after.find((tlv) => tlv.tag === TAG_OCTET_STRING);
       return {
         messageDigest,
@@ -757,6 +769,7 @@ function readSignerInfo(bytes: Uint8Array, signedData: Tlv, budget: { nodes: num
         signature: signature === undefined ? null : contentBytes(bytes, signature),
         signatureAlgorithm:
           algorithmOid === null || algorithmOid.tag !== TAG_OID ? '' : oidText(bytes, algorithmOid),
+        digestOid: digestOidTlv === null || digestOidTlv.tag !== TAG_OID ? '' : oidText(bytes, digestOidTlv),
       };
     }
   }
@@ -885,7 +898,7 @@ function readCms(der: Uint8Array, named: SignerCertificate): CmsInfo {
   const algorithms = signedFields.find((child) => child.tag === TAG_SET);
   const identifier = algorithms === undefined ? null : firstChild(der, algorithms);
   const algorithm = identifier === null ? null : firstChild(der, identifier);
-  const digestOid = algorithm === null ? '' : oidText(der, algorithm);
+  const setDigestOid = algorithm === null ? '' : oidText(der, algorithm);
 
   const entries = readCertificateEntries(der, signedData, budget);
   let signerEntry: Tlv | undefined;
@@ -893,6 +906,10 @@ function readCms(der: Uint8Array, named: SignerCertificate): CmsInfo {
   else if (named.status === 'unreadable') signerEntry = entries[0];
   const certificate = signerEntry === undefined ? null : readCertificate(der, signerEntry, budget);
   const signer = readSignerInfo(der, signedData, budget);
+  // The SignerInfo names the hash the signer used; the `digestAlgorithms` SET beside it is
+  // not covered by the signature, so it is only a compatibility fallback for a CMS whose
+  // SignerInfo cannot be read that far.
+  const digestOid = signer.digestOid !== '' ? signer.digestOid : setDigestOid;
   // Every certificate after the signer's own is a chain candidate; the walk decides which
   // of them actually signs which. A copy of the signer's certificate is not one.
   const others: Uint8Array[] = [];

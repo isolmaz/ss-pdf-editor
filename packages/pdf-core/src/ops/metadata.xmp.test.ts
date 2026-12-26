@@ -75,6 +75,22 @@ describe('reading an XMP packet', () => {
     });
   });
 
+  it('survives a deeply nested and a very wide packet without recursing or spreading', async () => {
+    const deep = `${'<a:a>'.repeat(300)}${'</a:a>'.repeat(300)}`;
+    const wide = '<a:b/>'.repeat(200_000);
+    // Neither packet holds a field this reader owns; the point is that reading it ends.
+    expect((await readMetadata(file({ packet: description('', deep) }))).title).toBeUndefined();
+    expect((await readMetadata(file({ packet: description('', wide) }))).title).toBeUndefined();
+  });
+
+  it('refuses a metadata stream larger than the XMP cap', async () => {
+    const packet = `<?xpacket begin=""?><x:xmpmeta>${'x'.repeat(8 * 1024 * 1024)}</x:xmpmeta>`;
+    await expect(readMetadata(file({ packet }))).rejects.toMatchObject({
+      code: 'file-too-large',
+      details: { path: 'Metadata' },
+    });
+  });
+
   it('prefers the x-default alternative, else the first, and joins nothing from an empty list', async () => {
     const alt = (items: string) => `<dc:title><rdf:Alt>${items}</rdf:Alt></dc:title>`;
     const title = async (items: string) =>

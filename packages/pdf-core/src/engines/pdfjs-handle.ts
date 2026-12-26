@@ -82,6 +82,14 @@ export interface PdfOpenOptions {
   readonly enableXfa?: boolean;
 }
 
+/**
+ * The most pixels one render may allocate. A page box is document-controlled (`/MediaBox`
+ * and `/UserUnit`), and print at "actual size" multiplies it by a fixed scale and the device
+ * ratio: a 40 000 pt page would ask a browser for a ~10¹⁰-pixel backing store and die. The
+ * same ceiling the page-image writer uses (40 MP) keeps a hostile page a described failure.
+ */
+const MAX_RENDER_PIXELS = 40 * 1024 * 1024;
+
 export interface PdfRenderOptions {
   readonly scale: number;
   readonly rotation?: number;
@@ -385,8 +393,20 @@ export async function openWithPdfjs(
         scale: renderOptions.scale * pixelRatio,
         ...(renderOptions.rotation === undefined ? {} : { rotation: renderOptions.rotation }),
       });
-      canvas.width = Math.max(1, Math.floor(viewport.width));
-      canvas.height = Math.max(1, Math.floor(viewport.height));
+      const width = Math.max(1, Math.floor(viewport.width));
+      const height = Math.max(1, Math.floor(viewport.height));
+      if (
+        !Number.isFinite(viewport.width) ||
+        !Number.isFinite(viewport.height) ||
+        width * height > MAX_RENDER_PIXELS
+      ) {
+        throw new ToolError('out-of-memory', {
+          engine: 'pdfjs',
+          engineMessage: `a ${width}x${height} page render is past the ${MAX_RENDER_PIXELS} pixel cap`,
+        });
+      }
+      canvas.width = width;
+      canvas.height = height;
       canvas.style.width = `${Math.floor(viewport.width / pixelRatio)}px`;
       canvas.style.height = `${Math.floor(viewport.height / pixelRatio)}px`;
       // pdf.js writes the viewport transform onto the context and restores it only when the
