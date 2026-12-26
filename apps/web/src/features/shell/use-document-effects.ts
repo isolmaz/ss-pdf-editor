@@ -5,7 +5,7 @@
  */
 
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
-import type { HistoryReach, SessionStore, SessionTab } from 'pdf-model';
+import { DOCUMENT_CHANGE_KIND, type HistoryReach, type SessionStore, type SessionTab } from 'pdf-model';
 import type { DeviceTier, Translator } from 'pdf-shared';
 import { useEffect, useRef } from 'react';
 import { pendingOverlays } from '../../operations';
@@ -42,12 +42,14 @@ export function documentTitle(tab: SessionTab | null, t: Translator): string {
 /**
  * Say once per document that its oldest steps cannot be undone, when the memory budget has dropped
  * the first version they need. It waits for the operation that caused it to end and joins the
- * sentence that operation left on the notice line, with its button.
+ * sentence that operation left on the notice line, with its button. A step of a kind this build does
+ * not know ends the history as well, but not for want of memory, so nothing is said of it.
  */
 function useHistoryLimitNotice(tab: SessionTab | null, reach: HistoryReach, t: Translator): void {
   const busy = useCore((state) => state.busy);
   const told = useRef(new Set<string>());
-  const limited = tab !== null && reach.undo < tab.journal.cursor ? tab.id : null;
+  const end = tab?.journal.entries[tab.journal.cursor - reach.undo - 1];
+  const limited = tab !== null && end?.op.kind === DOCUMENT_CHANGE_KIND ? tab.id : null;
   useEffect(() => {
     if (limited === null || busy || told.current.has(limited)) return;
     told.current.add(limited);

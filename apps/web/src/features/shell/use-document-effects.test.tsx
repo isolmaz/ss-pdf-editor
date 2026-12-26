@@ -3,7 +3,7 @@
 
 import { act, cleanup, render, renderHook } from '@testing-library/react';
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
-import { SessionStore, type SessionTab } from 'pdf-model';
+import { type Draft, JOURNAL_SCHEMA, SessionStore, type SessionTab } from 'pdf-model';
 import { createTranslator } from 'pdf-shared';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import { useEffect, useLayoutEffect } from 'react';
@@ -164,6 +164,23 @@ describe('the notice about steps that cannot be undone', () => {
 
     act(() => clearNotice());
     apply(tab.id);
+    expect(coreStore.get().notice).toBeNull();
+  });
+
+  it('says nothing about memory when a step of an unknown kind is what cannot be undone', () => {
+    const tab = open('foreign.pdf');
+    const entry = {
+      id: 'step-1',
+      seq: 0,
+      timestamp: 1,
+      labelKey: 'ann.engineEdit',
+      engine: 'model',
+      schema: JOURNAL_SCHEMA,
+      op: { kind: 'document.unknown', payload: null },
+    };
+    act(() => session.restoreHistory(tab.id, { journal: [entry], dirty: true } as unknown as Draft, []));
+    render(<DocumentEffects session={session} tier="desktop" t={t} />);
+    expect(session.getSnapshot().reach.undo).toBe(0);
     expect(coreStore.get().notice).toBeNull();
   });
 
