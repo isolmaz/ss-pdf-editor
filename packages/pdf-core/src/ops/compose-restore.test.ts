@@ -833,6 +833,30 @@ describe('fields of one name', () => {
     expect(keysOf(out)).toContain('op.note.compose.catalog');
   });
 
+  it('are reported by an insert and a replacement: which share a value, stay apart or cannot be drawn', async () => {
+    const donors = [
+      [form({ kind: 'Btn' }), 'op.note.merge.fieldsApart'],
+      [form({ text: '漢' }), 'form.note.glyphsMissing'],
+    ] as const;
+    const base = form({}, 2);
+    for (const [bytes, warning] of donors) {
+      const inserted = await insertPages(
+        { source: { kind: 'document', bytes, pages: [0] }, at: 2, bytes: base, pageCount: 2 },
+        run,
+      );
+      const replaced = await replacePages(
+        { bytes: base, pageCount: 2, pages: [1], replacements: [{ name: 'b', bytes, index: 0 }] },
+        run,
+      );
+      for (const out of [inserted, replaced]) {
+        expect(
+          out.report.notes.filter((entry) => entry.kind === 'warning').map((entry) => entry.key),
+        ).toEqual([warning]);
+        expect(keysOf(out)).toContain('op.note.compose.sharedFields');
+      }
+    }
+  });
+
   it('stay apart when their kinds differ, and the report says so', async () => {
     const out = await mergeDocuments(
       { bytes: form({ text: 'Ada' }), pageCount: 1 },

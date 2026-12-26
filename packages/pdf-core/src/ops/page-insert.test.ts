@@ -129,6 +129,29 @@ describe('page insertion', () => {
     expect(result.producer).toBe(PRODUCER_LINE);
   });
 
+  it.each([
+    ['upright', 0, [400, 600]],
+    ['turned', 90, [600, 400]],
+  ] as const)(
+    'gives a blank page the paper size of an %s page with a /UserUnit',
+    async (_name, turn, size) => {
+      const mupdf = await import('mupdf');
+      const doc = new mupdf.PDFDocument();
+      const page = doc.addPage([0, 0, 200, 300], turn, {}, '');
+      page.put('UserUnit', 2);
+      doc.insertPage(0, page);
+      const base = new Uint8Array(doc.saveToBuffer('').asUint8Array());
+      doc.destroy();
+      const source = { kind: 'blank', size: 'match', count: 1 } as const;
+      const out = await insertPages({ source, at: 1, bytes: base, pageCount: 1 }, run);
+      // What a reader shows of each page, in points of the paper.
+      const result = mupdf.PDFDocument.openDocument(out.bytes.slice(), 'application/pdf');
+      const shown = [0, 1].map((index) => result.loadPage(index).getBounds().slice(2));
+      result.destroy();
+      expect(shown).toEqual([size, size]);
+    },
+  );
+
   it('scales an image page onto the matched page size', async () => {
     const mupdf = await import('mupdf');
     const pixmap = new mupdf.Pixmap(mupdf.ColorSpace.DeviceGray, [0, 0, 20, 10], false);

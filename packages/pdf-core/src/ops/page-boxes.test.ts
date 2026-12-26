@@ -822,6 +822,36 @@ describe('applyPageBoxes on turned and cropped pages and pages with /UserUnit', 
     expectNear((await facts(out.bytes, 0)).crop, [432.9, 622.9, 507.1, 677.1], 0.5);
   });
 
+  it('grows a crop around a small mark to a quarter inch of the paper', async () => {
+    const input = await pagesWith(1, (doc, page) => {
+      page.put('UserUnit', 2);
+      page.put('Contents', doc.addStream('0 g 100 50 2 2 re f', {}));
+    });
+    const out = await applyPageBoxes(input, { mode: 'auto-crop', pages: [0] }, run);
+    // 18 pt are 9 units of 2 pt.
+    expectNear((await facts(out.bytes, 0)).crop, [96.5, 46.5, 105.5, 55.5], 0.5);
+  });
+
+  it.each([
+    [0, [0, 0, 300, 400]],
+    [90, [0, 0, 400, 300]],
+  ] as const)(
+    'resizes to points of the paper with a margin in its millimetres, turned by %s',
+    async (rotate, box) => {
+      const input = await boxedPage({ rotate, userUnit: 2 });
+      const options = { mode: 'resize', pages: [0], width: 600, height: 800, fit: 'stretch' } as const;
+      const out = await applyPageBoxes(input, { ...options, marginMm: 25.4 }, run);
+      const { media, crop } = await facts(out.bytes, 0);
+      expectNear(media, box, 0.01);
+      expectNear(crop, box, 0.01);
+      // The page fills the sheet but for an inch on every side: 456 of 600 and 656 of 800 points.
+      const shown = rotate === 0 ? [1600, 2400] : [2400, 1600];
+      const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = await inkOf(input);
+      const [fx, fy] = [456 / (shown[0] as number), 656 / (shown[1] as number)];
+      expectNear(await inkOf(out.bytes), [72 + x0 * fx, 72 + y0 * fy, 72 + x1 * fx, 72 + y1 * fy], 1.5);
+    },
+  );
+
   it.each(GEOMETRIES)('shifts right and up as shown, by millimetres of the paper: %j', async (page) => {
     const input = await boxedPage(page);
     const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = await inkOf(input);
