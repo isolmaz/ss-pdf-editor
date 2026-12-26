@@ -1,6 +1,6 @@
 // Original Turkish sentences used to build the synthetic test set (no third-party text).
 // Every dotted/dotless i, ç ğ ö ş ü and â occurs many times; `mixed` lines carry digits,
-// e-mail addresses, URLs, dates and codes, which is what real CVs and invoices contain.
+// e-mail addresses, URLs, dates and codes, which is what real invoices and letters contain.
 
 export const PROSE = [
   'Çocukların bahçede oynadığı güneşli bir öğleden sonra, yaşlı adam bankta oturup gazetesini okuyordu.',

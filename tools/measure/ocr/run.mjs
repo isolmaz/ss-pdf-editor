@@ -3,11 +3,11 @@
 //   node tools/measure/ocr/run.mjs --list
 //   node tools/measure/ocr/run.mjs tess-tur-best ppocrv6-small          # named configs
 //   node tools/measure/ocr/run.mjs --all                                # every config (long)
-//   node tools/measure/ocr/run.mjs ppocrv6-small-gpu --images cv,s01    # subset of images
+//   node tools/measure/ocr/run.mjs ppocrv6-small-gpu --images s01,s02   # subset of images
 //
-// Each config gets a fresh browser context (cold caches). The CV page is processed first and
+// Each config gets a fresh browser context (cold caches). The first page is processed
 // three times: run 1 is the "cold" page (model load time is added to it), runs 2-3 are the warm
-// numbers. Synthetic images follow, once each. Results: WORK/results/<config>.json
+// numbers. The other pages follow, once each. Results: WORK/results/<config>.json
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
@@ -243,7 +243,7 @@ function downloadSizes(files) {
   return { rawBytes: raw, gzipBytes: gzip };
 }
 
-/** Draws the regions of the last run of each page on the page image: WORK/results/<config>.png (CV), <config>-<page>.png */
+/** Draws the regions of the last run of each page on the page image: WORK/results/<config>-<page>.png */
 async function annotateRegions(name, runs) {
   const { createCanvas, loadImage } = await importFromWork('@napi-rs/canvas/index.js');
   const palette = [
@@ -259,10 +259,8 @@ async function annotateRegions(name, runs) {
     '#000075',
   ];
   const colours = new Map();
-  for (const id of ['cv', 'lay1', 'lay2']) {
-    const run = runs.filter((r) => r.id === id).at(-1);
-    if (!run) continue;
-    const image = await loadImage(path.join(TESTSET_DIR, 'images', id === 'cv' ? 'cv.png' : `${id}.png`));
+  for (const [id, run] of new Map(runs.map((r) => [r.id, r]))) {
+    const image = await loadImage(path.join(TESTSET_DIR, 'images', `${id}.png`));
     const canvas = createCanvas(image.width, image.height);
     const g = canvas.getContext('2d');
     g.drawImage(image, 0, 0);
@@ -286,27 +284,18 @@ async function annotateRegions(name, runs) {
       g.fillStyle = '#fff';
       g.fillText(text, r.x0 + 4, Math.max(Math.round(image.width / 55), r.y0 - lw - 4));
     }
-    writeFileSync(
-      path.join(RESULTS_DIR, id === 'cv' ? `${name}.png` : `${name}-${id}.png`),
-      canvas.toBuffer('image/png'),
-    );
+    writeFileSync(path.join(RESULTS_DIR, `${name}-${id}.png`), canvas.toBuffer('image/png'));
   }
 }
+
+/** The pages a slow or a layout config runs on when `--images` names none. */
+const SUBSET = ['s01', 's02', 's09', 's10', 's17', 's18', 's20', 's23'];
 
 async function runConfig(name, config, imageIds, server) {
   const gt = JSON.parse(readFileSync(path.join(TESTSET_DIR, 'gt.json'), 'utf8'));
   const known = new Map(gt.images.map((i) => [i.id, i]));
-  // synthetic layout pages (WORK/testset/images/lay*.png): drawn by a one-off generator that is not
-  // part of the repo, so they are used only when the files are there
-  for (const id of ['lay1', 'lay2']) {
-    if (existsSync(path.join(TESTSET_DIR, 'images', `${id}.png`))) known.set(id, { id, file: `${id}.png` });
-  }
-  const ids = imageIds ?? gt.images.map((i) => i.id);
-  const order = config.layout
-    ? ['cv', 'lay1', 'lay2']
-    : config.slow && !imageIds
-      ? ['cv', 's01', 's02', 's09', 's10', 's17', 's18', 's20', 's23']
-      : ids;
+  const all = gt.images.map((i) => i.id);
+  const order = imageIds ?? (config.layout || config.slow ? SUBSET : all);
   const browser = await chromium.launch({
     headless: true,
     args:
@@ -337,7 +326,7 @@ async function runConfig(name, config, imageIds, server) {
     const schedule = [];
     for (const id of order) {
       if (!known.has(id)) continue;
-      const repeats = id === 'cv' ? 3 : 1;
+      const repeats = schedule.length === 0 ? 3 : 1;
       for (let r = 0; r < repeats; r++) schedule.push([id, r]);
     }
     for (const [id, repeat] of schedule) {
@@ -369,7 +358,7 @@ async function runConfig(name, config, imageIds, server) {
 const args = process.argv.slice(2);
 if (args.includes('--list')) {
   for (const [name, c] of Object.entries(CONFIGS))
-    console.log(`${name}${c.slow ? ' (slow: subset)' : ''}${c.layout ? ' (layout)' : ''}`);
+    console.log(`${name}${c.slow ? ' (slow: subset)' : ''}${c.layout ? ' (layout: subset)' : ''}`);
   process.exit(0);
 }
 const imagesFlag = args.indexOf('--images');

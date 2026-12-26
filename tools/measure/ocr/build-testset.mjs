@@ -1,6 +1,5 @@
 // Builds the synthetic Turkish test set: PDFs with known text (mupdf), rasterised at a known
-// dpi, with light degradations, plus ground truth (lines, words, ink boxes in pixels) and the
-// owner's CV page rasterised at the resolution of its embedded image.
+// dpi, with light degradations, plus ground truth (lines, words, ink boxes in pixels).
 //
 //   node tools/measure/ocr/build-testset.mjs
 //
@@ -8,7 +7,7 @@
 // testset/gt.json  ({ images: [{ id, file, width, height, dpi, spec, lines: [...], words: [...] }] }).
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { CV_GT, CV_PDF, ensureDir, importFromWork, REPO, TESTSET_DIR, WORK } from './lib.mjs';
+import { ensureDir, importFromWork, REPO, TESTSET_DIR, WORK } from './lib.mjs';
 import { MIXED, PROSE } from './texts.mjs';
 
 // The other faces come from a folder of .ttf files (any folder with Noto Serif/Sans Bold,
@@ -290,7 +289,6 @@ for (const [index, spec] of SPECS.entries()) {
     width: W,
     height: H,
     dpi,
-    kind: 'synthetic',
     spec: { fontName, size, dpi, cond, kind },
     lines: gtLines,
     words,
@@ -298,32 +296,6 @@ for (const [index, spec] of SPECS.entries()) {
   console.log(
     `${id} ${fontName} ${size}pt ${dpi}dpi ${cond}/${kind}: ${W}x${H}, ${gtLines.length} lines, ${words.length} words`,
   );
-}
-
-// The owner's CV: rasterised at the pixel size of its embedded image (110 dpi, 1818x2572).
-if (existsSync(CV_PDF) && existsSync(CV_GT)) {
-  const doc = mupdf.Document.openDocument(readFileSync(CV_PDF), 'application/pdf');
-  const page = doc.loadPage(0);
-  const scale = 1818 / 1190;
-  const pm = page.toPixmap(mupdf.Matrix.scale(scale, scale), mupdf.ColorSpace.DeviceRGB, false, true);
-  writeFileSync(path.join(TESTSET_DIR, 'images', 'cv.png'), pm.asPNG());
-  const lines = readFileSync(CV_GT, 'utf8')
-    .split(/\r?\n/)
-    .filter((l) => l.length > 0);
-  images.push({
-    id: 'cv',
-    file: 'cv.png',
-    width: pm.getWidth(),
-    height: pm.getHeight(),
-    dpi: scale * 72,
-    kind: 'cv',
-    spec: {},
-    lines,
-    words: [],
-  });
-  console.log(`cv ${pm.getWidth()}x${pm.getHeight()} ${lines.length} GT lines`);
-} else {
-  console.log('CV fixture or transcript not present — skipping the cv image');
 }
 
 writeFileSync(path.join(TESTSET_DIR, 'gt.json'), JSON.stringify({ images }, null, 1));
