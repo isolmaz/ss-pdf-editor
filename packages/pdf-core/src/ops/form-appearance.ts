@@ -22,7 +22,7 @@ function needsAppearances(doc: PDFDocument): boolean {
 /**
  * Draw the values `saved` holds without an appearance, with the face that has the Turkish
  * letters. `before` is the file the values were typed into: one that already said its drawings
- * are out of date gets every value drawn. The result is appended to the file, so a signature
+ * are out of date gets every value drawn, and the buttons that have no drawing at all. The result is appended to the file, so a signature
  * in it keeps covering its bytes; with nothing to draw the same bytes come back. `notes` warns
  * of what the page does not show: characters drawn as boxes, or values left without a drawing.
  */
@@ -42,10 +42,7 @@ export async function drawSavedValues(
         original.destroy();
       }
     }
-    const { drawn, notes } = await redrawFields(
-      opened,
-      (widget) => all || (widget.get('AP').isNull() && !widget.getInheritable('V').isNull()),
-    );
+    const { drawn, notes } = await redrawFields(opened, all);
     if (drawn === 0) return { bytes: saved, notes };
     doc.getTrailer().get('Root', 'AcroForm').delete('NeedAppearances');
     return { bytes: saveIncremental(doc, 'form.appearances'), notes };

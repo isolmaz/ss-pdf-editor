@@ -833,21 +833,96 @@ async function updateAppearances(doc: PDFDocument, fonts: FormFace, field: Field
   }
 }
 
+/** A push button: its caption in the middle of the widget's chrome. */
+function captionAppearance(frame: WidgetFrame, style: Style | null, caption: string): string {
+  const operators = ['q', ...frame.chrome];
+  if (style !== null) {
+    const { face } = style;
+    const pad = 2 + frame.border;
+    const lineRatio = face.heightAtSize(1);
+    const fitting = Math.min(
+      AUTO_FONT_SIZE,
+      Math.max(1, frame.height - 2 * pad) / lineRatio,
+      Math.max(1, frame.width - 2 * pad) / face.widthOfTextAtSize(caption, 1),
+    );
+    const size = style.size > 0 ? style.size : Math.max(MIN_FONT_SIZE, fitting);
+    const descent = (lineRatio - face.heightAtSize(1, { descender: false })) * size;
+    const x = (frame.width - face.widthOfTextAtSize(caption, size)) / 2;
+    operators.push(textRun(style, size, x, (frame.height - lineRatio * size) / 2 + descent, caption));
+  }
+  operators.push('Q');
+  return operators.join('\n');
+}
+
 /**
- * Draw the text and choice fields that have a visible widget `stale` picks, each from its
- * value, and count them. A password is never drawn. `notes` names the characters that now show
- * as boxes, for the caller's report.
+ * Draw the visible widgets of a button field that have no appearance, each in the state it is
+ * in, and count them. A widget that has one keeps it: only the file knows what its button
+ * looks like.
+ */
+async function drawButtons(doc: PDFDocument, fonts: FormFace, field: FieldNode): Promise<number> {
+  const kind = kindOf(field);
+  const da = parseDa(readText(inherited(field.dict, 'DA')));
+  const stateOf = ({ dict }: { readonly dict: PDFObject }) => {
+    const state = readName(dict.get('AS'));
+    return state === 'Off' ? null : state;
+  };
+  const value = readName(inherited(field.dict, 'V'));
+  // A value no widget shows belongs to the widgets without a state: to every box of a check
+  // box, but never to more than one button of a group.
+  const unclaimed =
+    value !== null &&
+    value !== 'Off' &&
+    (kind === 'checkbox' || field.widgets.length === 1) &&
+    !field.widgets.some((widget) => stateOf(widget) === value || onStateOf(widget.dict) === value);
+  let drawn = 0;
+  for (const [index, { dict }] of field.widgets.entries()) {
+    const normal = resolved(dict.get('AP'))?.get('N');
+    if (isHiddenWidget(dict) || normal?.isNull() === false) continue;
+    const frame = frameOf(dict);
+    if (kind === 'button') {
+      const caption = (readText(resolved(dict.get('MK'))?.get('CA')) ?? '').normalize('NFC');
+      const face = caption === '' ? null : await fonts.get();
+      const style = face === null ? null : { face, missing: fonts.missing, size: da.size, color: da.color };
+      dict.put('AP', { N: formXObject(doc, frame, captionAppearance(frame, style, caption), face) });
+    } else {
+      const on = stateOf({ dict }) ?? (unclaimed && dict.get('AS').isNull() ? value : null);
+      const state = on ?? (kind === 'radio' ? String(index) : 'Yes');
+      const draw = kind === 'radio' ? radioAppearance : checkAppearance;
+      dict.put('AP', {
+        N: {
+          [state]: formXObject(doc, frame, draw(frame, da.color, true), null),
+          Off: formXObject(doc, frame, draw(frame, da.color, false), null),
+        },
+      });
+      dict.put('AS', on ?? 'Off');
+    }
+    drawn += 1;
+  }
+  return drawn;
+}
+
+/**
+ * Draw the visible fields whose appearance does not show their value, and count them: the text
+ * and choice fields that have a value and no appearance, or, with `all`, every one of them and
+ * the buttons without an appearance. `notes` names the characters that now show as boxes, for
+ * the caller's report.
  */
 export async function redrawFields(
   opened: WritableDocument,
-  stale: (widget: PDFObject) => boolean,
+  all: boolean,
 ): Promise<{ readonly drawn: number; readonly notes: readonly OperationNote[] }> {
   const fonts = new FormFace(opened);
+  const undrawn = (widget: PDFObject) =>
+    all || (widget.get('AP').isNull() && !widget.getInheritable('V').isNull());
   let drawn = 0;
   for (const field of collectFields(opened.doc)) {
-    if (!['text', 'dropdown', 'optionlist'].includes(kindOf(field))) continue;
-    if ((flagsOf(field.dict) & FF.password) !== 0) continue;
-    if (field.widgets.some(({ dict, entry }) => !isHiddenWidget(dict) && stale(entry))) {
+    const kind = kindOf(field);
+    if (kind === 'checkbox' || kind === 'radio' || kind === 'button') {
+      if (all) drawn += await drawButtons(opened.doc, fonts, field);
+    } else if (
+      (kind === 'text' || kind === 'dropdown' || kind === 'optionlist') &&
+      field.widgets.some(({ dict, entry }) => !isHiddenWidget(dict) && undrawn(entry))
+    ) {
       await updateAppearances(opened.doc, fonts, field);
       drawn += 1;
     }
