@@ -34,7 +34,7 @@ interface Pending {
   /** The caret in the field, `null` in one that holds no text. */
   readonly selection: Selection | null;
   readonly label: string;
-  readonly sink: HTMLTextAreaElement;
+  readonly sink: HTMLInputElement | HTMLTextAreaElement;
 }
 
 const nameOf = (element: Element): string => element.getAttribute('name') ?? '';
@@ -336,7 +336,8 @@ export class PageHandover {
     const { container, document: pdf, goToPage } = this.#options;
     const stored = pdf.annotationStorage.getRawValue(widget.id) as Stored | undefined;
     const before = String(stored?.value ?? widget.value ?? '');
-    const sink = document.createElement('textarea');
+    // The browser keeps line breaks out of an input, as it does out of the field itself.
+    const sink = document.createElement(widget.multiline ? 'textarea' : 'input');
     sink.setAttribute('aria-label', label);
     sink.dataset.fieldKeys = '';
     // Under 16 px a phone zooms into a field that takes the focus.

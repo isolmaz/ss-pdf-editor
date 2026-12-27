@@ -359,3 +359,20 @@ test('a value typed during a change is a step of its own, and in the draft', asy
   await expect(drawn(page, 'p3')).toHaveValue('Ada');
   expect(await values()).toEqual({ ...without, p3: 'Ada' });
 });
+
+test('Enter in a field of one line whose page is out of view adds no line break', async ({ page }) => {
+  await openApp(page, 'six.pdf', sixFieldsPdf());
+  await select(page, 2);
+  await show(page, 'p3');
+  await typeDuringTheChange(page, 'p3', 'Ada', 'in the field');
+  await deletePages(page);
+  await typed(page);
+  await page.evaluate(() => {
+    const pages = document.querySelector('[data-page-scroller]') as HTMLElement;
+    pages.scrollTop = pages.scrollHeight;
+  });
+  await replaced(page);
+  await expect(page.locator('[data-field-keys]')).toBeFocused();
+  await page.keyboard.press('Enter');
+  expect(await formValues(await exportSoon(page))).toMatchObject({ p3: 'Ada' });
+});

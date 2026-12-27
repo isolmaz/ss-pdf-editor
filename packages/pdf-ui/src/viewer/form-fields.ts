@@ -18,6 +18,7 @@ export interface FieldWidget {
   readonly page: number;
   readonly rect?: readonly number[];
   readonly charLimit?: number | null;
+  readonly multiline?: boolean;
 }
 
 /** Every widget of the form, drawn or not. */

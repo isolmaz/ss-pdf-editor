@@ -364,6 +364,15 @@ describe('the focus', () => {
       expect(document.activeElement).toBe(field(next, '9R'));
     });
 
+    it.each([
+      ['drops the line breaks of a field of one line', false, 'Ann'],
+      ['keeps the line breaks of a field of many lines', true, 'An\nn'],
+    ])('%s', async (_what, multiline, value) => {
+      const next = await leave({ multiline });
+      press('n\nn');
+      expect(next.values.get('9R')).toMatchObject({ value });
+    });
+
     it('takes no more than the field holds', async () => {
       await leave({ charLimit: 4 });
       expect(keys()?.maxLength).toBe(3);
