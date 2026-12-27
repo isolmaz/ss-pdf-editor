@@ -172,11 +172,18 @@ test('Prepare fills the offline cache, and Check status then reports every packa
     timeout: 30_000,
   });
   await dialog.getByRole('button', { name: 'Prepare', exact: true }).click();
-  await expect(notice(page, /^\d+ file\(s\) prepared for offline use\.$/)).toBeVisible({
-    timeout: 120_000,
-  });
+  // The optional tools are prepared apart, and both answers say so.
+  const leftOut = 'Not downloaded: text recognition, PDF/A conversion.';
+  await expect(
+    notice(
+      page,
+      new RegExp(`^\\d+ file\\(s\\) prepared for offline use\\. ${leftOut.replaceAll('.', '\\.')}$`),
+    ),
+  ).toBeVisible({ timeout: 120_000 });
   await dialog.getByRole('button', { name: 'Check status', exact: true }).click();
-  await expect(notice(page, 'Every package offline use needs is ready.')).toBeVisible({ timeout: 60_000 });
+  await expect(notice(page, `The editor is ready for offline use. ${leftOut}`)).toBeVisible({
+    timeout: 60_000,
+  });
   // The engines are really in a cache of this origin now, not only claimed to be.
   const cached = await page.evaluate(async () => {
     const urls: string[] = [];
