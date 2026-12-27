@@ -124,10 +124,12 @@ const gapClass = (active: boolean) => `${GAP_CLASS} ${active ? 'bg-pdf-accent' :
 const QUICK_ACTION_CLASS =
   'pointer-events-auto flex size-6 items-center justify-center rounded text-kumo-default hover:bg-kumo-recessed transition-colors';
 
-/** The page an event of the list is on, `null` on the list's own space. A drag can start on a text node. */
+/**
+ * The page an event of the list is on, `null` on the list's own space. A drag can start on a text
+ * node; React then gives the element around it as the target.
+ */
 function pageAt(target: EventTarget): { readonly page: number; readonly row: Element } | null {
-  const element = target instanceof Element ? target : ((target as Node).parentElement as Element);
-  const row = element.closest('[data-page-option]');
+  const row = (target as Element).closest('[data-page-option]');
   return row === null ? null : { page: Number(row.getAttribute('data-page-option')), row };
 }
 

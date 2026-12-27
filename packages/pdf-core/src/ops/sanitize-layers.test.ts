@@ -1145,8 +1145,19 @@ describe('an optional-content property list written inline in the content', () =
       readonly undecided?: number;
     }[] = [
       { label: 'AllOn with an off group', body: (h) => `/OCGs [${h} 0 R] /P AllOn`, cut: true },
+      { label: 'AllOn with every group on', body: (_h, v) => `/OCGs [${v} 0 R] /P /AllOn`, cut: false },
       { label: 'AnyOn with an off and an on group', body: (h, v) => `/OCGs [${h} 0 R ${v} 0 R]`, cut: false },
       { label: 'AnyOff with no off group', body: (_h, v) => `/OCGs [${v} 0 R] /P /AnyOff`, cut: true },
+      {
+        label: 'AnyOff with an off and an on group',
+        body: (h, v) => `/OCGs [${h} 0 R ${v} 0 R] /P /AnyOff`,
+        cut: false,
+      },
+      {
+        label: 'AllOff with an off and an on group',
+        body: (h, v) => `/OCGs [${h} 0 R ${v} 0 R] /P /AllOff`,
+        cut: true,
+      },
       { label: 'AllOff with every group off', body: (h) => `/OCGs [${h} 0 R] /P /AllOff`, cut: false },
       { label: 'no OCGs names every group', body: () => '', cut: false },
       { label: 'an empty OCGs array', body: () => '/OCGs []', cut: false },

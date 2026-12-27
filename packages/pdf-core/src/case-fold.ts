@@ -4,8 +4,8 @@
  *
  * `I` is either `i` (English) or `ı` (Turkish), `İ` is `i`, and `ı` stays `ı`: `istanbul` finds
  * `İSTANBUL`, `SIK` finds both `sık` and `sik`, and `sık` never finds `sik`. Folding `ı` to `i`
- * would make the last two the same word. A final sigma `ς` is the letter σ and a long s `ſ` is
- * an s, which lower-casing leaves alone.
+ * would make the last two the same word. A final sigma `ς` is the letter σ, which lower-casing
+ * leaves alone. Both read compatibility-normalised text, where a long s `ſ` is already an s.
  */
 
 /**
@@ -20,7 +20,6 @@ export function foldToken(value: string, matchCase: boolean): string {
   if (value === 'I') return EITHER_I;
   if (value === 'İ') return 'i';
   if (value === 'ς') return 'σ';
-  if (value === 'ſ') return 's';
   return value.toLowerCase();
 }
 

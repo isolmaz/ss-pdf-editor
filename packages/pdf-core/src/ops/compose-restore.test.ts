@@ -855,6 +855,12 @@ describe('fields of one name', () => {
       expect(blankSecond).toMatchObject({ onay: true, onay_2: false, il: ['Izmir'], il_2: [] });
     });
 
+    it('become one field where one has an empty value and the other has none', async () => {
+      const out = await add(form({ text: '' }), form({}));
+      expect(Object.keys(await valuesOf(out.bytes))).toEqual(['ad', 'kisi.soyad', 'secim', 'onay', 'il']);
+      expect(renamedIn(out)).toBeUndefined();
+    });
+
     it('become one field where the values are the same', async () => {
       const filled = form({ text: 'Ada', radio: 'b', check: true, city: 'Izmir' });
       const out = await add(filled, filled);
@@ -1183,6 +1189,40 @@ describe('a field tree nobody should have written', () => {
     doc.destroy();
   });
 
+  it('reads every field written in place, as the field of no document in particular', async () => {
+    const doc = new PDFDocument();
+    for (let page = 0; page < 2; page += 1) doc.insertPage(-1, doc.addPage([0, 0, 200, 200], 0, {}, ''));
+    const twins = ['bir', 'iki'].map((text) =>
+      doc.addObject({
+        Type: 'Annot',
+        Subtype: 'Widget',
+        FT: 'Tx',
+        T: doc.newString('ad'),
+        V: doc.newString(text),
+      }),
+    );
+    const direct = (value: string) => ({
+      FT: 'Tx',
+      T: doc.newString('toplam'),
+      V: doc.newString(value),
+      AA: { C: { S: 'JavaScript', JS: doc.newString('getField("ad").value') } },
+    });
+    doc.findPage(0).put('Annots', [twins[0]]);
+    doc.findPage(1).put('Annots', [twins[1], { Type: 'Annot', Subtype: 'Link', Rect: [0, 0, 9, 9] }]);
+    doc
+      .getTrailer()
+      .get('Root')
+      .put('AcroForm', { Fields: [...twins, direct('1'), direct('2')] });
+    const { renamed } = await join(doc, [0, 1]);
+    expect(renamed).toEqual(['ad → ad_2', 'toplam → toplam_2']);
+    // The two `ad` come first.
+    const fields = doc.getTrailer().get('Root', 'AcroForm', 'Fields');
+    const scripts = [2, 3].map((at) => fields.get(at).get('AA', 'C', 'JS').asString());
+    // No page says which `ad` they mean, so they mean the one that keeps the name.
+    expect(scripts).toEqual(['getField("ad").value', 'getField("ad").value']);
+    doc.destroy();
+  });
+
   it('keeps every value and ends when it stands in the form twice', async () => {
     const doc = odd('deger');
     const second = odd('baska');
@@ -1258,6 +1298,23 @@ describe('a tag tree nobody should have written', () => {
       return Array.from({ length: list.length }, (_unused, at) => !list.get(at).isNull());
     });
     expect(items).toEqual([true, false, false, false, false, true]);
+  });
+
+  it('ties the content of every element that is written in place to its element', async () => {
+    const out = await composeTags((doc, tree, page) => {
+      // pdf.js makes every element an object of its own, except below an object of a type it does not know.
+      const group = doc.addObject({
+        Type: 'Group',
+        Pg: page,
+        K: [0, 1].map((item) => ({ Type: 'StructElem', S: `H${item + 1}`, Pg: page, K: [item] })),
+      });
+      tree.put('K', [doc.addObject({ Type: 'StructElem', S: 'Sect', P: tree, Pg: page, K: [group] })]);
+    });
+    const roles = inspect(out.bytes, (_doc, root) => {
+      const list = root.get('StructTreeRoot', 'ParentTree', 'Nums', 1);
+      return Array.from({ length: list.length }, (_unused, at) => String(list.get(at).get('S')));
+    });
+    expect(roles).toEqual(['/H1', '/H2']);
   });
 
   it('ends when an element contains itself, or an object that is not there', async () => {

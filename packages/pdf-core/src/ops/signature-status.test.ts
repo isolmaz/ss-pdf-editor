@@ -727,6 +727,7 @@ const REASON = {
 
 interface CmsOverrides {
   readonly digestOids?: readonly string[] | null;
+  readonly digestAlgorithm?: Uint8Array;
   readonly certificates?: readonly Uint8Array[] | null;
   readonly signerInfos?: readonly Uint8Array[] | null;
   readonly attributes?: Uint8Array | null;
@@ -758,6 +759,7 @@ async function cmsWith(
             // The SignerInfo names the first certificate the set carries, as the product signer does.
             sid: sidOf(over.certificates?.[0] ?? signer.der),
             attributes,
+            ...(over.digestAlgorithm === undefined ? {} : { digestAlgorithm: over.digestAlgorithm }),
             signatureAlgorithm:
               over.signatureAlgorithm === undefined
                 ? algorithmIdentifier(OID.ecdsaSha256, 'none')
@@ -874,6 +876,21 @@ describe('a CMS that is not what it should be never reads as valid', () => {
       'a messageDigest that is not an OCTET STRING',
       { attributes: contextual(0, attribute(OID.messageDigest, smallInteger(1))) },
       REASON.der,
+    ],
+    [
+      'a digest algorithm this build cannot compute (MD5) beside a set that names SHA-256',
+      { digestAlgorithm: algorithmIdentifier(OID.md5) },
+      REASON.digest,
+    ],
+    [
+      'a digest algorithm that is not a SEQUENCE',
+      { digestAlgorithm: set(oid(OID.sha256)), digestOids: [] },
+      REASON.digest,
+    ],
+    [
+      'a digest algorithm that does not start with an OID',
+      { digestAlgorithm: sequence(octetString(oid(OID.sha256).slice(2))), digestOids: [] },
+      REASON.digest,
     ],
     ['no signature algorithm', { signatureAlgorithm: null }, REASON.webcrypto],
     [

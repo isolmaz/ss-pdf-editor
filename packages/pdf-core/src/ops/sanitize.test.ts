@@ -1593,7 +1593,7 @@ describe('sanitizeDocument: read-only count of the input matches the removing sw
     vi.unstubAllGlobals();
   });
 
-  it('counts the same files, web-capture data and catalog URI when the form is removed too, and leaves unselected ones', async () => {
+  it('counts the same files, portfolio, web-capture data and catalog URI when the form is removed too, and leaves unselected ones', async () => {
     const bytes = build((doc, page) => {
       const spec = doc.addObject({
         Type: 'Filespec',
@@ -1603,6 +1603,7 @@ describe('sanitizeDocument: read-only count of the input matches the removing sw
       page.put('AF', [spec]);
       const root = doc.getTrailer().get('Root');
       root.put('SpiderInfo', { V: 1.0 });
+      root.put('Collection', { D: doc.newString('af.txt') });
       root.put('URI', { Base: doc.newString('https://example.com/base/') });
       root.put('Names', { IDS: { Names: [] }, URLS: { Names: [] } });
       const field = doc.addObject({
@@ -1622,8 +1623,8 @@ describe('sanitizeDocument: read-only count of the input matches the removing sw
     for (const out of [keep, remove]) {
       expect(countOfCategory(out.counts, 'files')).toEqual({
         category: 'files',
-        found: 1,
-        removed: 1,
+        found: 2,
+        removed: 2,
         left: 0,
       });
       expect(countOfCategory(out.counts, 'private')).toEqual({

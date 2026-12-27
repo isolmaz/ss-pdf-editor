@@ -1002,16 +1002,27 @@ describe('isOcrLanguageAvailable', () => {
 });
 
 describe('models the worker stored under their language alone', () => {
-  /** IndexedDB with one `keyval` store per database, as far as deleting keys needs it. */
-  function indexedDbOf(databases: Map<string, Map<string, unknown>>, stores: readonly string[] = ['keyval']) {
+  /**
+   * IndexedDB with one `keyval` store per database, as far as deleting keys needs it. `refuses` is
+   * the step the browser answers with an error.
+   */
+  function indexedDbOf(
+    databases: Map<string, Map<string, unknown>>,
+    stores: readonly string[] = ['keyval'],
+    refuses?: 'open' | 'delete',
+  ) {
     const opened: string[] = [];
     let closed = 0;
     const api = {
       databases: async () => [...databases.keys()].map((name) => ({ name, version: 1 })),
       open: (name: string) => {
         opened.push(name);
-        const request: { result?: unknown; onsuccess?: () => void } = {};
+        const request: { result?: unknown; error?: Error; onsuccess?: () => void; onerror?: () => void } = {};
         queueMicrotask(() => {
+          if (refuses === 'open') {
+            request.error = new DOMException('refused', 'UnknownError');
+            return request.onerror?.();
+          }
           request.result = {
             objectStoreNames: { contains: (store: string) => stores.includes(store) },
             close: () => {
@@ -1019,10 +1030,19 @@ describe('models the worker stored under their language alone', () => {
             },
             transaction: (store: string) => {
               if (!stores.includes(store)) throw new DOMException('no such store', 'NotFoundError');
-              const transaction: { oncomplete?: () => void; objectStore: () => unknown } = {
+              const transaction: {
+                error?: Error;
+                oncomplete?: () => void;
+                onabort?: () => void;
+                objectStore: () => unknown;
+              } = {
                 objectStore: () => ({ delete: (key: string) => databases.get(name)?.delete(key) }),
               };
-              queueMicrotask(() => transaction.oncomplete?.());
+              queueMicrotask(() => {
+                if (refuses !== 'delete') return transaction.oncomplete?.();
+                transaction.error = new DOMException('disk full', 'QuotaExceededError');
+                transaction.onabort?.();
+              });
               return transaction;
             },
           };
@@ -1035,8 +1055,12 @@ describe('models the worker stored under their language alone', () => {
   }
 
   /** The adapter as a new session loads it. */
-  async function newSession(databases: Map<string, Map<string, unknown>>, stores?: readonly string[]) {
-    const db = indexedDbOf(databases, stores);
+  async function newSession(
+    databases: Map<string, Map<string, unknown>>,
+    stores?: readonly string[],
+    refuses?: 'open' | 'delete',
+  ) {
+    const db = indexedDbOf(databases, stores, refuses);
     vi.stubGlobal('indexedDB', db.api);
     vi.resetModules();
     const fresh = await import('./tesseract');
@@ -1064,6 +1088,25 @@ describe('models the worker stored under their language alone', () => {
     const db = await newSession(new Map([['keyval-store', stored]]), ['notes']);
     await vi.waitFor(() => expect(db.closed()).toBe(1));
     expect([...stored.keys()]).toEqual(['of another page']);
+  });
+
+  it.each([
+    ['the browser does not open their database', 'open', 0],
+    ['the browser aborts their deletion', 'delete', 1],
+  ] as const)('cost neither the recognition nor an open database when %s', async (_why, refuses, closed) => {
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      // `newSession` recognizes a page.
+      const db = await newSession(new Map([['keyval-store', new Map()]]), ['keyval'], refuses);
+      // Only a later task shows whether the refusal was left unhandled.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(db.opened).toEqual(['keyval-store']);
+      expect(db.closed()).toBe(closed);
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
   });
 
   it('are not looked for in a database that does not exist, so none is created', async () => {

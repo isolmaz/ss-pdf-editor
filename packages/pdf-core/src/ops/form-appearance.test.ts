@@ -251,6 +251,39 @@ describe('drawSavedValues', () => {
     expect((await seen((await drawSavedValues(typed, source)).bytes)).pdfjs).toContain(TURKISH);
   });
 
+  it('draws the choice of a list that has no drawing', async () => {
+    const doc = PDFDocument.openDocument(form({ needAppearances: true }), 'application/pdf').asPDF();
+    if (doc === null) throw new Error('not a PDF');
+    const page = doc.findPage(0);
+    for (const [name, value, flags, left] of [
+      ['il', 'Muğla', 1 << 17, 20],
+      ['ilce', 'Beşiktaş', 0, 220],
+    ] as const) {
+      const list = doc.addObject({
+        Type: 'Annot',
+        Subtype: 'Widget',
+        FT: 'Ch',
+        F: 4,
+        Ff: flags,
+        P: page,
+        T: doc.newString(name),
+        Opt: [doc.newString(value)],
+        V: doc.newString(value),
+        Rect: [left, 120, left + 160, 150],
+      });
+      page.get('Annots').push(list);
+      doc.getTrailer().get('Root', 'AcroForm', 'Fields').push(list);
+    }
+    const source = new Uint8Array(doc.saveToBuffer('').asUint8Array());
+    doc.destroy();
+    const { bytes } = await drawSavedValues(await saveTyped(source, 'Ada'), source);
+    const { mupdf, pdfjs } = await seen(bytes);
+    for (const value of ['Muğla', 'Beşiktaş']) {
+      expect(mupdf).toContain(value);
+      expect(pdfjs).toContain(value);
+    }
+  });
+
   it('draws a password as dots', async () => {
     const source = form({ password: true, needAppearances: true });
     const typed = await saveTyped(source, 'Şifre');

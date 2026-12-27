@@ -420,6 +420,17 @@ describe('openDialog', () => {
     expect(dialogsStore.get().dialogSpec).toBeNull();
   });
 
+  it('opens nothing and says nothing more when the user cancelled while the bytes were being frozen', async () => {
+    const frozen = deferred<Uint8Array>();
+    mocks.materializeBase.mockReturnValue(frozen.promise);
+    openers().openDialog('compress');
+    cancelOperation();
+    frozen.resolve(bytes);
+    await settled();
+    expect(dialogsStore.get().dialogSpec).toBeNull();
+    expect(notice()).toBeNull();
+  });
+
   it('leaves the gate to the run that took it over', async () => {
     const frozen = deferred<Uint8Array>();
     mocks.materializeBase.mockReturnValue(frozen.promise);

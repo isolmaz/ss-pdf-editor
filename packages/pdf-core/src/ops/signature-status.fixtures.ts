@@ -160,6 +160,8 @@ export interface SignerInfoParts {
   /** The signature OCTET STRING's content; `null` leaves the OCTET STRING out. */
   readonly signature: Uint8Array | null;
   readonly digestOid?: string;
+  /** The whole `digestAlgorithm` element, in place of the one `digestOid` names. */
+  readonly digestAlgorithm?: Uint8Array;
   /** The `SignerIdentifier` (see {@link sidOf}); a name that matches no certificate by default. */
   readonly sid?: Uint8Array;
 }
@@ -185,7 +187,7 @@ export function signerInfo(parts: SignerInfoParts): Uint8Array {
   return sequence(
     smallInteger(1),
     parts.sid ?? sequence(commonNameOf('issuer'), smallInteger(1)),
-    algorithmIdentifier(parts.digestOid ?? OID.sha256),
+    parts.digestAlgorithm ?? algorithmIdentifier(parts.digestOid ?? OID.sha256),
     ...(parts.attributes === null ? [] : [parts.attributes]),
     ...(parts.signatureAlgorithm === null ? [] : [parts.signatureAlgorithm]),
     ...(parts.signature === null ? [] : [octetString(parts.signature)]),

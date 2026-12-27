@@ -145,10 +145,7 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
     const before = queue ?? (answered ? unanswered : null);
     if (queue === null && (before === null || before.lines.length === 0)) clearNotice();
     const fileCount = answered && before !== null ? before.fileCount : (before?.fileCount ?? 0) + 1;
-    let settle = (): void => undefined;
-    const tail = new Promise<void>((resolve) => {
-      settle = resolve;
-    });
+    const { promise: tail, resolve: settle } = Promise.withResolvers<void>();
     openStore.set({ queue: { tail, fileCount, lines: before?.lines ?? [] } });
     const run = async (): Promise<void> => {
       let line: string | null;

@@ -49,6 +49,41 @@ it('says why the tool list is not there and keeps the home screen', async () => 
   expect(screen.getByText(t('home.start.blank.title'))).toBeTruthy();
 });
 
+it('raises no error of its own when the tool list fails to load ahead of the click', async () => {
+  vi.resetModules();
+  vi.doMock('./HomeToolGrid', () => {
+    throw new TypeError('Failed to fetch dynamically imported module: /editor/assets/x-1.js');
+  });
+  const { HomeScreen: Fresh } = await import('./HomeScreen');
+  const unhandled = vi.fn();
+  process.on('unhandledRejection', unhandled);
+  try {
+    render(
+      <Fresh
+        t={t}
+        onPickFiles={vi.fn()}
+        onSelectRecent={vi.fn()}
+        onStart={vi.fn()}
+        commands={[]}
+        standaloneCommands={new Set()}
+        onRunCommand={vi.fn()}
+        activeDocumentName={null}
+        openIds={new Set()}
+      />,
+    );
+    const tab = screen.getByRole('tab', { name: t('home.tab.tools') });
+    await userEvent.hover(tab);
+    // Only a later task shows whether the failed load was left unhandled.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(unhandled).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).toBeNull();
+    await userEvent.click(tab);
+    expect(await screen.findByRole('alert')).toBeTruthy();
+  } finally {
+    process.off('unhandledRejection', unhandled);
+  }
+});
+
 it('keeps the zoom as plain text, with the zoom buttons beside it', async () => {
   const onZoomChange = vi.fn();
   render(

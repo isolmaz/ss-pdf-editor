@@ -683,6 +683,27 @@ describe('BatchDialog running', () => {
     expect(screen.queryByText('Processing')).toBeNull();
   });
 
+  it('names the files a cancelled run completed', async () => {
+    const gate = Promise.withResolvers<void>();
+    const reached = Promise.withResolvers<void>();
+    const second = await pdfFile('b.pdf');
+    const read = second.arrayBuffer.bind(second);
+    second.arrayBuffer = async () => {
+      reached.resolve();
+      await gate.promise;
+      return await read();
+    };
+    show();
+    await user.upload(pdfInput(), [await pdfFile('a.pdf'), second]);
+    await run();
+    await reached.promise;
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await act(async () => gate.resolve());
+    await screen.findByRole('heading', { name: 'File report' });
+    expect(summary()).toContain('1 completed, 0 failed, 1 skipped');
+    expect(screen.getByText(t('batch.report.cancelled', { names: 'a.pdf' }))).toBeTruthy();
+  });
+
   it('cancels through the one Cancel button: the run stops, the dialog stays open on its report, and Close returns', async () => {
     const gate = Promise.withResolvers<void>();
     seam.before = async (_items, _rules, options) => {

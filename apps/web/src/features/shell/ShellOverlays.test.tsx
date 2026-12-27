@@ -16,7 +16,7 @@ import { coreStore, initialCoreState } from '../core/core-store';
 import { adoptHandle } from '../core/handles';
 import { hideStartScreen, initialOpenState, openStore } from '../open/open-store';
 import { PaletteHost, SettingsHost, type SettingsHostProps } from './ShellOverlays';
-import { initialShellState, openPalette, openSettings, shellStore } from './shell-store';
+import { initialShellState, openPalette, openSettings, shellStore, summonPalette } from './shell-store';
 
 vi.mock('pdf-ui/palette', async () => {
   const { createElement } = await import('react');
@@ -183,6 +183,28 @@ describe('PaletteHost', () => {
     thumbnail.focus();
     await user.keyboard('k');
     await user.click(await screen.findByRole('button', { name: 'file.new' }));
+    expect(returnTo).toBe(thumbnail);
+  });
+
+  it('gives the focus back to where the user was when its shortcut is pressed inside it', async () => {
+    const user = userEvent.setup();
+    coreStore.set({ mode: 'simple' });
+    let returnTo: Element | null = null;
+    const run = () => {
+      returnTo = document.activeElement;
+    };
+    render(
+      <>
+        <button type="button">thumbnail</button>
+        <PaletteHost t={t} commands={[command('file.new', run)]} changeMode={vi.fn()} />
+      </>,
+    );
+    const thumbnail = screen.getByRole('button', { name: 'thumbnail' });
+    thumbnail.focus();
+    act(() => summonPalette());
+    (await screen.findByRole('button', { name: 'use advanced' })).focus();
+    act(() => summonPalette());
+    await user.click(screen.getByRole('button', { name: 'file.new' }));
     expect(returnTo).toBe(thumbnail);
   });
 

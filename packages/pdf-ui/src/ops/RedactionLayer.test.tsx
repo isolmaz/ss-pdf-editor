@@ -63,6 +63,9 @@ function show(onDone?: () => void) {
       Object.assign(viewer, pagesAt(view));
       rerender(ui(viewer, 1));
     },
+    /** The viewer has no page to measure: its document is being replaced. */
+    closePages: () =>
+      Object.assign(viewer, { pointToPage: () => null, pageGeometry: () => null, pageRect: () => null }),
     /** The viewer of another document takes its place. */
     replaceViewer: () => rerender(ui(pagesAt(), 0)),
   };
@@ -126,6 +129,19 @@ describe('RedactionLayer', () => {
     expect(box?.style.cssText).toBe('left: 170px; top: 80px; width: 100px; height: 150px;');
     await user.pointer({ keys: '[/MouseLeft]', target: layer, coords: { clientX: 200, clientY: 100 } });
     expect(previewOf(layer)).toBeNull();
+  });
+
+  it('drops the box, and marks nothing, when the page goes away under the drag', () => {
+    const { layer, onMark, closePages } = show();
+    const at = (clientX: number, clientY: number) => ({ pointerId: 1, button: 0, clientX, clientY });
+    fireEvent.pointerDown(layer, at(200, 100));
+    fireEvent.pointerMove(layer, at(300, 250));
+    expect(previewOf(layer)).not.toBeNull();
+    closePages();
+    fireEvent.pointerMove(layer, at(320, 260));
+    expect(previewOf(layer)).toBeNull();
+    fireEvent.pointerUp(layer, at(320, 260));
+    expect(onMark).not.toHaveBeenCalled();
   });
 
   it('draws nothing while the pointer moves without a press', async () => {
