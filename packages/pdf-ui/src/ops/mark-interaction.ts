@@ -65,11 +65,11 @@ export interface MarkTarget {
   /** Stroke width in points, for the marks that paint a line. */
   readonly strokeWidth?: number;
   /**
-   * The mark's box is its whole geometry, so a new box is a new size: a file's `/Stamp`
-   * (a placed picture or signature), whose appearance a reader scales to its `/Rect`.
-   * The common layer offers corner handles only for these.
+   * A new box is a new size of the mark: `scaled` keeps the proportions (a placed picture or
+   * signature, whose appearance a reader scales to its `/Rect`), `free` moves each edge on its own
+   * (a shape or a drawing of this session). The layer offers corner handles only for these.
    */
-  readonly resizable?: boolean;
+  readonly resizable?: 'scaled' | 'free';
   /** Already translated by the shell. */
   readonly label: string;
 }
@@ -240,6 +240,24 @@ export function markPageFrameOf(viewer: ViewerApi, pageIndex: number): MarkPageF
   });
 }
 
+/**
+ * A step of `right` and `down` points as the reader sees the page, in the page's own space: on a page
+ * turned by a quarter those are different axes. `null` when the page is not laid out.
+ */
+export function pageStep(
+  viewer: ViewerApi,
+  pageIndex: number,
+  right: number,
+  down: number,
+): { readonly dx: number; readonly dy: number } | null {
+  const frame = markPageFrameOf(viewer, pageIndex);
+  if (frame === null) return null;
+  const from = frame.toPage(frame.left, frame.top);
+  const to = frame.toPage(frame.left + right * frame.scale, frame.top + down * frame.scale);
+  const round = (value: number) => Math.round(value * 1000) / 1000 + 0;
+  return { dx: round(to.x - from.x), dy: round(to.y - from.y) };
+}
+
 /** The pages' frames as the viewer laid them out at one layout revision. */
 export interface PageFrames<Frame extends object = MarkPageFrame> {
   /** The shell's layout revision the frames belong to. */
@@ -344,7 +362,8 @@ export const PROTECTED_TARGETS =
  * refused every anchor, the annotation layer's own handler would win the click and
  * the link would navigate instead of being selected. So the layer decides: a press
  * it **consumes** (a target under the pointer) cancels the click that follows it,
- * and a link nobody handled navigates as the browser has it.
+ * and a link nobody handled, or one pressed with Ctrl or Cmd held, navigates as the
+ * browser has it.
  */
 export const LINK_TARGETS = 'a[href], area[href]';
 
@@ -666,6 +685,44 @@ export function hitTargets(
 ): readonly MarkTarget[] {
   return targets.filter(
     (target) => target.pageIndex === point.pageIndex && targetPointHit(target, point, radius),
+  );
+}
+
+/** A click's own slop, in screen pixels. */
+const CLICK_SLOP_PX = 4;
+
+/** A click's slop in page points, so the same few pixels of forgiveness work at every zoom. */
+export function clickSlop(viewer: ViewerApi, pageIndex: number): number {
+  const frame = markPageFrameOf(viewer, pageIndex);
+  return frame === null ? CLICK_SLOP_PX : CLICK_SLOP_PX / frame.scale;
+}
+
+/** The topmost mark at a point of the window. */
+export function markAt(
+  viewer: ViewerApi,
+  targets: readonly MarkTarget[],
+  clientX: number,
+  clientY: number,
+): MarkTarget | undefined {
+  const point = viewer.pointToPage(clientX, clientY);
+  return point === null ? undefined : hitTargets(targets, point, clickSlop(viewer, point.pageIndex)).at(-1);
+}
+
+/** Whether a point of the window is on one of the selected marks. */
+export function overSelection(
+  viewer: ViewerApi,
+  targets: readonly MarkTarget[],
+  selectedKeys: readonly string[],
+  clientX: number,
+  clientY: number,
+): boolean {
+  if (selectedKeys.length === 0) return false;
+  const point = viewer.pointToPage(clientX, clientY);
+  return (
+    point !== null &&
+    hitTargets(targets, point, clickSlop(viewer, point.pageIndex)).some((hit) =>
+      selectedKeys.includes(hit.key),
+    )
   );
 }
 

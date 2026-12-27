@@ -31,7 +31,6 @@ export const xfaPart = {
   'xfa.fill.saved': '{count} değer belgenin XFA verisine kaydedildi.',
 
   // remove
-  'xfa.remove.title': 'XFA’yı kaldır',
   'xfa.remove.intro':
     'Statik formda XFA’yı kaldırır; form alanları ve değerleri kalır, okuyucular yalnızca onları kullanır. XFA betikleri, hesaplamalar, doğrulamalar kaybolur.',
   'xfa.remove.confirm': 'XFA’yı kaldır',
@@ -44,7 +43,6 @@ export const xfaPart = {
   'xfa.data.fileHint': 'Acrobat’ın “Veriyi dışa aktar” dosyası (XML ya da XDP).',
 
   // flatten
-  'xfa.flatten.title': 'XFA formunu normal PDF’ye dönüştür',
   'xfa.flatten.intro':
     'Formun sayfaları resme çevrilip yeni bir PDF’ye yazılır; arama için görünmez metin eklenir. Önce formu doldurup kaydedin; sonuç yeni sekmede açılır.',
   'xfa.flatten.resolution': 'Çözünürlük',

@@ -76,8 +76,13 @@ describe('ocrDocument dialog', () => {
 
   it('says every chosen page already has text instead of offering a result with nothing in it', async () => {
     const bytes = await textPdf([['Already searchable'], []]);
-    const run = runDialog(ocrDialog, { languages: ['tur'], existingText: 'skip', scope: 'range:1' }, bytes);
-    await expect(run).rejects.toMatchObject({ code: 'text-present' });
+    const result = await runDialog(
+      ocrDialog,
+      { languages: ['tur'], existingText: 'skip', scope: 'range:1' },
+      bytes,
+    );
+    expect(result).toMatchObject({ files: [], unchanged: 'ocr.notNeeded' });
+    expect(state.created).toHaveLength(0);
     expect(state.recognized).toBe(0);
   });
 

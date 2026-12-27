@@ -15,7 +15,6 @@ describe('the dialog surface', () => {
     expect(names).toEqual([
       'BatchDialog',
       'CloseDocumentDialog',
-      'ExportDialog',
       'OperationForm',
       'OperationReportPanel',
       'PasswordDialog',

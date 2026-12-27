@@ -3,7 +3,6 @@
  */
 
 export const securityPart = {
-  'security.title': 'Parola ile koru',
   'security.intro':
     'Belge AES-256 ile şifrelenir ve açma parolası olmadan açılamaz. Parola kurtarılamaz, saklayın. Çıktı yeniden açılıp izinler doğrulandıktan sonra verilir.',
   'security.oldPassword': 'Mevcut parola',

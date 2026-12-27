@@ -19,6 +19,7 @@
  * `PERMISSION_KEYS`: a permission added there does not compile here until it is named.
  */
 
+import { Check, X } from '@phosphor-icons/react';
 import type { PdfFontInfo } from 'pdf-core/ops/pdf-fonts';
 import type { ProtectionPermissions } from 'pdf-core/ops/security';
 import type {
@@ -258,6 +259,8 @@ const PERMISSION_KEYS: Readonly<Record<keyof ProtectionPermissions, MessageKey>>
   accessibility: 'security.permission.accessibility',
 };
 
+const PERMISSIONS = Object.keys(PERMISSION_KEYS) as (keyof ProtectionPermissions)[];
+
 const HEADING_CLASS = 'text-xs font-semibold text-kumo-subtle';
 const ROW_CLASS = 'flex flex-col gap-1 rounded-sm border border-kumo-line px-2 py-1.5';
 const META_CLASS = 'text-xs text-kumo-subtle';
@@ -285,17 +288,20 @@ interface Counts {
 /**
  * One sentence when a list changes size. The panels are re-rendered with fresh props
  * by the shell, so the previous counts live in a ref and only a real change speaks.
+ * `counts` is `null` while everything is read again: what follows is compared with what was
+ * there before.
  *
  * The font list is `null` while the shell re-reads it after every change to the document,
  * so a font change is two renders apart with a `null` between: the last count that was
  * not `null` is the one the next one is compared with.
  */
-function useListAnnouncement(counts: Counts, t: Translator): string {
+function useListAnnouncement(counts: Counts | null, t: Translator): string {
   const [message, setMessage] = useState('');
-  const previous = useRef<Counts>(counts);
-  const lastFonts = useRef<number | null>(counts.fonts);
+  const previous = useRef<Counts | null>(counts);
+  const lastFonts = useRef<number | null>(counts?.fonts ?? null);
   useEffect(() => {
-    const before = previous.current;
+    if (counts === null) return;
+    const before = previous.current ?? counts;
     previous.current = counts;
     const fontsBefore = lastFonts.current;
     if (counts.fonts !== null) lastFonts.current = counts.fonts;
@@ -579,13 +585,32 @@ function SignatureRow({
   );
 }
 
-export function PropertiesPanel({
+export function PropertiesPanel(props: PropertiesPanelProps): ReactElement {
+  const { t, fonts, attachments, signatures, loading } = props;
+  const announcement = useListAnnouncement(
+    loading === true
+      ? null
+      : { fonts: fonts?.length ?? null, attachments: attachments.length, signatures: signatures.length },
+    t,
+  );
+  return (
+    <section aria-label={t('props.title')} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-2">
+      {/* It stays while the facts are read again: a live region that arrives with its text is not read out. */}
+      <p aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
+      {loading === true ? <PanelLoading /> : <Facts {...props} />}
+    </section>
+  );
+}
+
+/** The lists, once they are read. */
+function Facts({
   t,
   fonts,
   attachments,
   signatures,
   security,
-  loading,
   disabled,
   onRemoveAttachment,
   onAddAttachments,
@@ -603,19 +628,9 @@ export function PropertiesPanel({
   const [rootError, setRootError] = useState<string | null>(null);
   const crlInput = useRef<HTMLInputElement>(null);
   const [crlError, setCrlError] = useState<string | null>(null);
-  const announcement = useListAnnouncement(
-    { fonts: fonts?.length ?? null, attachments: attachments.length, signatures: signatures.length },
-    t,
-  );
-
-  if (loading === true) return <PanelLoading />;
 
   return (
-    <section aria-label={t('props.title')} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-2">
-      <p aria-live="polite" className="sr-only">
-        {announcement}
-      </p>
-
+    <>
       <section aria-labelledby={`${ids}-fonts`} className="flex flex-col gap-1">
         <h3 id={`${ids}-fonts`} className={HEADING_CLASS}>
           {t('props.font.title')}
@@ -727,19 +742,26 @@ export function PropertiesPanel({
             </p>
             <div className="flex flex-col gap-1">
               <h4 className={META_CLASS}>{t('props.security.permissions')}</h4>
-              {security.permissions.length === 0 ? (
-                <p className={META_CLASS}>{t('props.security.noPermissions')}</p>
-              ) : (
-                <ul className="flex flex-wrap gap-1">
-                  {security.permissions.map((permission) => (
-                    <li
-                      key={permission}
-                      className="rounded-sm bg-kumo-tint px-1.5 py-0.5 text-xs text-kumo-default"
-                    >
-                      {t(PERMISSION_KEYS[permission])}
-                    </li>
-                  ))}
+              {security.encrypted ? (
+                <ul className="flex flex-col gap-1">
+                  {PERMISSIONS.map((permission) => {
+                    const allowed = security.permissions.includes(permission);
+                    const PermissionIcon = allowed ? Check : X;
+                    return (
+                      <li key={permission} className="flex items-center gap-2 text-sm text-kumo-default">
+                        <PermissionIcon aria-hidden="true" className="size-4 shrink-0" />
+                        <span>
+                          {t(PERMISSION_KEYS[permission])}
+                          {allowed ? null : (
+                            <span className="text-kumo-subtle"> · {t('props.security.notAllowed')}</span>
+                          )}
+                        </span>
+                      </li>
+                    );
+                  })}
                 </ul>
+              ) : (
+                <p className={META_CLASS}>{t('props.security.noPermissions')}</p>
               )}
             </div>
             {security.encrypted ? <p className={META_CLASS}>{t('props.security.note')}</p> : null}
@@ -867,6 +889,6 @@ export function PropertiesPanel({
           />
         </div>
       </section>
-    </section>
+    </>
   );
 }

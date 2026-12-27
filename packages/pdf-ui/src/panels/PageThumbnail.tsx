@@ -1,6 +1,6 @@
 import type { PdfDocumentHandle } from 'pdf-core';
 import type { AnnotationMark } from 'pdf-core/ops/annotations';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { markVisual } from '../ops/AnnotationLayer';
 import { type MarkPageFrame, markPageFrame } from '../ops/mark-interaction';
 
@@ -28,6 +28,10 @@ export interface PageThumbnailProps {
   readonly maxHeight?: number;
   /** How far outside the window the page is still drawn. */
   readonly rootMargin?: string;
+  /** The page's edge: its frame or shadow. */
+  readonly edge?: string;
+  /** Drawn over the page, in its box. */
+  readonly children?: ReactNode;
 }
 
 /**
@@ -46,6 +50,8 @@ export function PageThumbnail({
   width,
   maxHeight,
   rootMargin = '120px',
+  edge = '',
+  children,
 }: PageThumbnailProps) {
   const holderRef = useRef<HTMLDivElement | null>(null);
   const paintedRef = useRef(false);
@@ -152,7 +158,7 @@ export function PageThumbnail({
   return (
     <div className="flex justify-center">
       <div
-        className="relative isolate overflow-hidden bg-pdf-paper"
+        className={`relative isolate overflow-hidden bg-pdf-paper ${edge}`}
         data-thumbnail-page=""
         style={{
           width: shownSize?.width ?? width,
@@ -165,6 +171,7 @@ export function PageThumbnail({
             {marks.map((mark) => markVisual(mark, frame, false))}
           </div>
         )}
+        {children}
       </div>
     </div>
   );

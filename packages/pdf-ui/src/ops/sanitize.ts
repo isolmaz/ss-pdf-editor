@@ -30,7 +30,7 @@ function optionsFrom(params: Readonly<Record<string, unknown>>): SanitizeOptions
 
 export const sanitizeDialog: OperationDialogSpec = {
   id: 'sanitize',
-  titleKey: 'sanitize.title',
+  titleKey: 'tool.tools.sanitize.label',
   introKey: 'sanitize.intro',
   confirmKey: 'op.apply',
   resultKind: 'replace',

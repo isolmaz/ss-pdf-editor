@@ -255,6 +255,8 @@ export function ToolLibrary({
           initialFocus={() =>
             window.matchMedia('(pointer: coarse)').matches ? popupRef.current : fieldRef.current
           }
+          // Whoever closes it decides where the focus goes, before the next surface opens.
+          finalFocus={false}
           className="fixed inset-x-4 top-20 z-50 mx-auto flex max-h-[calc(100dvh-6rem)] max-w-pdf-library flex-col rounded-pdf-panel border border-kumo-line bg-kumo-elevated text-kumo-default shadow-pdf-overlay outline-none max-phone:inset-x-0 max-phone:top-6 max-phone:bottom-0 max-phone:max-h-none max-phone:rounded-b-none max-phone:border-x-0 max-phone:border-b-0 max-phone:transition-transform max-phone:duration-180 max-phone:ease-out max-phone:data-starting-style:translate-y-full"
         >
           <div className="flex items-center gap-4 ps-6 pe-3 pt-3 pb-2 max-phone:flex-wrap max-phone:gap-x-2 max-phone:gap-y-0 max-phone:ps-4 max-phone:pe-2 max-phone:pt-0">

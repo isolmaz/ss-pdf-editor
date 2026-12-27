@@ -1,8 +1,7 @@
 // @vitest-environment happy-dom
 /**
- * The redaction mark list: how many marks there are, each mark on its 1-based page (with what
- * it covers when the tool knows), removing one or all, and the active tool's settings beneath.
- * Without a tool the panel says so; without marks it says how to make the first.
+ * The panel of marked areas: how many there are, each on its 1-based page with the words under it,
+ * removing one or all, going to one, and erasing with the chosen handling of images and information.
  */
 
 import { cleanup, render, screen, within } from '@testing-library/react';
@@ -14,51 +13,64 @@ import { RedactionPanel, type RedactionPanelProps } from './RedactionPanel';
 afterEach(cleanup);
 
 const t = createTranslator('en');
+const MARKS = [
+  { id: 'a', pageIndex: 0, words: 'Confidential number 4711 on page one' },
+  { id: 'b', pageIndex: 4 },
+];
 
 function show(props: Partial<RedactionPanelProps> = {}) {
-  const onRemove = vi.fn();
-  const onClear = vi.fn();
-  render(<RedactionPanel t={t} marks={[]} onRemove={onRemove} onClear={onClear} {...props} />);
-  return { onRemove, onClear, user: userEvent.setup() };
+  const handlers = { onRemove: vi.fn(), onClear: vi.fn(), onGoToPage: vi.fn(), onApply: vi.fn() };
+  render(<RedactionPanel t={t} marks={MARKS} canEdit {...handlers} {...props} />);
+  return { ...handlers, user: userEvent.setup() };
 }
 
+const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+const APPLY = t('tool.redact.apply');
+
 describe('RedactionPanel', () => {
-  it('explains how to make the first mark, offers nothing to clear and says no tool is active', () => {
-    show();
-    expect(screen.getByText('0 mark(s)')).toBeTruthy();
-    expect(screen.getByText('No marks yet. Draw a box on the page.')).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Clear marks' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText('No active tool.')).toBeTruthy();
+  it('explains how to make the first mark and offers nothing to clear or apply', () => {
+    show({ marks: [] });
+    expect(screen.getByText(t('redact.marks.empty'))).toBeTruthy();
+    expect(screen.queryByRole('list')).toBeNull();
+    expect(screen.queryByRole('button', { name: t('redact.clearAll') })).toBeNull();
+    expect(button(APPLY).disabled).toBe(true);
   });
 
-  it('lists each mark on its 1-based page, naming a mark by what it covers when the tool knows', async () => {
-    const { onRemove, onClear, user } = show({
-      marks: [
-        { id: 'a', pageIndex: 0, labelKey: 'op.note.a11y.pageNoBlocks', labelParams: { page: 7 } },
-        { id: 'b', pageIndex: 4 },
-      ],
-    });
-    expect(screen.getByText('2 mark(s)')).toBeTruthy();
-    const items = within(screen.getByRole('list', { name: 'Marks' })).getAllByRole('listitem');
-    expect(items.map((item) => item.textContent)).toEqual([
-      'Page 7 not tagged: no text layer.Page 1',
-      'Page 5',
+  it('says that marking has not erased anything yet', () => {
+    show();
+    expect(screen.getByText(t('redact.help'))).toBeTruthy();
+  });
+
+  it('lists each mark on its 1-based page with the first words under it, and removes or finds one', async () => {
+    const { onRemove, onClear, onGoToPage, user } = show();
+    const items = within(screen.getByRole('list', { name: t('redact.count', { count: 2 }) }));
+    expect(items.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      t('redact.rowText', { page: 1, text: 'Confidential number 4711 on…' }),
+      t('redact.row', { page: 5 }),
     ]);
-
-    await user.click(screen.getByRole('button', { name: 'Remove mark: Page 5' }));
+    const second = t('redact.row', { page: 5 });
+    await user.click(button(second));
+    expect(onGoToPage).toHaveBeenCalledExactlyOnceWith(4);
+    await user.click(button(`${t('redact.removeMark')}: ${second}`));
     expect(onRemove).toHaveBeenCalledExactlyOnceWith('b');
-    await user.click(screen.getByRole('button', { name: 'Remove mark: Page 1' }));
-    expect(onRemove).toHaveBeenLastCalledWith('a');
-
-    await user.click(screen.getByRole('button', { name: 'Clear marks' }));
+    await user.click(button(t('redact.clearAll')));
     expect(onClear).toHaveBeenCalledOnce();
   });
 
-  it('shows the active tool settings under the heading instead of the no-tool sentence', () => {
-    show({ children: <button type="button">Image handling</button> });
-    const settings = screen.getByRole('region', { name: 'Tool settings' });
-    expect(within(settings).getByRole('heading', { name: 'Tool settings' })).toBeTruthy();
-    expect(within(settings).getByRole('button', { name: 'Image handling' })).toBeTruthy();
-    expect(screen.queryByText('No active tool.')).toBeNull();
+  it('erases with the values of the operation, and by default only what lies under the marks', async () => {
+    const { onApply, user } = show();
+    await user.click(button(APPLY));
+    expect(onApply).toHaveBeenLastCalledWith({ imageMethod: 'pixels', clean: [] });
+    await user.selectOptions(screen.getByRole('combobox', { name: t('redact.images') }), 'remove');
+    await user.click(screen.getByRole('checkbox', { name: t('redact.alsoInfo') }));
+    await user.click(screen.getByRole('checkbox', { name: t('redact.alsoAttachments') }));
+    await user.click(button(APPLY));
+    expect(onApply).toHaveBeenLastCalledWith({ imageMethod: 'remove', clean: ['info', 'attachments'] });
+  });
+
+  it('neither erases nor drops a mark while the document cannot be changed', () => {
+    show({ canEdit: false });
+    expect(button(APPLY).disabled).toBe(true);
+    expect(button(t('redact.clearAll')).disabled).toBe(true);
   });
 });

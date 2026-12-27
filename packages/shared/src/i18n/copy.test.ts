@@ -23,63 +23,38 @@ const TOOL_NAMES: readonly ToolName[] = [
   {
     tr: 'Metni düzenle',
     en: 'Edit text',
-    keys: ['cmd.textEdit.label', 'textedit.title', 'toolbar.text', 'context.editText'],
+    keys: ['cmd.textEdit.label', 'textedit.title', 'context.editText'],
   },
-  { tr: 'Metin ekle', en: 'Add text', keys: ['toolbar.freetext', 'context.addText'] },
-  { tr: 'Not ekle', en: 'Add note', keys: ['toolbar.comment', 'ann.tool.note', 'context.addNote'] },
-  { tr: 'Şekil çiz', en: 'Draw shape', keys: ['toolbar.shape', 'ann.tool.shapes'] },
+  { tr: 'Metin ekle', en: 'Add text', keys: ['context.addText'] },
+  { tr: 'Not ekle', en: 'Add note', keys: ['ann.tool.note', 'context.addNote'] },
+  { tr: 'Şekil çiz', en: 'Draw shape', keys: ['ann.tool.shapes'] },
   {
     tr: 'Serbest çizim',
     en: 'Freehand drawing',
-    keys: ['ann.tool.ink', 'context.drawInk'],
+    keys: ['context.drawInk'],
   },
-  { tr: 'Sağa döndür', en: 'Rotate right', keys: ['pages.rotate.right', 'context.rotateCW', 'nav.rotate'] },
+  { tr: 'Sağa döndür', en: 'Rotate right', keys: ['pages.rotate.right', 'context.rotateCW'] },
   { tr: 'Sola döndür', en: 'Rotate left', keys: ['pages.rotate.left', 'context.rotateCCW'] },
-  { tr: 'Sayfaları sil', en: 'Delete pages', keys: ['pages.delete', 'tools.delete'] },
-  { tr: 'Sayfaları ayıkla', en: 'Extract pages', keys: ['pages.extract.title', 'tools.extract'] },
-  { tr: 'Belgeyi böl', en: 'Split document', keys: ['split.title', 'tools.split'] },
+  { tr: 'Sayfaları sil', en: 'Delete pages', keys: ['pages.delete'] },
+  { tr: 'Sayfaları ayıkla', en: 'Extract pages', keys: ['pages.extract.title'] },
+  { tr: 'Belgeyi böl', en: 'Split document', keys: ['split.title'] },
   { tr: 'Sırayı ters çevir', en: 'Reverse order', keys: ['tool.page.reverse.label'] },
   { tr: 'Boş sayfaları kaldır', en: 'Remove blank pages', keys: ['tidy.blank.title'] },
   { tr: 'Çift sayfalı taramaları böl', en: 'Split two-up scans', keys: ['tidy.split.title'] },
-  { tr: 'Belge ekle', en: 'Add document', keys: ['file.add.title', 'tools.combine'] },
-  { tr: 'Sayfa kutuları ve boyut', en: 'Page boxes and size', keys: ['boxes.dialog.title'] },
+  { tr: 'Belge ekle', en: 'Add document', keys: ['file.add.title'] },
   { tr: 'Eğik sayfaları düzelt', en: 'Straighten pages', keys: ['deskew.title'] },
-  {
-    tr: 'Sayfa numarası ve üst/alt bilgi',
-    en: 'Page numbers and headers/footers',
-    keys: ['stamp.title', 'tools.pageNumbers'],
-  },
-  { tr: 'Filigran ekle', en: 'Add watermark', keys: ['watermark.title', 'tools.watermark'] },
-  {
-    tr: 'Sayfaları görsel olarak dışa aktar',
-    en: 'Export pages as images',
-    keys: ['export.images.title', 'tools.exportImages'],
-  },
-  { tr: 'Metni dışa aktar', en: 'Export text', keys: ['export.text.title', 'tools.exportText'] },
-  {
-    tr: 'Word, Excel ya da CSV olarak dışa aktar',
-    en: 'Export to Word, Excel or CSV',
-    keys: ['export.office.title', 'tools.exportOffice'],
-  },
-  { tr: 'PDF/A olarak kaydet', en: 'Save as PDF/A', keys: ['pdfa.title', 'tools.pdfa'] },
-  { tr: 'Belgeyi imzala', en: 'Sign document', keys: ['sign.title', 'tools.sign'] },
+  { tr: 'Filigran ekle', en: 'Add watermark', keys: ['watermark.title'] },
+  { tr: 'PDF/A olarak kaydet', en: 'Save as PDF/A', keys: ['pdfa.title'] },
   { tr: 'İmza ekle', en: 'Add signature', keys: ['sig.command', 'sig.dialog.title'] },
   {
     tr: 'Form alanlarını doldur',
     en: 'Fill form fields',
-    keys: ['form.dialog.fields.title', 'tools.formFill'],
+    keys: ['form.dialog.fields.title'],
   },
-  { tr: 'Form alanı ekle', en: 'Add form field', keys: ['form.dialog.create.title', 'tools.formCreate'] },
-  {
-    tr: 'Kalıcı karartma',
-    en: 'Permanent redaction',
-    keys: ['redact.title', 'tools.redact', 'toolbar.redact'],
-  },
-  { tr: 'Parola ile koru', en: 'Protect with password', keys: ['security.title', 'tools.protect'] },
-  { tr: 'Parolayı kaldır', en: 'Remove password', keys: ['security.unlock.title', 'tools.unlock'] },
-  { tr: 'Belgeyi temizle', en: 'Sanitize document', keys: ['sanitize.title', 'tools.sanitize'] },
+  { tr: 'Form alanı ekle', en: 'Add form field', keys: ['form.dialog.create.title'] },
+  { tr: 'Parolayı kaldır', en: 'Remove password', keys: ['security.unlock.title'] },
   { tr: 'PDF’yi onar', en: 'Repair PDF', keys: ['repair.title'] },
-  { tr: 'Dosyayı küçült', en: 'Reduce file size', keys: ['optimize.title', 'tools.compress'] },
+  { tr: 'Dosyayı küçült', en: 'Reduce file size', keys: ['optimize.title'] },
   {
     tr: 'Belgeyi PDF’ye dönüştür',
     en: 'Convert document to PDF',
@@ -90,9 +65,6 @@ const TOOL_NAMES: readonly ToolName[] = [
     en: 'Fit width',
     keys: ['viewer.fitWidth', 'context.fitWidth'],
   },
-  { tr: 'Okuma modu', en: 'Reading mode', keys: ['reading.toggle', 'nav.readingMode'] },
-  { tr: 'Belgede ara', en: 'Find in document', keys: ['viewer.find.label', 'shell.search'] },
-  { tr: 'Dışa aktarma seçenekleri', en: 'Export options', keys: ['export.title', 'tools.exportOptions'] },
 ];
 
 describe('tool names', () => {
@@ -110,7 +82,7 @@ describe('tool names', () => {
     expect(tr['toolbar.measure']).toBe('Ölç');
   });
 
-  it('names the quick-export compression levels by what they give, not by a grade', () => {
+  it('names the levels of a smaller copy by what they give, not by a grade', () => {
     const levels = ['export.levelHigh', 'export.levelMedium', 'export.levelLow'] as const;
     expect(levels.map((key) => tr[key])).toEqual(['Daha küçük dosya', 'Dengeli', 'Daha yüksek kalite']);
     expect(levels.map((key) => en[key])).toEqual(['Smaller file', 'Balanced', 'Higher quality']);

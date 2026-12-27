@@ -99,10 +99,10 @@ const STEPS = {
   compress: 'Reduce file size',
   ocr: 'Text recognition (OCR)',
   labels: 'Page labels',
-  stamp: 'Page numbers and headers/footers',
+  stamp: 'Page numbers, headers, footers',
   metadata: 'Document properties',
   textExport: 'Export text',
-  protect: 'Protect with password',
+  protect: 'Add password',
 } as const;
 
 const step = (label: string) => screen.getByRole('checkbox', { name: label }) as HTMLInputElement;
@@ -761,7 +761,7 @@ describe('BatchDialog running', () => {
     show();
     await user.upload(pdfInput(), [await pdfFile('a.pdf')]);
     await user.click(screen.getByRole('button', { name: 'Run batch' }));
-    expect(await screen.findByText('Recognizing page 3/10', { selector: 'p' })).toBeTruthy();
+    expect(await screen.findByText('Reading page 3', { selector: 'p' })).toBeTruthy();
   });
 });
 

@@ -65,7 +65,6 @@ export const contentWritersPart = {
   'op.note.sign.signed': 'PAdES B-B signature applied ({digest}, {bytes} bytes).',
   'op.note.sign.byteRange':
     'Signed byte range: {start}–{end} and {tail} byte tail; intervening bytes are the signature itself.',
-  'sign.title': 'Sign document',
   'sign.intro':
     'Select your PKCS#12 (.p12/.pfx) file and password. The signature is made entirely on this device; nothing is sent. Timestamping (B-T) is not available yet.',
   'sign.field.file': 'PKCS#12 certificate file',
@@ -91,7 +90,7 @@ export const contentWritersPart = {
   'sign.field.location': 'Signing location (optional)',
   'sign.field.visible': 'Add visible signature stamp',
   'sign.confirm': 'Sign',
-  'sign.done': 'Signature applied ({signer}); save or export document.',
+  'sign.done': 'Signature applied ({signer}); save or download the document.',
   'sig.warn.breaks.title': 'Saving will invalidate existing signature',
   'sig.warn.breaks.body':
     'Document has a signature by {signer} ({field}). This save rewrites the entire file: because byte range changes, the signature will fail verification. Continue?',
@@ -138,7 +137,6 @@ export const contentWritersPart = {
   'image.choice.limit': ' · replace only',
   'image.choice.raw': 'uncompressed',
   'link.tool': 'Add link',
-  'link.title': 'Add link',
   'link.intro':
     'Choose the destination for your drawn rectangle. Link is written into file; text is unchanged.',
   'link.field.kind': 'Destination type',

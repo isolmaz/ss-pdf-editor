@@ -24,6 +24,7 @@ export const propsPart = {
   'props.security.plain': 'Unencrypted',
   'props.security.permissions': 'Permissions',
   'props.security.noPermissions': 'No restrictions declared.',
+  'props.security.notAllowed': 'not allowed',
   'props.security.note':
     'Permissions are declared values by the document; cannot be verified without password.',
   'props.sig.title': 'Digital signatures',

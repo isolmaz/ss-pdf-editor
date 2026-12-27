@@ -58,7 +58,7 @@ const box = () => screen.getByRole('textbox', { name: 'Find in document' });
 describe('SearchResultsPanel', () => {
   it('asks for a query before it searches anything', () => {
     show();
-    expect(screen.getByText('No matches.')).toBeTruthy();
+    expect(screen.getByText('Type the word you are looking for.')).toBeTruthy();
     expect(searchPdfText).not.toHaveBeenCalled();
   });
 
@@ -79,8 +79,8 @@ describe('SearchResultsPanel', () => {
     expect(rows.map((row) => row.textContent)).toEqual(['1the quick fox', '3a fox jumps']);
     expect(rows.map((row) => row.getAttribute('title'))).toEqual(['Go to page 1', 'Go to page 3']);
     expect(rows.map((row) => row.getAttribute('aria-current'))).toEqual([null, 'page']);
-    expect(rows[0]?.querySelector('span > span')?.textContent).toBe('quick');
-    expect(rows[1]?.querySelector('span > span')?.textContent).toBe('fox');
+    expect(rows[0]?.querySelector('strong')?.textContent).toBe('quick');
+    expect(rows[1]?.querySelector('strong')?.textContent).toBe('fox');
   });
 
   it('shows the searching state until the scan answers', async () => {
@@ -137,7 +137,8 @@ describe('SearchResultsPanel', () => {
     await user.clear(box());
     await user.keyboard('{Enter}');
     expect(screen.queryByText('0 matches')).toBeNull();
-    expect(screen.getByText('No matches.')).toBeTruthy();
+    expect(screen.queryByText('No matches.')).toBeNull();
+    expect(screen.getByText('Type the word you are looking for.')).toBeTruthy();
   });
 
   it('ignores keys other than Enter until the typing pause settles the query', async () => {

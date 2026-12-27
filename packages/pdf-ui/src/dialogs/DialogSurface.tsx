@@ -19,7 +19,6 @@ export {
 } from '../ops/stamp-source';
 export { BatchDialog, type BatchDialogProps } from './BatchDialog';
 export { CloseDocumentDialog } from './CloseDocumentDialog';
-export { ExportDialog, type ExportDialogProps, type ExportOptions } from './ExportDialog';
 export { OperationForm, type OperationFormProps } from './OperationForm';
 export { PasswordDialog, type PasswordDialogProps } from './PasswordDialog';
 export { ReportDialog } from './ReportDialog';

@@ -188,8 +188,8 @@ describe('FieldList page scope', () => {
   });
 
   it('shows the hint of a field that has one', () => {
-    show([{ ...scope, hintKey: 'op.cancelled' }], { selectedCount: 0 });
-    expect(screen.getByText('Operation cancelled.')).toBeTruthy();
+    show([{ ...scope, hintKey: 'progress.stopped' }], { selectedCount: 0 });
+    expect(screen.getByText('Stopped. The document was not changed.')).toBeTruthy();
     expect(screen.queryByText('No pages selected.')).toBeNull();
   });
 
@@ -225,6 +225,21 @@ describe('FieldList choices', () => {
 
     show([{ kind: 'radio', id: 'r', labelKey: 'op.scope', options, defaultValue: 'a', columns: 1 }]);
     expect(screen.getByRole('radio', { name: 'Close' }).closest('div[style]')).toBeNull();
+  });
+
+  it('a radio says below a choice what it means', () => {
+    show([
+      {
+        kind: 'radio',
+        id: 'r',
+        labelKey: 'op.scope',
+        options: [{ value: 'a', labelKey: 'op.close', hintKey: 'op.running' }],
+        defaultValue: 'a',
+      },
+    ]);
+    expect(screen.getByRole('radio', { name: /Close/ }).closest('label')?.textContent).toContain(
+      'Processing…',
+    );
   });
 
   it('a select shows the label of its value and reports the option picked', async () => {
@@ -734,7 +749,7 @@ describe('FieldList with no value held yet', () => {
       {
         kind: 'checkboxList',
         id: 'cl',
-        labelKey: 'op.cancelled',
+        labelKey: 'progress.stopped',
         options: [{ value: 'a', labelKey: 'op.close' }],
         defaultValue: [],
       },

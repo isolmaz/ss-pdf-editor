@@ -324,6 +324,22 @@ describe('CommentsPanel editing', () => {
     expect(screen.getByRole('button', { name: 'Edit comment' })).toBeTruthy();
   });
 
+  it('opens the field of a note that was just placed, and leaves no edit behind when nothing is typed', async () => {
+    const [onEdit, onWriting] = [vi.fn(), vi.fn()];
+    show({
+      marks: [mark(), mark({ id: 'n1', kind: 'note', contents: '' })],
+      writeId: 'n1',
+      onEdit,
+      onWriting,
+    });
+    const box = screen.getByRole('textbox', { name: 'Comment text' });
+    expect(document.activeElement).toBe(box);
+    expect(box.id).toBe('ann-comment-n1');
+    expect(onWriting).toHaveBeenCalledOnce();
+    await userEvent.setup().tab();
+    expect(onEdit).not.toHaveBeenCalled();
+  });
+
   it('turns the edit button into Cancel while editing, and closes the box with it', async () => {
     show({ marks: [mark()], onEdit: () => {} });
     const user = userEvent.setup();

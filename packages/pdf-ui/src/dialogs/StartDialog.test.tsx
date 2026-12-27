@@ -84,7 +84,7 @@ describe('StartDialog', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Open in new tab' }));
     await userEvent.keyboard('{Escape}');
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.getByRole('status').textContent).toBe('Processing…');
+    expect((await screen.findByRole('status')).textContent).toBe('Processing…');
 
     finish(produced);
     await userEvent.click(await screen.findByRole('button', { name: 'Open in new tab' }));

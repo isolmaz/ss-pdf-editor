@@ -1,13 +1,12 @@
 import { Checkbox } from '@cloudflare/kumo/components/checkbox';
-import { Dialog } from '@cloudflare/kumo/components/dialog';
 import { Input } from '@cloudflare/kumo/components/input';
 import { Radio } from '@cloudflare/kumo/components/radio';
 import { Select } from '@cloudflare/kumo/components/select';
-import { Printer } from '@phosphor-icons/react';
 import type { PrintDuplex, PrintImpositionOptions } from 'pdf-core';
 import { failureLine, type Translator } from 'pdf-shared';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button';
+import { DialogFrame } from '../components/DialogFrame';
 import type { ViewerApi } from '../viewer/PdfViewerPane';
 import type { WorkingBytesReader } from '../viewer/workingPages';
 import { parsePageRange } from './pageRange';
@@ -15,27 +14,17 @@ import { currentViewPages, resolvePrintSource } from './printSource';
 import { type PrintFailure, type PrintProducedFile, type PrintScale, usePrinting } from './usePrinting';
 
 /**
- * The print dialog ("printing with page range and scale";
- * The print dialog: "range, scale, N-up, booklet, duplex, margins and produce the PDF to
- * print").
+ * The print dialog: two actions over one set of choices.
  *
- * Two actions, one set of choices:
+ *  - **Print** prepares the selected pages and hands them to the browser's own print dialog. It
+ *    prints what the viewer shows, one page per sheet, so of the choices it reads the range and
+ *    the scale only.
+ *  - **Make print PDF** runs `buildPrintDocument` over the same pages and hands the imposed bytes to
+ *    `onProduced`, which the shell opens in a new tab: N-up, a saddle-stitch signature, duplex sides
+ *    and margins happen there, because no browser print dialog can express them.
  *
- *  - **Yazdır** prepares the selected pages and hands them to the browser's own
- *    print dialog. It prints what the viewer shows, one page per sheet — the
- *    verified path, and the reason the
- *    imposition choices below are marked as belonging to the produced file
- *    (`print.imposeHint`) instead of pretending to change it.
- *  - **Yazdırılacak PDF’yi üret** runs `buildPrintDocument` over the same pages and
- *    hands the imposed bytes to `onProduced`, which the shell opens in a new tab:
- *    that is where N-up, a saddle-stitch signature, duplex sides, margins and
- *    crop marks actually happen, because none of them is expressible in a browser
- *    print dialog.
- *
- * The shell mounts it with the viewer API and its own notice setter, so the
- * dialog never reaches into the shell's state (`PrintDialogProps`). Everything
- * the user reads comes from the dictionary; everything visual comes from the
- * Kumo wrappers in `components/**` or from Kumo primitives imported here.
+ * The shell mounts it with the viewer API and its own notice setter, so the dialog never reaches
+ * into the shell's state (`PrintDialogProps`).
  */
 
 export interface PrintDialogProps {
@@ -64,6 +53,9 @@ type RangeChoice = 'all' | 'current' | 'custom';
 /** Cells per side, as the operation's own union. */
 const PER_SHEET_CHOICES: readonly PrintImpositionOptions['perSheet'][] = [1, 2, 4, 6, 8, 9, 16];
 
+const ACTION = 'h-pdf-control px-4 text-sm';
+const FIELD = 'h-pdf-control w-full text-sm';
+
 /**
  * The sentence for a job that stopped: the page that could not be drawn, or the engine's own
  * sentence and hint when the document itself could not be read (`pdf-shared/errors.ts`).
@@ -76,6 +68,11 @@ function failureSentence(t: Translator, failure: PrintFailure): string {
 export function PrintDialog({ t, viewer, read, open, onClose, onNotice, onProduced }: PrintDialogProps) {
   const [range, setRange] = useState<RangeChoice>('all');
   const [scale, setScale] = useState<PrintScale>('fit');
+  const rangeField = useRef<HTMLInputElement>(null);
+  // Whoever chooses a range types it next; the field is off until then.
+  useEffect(() => {
+    if (range === 'custom') rangeField.current?.focus();
+  }, [range]);
   const [rangeText, setRangeText] = useState('');
   const [rangeError, setRangeError] = useState<string | null>(null);
   const [perSheet, setPerSheet] = useState<PrintImpositionOptions['perSheet']>(1);
@@ -106,6 +103,12 @@ export function PrintDialog({ t, viewer, read, open, onClose, onNotice, onProduc
   useEffect(() => {
     if (failureText !== null) onNotice?.(failureText);
   }, [failureText, onNotice]);
+
+  /** The sentence is below the choices, which can be longer than the window. */
+  const alertRef = useRef<HTMLParagraphElement | null>(null);
+  useEffect(() => {
+    if (errorText !== null) alertRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [errorText]);
 
   /** The pages the choices select, 1-based ascending, or `null` with the reason shown. */
   const selectedPages = (): readonly number[] | null => {
@@ -178,45 +181,73 @@ export function PrintDialog({ t, viewer, read, open, onClose, onNotice, onProduc
     }
   };
 
+  if (!open) return null;
   return (
-    <Dialog.Root
-      open={open}
-      // The shell opens the dialog (it has no trigger), so the popup only ever asks to close.
-      onOpenChange={(_open, details) => {
-        // Escape and the backdrop are dropped while pages are being rendered: a
-        // half-prepared job has nothing to print.
-        if (busy) {
-          details.cancel();
-          return;
-        }
-        onClose();
-      }}
-    >
-      <Dialog className="flex max-h-[calc(100dvh-2rem)] flex-col gap-3 p-4">
-        <Dialog.Title className="text-sm font-semibold text-kumo-strong">{t('print.title')}</Dialog.Title>
-        {/* The choices scroll, the buttons do not: on a window shorter than the form the
-            Print button would sit below the viewport with no way to reach it. */}
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pe-1">
-          <Radio.Group<RangeChoice>
-            legend={t('print.range')}
-            value={range}
-            onValueChange={(value) => {
-              setRange(value);
-              setRangeError(null);
+    <DialogFrame
+      t={t}
+      title={t('print.start')}
+      // A half-prepared job has nothing to print; Cancel is what stops it.
+      locked={busy}
+      onClose={onClose}
+      foot={
+        <>
+          <Button
+            variant="ghost"
+            className={ACTION}
+            onClick={() => {
+              printing.cancel();
+              onClose();
             }}
           >
-            <Radio.Item label={t('print.rangeAll')} value="all" />
-            <Radio.Item label={t('print.rangeCurrent')} value="current" />
-            <Radio.Item label={t('print.rangeCustom')} value="custom" />
-          </Radio.Group>
-
-          {range === 'custom' ? (
+            {t('print.cancel')}
+          </Button>
+          {onProduced === undefined ? null : (
+            <Button
+              variant="outline"
+              className={ACTION}
+              // Without the engine document there are no bytes to impose, and a
+              // job already in flight must not be started twice.
+              disabled={busy || source === null}
+              onClick={() => void startProduce(onProduced)}
+            >
+              {t('print.produce')}
+            </Button>
+          )}
+          <Button
+            variant="primary"
+            className={ACTION}
+            // Without the engine document there is nothing to rasterise — the same
+            // reason a job in flight cannot be started twice.
+            disabled={busy || source === null}
+            onClick={startPrint}
+          >
+            {t('print.start')}
+          </Button>
+        </>
+      }
+    >
+      <div className="grid gap-x-8 gap-y-6 phone:grid-cols-2">
+        <div className="flex min-w-0 flex-col gap-6">
+          <div className="flex flex-col gap-3">
+            <Radio.Group<RangeChoice>
+              legend={t('print.range')}
+              value={range}
+              onValueChange={(value) => {
+                setRange(value);
+                setRangeError(null);
+              }}
+            >
+              <Radio.Item label={t('print.rangeAll')} value="all" />
+              <Radio.Item label={t('print.rangeCurrent')} value="current" />
+              <Radio.Item label={t('print.rangeCustom')} value="custom" />
+            </Radio.Group>
             <Input
-              size="sm"
+              ref={rangeField}
               value={rangeText}
-              autoFocus
+              disabled={range !== 'custom'}
               aria-label={t('print.range')}
               placeholder={t('print.rangePlaceholder')}
+              className={FIELD}
               onChange={(event) => {
                 setRangeText(event.target.value);
                 setRangeError(null);
@@ -225,45 +256,42 @@ export function PrintDialog({ t, viewer, read, open, onClose, onNotice, onProduc
                 if (event.key === 'Enter') startPrint();
               }}
             />
-          ) : null}
+          </div>
 
           <Radio.Group<PrintScale> legend={t('print.scale')} value={scale} onValueChange={setScale}>
             <Radio.Item label={t('print.scaleFit')} value="fit" />
             <Radio.Item label={t('print.scaleShrink')} value="shrink-to-fit" />
             <Radio.Item label={t('print.scaleActual')} value="actual" />
           </Radio.Group>
+        </div>
 
-          {/* The imposition controls belong to the produced file, and the sentence
-            says so: a control that looked live while the browser path ignored it
-            would be the dishonest version of this dialog. */}
-          <p className="text-xs text-kumo-subtle">{t('print.imposeHint')}</p>
-
-          {booklet ? null : (
-            <Radio.Group<string>
-              legend={t('print.perSheet')}
-              value={String(perSheet)}
-              onValueChange={(value) => setPerSheet(Number(value) as PrintImpositionOptions['perSheet'])}
-            >
-              {PER_SHEET_CHOICES.map((choice) => (
-                <Radio.Item key={choice} label={String(choice)} value={String(choice)} />
-              ))}
-            </Radio.Group>
-          )}
-
-          <Checkbox
-            checked={booklet}
-            label={t('print.booklet')}
-            labelTooltip={t('print.bookletHint')}
-            // A signature is two panels on each of two sides: choosing it replaces
-            // the grid above, and `4` is what the core then requires.
-            onCheckedChange={(checked) => setBooklet(checked)}
-          />
+        <fieldset className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
+          <legend className="float-start text-sm font-semibold">{t('print.sheet')}</legend>
+          {/* The browser's own print path cannot do any of this, and the sentence says so. */}
+          <p className="-mt-3 text-sm text-kumo-subtle">{t('print.imposeHint')}</p>
 
           <Select<string>
-            size="sm"
+            label={t('print.perSheet')}
+            // A folded signature is four pages per sheet by definition.
+            value={booklet ? '4' : String(perSheet)}
+            disabled={booklet}
+            className={FIELD}
+            onValueChange={(value) => setPerSheet(Number(value) as PrintImpositionOptions['perSheet'])}
+          >
+            {PER_SHEET_CHOICES.map((choice) => (
+              <Select.Option key={choice} value={String(choice)}>
+                {choice}
+              </Select.Option>
+            ))}
+          </Select>
+
+          <Select<string>
             label={t('print.duplex')}
-            description={booklet ? t('print.bookletHint') : t('print.duplexHint')}
+            {...(sides === 'simplex'
+              ? {}
+              : { description: t(booklet ? 'print.bookletHint' : 'print.duplexHint') })}
             value={sides}
+            className={FIELD}
             // Kumo's trigger prints the raw value unless it is told the label.
             renderValue={(value) =>
               t(
@@ -286,67 +314,39 @@ export function PrintDialog({ t, viewer, read, open, onClose, onNotice, onProduc
 
           <Input
             type="number"
-            size="sm"
             label={t('print.margin')}
-            description={t('print.marginHint')}
             min={0}
             max={50}
             step={1}
             value={String(marginMm)}
+            className={FIELD}
             onChange={(event) => setMarginMm(event.target.value === '' ? 0 : Number(event.target.value))}
           />
 
-          {printing.phase === 'producing' ? (
-            <p role="status" className="text-xs tabular-nums text-kumo-subtle">
-              {t('print.producing', { done: printing.done, total: printing.total })}
-            </p>
-          ) : null}
+          <Checkbox
+            checked={booklet}
+            label={t('print.booklet')}
+            labelTooltip={t('print.bookletHint')}
+            onCheckedChange={(checked) => setBooklet(checked)}
+          />
+        </fieldset>
+      </div>
 
-          {printing.phase === 'preparing' ? (
-            <p role="status" className="text-xs tabular-nums text-kumo-subtle">
-              {t('print.preparing', { done: printing.done, total: printing.total })}
-            </p>
-          ) : null}
-
-          {errorText === null ? null : (
-            <p role="alert" className="text-xs text-kumo-danger">
-              {errorText}
-            </p>
-          )}
-        </div>
-        <div className="flex justify-end gap-2">
-          <Button
-            variant="outline"
-            onClick={() => {
-              printing.cancel();
-              onClose();
-            }}
-          >
-            {t('print.cancel')}
-          </Button>
-          {onProduced === undefined ? null : (
-            <Button
-              variant="outline"
-              // Without the engine document there are no bytes to impose, and a
-              // job already in flight must not be started twice.
-              disabled={busy || source === null}
-              onClick={() => void startProduce(onProduced)}
-            >
-              {t('print.produce')}
-            </Button>
-          )}
-          <Button
-            icon={Printer}
-            variant="primary"
-            // Without the engine document there is nothing to rasterise — the same
-            // reason a job in flight cannot be started twice.
-            disabled={busy || source === null}
-            onClick={startPrint}
-          >
-            {t('print.start')}
-          </Button>
-        </div>
-      </Dialog>
-    </Dialog.Root>
+      {printing.phase === 'producing' ? (
+        <p role="status" className="mt-4 text-sm tabular-nums text-kumo-subtle">
+          {t('print.producing', { done: printing.done, total: printing.total })}
+        </p>
+      ) : null}
+      {printing.phase === 'preparing' ? (
+        <p role="status" className="mt-4 text-sm tabular-nums text-kumo-subtle">
+          {t('print.preparing', { done: printing.done, total: printing.total })}
+        </p>
+      ) : null}
+      {errorText === null ? null : (
+        <p ref={alertRef} role="alert" className="mt-4 text-sm text-kumo-danger">
+          {errorText}
+        </p>
+      )}
+    </DialogFrame>
   );
 }

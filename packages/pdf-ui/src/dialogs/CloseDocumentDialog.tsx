@@ -52,7 +52,7 @@ export function CloseDocumentDialog({
             {t('close.discard')}
           </Button>
           <Button variant="primary" disabled={busy} onClick={canSave ? onSave : onExport}>
-            {t(canSave ? 'close.save' : 'shell.export')}
+            {t(canSave ? 'close.save' : 'op.result.download')}
           </Button>
         </div>
       </Dialog>

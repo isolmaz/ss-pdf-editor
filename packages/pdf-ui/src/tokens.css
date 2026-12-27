@@ -27,6 +27,12 @@
   --color-pdf-control-line: light-dark(oklch(60% 0.01 255), oklch(61% 0.01 255));
   --color-pdf-scrim: oklch(0% 0 0 / 0.28);
 
+  /* Matches of the document search. */
+  --color-pdf-match: #ffe08a;
+  --color-pdf-match-line: #a67c00;
+  --color-pdf-match-current: #ffa938;
+  --color-pdf-match-current-line: #7a4a00;
+
   --shadow-pdf-page: 0 1px 2px oklch(0% 0 0 / 0.12), 0 2px 8px oklch(0% 0 0 / 0.06);
   --shadow-pdf-overlay: 0 2px 6px oklch(0% 0 0 / 0.08), 0 12px 32px oklch(0% 0 0 / 0.16);
 
@@ -53,12 +59,30 @@
   --spacing-pdf-panel-left: min(12.5rem, 24vw);
   --spacing-pdf-panel-right: min(18rem, 34vw);
   --container-pdf-library: 86rem;
+  /* Between the bars and the first page. */
+  --spacing-pdf-page-gap: 1rem;
 
   /* `max-phone:` and `max-compact:` are those two layouts; below `panels` one side panel is open
      at a time. A media query's rem is the browser's font size, so a larger one gets the narrow form. */
   --breakpoint-phone: 37.5rem;
   --breakpoint-compact: 56.25rem;
   --breakpoint-panels: 75rem;
+
+  /* The bar of work whose length is not known; without motion it is striped. */
+  --animate-pdf-sweep: pdf-sweep 1.4s linear infinite;
+  --background-image-pdf-stripes: repeating-linear-gradient(
+    -45deg,
+    var(--color-pdf-accent) 0 6px,
+    var(--color-pdf-accent-tint) 6px 12px
+  );
+  @keyframes pdf-sweep {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(300%);
+    }
+  }
 
   /* Kumo draws the edge of its fields, check boxes, radios and outline buttons with these. */
   --ring-color-kumo-line: var(--color-pdf-control-line);
@@ -103,6 +127,13 @@
   /* Deleting, redacting and errors only. */
   --color-kumo-danger: light-dark(oklch(50% 0.18 27), oklch(77% 0.13 27));
   --text-color-kumo-danger: var(--color-kumo-danger);
+}
+
+@media (width < 37.5rem) {
+  :root {
+    --spacing-pdf-page-gap: 0.75rem;
+    --text-display: 1.375rem;
+  }
 }
 
 /* Touch: every target is at least 44 px. */
@@ -166,10 +197,52 @@ button:disabled {
   --tw-ring-color: var(--color-kumo-line);
 }
 
-/* The veil behind a modal surface. */
-[data-base-ui-portal] > .fixed.inset-0 {
+/* A row of a form's checkboxes or radio buttons is the target, not only its box. */
+label:has(> [role="checkbox"], > [role="radio"]) {
+  padding-block: 2px;
+}
+
+/* What a panel, a sheet or a dialog holds is as tall as a finger needs. */
+@media (pointer: coarse) {
+  label:has(> [role="checkbox"], > [role="radio"]) {
+    padding-block: 12px;
+  }
+
+  :is([role="dialog"], .w-pdf-panel-right)
+    :is(
+      button:not([role="checkbox"], [role="radio"], [role="switch"]),
+      select,
+      textarea,
+      input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"])
+    ) {
+    min-height: 2.75rem;
+  }
+}
+
+/* The veil behind a modal surface, and not a surface that is centred by the same insets. */
+[data-base-ui-portal] > .fixed.inset-0:not([role="dialog"], [role="alertdialog"]) {
   background: var(--color-pdf-scrim);
   opacity: 1;
+}
+
+/* What opens over the editor lies above all of it, and above what was opened before it. */
+[data-base-ui-portal] > * {
+  z-index: 50;
+}
+
+/* A dialog that would reach under the message at the foot of the window: its portal ends above the message
+   and holds what is fixed inside it. The veil still covers the window. */
+[data-makes-room] {
+  position: fixed;
+  inset: 0 0 var(--pdf-toast-room);
+  z-index: 50;
+  contain: layout;
+}
+[data-makes-room] :is([role="dialog"], [role="alertdialog"]) {
+  max-height: calc(100% - var(--pdf-dialog-top));
+}
+[data-base-ui-portal][data-makes-room] > .fixed.inset-0:not([role="dialog"], [role="alertdialog"]) {
+  bottom: calc(-1 * var(--pdf-toast-room));
 }
 
 /* Fills and shadows disappear here, so an edge has to carry the state. */
@@ -210,6 +283,13 @@ button:disabled {
   font-weight: 400;
   font-display: block;
   src: url("/fonts/noto/NotoSans-Regular.ttf") format("truetype");
+}
+@font-face {
+  font-family: "Pdf Noto Sans";
+  font-style: normal;
+  font-weight: 600;
+  font-display: block;
+  src: url("/fonts/noto/NotoSans-SemiBold.ttf") format("truetype");
 }
 
 /*
@@ -302,6 +382,26 @@ button:disabled {
   color-scheme: light;
 }
 
+/* The hand means that a click follows the link; with the Select tool that takes Ctrl or Cmd. */
+.pdfViewer .linkAnnotation:where([data-link-click="select"]) > a {
+  cursor: default;
+}
+[data-follows-links] .pdfViewer .linkAnnotation[data-link-click="select"] > a {
+  cursor: pointer;
+}
+
+/* Over a selected mark the pointer says that a drag moves it, also where text lies under it. */
+.pdfViewer .page[data-over-selection],
+.pdfViewer .page[data-over-selection] * {
+  cursor: move;
+}
+
+/* The space above the first page, of which pdf.js's own page margin and border are 10 px. An empty slot
+   of the viewer takes no room, and a page on the full screen has none around it. */
+[data-page-scroller]:not(.pdfPresentationMode) > .pdfViewer:not(:empty) {
+  padding-top: calc(var(--spacing-pdf-page-gap) - 10px);
+}
+
 /* pdf.js sizes pages as content boxes. Preflight's border-box shrinks only the
  * canvas by the transparent page border, separating it from text and hit targets. */
 .pdfViewer .page {
@@ -318,4 +418,22 @@ button:disabled {
 }
 .pdfViewer .annotationLayer[data-main-rotation="270"] .textAnnotation.norotate {
   transform: rotate(90deg);
+}
+
+@media not (forced-colors: active) {
+  /* The text layer lies over the page: multiplied, a match colours the paper and leaves the words. */
+  .pdfViewer .textLayer:has(.highlight) {
+    mix-blend-mode: multiply;
+  }
+  .pdfViewer .textLayer .highlight {
+    margin: 0;
+    padding: 0;
+    border-radius: 1px;
+    --highlight-bg-color: var(--color-pdf-match);
+    outline: 1px solid var(--color-pdf-match-line);
+  }
+  .pdfViewer .textLayer .highlight.selected {
+    --highlight-selected-bg-color: var(--color-pdf-match-current);
+    outline: 2px solid var(--color-pdf-match-current-line);
+  }
 }

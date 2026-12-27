@@ -83,7 +83,7 @@ export const pageeditPart = {
   /* ----- print (printing/PrintDialog.tsx, printing/usePrinting.ts, ops/impose.ts) ----- */
 
   'print.scaleShrink': 'Küçült (büyütme)',
-  'print.perSheet': 'Sayfa başına',
+  'print.perSheet': 'Yaprak başına sayfa',
   'print.booklet': 'Kitapçık (forma)',
   'print.bookletHint':
     'Sayfalar forma sırasına dizilir ve yaprağın iki yüzü de yazılır; yaprak başına dört sayfa gerekir.',
@@ -93,12 +93,11 @@ export const pageeditPart = {
   'print.duplex.shortEdge': 'Kısa kenardan çevir',
   'print.duplexHint':
     'Arka yüzler üretilen dosyada yaprağa yerleştirilir; yazıcıda aynı çevirme eksenini seçin.',
-  'print.margin': 'Kenar boşlukları (mm)',
-  'print.marginHint': 'Yaprak kenarında bırakılan boşluk; hücreler bu boşluğun içine yerleşir.',
-  'print.produce': 'Yazdırılacak PDF’yi üret',
+  'print.margin': 'Kenar boşluğu (mm)',
+  'print.produce': 'Baskı PDF’si üret',
   'print.fileName': 'yazdirma.pdf',
   'print.imposeHint':
-    'Sayfa başına, kitapçık, çift yönlü ve kenar boşluğu ayarları üretilen PDF’ye uygulanır; “Yazdır” sayfaları olduğu gibi tarar.',
+    'Yalnızca “Baskı PDF’si üret” bu ayarları kullanır; “Yazdır” sayfaları olduğu gibi gönderir.',
   'print.producing': 'Yapraklar hazırlanıyor: {done}/{total}',
   'print.produced': 'Yazdırma dosyası hazır: {name}',
   'print.reduced': 'Tam çözünürlük için fazla büyük, daha az ayrıntıyla basılan sayfalar: {pages}.',

@@ -42,5 +42,4 @@ export const convertPart = {
     '{count} bağlantı, güvenli olmayan bir adres şeması taşıdığı için eklenmedi.',
 
   'home.start.convert.title': 'PDF’ye dönüştür',
-  'home.start.convert.desc': 'Word, Excel, PowerPoint, HTML ya da metin dosyasını PDF yapın.',
 } as const;

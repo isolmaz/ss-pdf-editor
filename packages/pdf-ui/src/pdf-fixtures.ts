@@ -19,6 +19,7 @@ import type {
   OpRunContext,
   OpRunResult,
 } from './dialogs/types';
+import type { TextEditTarget } from './ops/text-edit';
 
 export const mupdfForTests = loadMupdf;
 
@@ -212,7 +213,7 @@ export async function xfaFormPdf(kind: 'static' | 'dynamic' | 'none'): Promise<U
 }
 
 /**
- * What the text tool hands the text-edit dialog when the user points at block `blockIndex`
+ * What an edit is planned on when the user points at block `blockIndex`
  * of page `pageIndex`: the page read by MuPDF, the model built from it, the app's fonts.
  * Needs `useFontOrigin()`.
  */
@@ -220,7 +221,7 @@ export async function textEditSelection(
   bytes: Uint8Array,
   pageIndex = 0,
   blockIndex = 0,
-): Promise<NonNullable<OpRunContext['textEdit']>> {
+): Promise<TextEditTarget> {
   const { readPageText, loadTextFonts } = await import('../../pdf-core/src/text-source');
   const { buildTextPage } = await import('pdf-text-engine');
   const source = await readPageText(bytes, pageIndex, { signal: new AbortController().signal });

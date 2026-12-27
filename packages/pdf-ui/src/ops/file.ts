@@ -260,7 +260,7 @@ export const imagesToPdfDialog: OperationDialogSpec = {
  */
 export const exportImagesDialog: OperationDialogSpec = {
   id: 'export-images',
-  titleKey: 'export.images.title',
+  titleKey: 'tool.tools.export-images.label',
   introKey: 'export.images.intro',
   confirmKey: 'op.result.download',
   resultKind: 'download',
@@ -337,7 +337,7 @@ export const exportImagesDialog: OperationDialogSpec = {
  */
 export const exportTextDialog: OperationDialogSpec = {
   id: 'export-text',
-  titleKey: 'export.text.title',
+  titleKey: 'tool.tools.export-text.label',
   introKey: 'export.text.intro',
   confirmKey: 'op.result.download',
   resultKind: 'download',

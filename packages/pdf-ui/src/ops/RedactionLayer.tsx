@@ -33,10 +33,11 @@ export interface RedactionLayerProps {
   readonly viewer: ViewerApi;
   /** The page a box marked from the keyboard goes on (0-based). */
   readonly currentPage: number;
-  /** A finished rectangle, in unrotated page points with a top-left origin. */
-  readonly onMark: (mark: RedactRect) => void;
-  /** Called after a mark so the app can leave the tool (mirrors Acrobat's one-shot marking). */
-  readonly onDone?: () => void;
+  /**
+   * A finished rectangle, in unrotated page points with a top-left origin, and the words the page
+   * shows under it. The tool stays armed: several areas are marked before they are applied.
+   */
+  readonly onMark: (mark: RedactRect, words: string) => void;
 }
 
 interface DragState {
@@ -50,6 +51,43 @@ interface DragState {
   readonly start: ReturnType<ViewerApi['pointToPage']>;
   /** The same corner in the layer's own pixels, which a scroll between two clicks leaves alone. */
   readonly corner: MarkPoint;
+}
+
+/** The text the page shows inside a box of client pixels, read glyph by glyph off its text layer. */
+export function wordsUnder(box: {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}): string {
+  const inside = (rect: DOMRect) => {
+    const x = (rect.left + rect.right) / 2;
+    const y = (rect.top + rect.bottom) / 2;
+    return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+  };
+  const runs: string[] = [];
+  const range = document.createRange();
+  for (const span of document.querySelectorAll('.textLayer span')) {
+    const text = span.firstChild;
+    const bounds = span.getBoundingClientRect();
+    if (
+      !(text instanceof Text) ||
+      bounds.right < box.left ||
+      bounds.left > box.right ||
+      bounds.bottom < box.top ||
+      bounds.top > box.bottom
+    ) {
+      continue;
+    }
+    let run = '';
+    for (let index = 0; index < text.length; index += 1) {
+      range.setStart(text, index);
+      range.setEnd(text, index + 1);
+      if (inside(range.getBoundingClientRect())) run += text.data[index];
+    }
+    if (run.trim() !== '') runs.push(run.trim());
+  }
+  return runs.join(' ');
 }
 
 /** Where the pointer is, in the layer's own pixels. */
@@ -77,7 +115,7 @@ function redactionMark(pageIndex: number, from: MarkPoint, to: MarkPoint): Redac
   };
 }
 
-export function RedactionLayer({ t, viewer, currentPage, onMark, onDone }: RedactionLayerProps) {
+export function RedactionLayer({ t, viewer, currentPage, onMark }: RedactionLayerProps) {
   const layerRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const [preview, setPreview] = useState<ReturnType<typeof boxBetween> | null>(null);
@@ -152,16 +190,25 @@ export function RedactionLayer({ t, viewer, currentPage, onMark, onDone }: Redac
         setPreview(box);
         return;
       }
-      onMark(redactionMark(start.pageIndex, start, end));
-      onDone?.();
+      const layer = event.currentTarget.getBoundingClientRect();
+      onMark(
+        redactionMark(start.pageIndex, start, end),
+        wordsUnder({
+          left: layer.left + box.left,
+          top: layer.top + box.top,
+          right: layer.left + box.left + box.width,
+          bottom: layer.top + box.top + box.height,
+        }),
+      );
     },
-    [endDrag, onDone, onMark, viewer],
+    [endDrag, onMark, viewer],
   );
 
   // Enter marks a box on the page being read; Escape drops a first corner.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (dragRef.current !== null) event.preventDefault();
         dragRef.current = null;
         setPreview(null);
         return;
@@ -171,12 +218,11 @@ export function RedactionLayer({ t, viewer, currentPage, onMark, onDone }: Redac
       const middle = visibleMiddle(viewer, currentPage, layer, KEYBOARD_BOX);
       if (middle === null) return;
       event.preventDefault();
-      onMark(redactionMark(currentPage, ...middle));
-      onDone?.();
+      onMark(redactionMark(currentPage, ...middle), '');
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [currentPage, onDone, onMark, viewer]);
+  }, [currentPage, onMark, viewer]);
 
   return (
     <div

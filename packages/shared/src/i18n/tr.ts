@@ -27,6 +27,7 @@ import { formsPart } from './parts/forms';
 import { homePart } from './parts/home';
 import { imposePart } from './parts/impose';
 import { libraryPart } from './parts/library';
+import { linkTargetPart } from './parts/linktarget';
 import { measurePart } from './parts/measure';
 import { ocrPart } from './parts/ocr';
 import { officePart } from './parts/office';
@@ -44,10 +45,12 @@ import { sanitizePart } from './parts/sanitize';
 import { scanPart } from './parts/scan';
 import { securityPart } from './parts/security';
 import { shellPart } from './parts/shell';
+import { sidePanelPart } from './parts/sidepanel';
 import { signaturePart } from './parts/signature';
 import { sigValidatePart } from './parts/sigvalidate';
 import { stampPart } from './parts/stamp';
 import { texteditPart } from './parts/textedit';
+import { topBarPart } from './parts/topbar';
 import { uatagsPart } from './parts/uatags';
 import { verifyPart } from './parts/verify';
 import { xfaPart } from './parts/xfa';
@@ -61,6 +64,7 @@ export const tr = {
   ...a11yPart,
   ...comparePart,
   ...libraryPart,
+  ...linkTargetPart,
   ...measurePart,
   ...texteditPart,
   ...propsPart,
@@ -83,6 +87,8 @@ export const tr = {
   ...redactPart,
   ...securityPart,
   ...shellPart,
+  ...topBarPart,
+  ...sidePanelPart,
   ...signaturePart,
   ...convertPart,
   ...officePart,
@@ -105,15 +111,15 @@ export const tr = {
   'open.empty': 'Bu dosya boş.',
   'open.notPdf': 'Bu dosya bir PDF değil.',
   'open.unreadable':
-    'Dosya okunamadı: {name}. Taşınmış, silinmiş ya da başka bir program tarafından kilitlenmiş olabilir.',
-  'open.refusedBusy': 'Başka bir işlem sürdüğü için açılmadı: {name}. İşlem bitince yeniden açın.',
+    'Dosya okunamadı. Taşınmış, silinmiş ya da başka bir program tarafından kilitlenmiş olabilir.',
+  'open.refusedBusy': 'Başka bir işlem sürüyor. Bitince yeniden açın.',
   'open.indexDamaged':
-    'Bu dosya açıldı ama bozuk; başka okuyucular açamayabilir. Göndermeden önce Dosya menüsündeki “PDF’yi onar” komutunu kullanın.',
+    'Bu dosya açıldı ama bozuk; başka okuyucular açamayabilir. Göndermeden önce “PDF’yi onar” aracını kullanın.',
   'close.title': 'Değişiklikler kaydedilsin mi? — {name}',
   'close.body':
     'Kaydet ve kapat yalnızca dosyaya yazma tamamlandığında belgeyi kapatır. Vazgeç belgeyi ve taslağı korur.',
   'close.exportHint':
-    'Dışa aktar indirmeyi başlatır; dosyanın diske yazıldığını doğrulayamayız, belge açık kalır. Kontrol ettikten sonra Kaydetmeden kapat ile taslağı silebilirsiniz.',
+    'İndirilen dosyanın diske yazıldığını doğrulayamayız; belge açık kalır. Dosyayı kontrol edip Kaydetmeden kapat’ı seçin; taslak silinir.',
   'close.discard': 'Kaydetmeden kapat',
   'close.save': 'Kaydet ve kapat',
   'conflict.body':
@@ -126,9 +132,7 @@ export const tr = {
   'inspection.attachments.failed':
     'Belgenin ek dosyaları okunamadı. Kaydetme ve dışa aktarma çalışır; yeniden deneyin.',
   'inspection.retry': 'Yeniden incele',
-  'save.done': 'Kaydedildi: {name}',
   'save.changedMeanwhile': 'Dosya yazılmadı: hazırlanırken belge değişti. Yeniden deneyin.',
-  'export.explained': 'Yerinde kaydetme yok: belge yeni bir dosya olarak indirildi.',
   'panel.pages': 'Sayfalar',
   'panel.outline': 'İçindekiler',
   'panel.outline.loading': 'İçindekiler okunuyor…',
@@ -162,6 +166,7 @@ export const tr = {
   'cmd.reason.cannotEdit': 'Bu belge şu anda düzenlenemiyor.',
   'cmd.reason.notProtected': 'Bu belge parolayla korunmuyor.',
   'cmd.reason.noPages': 'Önce bir veya daha fazla sayfa seçin.',
+  'cmd.reason.everyPage': 'Belgede en az bir sayfa kalmalı.',
   'cmd.reason.noMarks': 'Önce bir işaret seçin.',
   'cmd.reason.selectTool': 'Önce Seç aracına geçin.',
   'cmd.reason.nothingToUndo': 'Geri alınacak bir şey yok.',
@@ -208,7 +213,6 @@ export const tr = {
   'shell.open': 'Aç',
   'shell.openTabs': 'Açık belgeler',
   'shell.tasks': 'Görevler',
-  'shell.closeTab': 'Sekmeyi kapat',
   'shell.backToDocument': 'Belgeye dön',
   'shell.status.memory': 'Bellek',
   'shell.deviceTier.desktop': 'Masaüstü limitleri',
@@ -218,28 +222,23 @@ export const tr = {
   'shell.deviceTier.mobileHint':
     'Sayfa ve boyut sınırları bu cihazın belleğine göre mobil profilden seçildi.',
   'nav.controls': 'Sayfa ve görünüm denetimleri',
-  'shell.save': 'Kaydet',
-  'shell.export': 'Dışa aktar',
 
   'tab.dirty': 'Kaydedilmemiş değişiklikler',
 
   'viewer.rendering': 'Sayfalar hazırlanıyor…',
   'viewer.find.label': 'Belgede ara',
   'viewer.find.placeholder': 'Ara…',
-  'viewer.find.matches': '{current} / {total} eşleşme',
+  'viewer.find.matches': '{current} / {total}',
   'viewer.find.noMatches': 'Eşleşme yok',
   'viewer.find.scanning': 'Taranıyor…',
   'viewer.find.previous': 'Önceki eşleşme',
   'viewer.find.next': 'Sonraki eşleşme',
   'viewer.find.close': 'Aramayı kapat',
-  'viewer.page': 'Sayfa',
-  'viewer.of': '/',
   'viewer.zoomIn': 'Yakınlaştır',
   'viewer.zoomOut': 'Uzaklaştır',
   'viewer.zoomReset': 'Gerçek boyut (%100)',
   'viewer.fitWidth': 'Genişliğe sığdır',
   'viewer.fitPage': 'Sayfaya sığdır',
-  'viewer.privacyNote': 'Belge cihazınızdan ayrılmaz.',
 
   'limit.warn.pages': 'Belge çok sayfalı: düzenleme yavaşlayabilir.',
   'limit.viewingOnly.pages': 'Bu belge mobil için büyük; düzenleme kapalı, görüntüleme açık.',
@@ -264,7 +263,7 @@ export const tr = {
   'error.page-limit.message': 'Belge sayfa sınırını aşıyor.',
   'error.page-limit.hint': 'Belgeyi bölerek açın.',
   'error.quota-exceeded.message': 'Tarayıcı depolama alanı doldu.',
-  'error.quota-exceeded.hint': 'Yer açın veya dosyayı dışa aktarın.',
+  'error.quota-exceeded.hint': 'Yer açın ya da dosyayı indirin.',
   'error.out-of-memory.message': 'Bellek yetersiz kaldı.',
   'error.out-of-memory.hint': 'Diğer sekmeleri kapatıp yeniden deneyin.',
   'error.aborted.message': 'İşlem iptal edildi.',
@@ -272,7 +271,7 @@ export const tr = {
   'error.timeout.message': 'İşlem zaman aşımına uğradı.',
   'error.timeout.hint': 'Daha küçük bir aralıkla yeniden deneyin.',
   'error.write-failed.message': 'Dosyaya yazılamadı.',
-  'error.write-failed.hint': 'Hedefi kontrol edip Dışa aktar ile yeniden deneyin.',
+  'error.write-failed.hint': 'Hedefi kontrol edin ya da İndir’i kullanın.',
   'error.redaction-geometry-unknown.message':
     'Eski karartma işaretlerinin koordinatları güvenle yorumlanamıyor.',
   'error.redaction-geometry-unknown.hint':
@@ -291,7 +290,7 @@ export const tr = {
   'error.link-address-refused.message': 'Bağlantı bu adresi açamaz.',
   'error.link-address-refused.hint': 'https://, http:// veya mailto: ile başlayan bir adres girin.',
   'error.verification-failed.message': 'Kaydetme doğrulanamadı; özgün dosya korunuyor.',
-  'error.verification-failed.hint': 'Belge kirli kaldı; Dışa aktar ile yeni dosya oluşturun.',
+  'error.verification-failed.hint': 'Değişiklikler henüz kaydedilmedi; İndir ile yeni bir dosya olarak alın.',
   'error.conflict.message': 'Dosya siz açtıktan sonra değişmiş.',
   'error.conflict.hint':
     'Dosyayı sizin sürümünüzle değiştirmek için Üzerine yaz’ı, yeni bir dosyaya yazmak için Farklı kaydet’i seçin ya da Vazgeç’e basın.',
@@ -313,7 +312,7 @@ export const tr = {
   'error.voice-unavailable.message': 'Cihazda belgenin dilinde yerel bir ses bulunamadı.',
   'error.voice-unavailable.hint': 'İşletim sistemine o dil için yerel bir ses kurun.',
   'error.permission-denied.message': 'Dosya erişim izni verilmedi.',
-  'error.permission-denied.hint': 'İzin verin veya Dışa aktar ile indirin.',
+  'error.permission-denied.hint': 'İzin verin ya da İndir’i kullanın.',
   'error.pdfa-failed.message': 'PDF/A dönüştürücü çalışamadı.',
   'error.pdfa-failed.hint': 'Dosyayı yeniden deneyin; sürerse sayfayı yenileyip bir kez daha deneyin.',
   'error.pdfa-not-compliant.message': 'Dosya PDF/A kurallarına uygun hale getirilemedi.',
@@ -335,7 +334,6 @@ export const tr = {
   'panel.search.empty': 'Eşleşme yok.',
   'panel.search.count': '{count} eşleşme',
   'panel.search.running': 'Aranıyor…',
-  'print.title': 'Yazdırma',
   'print.range': 'Sayfa aralığı',
   'print.rangeAll': 'Tüm sayfalar',
   'print.rangeCurrent': 'Geçerli görünüm',
@@ -367,62 +365,13 @@ export const tr = {
   'tools.magnifier': 'Büyüteç',
   'lang.select': 'Dil',
 
-  // Tools Rail
-  'tools.backToAll': 'Tüm araçlara dön',
   'tools.group.pages': 'Sayfaları düzenle',
-  'tools.rotate': 'Sayfaları döndür',
-  'tools.rotateDesc': 'Sayfaları 90° sağa veya sola çevir',
-  'tools.delete': 'Sayfaları sil',
-  'tools.deleteDesc': 'Seçili sayfaları belgeden kaldır',
-  'tools.extract': 'Sayfaları ayıkla',
-  'tools.extractDesc': 'Belirli sayfaları yeni PDF olarak ayır',
-  'tools.split': 'Belgeyi böl',
-  'tools.splitDesc': 'Aralıklara veya sayfa sayısına göre böl',
-  'tools.combine': 'Belge ekle',
-  'tools.combineDesc': 'Başka bir PDF dosyasını buraya ekle',
-  'tools.group.export': 'Dönüştür ve dışa aktar',
-  'tools.exportOptions': 'Dışa aktarma seçenekleri',
-  'tools.exportOptionsDesc': 'PDF, sıkıştırılmış, görsel, metin',
-  'tools.compress': 'Dosyayı küçült',
-  'tools.compressDesc': 'Dosya boyutunu kaliteden ödün vermeden küçült',
-  'tools.exportImages': 'Sayfaları görsel olarak dışa aktar',
-  'tools.exportImagesDesc': 'PNG, JPEG veya WebP resim dosyası olarak aktar',
-  'tools.exportText': 'Metni dışa aktar',
-  'tools.exportTextDesc': 'Metni düz metin veya Markdown olarak ayıkla',
   'tools.group.sign': 'Doldur ve imzala',
-  'tools.sign': 'Belgeyi imzala',
-  'tools.signDesc': 'Yerel PKCS#12 sertifikası ile imzala',
-  'tools.formFill': 'Form alanlarını doldur',
-  'tools.formFillDesc': 'Mevcut form kutucuklarını yönet',
-  'tools.formCreate': 'Form alanı ekle',
-  'tools.formCreateDesc': 'Metin kutusu, onay kutusu veya buton ekle',
-  'tools.group.security': 'Güvenlik ve karartma',
-  'tools.protect': 'Parola ile koru',
-  'tools.protectDesc': 'AES-256 şifreleme ve izin kısıtlama',
-  'tools.unlock': 'Parolayı kaldır',
-  'tools.unlockDesc': 'Korumalı PDF şifresini çöz',
-  'tools.redact': 'Kalıcı karartma',
-  'tools.redactDesc': 'Metin ve görselleri geri getirilemez sil',
-  'tools.group.stamp': 'Numaralandırma ve filigran',
-  'tools.pageNumbers': 'Sayfa numarası ve üst/alt bilgi',
-  'tools.pageNumbersDesc': 'Başlık ve altbilgiye sayfa numarası bas',
-  'tools.watermark': 'Filigran ekle',
-  'tools.watermarkDesc': 'Sayfaların arkasına veya üstüne metin filigranı bas',
-  'tools.searchCommands': 'Tüm komutları ara (Ctrl+K)',
 
   // Export Dialog
-  'export.title': 'Dışa aktarma seçenekleri',
-  'export.thisPdf': 'Bu PDF ({size:bytes})',
-  'export.compressed': 'Sıkıştırılmış PDF',
-  'export.fileFormats': 'Dosya biçimleri',
-  'export.imageFormat': 'Görsel biçimi',
-  'export.textFormat': 'Metin biçimi',
-  'export.downloadPdf': 'PDF indir',
-  'export.downloadCompressed': 'Sıkıştırılmış PDF indir',
+  'export.compressed': 'Küçültülmüş PDF',
   'export.compressedDone':
-    'Sıkıştırılmış kopya indirildi: {name} ({before:bytes} → {after:bytes}). Açık belge değişmedi.',
-  'export.downloadImages': 'Görselleri indir',
-  'export.downloadText': 'Metin dosyasını indir',
+    'Küçültülmüş kopya indirildi: {name} ({before:bytes} → {after:bytes}). Açık belge değişmedi.',
   'export.levelHigh': 'Daha küçük dosya',
   'export.levelMedium': 'Dengeli',
   'export.levelLow': 'Daha yüksek kalite',
@@ -445,7 +394,6 @@ export const tr = {
   'context.fitWidth': 'Genişliğe sığdır',
 
   // Toolbars & Nav
-  'toolbar.hand': 'El aracı',
 
   'update.available': 'Yeni bir güncelleme mevcut. Değişiklikleri uygulamak için yenileyin.',
   'update.refresh': 'Yenile',

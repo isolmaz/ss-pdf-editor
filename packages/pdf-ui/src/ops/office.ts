@@ -46,7 +46,7 @@ function regionalDelimiter(): 'comma' | 'semicolon' {
 
 export const exportOfficeDialog: OperationDialogSpec = {
   id: 'export-office',
-  titleKey: 'export.office.title',
+  titleKey: 'export.office.option',
   introKey: 'export.office.intro',
   confirmKey: 'op.result.download',
   resultKind: 'download',

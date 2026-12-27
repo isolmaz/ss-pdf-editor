@@ -191,8 +191,8 @@ describe('the tool descriptions name the formats the dialogs offer', () => {
   };
 
   it.each([
-    ['export-images', exportImagesDialog, 'tools.exportImagesDesc'],
-    ['export-text', exportTextDialog, 'tools.exportTextDesc'],
+    ['export-images', exportImagesDialog, 'tool.tools.export-images.desc'],
+    ['export-text', exportTextDialog, 'tool.tools.export-text.desc'],
   ] as const)('%s', (_id, dialog, descriptionKey) => {
     const labels = formatLabels(dialog);
     expect(labels.length).toBeGreaterThan(1);

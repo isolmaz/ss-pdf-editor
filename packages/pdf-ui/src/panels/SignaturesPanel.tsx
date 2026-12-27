@@ -61,7 +61,7 @@ export function SignaturesPanel({ document, t, onGoToPage, onNotice }: Signature
   }, [document, report]);
 
   if (state.failure !== null) return <PanelMessage text={failureLine(state.failure, t)} />;
-  if (state.fields === null) return <PanelLoading />;
+  if (state.fields === null) return <PanelLoading text={t('panel.view.loading')} />;
   if (state.fields.length === 0) return <PanelMessage text={t('panel.signatures.empty')} />;
 
   return (
@@ -77,9 +77,9 @@ export function SignaturesPanel({ document, t, onGoToPage, onNotice }: Signature
               disabled={pageIndex === null}
               title={pageIndex === null ? field.name : t('panel.goToPage', { page: pageIndex + 1 })}
               onClick={pageIndex === null ? undefined : () => onGoToPage(pageIndex)}
-              className="w-full rounded-sm px-1.5 py-1 text-start hover:bg-kumo-tint disabled:hover:bg-transparent"
+              className="w-full rounded-pdf-control px-2 py-1 text-start hover:bg-kumo-tint pointer-coarse:min-h-11 disabled:hover:bg-transparent"
             >
-              <span className="block truncate text-xs text-kumo-default">{field.name}</span>
+              <span className="block truncate text-sm">{field.name}</span>
               <span className="block text-xs text-kumo-subtle">
                 {t(field.signed ? 'panel.signatures.signed' : 'panel.signatures.unsigned')}
               </span>

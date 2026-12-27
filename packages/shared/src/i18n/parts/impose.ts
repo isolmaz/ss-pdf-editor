@@ -3,7 +3,6 @@
  */
 
 export const imposePart = {
-  'impose.title': 'Sayfa düzeni (N-up / kitapçık)',
   'impose.intro':
     'Sayfalar yeni yapraklara yerleştirilir; sayfa içeriği vektör kalır. Yerleştirme bağlantıları, açıklamaları, form alanlarını ve içindekileri yapraklara taşımaz.',
   'impose.mode': 'Düzen',

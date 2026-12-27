@@ -29,7 +29,7 @@ export const errorsPart = {
   'error.no-bookmarks.hint': 'Belgeyi bölmek için başka bir yöntem seçin.',
   'error.xfa-dynamic.message': 'Bu dinamik bir XFA formu: içeriği yalnızca XFA şablonunda duruyor.',
   'error.xfa-dynamic.hint':
-    'Formu “XFA formunu doldur” ile açın ya da “XFA formunu normal PDF’ye dönüştür” işlemini kullanın.',
+    'Formu “XFA formunu doldur” ile açın ya da “XFA’yı normal PDF yap” işlemini kullanın.',
   'error.xfa-static.message': 'Bu statik bir XFA formu: sayfaları zaten PDF’nin içinde.',
   'error.xfa-static.hint':
     'Alanları “Form alanlarını düzleştir” ile düzleştirin ya da “XFA’yı kaldır” ile yalnızca standart form alanlarını bırakın.',

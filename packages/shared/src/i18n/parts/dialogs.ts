@@ -40,5 +40,4 @@ export const dialogsPart = {
   'dialog.result.warnings': 'Uyarılar',
 
   /** One redaction mark: the page it was drawn on (1-based, as the UI counts). */
-  'dialog.redactMark.page': '{page}. sayfa',
 } as const;

@@ -16,7 +16,11 @@
     "./library": "./src/commands/ToolLibrary.tsx",
     "./text-edit": "./src/ops/TextEditSurface.tsx",
     "./scan": "./src/scan/ScanDialog.tsx",
-    "./zoom": "./src/shell/ZoomMenu.tsx"
+    "./menu": "./src/components/Menu.tsx",
+    "./panel-surface": "./src/components/PanelSurface.tsx",
+    "./left-panel": "./src/panels/LeftPanel.tsx",
+    "./zoom": "./src/shell/ZoomMenu.tsx",
+    "./progress": "./src/components/ProgressView.tsx"
   },
   "dependencies": {
     "@cloudflare/kumo": "2.13.2",

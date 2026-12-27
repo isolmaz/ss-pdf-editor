@@ -54,12 +54,12 @@ describe('progressCounts', () => {
 describe('progressLabel', () => {
   it('fills the label`s own counters with whole numbers in both languages', () => {
     const report = { labelKey: 'ocr.running', done: 2.4, total: 10 } as const;
-    expect(progressLabel(t, report)).toBe('Recognizing page 3/10');
-    expect(progressLabel(createTranslator('tr'), report)).toBe('Sayfa 3/10 tanınıyor');
+    expect(progressLabel(t, report)).toBe('Reading page 3');
+    expect(progressLabel(createTranslator('tr'), report)).toBe('3. sayfa okunuyor');
   });
 
   it('stays on the last page when the last page is done, and leaves a counter-free label as it is', () => {
-    expect(progressLabel(t, { labelKey: 'ocr.running', done: 10, total: 10 })).toBe('Recognizing page 10/10');
+    expect(progressLabel(t, { labelKey: 'ocr.running', done: 10, total: 10 })).toBe('Reading page 10');
     expect(progressLabel(t, { labelKey: 'op.running' })).toBe('Processing…');
   });
 });
@@ -67,9 +67,7 @@ describe('progressLabel', () => {
 describe('progressLine', () => {
   it('adds the whole-number count after the sentence when the report has a total', () => {
     expect(progressLine(t, { labelKey: 'compare.running', done: 2.6, total: 5 })).toBe('Comparing… (2/5)');
-    expect(progressLine(t, { labelKey: 'ocr.running', done: 2.4, total: 10 })).toBe(
-      'Recognizing page 3/10 (2/10)',
-    );
+    expect(progressLine(t, { labelKey: 'ocr.running', done: 2.4, total: 10 })).toBe('Reading page 3 (2/10)');
   });
 
   it('shows the sentence alone when there is nothing to count against', () => {

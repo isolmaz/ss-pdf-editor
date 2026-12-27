@@ -2,7 +2,7 @@
  * Command registry.
  *
  * One description per user action, consumed by every surface that offers it — the
- * menu bar, the toolbar and the `Ctrl+K` tool library. Every action therefore has an
+ * menus, the tool row and the `Ctrl+K` tool library. Every action therefore has an
  * accessible name, a shortcut hint and a single implementation, which is what
  * "every mouse action has a keyboard equivalent" needs in practice.
  *
@@ -14,16 +14,6 @@
 import type { MessageKey } from 'pdf-shared';
 
 export type MenuGroup = 'file' | 'edit' | 'view' | 'page' | 'tools' | 'settings' | 'help';
-
-export const MENU_GROUPS: readonly MenuGroup[] = [
-  'file',
-  'edit',
-  'view',
-  'page',
-  'tools',
-  'settings',
-  'help',
-];
 
 export const MENU_GROUP_KEYS: Record<MenuGroup, MessageKey> = {
   file: 'shell.menu.file',
@@ -44,11 +34,6 @@ export interface Command {
   readonly disabled?: boolean;
   /** Why the command is unavailable: shown on its entry while it is disabled, and only then. */
   readonly disabledReason?: MessageKey;
-  /**
-   * The menu section the command belongs to: two neighbouring entries of one menu with different
-   * sections have a rule drawn between them.
-   */
-  readonly section?: string;
   readonly checked?: boolean;
   /** Rendered with the danger role; reserved for irreversible operations. */
   readonly danger?: boolean;

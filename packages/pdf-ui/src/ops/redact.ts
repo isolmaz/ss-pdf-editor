@@ -6,6 +6,9 @@
  * here rather than derived: the marks and the erasure have to be the same
  * geometry (`dialogs/types.ts`).
  *
+ * The panel that lists the marks opens this run with the image handling and the clean-up already
+ * chosen, and the run starts at once; the fields are for the retry after a refusal.
+ *
  * *Not* exposed: "find text and mark" (a pattern find). A
  * `RedactRect` is a rectangle in MuPDF page points, while `searchPdfText` returns
  * character offsets in the extracted text (`pageIndex`, `index`, `length`,
@@ -43,8 +46,8 @@ const TEXT_METHOD = 0;
 
 export const redactDialog: OperationDialogSpec = {
   id: 'redact',
-  titleKey: 'redact.title',
-  introKey: 'redact.intro',
+  titleKey: 'tool.tools.redact.label',
+  introKey: 'redact.help',
   confirmKey: 'op.apply',
   resultKind: 'replace',
   // True erasure: the glyphs are removed from the file, not covered.
@@ -123,7 +126,9 @@ export const redactDialog: OperationDialogSpec = {
           note('warning', 'redact.warning.localTrace'),
         ],
       },
-      noticeKey: closing,
+      ...(closing === 'redact.verify.done'
+        ? { noticeKey: 'redact.done', noticeParams: { count: marks.length } }
+        : { noticeKey: closing }),
     };
   },
 };

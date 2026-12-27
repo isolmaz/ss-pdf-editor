@@ -14,8 +14,6 @@ export const pdfaPart = {
   'pdfa.level.3bHint': 'Like PDF/A-2b, and it also keeps embedded files (attachments).',
   'pdfa.done': 'The PDF/A file is ready: {name}',
   'pdfa.doneAlready': 'The file already says it is {level} and passed the check; it was left as it is.',
-  'tools.pdfa': 'Save as PDF/A',
-  'tools.pdfaDesc': 'Convert the document to the PDF/A archive format and check it',
   'pdfa.command.check': 'PDF/A check',
 
   'op.progress.pdfa.prepare': 'Preparing the document for PDF/A',

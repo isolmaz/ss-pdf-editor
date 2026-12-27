@@ -12,17 +12,11 @@
  * entry can be used or deleted from the top of this dialog.
  */
 
-import { Dialog } from '@cloudflare/kumo/components/dialog';
+import { ArrowUUpLeft, Certificate, Image as ImageIcon, Scribble, TextT, X } from '@phosphor-icons/react';
 import { failureLine, type Translator } from 'pdf-shared';
-import {
-  type PointerEvent as ReactPointerEvent,
-  useCallback,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-} from 'react';
+import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button';
+import { DialogFrame } from '../components/DialogFrame';
 import {
   bytesOfDataUrl,
   HANDWRITING_FACES,
@@ -34,6 +28,7 @@ import {
   type StampSource,
   trimmedPng,
 } from '../ops/stamp-source';
+import { CheckField, FIELD_CLASS, Field, Segmented, SliderField } from '../tools/SettingControls';
 
 export interface SignatureDialogProps {
   readonly t: Translator;
@@ -44,6 +39,8 @@ export interface SignatureDialogProps {
   /** The picture to place, and whether the user asked to remember it on this device. */
   readonly onPlace: (source: StampSource, remember: boolean) => void;
   readonly onForget: (id: string) => void;
+  /** Sign with a certificate instead: the other tool. */
+  readonly onCertificate: () => void;
 }
 
 type Tab = 'draw' | 'type' | 'upload';
@@ -136,6 +133,7 @@ export function SignatureDialog({
   onClose,
   onPlace,
   onForget,
+  onCertificate,
 }: SignatureDialogProps) {
   const [tab, setTab] = useState<Tab>('draw');
   const [role, setRole] = useState<Role>('signature');
@@ -155,7 +153,7 @@ export function SignatureDialog({
   const typedRef = useRef<HTMLCanvasElement | null>(null);
   const strokes = useRef<Stroke[]>([]);
   const drawing = useRef(false);
-  const fileId = useId();
+  const fileRef = useRef<HTMLInputElement>(null);
   const color = INK_COLORS[ink];
 
   useEffect(() => {
@@ -232,47 +230,48 @@ export function SignatureDialog({
   };
 
   const roleLabel = (value: Role) => t(value === 'signature' ? 'sig.role.signature' : 'sig.role.initials');
-  const tabs: readonly { readonly id: Tab; readonly label: string }[] = [
-    { id: 'draw', label: t('sig.tab.draw') },
-    { id: 'type', label: t('sig.tab.type') },
-    { id: 'upload', label: t('sig.tab.upload') },
-  ];
-
   return (
-    <Dialog.Root
-      open
-      // The shell opens the dialog (it has no trigger), so the popup only ever asks to close.
-      onOpenChange={(_open, details) => {
-        details.cancel();
-        onClose();
-      }}
+    <DialogFrame
+      t={t}
+      title={t('sig.dialog.title')}
+      description={t('sig.dialog.intro')}
+      width="w-[32rem]"
+      onClose={onClose}
+      foot={
+        <>
+          <button
+            type="button"
+            onClick={onCertificate}
+            className="me-auto flex min-h-pdf-control items-center gap-2 rounded-pdf-control text-start font-medium text-pdf-accent hover:underline"
+          >
+            <Certificate aria-hidden="true" className="size-4.5 shrink-0" />
+            {t('tool.tools.sign.label')}
+          </button>
+          <Button size="base" variant="ghost" onClick={onClose}>
+            {t('sig.cancel')}
+          </Button>
+          <Button size="base" variant="primary" disabled={!ready || busy} onClick={() => void place()}>
+            {t('sig.place')}
+          </Button>
+        </>
+      }
     >
-      <Dialog
-        size="lg"
-        className="shadow-pdf-overlay flex max-h-[90vh] w-full flex-col gap-3 overflow-y-auto p-5"
-      >
-        <Dialog.Title className="text-sm font-semibold text-kumo-strong">
-          {t('sig.dialog.title')}
-        </Dialog.Title>
-        <Dialog.Description className="text-xs text-kumo-subtle">{t('sig.dialog.intro')}</Dialog.Description>
-
+      <div className="flex flex-col gap-4">
         {saved.length > 0 ? (
           <section aria-label={t('sig.saved')} className="flex flex-col gap-1.5">
-            <h3 className="text-xs font-semibold tracking-wider text-kumo-subtle uppercase">
-              {t('sig.saved')}
-            </h3>
+            <h3 className="font-medium">{t('sig.saved')}</h3>
             <ul className="flex flex-wrap gap-2">
               {saved.map((item) => {
                 const label = roleLabel(item.role);
                 return (
                   <li
                     key={item.id}
-                    className="flex items-center gap-1 rounded-md border border-kumo-line bg-white p-1"
+                    className="flex items-center rounded-pdf-control border border-pdf-control-line"
                   >
                     <button
                       type="button"
                       aria-label={t('sig.saved.use', { label })}
-                      className="flex h-10 w-28 items-center justify-center rounded hover:bg-kumo-tint"
+                      className="flex h-12 w-28 items-center justify-center rounded-s-pdf-control bg-pdf-paper p-1"
                       onClick={() =>
                         onPlace(
                           {
@@ -286,15 +285,15 @@ export function SignatureDialog({
                         )
                       }
                     >
-                      <img src={item.dataUrl} alt="" className="max-h-9 max-w-26 object-contain" />
+                      <img src={item.dataUrl} alt="" className="max-h-full max-w-full object-contain" />
                     </button>
                     <button
                       type="button"
                       aria-label={t('sig.saved.delete', { label })}
-                      className="rounded px-1 text-xs text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-danger"
+                      className="flex h-12 w-7 items-center justify-center rounded-e-pdf-control text-kumo-subtle hover:bg-kumo-tint pointer-coarse:w-11"
                       onClick={() => onForget(item.id)}
                     >
-                      ×
+                      <X aria-hidden="true" className="size-3.5" />
                     </button>
                   </li>
                 );
@@ -303,141 +302,82 @@ export function SignatureDialog({
           </section>
         ) : null}
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div
-            role="tablist"
-            aria-label={t('sig.dialog.title')}
-            className="flex gap-1 rounded-md bg-kumo-recessed p-0.5"
-          >
-            {tabs.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                role="tab"
-                aria-selected={tab === item.id}
-                onClick={() => setTab(item.id)}
-                className={`rounded px-3 py-1 text-xs font-medium ${
-                  tab === item.id
-                    ? 'bg-kumo-base text-kumo-strong shadow-sm'
-                    : 'text-kumo-subtle hover:text-kumo-default'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-          <fieldset className="flex items-center gap-3 text-xs text-kumo-default">
-            <legend className="sr-only">{t('sig.role')}</legend>
-            {(['signature', 'initials'] as const).map((value) => (
-              <label key={value} className="flex items-center gap-1">
-                <input
-                  type="radio"
-                  name="sig-role"
-                  checked={role === value}
-                  onChange={() => setRole(value)}
-                />
-                {roleLabel(value)}
-              </label>
-            ))}
-          </fieldset>
-        </div>
+        <Segmented
+          label={t('sig.method')}
+          options={[
+            { value: 'draw', label: t('sig.tab.draw'), icon: Scribble },
+            { value: 'type', label: t('sig.tab.type'), icon: TextT },
+            { value: 'upload', label: t('sig.tab.upload'), icon: ImageIcon },
+          ]}
+          value={tab}
+          onChange={setTab}
+        />
 
         {tab === 'draw' ? (
-          <div className="flex flex-col gap-1.5">
-            <canvas
-              ref={padRef}
-              width={PAD_WIDTH}
-              height={PAD_HEIGHT}
-              role="img"
-              aria-label={t('sig.draw.area')}
-              className="aspect-[3/1] w-full touch-none rounded-md border border-dashed border-kumo-line bg-white"
-              onPointerDown={(event) => {
-                event.currentTarget.setPointerCapture(event.pointerId);
-                drawing.current = true;
-                strokes.current = [...strokes.current, [padPoint(event)]];
-                repaintPad();
-              }}
-              onPointerMove={(event) => {
-                if (!drawing.current) return;
-                const current = strokes.current[strokes.current.length - 1];
-                if (current === undefined) return;
-                const samples =
-                  typeof event.nativeEvent.getCoalescedEvents === 'function'
-                    ? event.nativeEvent.getCoalescedEvents()
-                    : [event.nativeEvent];
-                const bounds = event.currentTarget.getBoundingClientRect();
-                for (const sample of samples) {
-                  current.push({
-                    x: ((sample.clientX - bounds.left) / bounds.width) * PAD_WIDTH,
-                    y: ((sample.clientY - bounds.top) / bounds.height) * PAD_HEIGHT,
-                    time: sample.timeStamp,
-                  });
-                }
-                repaintPad();
-              }}
-              onPointerUp={() => {
-                if (!drawing.current) return;
-                drawing.current = false;
-                setStrokeCount(strokes.current.length);
-              }}
-              onPointerCancel={() => {
-                drawing.current = false;
-                setStrokeCount(strokes.current.length);
-              }}
-            />
-            <div className="flex items-center justify-between text-xs text-kumo-subtle">
-              <span>{t('sig.draw.hint')}</span>
-              <span className="flex gap-2">
-                <button
-                  type="button"
-                  className="hover:text-kumo-strong disabled:opacity-40"
-                  disabled={strokeCount === 0}
-                  onClick={() => {
-                    strokes.current = strokes.current.slice(0, -1);
-                    setStrokeCount(strokes.current.length);
-                    repaintPad();
-                  }}
-                >
-                  {t('sig.draw.undo')}
-                </button>
-                <button
-                  type="button"
-                  className="hover:text-kumo-strong disabled:opacity-40"
-                  disabled={strokeCount === 0}
-                  onClick={() => {
-                    strokes.current = [];
-                    setStrokeCount(0);
-                    repaintPad();
-                  }}
-                >
-                  {t('sig.draw.clear')}
-                </button>
-              </span>
-            </div>
-          </div>
+          <canvas
+            ref={padRef}
+            width={PAD_WIDTH}
+            height={PAD_HEIGHT}
+            role="img"
+            aria-label={t('sig.draw.area')}
+            className="aspect-[3/1] w-full touch-none rounded-pdf-control border border-pdf-control-line bg-pdf-paper"
+            onPointerDown={(event) => {
+              event.currentTarget.setPointerCapture(event.pointerId);
+              drawing.current = true;
+              strokes.current = [...strokes.current, [padPoint(event)]];
+              repaintPad();
+            }}
+            onPointerMove={(event) => {
+              if (!drawing.current) return;
+              const current = strokes.current[strokes.current.length - 1];
+              if (current === undefined) return;
+              const samples =
+                typeof event.nativeEvent.getCoalescedEvents === 'function'
+                  ? event.nativeEvent.getCoalescedEvents()
+                  : [event.nativeEvent];
+              const bounds = event.currentTarget.getBoundingClientRect();
+              for (const sample of samples) {
+                current.push({
+                  x: ((sample.clientX - bounds.left) / bounds.width) * PAD_WIDTH,
+                  y: ((sample.clientY - bounds.top) / bounds.height) * PAD_HEIGHT,
+                  time: sample.timeStamp,
+                });
+              }
+              repaintPad();
+            }}
+            onPointerUp={() => {
+              if (!drawing.current) return;
+              drawing.current = false;
+              setStrokeCount(strokes.current.length);
+            }}
+            onPointerCancel={() => {
+              drawing.current = false;
+              setStrokeCount(strokes.current.length);
+            }}
+          />
         ) : null}
 
         {tab === 'type' ? (
-          <div className="flex flex-col gap-2">
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <label className="flex flex-col gap-1 text-xs text-kumo-default">
-                {t('sig.type.label')}
+          <>
+            <div className="grid grid-cols-2 gap-3 max-phone:grid-cols-1">
+              <Field label={t('sig.type.label')}>
                 <input
                   type="text"
                   value={name}
                   maxLength={80}
                   autoComplete="name"
+                  aria-label={t('sig.type.label')}
                   placeholder={t('sig.type.placeholder')}
                   onChange={(event) => setName(event.target.value)}
-                  className="rounded-md border border-kumo-line bg-kumo-base px-2 py-1.5 text-sm focus:border-kumo-focus focus:outline-none"
+                  className={FIELD_CLASS}
                 />
-              </label>
-              <label className="flex flex-col gap-1 text-xs text-kumo-default">
-                {t('sig.type.font')}
+              </Field>
+              <Field label={t('sig.type.font')}>
                 <select
                   value={face}
+                  aria-label={t('sig.type.font')}
                   onChange={(event) => setFace(event.target.value as typeof face)}
-                  className="rounded-md border border-kumo-line bg-kumo-base px-2 py-1.5 text-sm focus:border-kumo-focus focus:outline-none"
+                  className={FIELD_CLASS}
                 >
                   {HANDWRITING_FACES.map((item) => (
                     <option key={item.id} value={item.id}>
@@ -445,7 +385,7 @@ export function SignatureDialog({
                     </option>
                   ))}
                 </select>
-              </label>
+              </Field>
             </div>
             <canvas
               ref={typedRef}
@@ -453,49 +393,47 @@ export function SignatureDialog({
               height={PAD_HEIGHT}
               role="img"
               aria-label={t('sig.preview')}
-              className="aspect-[3/1] w-full rounded-md border border-dashed border-kumo-line bg-white"
+              className="aspect-[3/1] w-full rounded-pdf-control border border-pdf-control-line bg-pdf-paper"
             />
-          </div>
+          </>
         ) : null}
 
         {tab === 'upload' ? (
-          <div className="flex flex-col gap-2">
-            <label
-              htmlFor={fileId}
-              className="flex cursor-pointer items-center gap-2 rounded-md border border-dashed border-kumo-line bg-kumo-recessed/40 px-3 py-2 text-xs hover:border-kumo-focus"
-            >
-              <span className="rounded-sm border border-kumo-line bg-kumo-base px-2 py-0.5 font-medium">
-                {t('sig.upload.choose')}
-              </span>
-              <span className="min-w-0 truncate text-kumo-subtle">
-                {photo?.name ?? t('dialog.field.noFile')}
-              </span>
-              <input
-                id={fileId}
-                type="file"
-                accept="image/*"
-                className="sr-only"
-                onChange={(event) => {
-                  setPhoto(event.target.files?.[0] ?? null);
-                  event.target.value = '';
-                }}
-              />
-            </label>
-            <p className="text-xs text-kumo-subtle">{t('sig.upload.hint')}</p>
-            <label className="flex items-center gap-2 text-xs text-kumo-default">
-              {t('sig.upload.threshold')}
-              <input
-                type="range"
-                min={20}
-                max={95}
-                value={threshold}
-                onChange={(event) => setThreshold(Number(event.target.value))}
-                className="flex-1"
-              />
-            </label>
-            <div className="flex aspect-[3/1] w-full items-center justify-center rounded-md border border-dashed border-kumo-line bg-white">
+          <>
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center gap-3">
+                <Button size="base" variant="outline" onClick={() => fileRef.current?.click()}>
+                  {t('sig.upload.choose')}
+                </Button>
+                <span className="min-w-0 truncate text-kumo-subtle">
+                  {photo?.name ?? t('dialog.field.noFile')}
+                </span>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  aria-label={t('sig.upload.choose')}
+                  onChange={(event) => {
+                    setPhoto(event.target.files?.[0] ?? null);
+                    event.target.value = '';
+                  }}
+                />
+              </div>
+              <p className="text-xs text-kumo-subtle">{t('sig.upload.hint')}</p>
+            </div>
+            <SliderField
+              label={t('sig.upload.threshold')}
+              text={t('ann.tool.opacityValue', { value: threshold })}
+              min={20}
+              max={95}
+              step={1}
+              value={threshold}
+              onChange={setThreshold}
+            />
+            <div className="flex aspect-[3/1] w-full items-center justify-center rounded-pdf-control border border-pdf-control-line bg-pdf-paper scheme-light">
               {photoSource === null ? (
-                <span className="text-xs text-kumo-subtle">{photoError ?? t('sig.preview')}</span>
+                <span className="px-2 text-center text-kumo-subtle">{photoError ?? t('sig.preview')}</span>
               ) : (
                 <img
                   src={photoSource.dataUrl}
@@ -504,59 +442,83 @@ export function SignatureDialog({
                 />
               )}
             </div>
-          </div>
+          </>
         ) : null}
 
-        <fieldset className="flex flex-wrap items-center gap-3 text-xs text-kumo-default">
-          <legend className="sr-only">{t('sig.color')}</legend>
-          <span>{t('sig.color')}</span>
-          {(Object.keys(INK_COLORS) as InkColor[]).map((value) => (
-            <label key={value} className="flex items-center gap-1">
-              <input type="radio" name="sig-ink" checked={ink === value} onChange={() => setInk(value)} />
-              <span
-                aria-hidden="true"
-                className="inline-block size-3 rounded-full"
-                style={{ background: INK_COLORS[value] }}
-              />
-              {t(`sig.color.${value}`)}
-            </label>
-          ))}
-        </fieldset>
-
-        {canRemember ? (
-          <label className="flex items-start gap-2 text-xs text-kumo-default">
-            <input
-              type="checkbox"
-              checked={remember}
-              onChange={(event) => setRemember(event.target.checked)}
-            />
-            <span>
-              {t('sig.remember')}
-              <span className="block text-xs text-kumo-subtle">{t('sig.remember.hint')}</span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {tab === 'draw' ? (
+            <span className="-ms-2 flex items-center gap-2">
+              <button
+                type="button"
+                className="flex h-pdf-control items-center gap-2 rounded-pdf-control px-2 hover:bg-kumo-tint"
+                disabled={strokeCount === 0}
+                onClick={() => {
+                  strokes.current = strokes.current.slice(0, -1);
+                  setStrokeCount(strokes.current.length);
+                  repaintPad();
+                }}
+              >
+                <ArrowUUpLeft aria-hidden="true" className="size-4" />
+                {t('sig.draw.undo')}
+              </button>
+              <button
+                type="button"
+                className="flex h-pdf-control items-center gap-2 rounded-pdf-control px-2 hover:bg-kumo-tint"
+                disabled={strokeCount === 0}
+                onClick={() => {
+                  strokes.current = [];
+                  setStrokeCount(0);
+                  repaintPad();
+                }}
+              >
+                {t('sig.draw.clear')}
+              </button>
             </span>
-          </label>
-        ) : null}
+          ) : null}
+          <fieldset aria-label={t('sig.color')} className="flex gap-3">
+            {(Object.keys(INK_COLORS) as InkColor[]).map((value) => (
+              <button
+                key={value}
+                type="button"
+                aria-label={t(`sig.color.${value}`)}
+                aria-pressed={ink === value}
+                onClick={() => setInk(value)}
+                className="size-7 rounded-pdf-control border border-pdf-control-line aria-pressed:ring-2 aria-pressed:ring-pdf-accent aria-pressed:ring-offset-2 aria-pressed:ring-offset-kumo-base pointer-coarse:size-11"
+                style={{ backgroundColor: INK_COLORS[value] }}
+              />
+            ))}
+          </fieldset>
+        </div>
 
-        <p className="rounded-md bg-kumo-recessed px-3 py-2 text-xs text-kumo-subtle">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {canRemember ? (
+            <CheckField label={t('sig.remember')} checked={remember} onChange={setRemember} />
+          ) : null}
+          <div className="ms-auto flex items-center gap-2">
+            <span className="font-medium">{t('sig.role')}</span>
+            <Segmented
+              label={t('sig.role')}
+              options={(['signature', 'initials'] as const).map((value) => ({
+                value,
+                label: roleLabel(value),
+              }))}
+              value={role}
+              onChange={setRole}
+            />
+          </div>
+        </div>
+
+        <p className="text-xs text-kumo-subtle">
+          {canRemember && remember ? `${t('sig.remember.hint')} ` : ''}
           {t('sig.notCertified')}
         </p>
 
         {placeError === null ? null : (
-          <p role="alert" className="text-xs text-kumo-danger">
+          <p role="alert" className="text-kumo-danger">
             {placeError}
           </p>
         )}
-
-        <div className="flex items-center justify-end gap-2 border-t border-kumo-line/60 pt-3">
-          {ready ? null : <span className="me-auto text-xs text-kumo-subtle">{t('sig.empty')}</span>}
-          <Button size="sm" variant="outline" onClick={onClose}>
-            {t('sig.cancel')}
-          </Button>
-          <Button size="sm" variant="primary" disabled={!ready || busy} onClick={() => void place()}>
-            {t('sig.place')}
-          </Button>
-        </div>
-      </Dialog>
-    </Dialog.Root>
+      </div>
+    </DialogFrame>
   );
 }

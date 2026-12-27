@@ -3,16 +3,10 @@
  */
 
 export const redactPart = {
-  'redact.title': 'Kalıcı karartma',
-  'redact.intro': 'İşaretlenen alanlardaki metin ve grafikler belgeden kalıcı olarak silinir.',
   'redact.mode.box': 'Kutu çiz',
-  'redact.tool.start': 'Karartma aracını aç',
-  'redact.tool.stop': 'Karartma aracını kapat',
-  'redact.marks': 'İşaretler',
   'redact.marks.empty': 'Henüz işaret yok. Sayfa üzerinde kutu çizin.',
   'redact.markCount': '{count} işaret',
   'redact.removeMark': 'İşareti kaldır',
-  'redact.clearMarks': 'İşaretleri temizle',
   'redact.cleanMetadata': 'Üst veri ve ekleri de temizle',
   'redact.verify.done':
     'Doğrulama: işaretli alanlarda metin ve görsel kalmadı. Yalnızca işaretli alanlar denetlenir; belge özellikleri ve yer imleri denetlenmez.',

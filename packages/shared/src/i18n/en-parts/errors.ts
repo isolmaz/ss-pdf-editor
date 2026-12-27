@@ -22,7 +22,7 @@ export const errorsPart = {
   'error.no-bookmarks.message': 'This document has no bookmarks to split at.',
   'error.no-bookmarks.hint': 'Choose another way to split the document.',
   'error.xfa-dynamic.message': 'This is a dynamic XFA form: its content exists only in the XFA template.',
-  'error.xfa-dynamic.hint': 'Open it with “Fill XFA form”, or use “Flatten XFA form to a normal PDF”.',
+  'error.xfa-dynamic.hint': 'Open it with “Fill XFA form”, or use “Convert XFA to normal PDF”.',
   'error.xfa-static.message': 'This is a static XFA form: its pages are already in the PDF.',
   'error.xfa-static.hint':
     'Use “Flatten form fields”, or “Remove XFA” to keep only the standard form fields.',

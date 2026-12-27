@@ -19,8 +19,16 @@ const FILLED: Partial<Record<NonNullable<ButtonProps['variant']>, string>> = {
   destructive: `${FLAT} bg-kumo-danger`,
 };
 
-export function Button({ variant = 'secondary', className = '', ...props }: AppButtonProps) {
+/** Kumo's regular size, on the height every control of a panel or a dialog has. */
+const REGULAR = 'h-pdf-control rounded-pdf-control text-sm';
+
+export function Button({ variant = 'secondary', size = 'sm', className = '', ...props }: AppButtonProps) {
   return (
-    <KumoButton size="sm" variant={variant} className={`${FILLED[variant] ?? ''} ${className}`} {...props} />
+    <KumoButton
+      size={size}
+      variant={variant}
+      className={`${FILLED[variant] ?? ''} ${size === 'base' ? REGULAR : ''} ${className}`}
+      {...props}
+    />
   );
 }

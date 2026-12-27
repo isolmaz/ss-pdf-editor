@@ -13,17 +13,19 @@
  *    under the same limit; saying so before the edit is the honest version.
  */
 export const texteditPart = {
+  'text.title': 'Paragraf',
+  'text.help': 'Metni doğrudan sayfada yazın. Sayfanın geri kalanı yerinde kalır.',
+  'text.hyphenate': 'Satır sonunda hecele',
+  'text.delete': 'Paragrafı sil',
+  'text.deleted': 'Paragraf silindi.',
+  'text.discarded': 'Metin değişikliği bırakıldı.',
+  'text.restore': 'Geri getir',
   'textedit.title': 'Metni düzenle',
-  'textedit.intro':
-    'Düzenlemek istediğiniz paragrafa tıklayın. Metin kendi kutusu içinde yeniden akıtılır; sayfanın geri kalanı değişmez.',
-  'textedit.field.text': 'Metin',
-  'textedit.field.textHint': 'Boş bırakırsanız paragraf tamamen silinir.',
   'textedit.field.align': 'Hizalama',
   'textedit.field.fontSize': 'Yazı boyutu',
   'textedit.field.leading': 'Satır aralığı',
   'textedit.field.font': 'Yazı tipi',
   'textedit.field.color': 'Renk',
-  'textedit.field.hyphenate': 'Heceleme ile böl',
   'textedit.align.left': 'Sola',
   'textedit.align.center': 'Ortaya',
   'textedit.align.right': 'Sağa',

@@ -289,7 +289,8 @@ function NumberField({
   value: FieldValue;
   onValue: (next: number) => void;
 }) {
-  const external = typeof value === 'number' ? value : Number.NaN;
+  // A measure read from a file is not a number to read: two decimals are enough to see and to type.
+  const external = typeof value === 'number' ? Math.round(value * 100) / 100 : Number.NaN;
   const [draft, setDraft] = useState(() => (Number.isFinite(external) ? String(external) : ''));
   // A value set from outside (a preset, a reset) replaces the draft; the reader's own
   // keystrokes arrive here as the same number and leave the draft alone.
@@ -506,7 +507,21 @@ export function FieldList({
 
       case 'radio': {
         const items = field.options.map((option) => (
-          <Radio.Item key={option.value} label={t(option.labelKey)} value={option.value} />
+          <Radio.Item
+            key={option.value}
+            label={
+              option.hintKey === undefined ? (
+                t(option.labelKey)
+              ) : (
+                // Kumo shows a radio's description in its card look only.
+                <span className="flex flex-col gap-0.5">
+                  <span>{t(option.labelKey)}</span>{' '}
+                  <span className="text-xs text-kumo-subtle">{t(option.hintKey)}</span>
+                </span>
+              )
+            }
+            value={option.value}
+          />
         ));
         return (
           <Radio.Group<string>

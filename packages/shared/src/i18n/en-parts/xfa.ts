@@ -31,7 +31,6 @@ export const xfaPart = {
   'xfa.fill.saved': '{count} value(s) saved into the document’s XFA data.',
 
   // remove
-  'xfa.remove.title': 'Remove XFA',
   'xfa.remove.intro':
     'Removes the XFA from a static form. Form fields and values stay and readers use only them. XFA scripts, calculations and validations are lost.',
   'xfa.remove.confirm': 'Remove XFA',
@@ -44,7 +43,6 @@ export const xfaPart = {
   'xfa.data.fileHint': 'Acrobat’s “Export data” file (XML or XDP).',
 
   // flatten
-  'xfa.flatten.title': 'Flatten XFA form to a normal PDF',
   'xfa.flatten.intro':
     'The form’s pages are drawn as pictures in a new PDF, with invisible text for search. Fill and save the form first; the result opens in a new tab.',
   'xfa.flatten.resolution': 'Resolution',

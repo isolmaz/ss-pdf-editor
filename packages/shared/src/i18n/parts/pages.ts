@@ -3,10 +3,11 @@
  */
 
 export const pagesPart = {
-  'pages.selected': '{count} sayfa seçildi',
-  'pages.moveUp': 'Yukarı taşı',
-  'pages.moveDown': 'Aşağı taşı',
+  'pages.selected': '{count} sayfa seçili',
   'pages.moveTo': 'Şu konuma taşı',
+  'pages.move': 'Taşı',
+  'pages.selectAll': 'Tümünü seç',
+  'pages.clearSelection': 'Seçimi temizle',
   'pages.dragHandle': '{page}. sayfayı taşı',
   'pages.moved': '{count} sayfa taşındı.',
   'pages.rotate.left': 'Sola döndür',
@@ -14,7 +15,6 @@ export const pagesPart = {
   'pages.rotate.done': '{count} sayfa döndürüldü.',
   'pages.delete': 'Sayfaları sil',
   'pages.delete.done': '{count} sayfa silindi.',
-  'pages.duplicate': 'Sayfaları çoğalt',
   'pages.duplicate.done': '{count} sayfa çoğaltıldı.',
 
   'pages.reverse.done': 'Sayfa sırası ters çevrildi.',
@@ -41,15 +41,11 @@ export const pagesPart = {
   'pages.extract.title': 'Sayfaları ayıkla',
   'pages.extract.intro':
     'Seçilen sayfalar yeni bir belge olur; geçerli belge değişmez. Ekler geçerli belgede kalır.',
-  'organize.status': '{total} sayfadan {selected} tanesi seçili',
   'organize.page': '{page}. sayfa',
   'organize.help':
-    'Sayfaları seçin; sürükleyin ya da Alt ya da Ctrl ile bir ok tuşuna basarak taşıyın. Enter sayfayı açar.',
+    'Sayfaları seçin; sürükleyin ya da Alt ya da Ctrl ile bir ok tuşuna basarak taşıyın. Delete siler, Enter sayfayı açar.',
   'organize.size': 'Küçük resim boyutu',
   'organize.selectMode': 'Birden çok seç',
-  'organize.close': 'Belgeye dön',
-  'organize.moveEarlier': 'Öne taşı',
-  'organize.moveLater': 'Arkaya taşı',
   'organize.movedTo': '{position}. konuma taşındı.',
 
   'split.title': 'Belgeyi böl',

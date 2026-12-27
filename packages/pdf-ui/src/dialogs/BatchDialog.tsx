@@ -68,11 +68,11 @@ const STEP_LABEL_KEYS: Readonly<Record<BatchStepKind, MessageKey>> = {
   compress: 'optimize.title',
   ocr: 'ocr.title',
   'page-labels': 'labels.dialog.title',
-  stamp: 'stamp.title',
+  stamp: 'tool.tools.numbering.label',
   image: 'image.title',
   metadata: 'properties.title',
   'text-export': 'export.text.title',
-  protect: 'security.title',
+  protect: 'tool.tools.security.label',
 };
 
 /* ------------------------------------------------------------------ *
@@ -248,7 +248,7 @@ const STEP_FIELDS: Readonly<Record<BatchStepKind, readonly FieldSpec[]>> = {
       hintKey: 'stamp.formatHint',
       defaultValue: 'header-footer',
       options: [
-        { value: 'header-footer', labelKey: 'stamp.title' },
+        { value: 'header-footer', labelKey: 'tool.tools.numbering.label' },
         { value: 'bates', labelKey: 'stamp.bates.title' },
       ],
     },

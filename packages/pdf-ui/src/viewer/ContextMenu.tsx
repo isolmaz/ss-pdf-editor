@@ -157,7 +157,11 @@ export function ContextMenu({
       if (menuRef.current !== null && !menuRef.current.contains(event.target as Node)) onClose();
     };
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key !== 'Escape') return;
+      // One step per press: the tool on the page below keeps what it holds.
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
     };
     window.addEventListener('pointerdown', handleOutside, true);
     window.addEventListener('keydown', handleKeyDown, true);

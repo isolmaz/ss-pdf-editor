@@ -7,8 +7,10 @@ import type { EventBus, PDFPageView, PDFViewer } from 'pdfjs-dist/web/pdf_viewer
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { forgetRenderedRadios, prepareFormFields } from './form-fields';
 import { hideEditorMarkers } from './marker-text';
-import { createPageFind, FIND_NOT_FOUND } from './page-find';
+import { createPageFind, type FindReport } from './page-find';
 import { labelViewer, NO_L10N } from './viewer-labels';
+
+export type { FindReport } from './page-find';
 
 /**
  * The reader half of the shell: pdf.js's own `PDFViewer` stack
@@ -43,13 +45,15 @@ export interface ViewerApi {
   getZoom(): number;
   /** Searches the document, and selects match number `occurrence` (0-based) of the page on screen. */
   find(query: string, occurrence?: number): void;
+  /** Selects the next match of the search, or the previous one. */
+  findAgain(previous: boolean): void;
+  /** Drops the search and its highlights. */
+  stopFind(): void;
   /** 0-based page navigation (panels, thumbnails, outline, shortcuts). */
   goToPage(pageIndex: number): void;
   /** Reading layout: one page, odd spreads (book) or even spreads. */
   setSpreadMode(mode: 'single' | 'book' | 'book-even'): void;
   getSpreadMode(): 'single' | 'book' | 'book-even';
-  /** Opens the find bar and focuses the field (Ctrl+F and the toolbar button). */
-  openFind(): void;
   /**
    * The engine-side delta of this document — form values and annotation edits that
    * only reach the file on save (the draft carries model data, so it
@@ -154,8 +158,8 @@ export interface PdfViewerPaneProps {
   /** The pane no longer uses this handle, including its retained painted predecessor. */
   readonly onDocumentReleased?: (document: PdfDocumentHandle) => void;
   readonly onCurrentPageChange?: (pageIndex: number) => void;
-  /** Present when the document can be edited: the find bar offers find and replace with its query. */
-  readonly onReplace?: (query: string) => void;
+  /** How the search is going: what it counted, and `idle` once a rewritten document dropped it. */
+  readonly onFindReport?: (report: FindReport) => void;
   /** Fires whenever pdf.js changes the scale (zoom buttons, fit, resize). */
   readonly onScaleChange?: (scale: number) => void;
   /**
@@ -178,14 +182,48 @@ export interface PdfViewerPaneProps {
   readonly onLayoutChange?: () => void;
 }
 
-interface FindState {
-  readonly open: boolean;
-  readonly query: string;
-  readonly matches: number;
-  readonly current: number;
+/**
+ * The zooms that follow the size of the window. `auto` is how a document opens: as wide as the window
+ * shows it, but never larger than it is.
+ */
+type FitZoom = 'page-width' | 'page-fit' | 'auto';
+
+function isFit(value: string): value is FitZoom {
+  return value === 'page-width' || value === 'page-fit' || value === 'auto';
 }
 
-const INITIAL_FIND: FindState = { open: false, query: '', matches: 0, current: 0 };
+/** The smallest scale a fit may come to: below it a page is a speck, and with no room it is negative. */
+const SMALLEST_FIT = 0.1;
+/** What pdf.js leaves free beside a page it fits to the width, in CSS pixels. */
+const FIT_PADDING = 40;
+const CSS_PIXELS_PER_POINT = 96 / 72;
+
+/** Whether the page being read fits the width of the window as large as it is. */
+function hasRoom(viewer: PDFViewer, container: HTMLElement): boolean {
+  const viewport = viewer.getPageView(viewer.currentPageNumber - 1)?.viewport;
+  if (viewport === undefined) return false;
+  const [x0, y0, x1, y1] = viewBoxOf(viewport.viewBox);
+  const points = viewport.rotation % 180 === 0 ? Math.abs(x1 - x0) : Math.abs(y1 - y0);
+  const row = points * viewport.userUnit * CSS_PIXELS_PER_POINT * (viewer.spreadMode === 0 ? 1 : 2);
+  return row > 0 && container.clientWidth - FIT_PADDING >= row;
+}
+
+function applyFit(viewer: PDFViewer, container: HTMLElement, fit: FitZoom): void {
+  // pdf.js has an `auto` of its own, which enlarges. The scale is set once: a page whose scale passes
+  // through another one is drawn again, and a mark that is being drawn on it is lost.
+  viewer.currentScaleValue = fit !== 'auto' ? fit : hasRoom(viewer, container) ? '1' : 'page-width';
+  if (viewer.currentScale < SMALLEST_FIT) viewer.currentScaleValue = String(SMALLEST_FIT);
+}
+
+/**
+ * Change the scale. pdf.js keeps the place at the top left of the window; above the first page it would
+ * scale the space there too and scroll a part of it away.
+ */
+function rescale(container: HTMLElement, change: () => void): void {
+  const atTop = container.scrollTop === 0;
+  change();
+  if (atTop && container.scrollTop !== 0) container.scrollTop = 0;
+}
 
 /**
  * pdf.js `LinkTarget.BLANK`: an external link opens in a new tab. The default (none) would
@@ -310,10 +348,8 @@ export function PdfViewerPane({
   onModifiedChange,
   overlay,
   onLayoutChange,
-  onReplace,
+  onFindReport,
 }: PdfViewerPaneProps) {
-  /** The pane's own box: the find bar and the page area, nothing else the shell draws. */
-  const paneRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   /** The overlay host: inside the scroll container, sized to the laid-out pages. */
   const overlayRef = useRef<HTMLDivElement | null>(null);
@@ -324,11 +360,10 @@ export function PdfViewerPane({
    * until the replacement has really drawn one — see {@link LiveStack}.
    */
   const spareViewerRef = useRef<HTMLDivElement | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
   const eventBusRef = useRef<EventBus | null>(null);
   const viewerHandleRef = useRef<PDFViewer | null>(null);
-  const [find, setFind] = useState<FindState>(INITIAL_FIND);
-  const [findState, setFindState] = useState<number | null>(null);
+  /** The fit in force, `null` for a fixed zoom. pdf.js forgets it where the smallest scale stands in. */
+  const fitRef = useRef<FitZoom | null>(null);
   const [ready, setReady] = useState(false);
   /**
    * Has the stack on screen painted a page yet? Until it has, the overlays stay hidden
@@ -370,6 +405,7 @@ export function PdfViewerPane({
     onScaleChange,
     onModifiedChange,
     onLayoutChange,
+    onFindReport,
   });
   callbacksRef.current = {
     onReady,
@@ -378,6 +414,7 @@ export function PdfViewerPane({
     onScaleChange,
     onModifiedChange,
     onLayoutChange,
+    onFindReport,
   };
 
   /**
@@ -394,24 +431,24 @@ export function PdfViewerPane({
     const primary = viewerRef.current as HTMLDivElement;
     const spare = spareViewerRef.current as HTMLDivElement;
     const slots: readonly [HTMLDivElement, HTMLDivElement] = [primary, spare];
-    let frame = 0;
     let last = '';
     let containerWidth = container.clientWidth;
+    let containerHeight = container.clientHeight;
     const measure = (): void => {
-      frame = 0;
       // A preset zoom (fit width, fit page, auto) is a promise about the *container*, so
       // a new container width re-applies it — pdf.js's own application does this on
       // window resize, and without it a narrowed window cut the page's right edge off.
-      if (container.clientWidth !== containerWidth) {
-        containerWidth = container.clientWidth;
+      // The height counts only for fit page.
+      const fit = fitRef.current;
+      const { clientWidth, clientHeight } = container;
+      if (clientWidth !== containerWidth || (clientHeight !== containerHeight && fit === 'page-fit')) {
         const viewer = viewerHandleRef.current;
-        if (viewer !== null && viewer.pagesCount > 0) {
-          const preset = viewer.currentScaleValue;
-          if (preset === 'page-width' || preset === 'page-fit' || preset === 'auto') {
-            viewer.currentScaleValue = preset;
-          }
+        if (viewer !== null && viewer.pagesCount > 0 && fit !== null) {
+          rescale(container, () => applyFit(viewer, container, fit));
         }
       }
+      containerWidth = clientWidth;
+      containerHeight = clientHeight;
       const active = slots.find((slot) => slot.hasAttribute('data-active-viewer')) ?? primary;
       const width = Math.max(container.clientWidth, active.scrollWidth);
       const height = Math.max(container.clientHeight, active.offsetTop + active.offsetHeight);
@@ -422,19 +459,14 @@ export function PdfViewerPane({
       last = signature;
       callbacksRef.current.onLayoutChange?.();
     };
-    const schedule = (): void => {
-      if (frame === 0) frame = requestAnimationFrame(measure);
-    };
-    const observer = new ResizeObserver(schedule);
+    // The observer reports before the frame is painted, so a panel that opens and the pages and marks that
+    // make room for it are one picture.
+    const observer = new ResizeObserver(measure);
     observer.observe(container);
     // A zoom, a spread change or a new document changes the slot's own box, so
     // observing the two slots and the container covers every layout change.
     for (const slot of slots) observer.observe(slot);
-    schedule();
-    return () => {
-      observer.disconnect();
-      if (frame !== 0) cancelAnimationFrame(frame);
-    };
+    return () => observer.disconnect();
   }, []);
 
   /**
@@ -610,7 +642,14 @@ export function PdfViewerPane({
 
       const eventBus = new EventBus();
       const linkService = new PDFLinkService({ eventBus, externalLinkTarget: LINK_TARGET_BLANK });
-      const pageFind = createPageFind(PDFFindController, { eventBus, linkService });
+      const pageFind = createPageFind(PDFFindController, {
+        eventBus,
+        linkService,
+        container,
+        onReport: (report) => {
+          if (!frozenStack) callbacksRef.current.onFindReport?.(report);
+        },
+      });
       const viewer = new PDFViewer({
         container,
         viewer: slots[slot],
@@ -696,7 +735,7 @@ export function PdfViewerPane({
         viewStateRef.current = {
           identity: viewIdentity,
           state: {
-            scaleValue: viewer.currentScaleValue,
+            scaleValue: fitRef.current ?? viewer.currentScaleValue,
             pageNumber: viewer.currentPageNumber,
             offsetInPage: pageBounds === undefined ? 0 : pageBounds.top - containerBounds.top,
             spreadMode: viewer.spreadMode,
@@ -751,15 +790,17 @@ export function PdfViewerPane({
         },
       };
 
+      const setScale = (value: string) => {
+        fitRef.current = isFit(value) ? value : null;
+        rescale(container, () => {
+          if (isFit(value)) applyFit(viewer, container, value);
+          else viewer.currentScaleValue = value;
+        });
+      };
       const onPagesInit = () => {
         // A count belongs to the document it was found in: the new one has not been
-        // searched, and the next Enter in the find box starts a fresh search of it.
-        setFind((previous) =>
-          previous.matches === 0 && previous.current === 0
-            ? previous
-            : { ...previous, matches: 0, current: 0 },
-        );
-        setFindState(null);
+        // searched, and the next step through the matches starts a fresh search of it.
+        pageFind.reset();
         // A rewritten document (same identity: the shell's `documentKey`, else the
         // handle's fingerprint) resumes where the reader was; a first open or a
         // different document starts at fit-width on page 1, like any new document.
@@ -770,11 +811,11 @@ export function PdfViewerPane({
             ? remembered.state
             : null;
         if (restore === null) {
-          viewer.currentScaleValue = 'page-width';
+          setScale('auto');
+          container.scrollTop = 0;
         } else {
           viewer.spreadMode = restore.spreadMode;
-          viewer.currentScaleValue =
-            restore.scaleValue === null || restore.scaleValue === '' ? 'page-width' : restore.scaleValue;
+          setScale(restore.scaleValue === null || restore.scaleValue === '' ? 'auto' : restore.scaleValue);
           // The page count can shrink under an operation, so the remembered page is
           // clamped rather than trusted (`goToPage` does the same against the engine).
           viewer.currentPageNumber = Math.min(
@@ -810,31 +851,6 @@ export function PdfViewerPane({
         // longer speaks for the pane: the replacement is the document on screen now.
         if (frozenStack) return;
         callbacksRef.current.onCurrentPageChange?.(payload.pageNumber - 1);
-      };
-      const onMatches = (payload: { matchesCount: { total: number; current: number } }) => {
-        setFind((previous) => ({
-          ...previous,
-          matches: payload.matchesCount.total,
-          current: payload.matchesCount.current,
-        }));
-      };
-      // pdf.js reports the settled state and the count together on
-      // `updatefindcontrolstate` (the `updatefindmatchescount` event only fires on
-      // match changes, so "next match" and "not found" arrive here).
-      const onControlState = (payload: {
-        state: number;
-        matchesCount?: { total: number; current: number };
-      }) => {
-        setFindState(payload.state);
-        pageFind.settled(payload.state);
-        const { matchesCount } = payload;
-        if (matchesCount !== undefined) {
-          setFind((previous) => ({
-            ...previous,
-            matches: matchesCount.total,
-            current: matchesCount.current,
-          }));
-        }
       };
       const onScaleChanging = (payload: { scale: number }) => {
         if (frozenStack) return;
@@ -875,23 +891,15 @@ export function PdfViewerPane({
 
       eventBus.on('pagesinit', onPagesInit);
       eventBus.on('pagechanging', onPageChanging);
-      eventBus.on('updatefindmatchescount', onMatches);
-      eventBus.on('updatefindcontrolstate', onControlState);
       eventBus.on('scalechanging', onScaleChanging);
       eventBus.on('pagerendered', markPainted);
       eventBus.on('annotationlayerrendered', onFieldsDrawn);
       eventBus.on('textlayerrendered', onTextDrawn);
 
-      const openFind = () => {
-        setFind((previous) => ({ ...previous, open: true }));
-        requestAnimationFrame(() => inputRef.current?.select());
-      };
-
       const api: ViewerApi = {
         document,
-        openFind,
         setZoom: (value) => {
-          viewer.currentScaleValue = typeof value === 'number' ? String(value) : value;
+          setScale(String(value));
         },
         getZoom: () => viewer.currentScale,
         setSpreadMode: (mode) => {
@@ -902,11 +910,12 @@ export function PdfViewerPane({
         goToPage: (pageIndex) => {
           // pdf.js clamps through its own setter; +1 because the viewer is 1-based.
           viewer.currentPageNumber = Math.min(Math.max(pageIndex + 1, 1), viewer.pagesCount);
+          // The first page is shown with the space above it.
+          if (viewer.currentPageNumber === 1) container.scrollTop = 0;
         },
-        find: (query, occurrence = 0) => {
-          setFind((previous) => ({ ...previous, open: true, query }));
-          pageFind.start(query, occurrence);
-        },
+        find: (query, occurrence = 0) => pageFind.start(query, occurrence),
+        findAgain: pageFind.again,
+        stopFind: pageFind.stop,
         // The engine-side delta: pdf.js keeps form values and
         // annotation edits in `annotationStorage` until a save writes them, and its
         // `serializable` getter is the one projection that is safe to clone — editor
@@ -1113,8 +1122,7 @@ export function PdfViewerPane({
       const release = (): void => {
         eventBus.off('pagesinit', onPagesInit);
         eventBus.off('pagechanging', onPageChanging);
-        eventBus.off('updatefindmatchescount', onMatches);
-        eventBus.off('updatefindcontrolstate', onControlState);
+        pageFind.dispose();
         eventBus.off('scalechanging', onScaleChanging);
         eventBus.off('pagerendered', markPainted);
         eventBus.off('annotationlayerrendered', onFieldsDrawn);
@@ -1151,148 +1159,10 @@ export function PdfViewerPane({
     // down the pdf.js document, its annotation storage and every editor in it.
   }, [document, documentKey]);
 
-  const runAgain = useCallback(
-    (reverse: boolean) => {
-      const bus = eventBusRef.current;
-      if (bus === null || find.query.length === 0) return;
-      bus.dispatch('find', {
-        type: 'again',
-        query: find.query,
-        caseSensitive: false,
-        entireWord: false,
-        highlightAll: true,
-        matchDiacritics: true,
-        phraseSearch: true,
-        findPrevious: reverse,
-      });
-    },
-    [find.query],
-  );
-
-  const closeFind = useCallback(() => {
-    eventBusRef.current?.dispatch('findbarclose', { query: '' });
-    setFind(INITIAL_FIND);
-    setFindState(null);
-  }, []);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
-        event.preventDefault();
-        setFind((previous) => ({ ...previous, open: true }));
-        requestAnimationFrame(() => inputRef.current?.select());
-        return;
-      }
-      if (event.key === 'Escape') {
-        // The bar's key when it is pressed in the pane (the field, the page area) or with
-        // nothing focused: a dialog, the tool library, a menu or a field elsewhere in the shell
-        // owns the Escape pressed in it, and closing the bar as well would throw the
-        // reader's search away for a key that was meant for something else.
-        // `document` is the pdf.js handle prop here, not the global: reach for the DOM explicitly.
-        const target = event.target as Node;
-        const nothingFocused = target === globalThis.document.body;
-        if (find.open && (nothingFocused || (paneRef.current as HTMLElement).contains(target))) {
-          closeFind();
-        }
-        return;
-      }
-      if (find.open && event.key === 'F3') {
-        event.preventDefault();
-        runAgain(event.shiftKey);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [find.open, runAgain, closeFind]);
-
-  const countLabel =
-    find.query.length === 0
-      ? ''
-      : find.matches > 0
-        ? t('viewer.find.matches', { current: find.current, total: find.matches })
-        : findState === FIND_NOT_FOUND
-          ? t('viewer.find.noMatches')
-          : t('viewer.find.scanning');
-
   return (
-    <div ref={paneRef} className="relative h-full w-full">
-      {find.open ? (
-        <search className="shadow-pdf-overlay absolute end-3 top-3 z-40 flex items-center gap-1 rounded-md border border-kumo-line bg-kumo-base px-2 py-1">
-          <input
-            ref={inputRef}
-            type="text"
-            value={find.query}
-            aria-label={t('viewer.find.label')}
-            placeholder={t('viewer.find.placeholder')}
-            onChange={(event) => setFind((previous) => ({ ...previous, query: event.target.value }))}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter') return;
-              const query = event.currentTarget.value;
-              if (query.length === 0) return;
-              if (query === find.query && find.matches > 0) {
-                runAgain(event.shiftKey);
-                return;
-              }
-              setFind((previous) => ({ ...previous, query }));
-              eventBusRef.current?.dispatch('find', {
-                type: '',
-                query,
-                caseSensitive: false,
-                entireWord: false,
-                highlightAll: true,
-                matchDiacritics: true,
-                phraseSearch: true,
-                findPrevious: false,
-              });
-            }}
-            className="h-6 w-52 rounded-sm border border-kumo-line bg-kumo-base px-2 text-xs text-kumo-default outline-none focus:ring-1 focus:ring-kumo-focus"
-          />
-          <span
-            role="status"
-            aria-live="polite"
-            className="min-w-16 text-center text-xs tabular-nums text-kumo-subtle"
-          >
-            {countLabel}
-          </span>
-          <button
-            type="button"
-            aria-label={t('viewer.find.previous')}
-            disabled={find.matches === 0}
-            onClick={() => runAgain(true)}
-            className="grid size-6 place-items-center rounded-sm text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default disabled:opacity-40"
-          >
-            ↑
-          </button>
-          <button
-            type="button"
-            aria-label={t('viewer.find.next')}
-            disabled={find.matches === 0}
-            onClick={() => runAgain(false)}
-            className="grid size-6 place-items-center rounded-sm text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default disabled:opacity-40"
-          >
-            ↓
-          </button>
-          {onReplace === undefined ? null : (
-            <button
-              type="button"
-              onClick={() => onReplace(find.query)}
-              className="h-6 rounded-sm px-2 text-xs text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
-            >
-              {t('findReplace.fromFindBar')}
-            </button>
-          )}
-          <button
-            type="button"
-            aria-label={t('viewer.find.close')}
-            onClick={closeFind}
-            className="grid size-6 place-items-center rounded-sm text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
-          >
-            ×
-          </button>
-        </search>
-      ) : null}
+    <div className="relative h-full w-full">
       {/* pdf.js requires an absolutely positioned container with a `.pdfViewer` child. `isolate`
-          keeps the mark layers (z-20 inside it) below the find bar and the shell chrome.
+          keeps the mark layers (z-20 inside it) below the shell chrome.
           `has-[[data-touch-draw]]:touch-none`: a mark layer whose tool is a drag gesture on the
           page (the pen, the marker, shapes, the link region) marks itself `data-touch-draw`, and
           while one is mounted the browser must not take a finger's drag for a scroll — it would
@@ -1304,8 +1174,11 @@ export function PdfViewerPane({
       {/* biome-ignore lint/a11y/noStaticElementInteractions: pan drag gesture container */}
       <div
         ref={containerRef}
+        // Scripts move the focus here; the pages then scroll with the arrow keys.
+        tabIndex={-1}
+        data-page-scroller=""
         onMouseDown={handlePanMouseDown}
-        className={`absolute inset-0 isolate overflow-auto bg-pdf-surround has-[[data-touch-draw]]:touch-none ${
+        className={`absolute inset-0 isolate overflow-auto bg-pdf-surround outline-none has-[[data-touch-draw]]:touch-none ${
           handTool ? (isPanning ? 'cursor-grabbing select-none' : 'cursor-grab select-none') : ''
         }`}
       >

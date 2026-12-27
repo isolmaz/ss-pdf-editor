@@ -8,7 +8,8 @@
  * The rule reads the report model (`OperationNoteKind`), not the operation:
  *
  *  - `lost` — the user must be told something is gone: always a review.
- *  - `warning` — an advisory, among them what could not be checked: always a review.
+ *  - `warning` — an advisory, among them what could not be checked: a review, except the notes in
+ *    {@link STANDING_ADVICE}, which are true of every run and say nothing about this result.
  *  - `changed` — what the operation did. Almost every run has some ("12 pages stamped"), so the
  *    kind cannot decide; only the notes in {@link REVIEW_CHANGES}, which say the output differs
  *    from what was asked or was not fully checked, do.
@@ -59,13 +60,16 @@ export const REVIEW_CHANGES: ReadonlySet<MessageKey> = new Set<MessageKey>([
   'op.note.attach.replaced',
 ]);
 
+/** Advice that belongs to the operation, not to its result: the details of the result carry it. */
+const STANDING_ADVICE: ReadonlySet<MessageKey> = new Set<MessageKey>(['redact.warning.localTrace']);
+
 export function resultNeedsReview(result: OpRunResult): boolean {
   return (
     result.files.length === 0 ||
     result.report.notes.some(
       (note) =>
         note.kind === 'lost' ||
-        note.kind === 'warning' ||
+        (note.kind === 'warning' && !STANDING_ADVICE.has(note.key)) ||
         (note.kind === 'changed' && REVIEW_CHANGES.has(note.key)),
     )
   );

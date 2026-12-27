@@ -181,10 +181,10 @@ export function AttachmentsPanel({
   );
 
   if (state.failure !== null) return <PanelMessage text={failureWords(state.failure, t).message} />;
-  if (state.attachments === null) return <PanelLoading />;
+  if (state.attachments === null) return <PanelLoading text={t('panel.view.loading')} />;
 
   const picker = (
-    <div className="flex shrink-0 items-center gap-2 border-b border-kumo-line px-2 py-1.5">
+    <div className="flex shrink-0 items-center gap-2 px-3 pb-2">
       <input
         ref={pickerRef}
         type="file"
@@ -231,10 +231,10 @@ export function AttachmentsPanel({
           return (
             <li
               key={attachment.id}
-              className="flex items-start gap-2 rounded-sm px-1.5 py-1 hover:bg-kumo-tint"
+              className="flex items-start gap-1 rounded-pdf-control px-2 py-1 hover:bg-kumo-tint"
             >
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-xs text-kumo-default" title={attachment.filename}>
+                <span className="block truncate text-sm" title={attachment.filename}>
                   {attachment.filename}
                 </span>
                 {attachment.description.length === 0 ? null : (

@@ -18,6 +18,8 @@ import { PanelLoading, PanelMessage } from './PanelParts';
 export interface SearchResultsPanelProps {
   readonly document: PdfDocumentHandle;
   readonly t: Translator;
+  /** The word to start with: the one the list was asked for from the document search. */
+  readonly initialQuery?: string;
   /** Current page (0-based) — the result it sits on is marked as current. */
   readonly currentPage: number;
   /** 0-based page navigation, shared with the panel's other views. */
@@ -48,14 +50,21 @@ const IDLE: SearchState = { running: false, matches: [], failure: null };
 export function SearchResultsPanel({
   document,
   t,
+  initialQuery = '',
   currentPage,
   onGoToPage,
   onHighlightQuery,
   onNotice,
 }: SearchResultsPanelProps) {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   /** The query the results below belong to: the debounced, trimmed input. */
-  const [submitted, setSubmitted] = useState('');
+  const [submitted, setSubmitted] = useState(initialQuery.trim());
+  // Asked for again with another word while the list is open.
+  const [asked, setAsked] = useState(initialQuery);
+  if (asked !== initialQuery) {
+    setAsked(initialQuery);
+    setQuery(initialQuery);
+  }
   const [state, setState] = useState<SearchState>(IDLE);
   /** The kept answers belong to one document: a query means other matches in the next one. */
   const memo = useRef({ document, answers: new Map<string, readonly PdfSearchMatch[]>() });
@@ -127,7 +136,7 @@ export function SearchResultsPanel({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="shrink-0 border-b border-kumo-line px-2 py-1.5">
+      <div className="shrink-0 px-3 pb-1">
         <input
           type="text"
           value={query}
@@ -138,14 +147,16 @@ export function SearchResultsPanel({
             if (event.key !== 'Enter') return;
             setSubmitted(event.currentTarget.value.trim());
           }}
-          className="h-6 w-full rounded-sm border border-kumo-line bg-kumo-base px-2 text-xs text-kumo-default outline-none focus:ring-1 focus:ring-kumo-focus"
+          className="h-pdf-control w-full rounded-pdf-control border border-pdf-control-line bg-kumo-base px-2 text-sm"
         />
       </div>
-      <p className="shrink-0 px-2 py-1 text-xs text-kumo-subtle">{header}</p>
+      <p role="status" className="shrink-0 px-3 py-1 text-xs text-kumo-subtle">
+        {header}
+      </p>
       {state.failure !== null ? (
         <PanelMessage text={failureWords(state.failure, t).message} />
       ) : query.trim().length === 0 ? (
-        <PanelMessage text={t('panel.search.empty')} />
+        <PanelMessage text={t('panel.search.start')} />
       ) : state.matches.length === 0 ? (
         searching ? (
           <PanelLoading />
@@ -168,12 +179,12 @@ export function SearchResultsPanel({
                     onGoToPage(match.pageIndex);
                     onHighlightQuery?.(submitted, match.occurrence);
                   }}
-                  className="w-full rounded-sm px-1.5 py-1 text-start text-xs hover:bg-kumo-tint"
+                  className="w-full rounded-pdf-control px-2 py-1 text-start text-sm hover:bg-kumo-tint pointer-coarse:min-h-11"
                 >
                   <span className="me-1 tabular-nums text-kumo-subtle">{match.pageIndex + 1}</span>
-                  <span className="break-words text-kumo-default">
+                  <span className="break-words">
                     {before}
-                    <span className="bg-kumo-tint text-kumo-strong">{hit}</span>
+                    <strong className="font-semibold">{hit}</strong>
                     {after}
                   </span>
                 </button>

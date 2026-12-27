@@ -11,7 +11,12 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ViewerApi } from '../viewer/PdfViewerPane';
 import { clientOf, type FakePage, fakeViewer, TWO_PAGES } from './layer-viewer.fixtures';
-import { MarkInteractionLayer, type MarkInteractionLayerProps, scaledBox } from './MarkInteractionLayer';
+import {
+  MarkInteractionLayer,
+  type MarkInteractionLayerProps,
+  scaledBox,
+  stretchedBox,
+} from './MarkInteractionLayer';
 import type { MarkTarget } from './mark-interaction';
 
 function mark(overrides: Partial<MarkTarget> & Pick<MarkTarget, 'id'>): MarkTarget {
@@ -27,7 +32,7 @@ function mark(overrides: Partial<MarkTarget> & Pick<MarkTarget, 'id'>): MarkTarg
 
 const a = mark({ id: 'a', boxes: [[100, 100, 200, 200]] });
 const b = mark({ id: 'b', boxes: [[300, 300, 400, 400]] });
-const picture = mark({ id: 'pic', boxes: [[100, 600, 300, 700]], resizable: true });
+const picture = mark({ id: 'pic', boxes: [[100, 600, 300, 700]], resizable: 'scaled' });
 const redaction = mark({
   id: 'r',
   key: 'redaction:r',
@@ -139,15 +144,15 @@ describe('what the layer draws', () => {
   it('outlines every selected mark around its own bounds, and only the selected ones', () => {
     const { root } = show({ selectedKeys: [A] });
     expect(selections(root).map((node) => node.getAttribute('data-mark-key'))).toEqual([A]);
-    // Bounds (100,100)-(200,200) pt = (150,100)-(200,150) px, with a 2 px ring on every side.
-    expect(selections(root)[0]?.style.cssText).toBe('left: 148px; top: 98px; width: 54px; height: 54px;');
+    // Bounds (100,100)-(200,200) pt = (150,100)-(200,150) px, with the frame 5 px clear of it.
+    expect(selections(root)[0]?.style.cssText).toBe('left: 145px; top: 95px; width: 60px; height: 60px;');
     expect(selections(root)[0]?.getAttribute('data-mark-selection')).toBe('annotation');
   });
 
   it('gives a hairline mark an outline the user can see', () => {
     const line = mark({ id: 'line', boxes: [[100, 100, 100, 100]] });
     const { root } = show({ targets: [line], selectedKeys: [line.key] });
-    expect(selections(root)[0]?.style.cssText).toBe('left: 148px; top: 98px; width: 6px; height: 6px;');
+    expect(selections(root)[0]?.style.cssText).toBe('left: 145px; top: 95px; width: 10px; height: 10px;');
   });
 
   it('outlines nothing for a selected mark that paints nothing or sits on a page that is not on screen', () => {
@@ -287,6 +292,30 @@ describe('selecting by a press', () => {
     ]);
     await u.keyboard('{/Shift}');
     expect(onSelectionChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('beside a tool that draws', () => {
+  it('moves the selected mark, whatever lies over it, and leaves every other press to the tool', async () => {
+    const over = mark({ id: 'over', boxes: [[100, 100, 200, 200]] });
+    const { onMove, onSelectionChange } = show({
+      mode: 'adjust',
+      targets: [a, b, over],
+      selectedKeys: [A],
+    });
+    await drag(at(150, 150), at(160, 150));
+    expect(onMove).toHaveBeenCalledExactlyOnceWith([A], 10, 0);
+    // On another mark, and on the empty page.
+    await drag(at(350, 350), at(400, 300));
+    await drag(at(500, 500), at(550, 550));
+    expect(onMove).toHaveBeenCalledTimes(1);
+    expect(onSelectionChange).not.toHaveBeenCalled();
+  });
+
+  it('offers the handles of the selected shape', () => {
+    const shape = mark({ id: 'shape', boxes: [[100, 100, 200, 200]], resizable: 'free' });
+    const { root } = show({ mode: 'adjust', targets: [shape], selectedKeys: [shape.key] });
+    expect(root.querySelectorAll('[data-mark-resize]')).toHaveLength(4);
   });
 });
 
@@ -814,9 +843,9 @@ describe('resizing a picture', () => {
     expect(corners.map((corner) => handle(root, corner).getAttribute('aria-label'))).toEqual(
       Array(4).fill('Resize the picture'),
     );
-    // The picture (100,600)-(300,700) pt is (150,350)-(250,400) px; each 12 px handle is centred on a corner.
-    expect(handle(root, 'nw').style.cssText).toContain('left: 144px; top: 344px;');
-    expect(handle(root, 'se').style.cssText).toContain('left: 244px; top: 394px;');
+    // The picture (100,600)-(300,700) pt is (150,350)-(250,400) px; each handle is centred on a corner of the frame, 5 px out.
+    expect(handle(root, 'nw').style.cssText).toContain('left: 145px; top: 345px;');
+    expect(handle(root, 'se').style.cssText).toContain('left: 255px; top: 405px;');
     expect(handle(root, 'ne').style.cursor).toBe('nesw-resize');
   });
 
@@ -834,6 +863,38 @@ describe('resizing a picture', () => {
   ] as const)('offers no handle with %s', (_name, overrides) => {
     const { root } = picked(overrides as Partial<MarkInteractionLayerProps>);
     expect(root.querySelector('[data-mark-resize]')).toBeNull();
+  });
+
+  describe('a shape, whose sides move on their own', () => {
+    const shape = mark({ id: 'shape', boxes: [[100, 600, 300, 700]], resizable: 'free' });
+    const showShape = () => show({ targets: [shape], selectedKeys: [shape.key] });
+
+    it('follows the dragged corner in both directions', async () => {
+      const { root, onResize } = showShape();
+      const grip = handle(root, 'se');
+      under = grip;
+      await user().pointer([
+        { keys: '[MouseLeft>]', target: grip, coords: { clientX: 250, clientY: 400 } },
+        { target: grip, coords: { clientX: 350, clientY: 420 } },
+        { keys: '[/MouseLeft]', target: grip, coords: { clientX: 350, clientY: 420 } },
+      ]);
+      expect(onResize).toHaveBeenCalledExactlyOnceWith(shape.key, [100, 600, 500, 740]);
+    });
+
+    it('stops short of the opposite corner instead of turning over', () => {
+      const box = [100, 600, 300, 700] as const;
+      const anchor = { x: 100, y: 600 };
+      const held = { x: 300, y: 700 };
+      const [x0, y0, x1, y1] = stretchedBox(box, anchor, held, { x: 20, y: 650 });
+      expect([x0, y0, y1]).toEqual([100, 600, 650]);
+      expect(x1).toBeGreaterThan(100);
+    });
+
+    it('keeps the side a straight line does not have', () => {
+      expect(
+        stretchedBox([100, 600, 300, 600], { x: 100, y: 600 }, { x: 300, y: 600 }, { x: 400, y: 900 }),
+      ).toEqual([100, 600, 400, 600]);
+    });
   });
 
   it('grows by a twentieth about the opposite corner on an arrow key, and shrinks on the other arrows', async () => {

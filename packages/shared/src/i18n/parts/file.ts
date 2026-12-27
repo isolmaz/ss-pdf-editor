@@ -32,7 +32,6 @@ export const filePart = {
   'file.createImages.orientation.auto': 'Otomatik uygula',
   'file.createImages.orientation.ignore': 'Yoksay',
 
-  'export.images.title': 'Sayfaları görsel olarak dışa aktar',
   'export.images.intro':
     'Her sayfa ayrı bir görüntü dosyası olarak üretilir; görüntüde metin katmanı, bağlantı ve açıklama bulunmaz.',
   'export.images.format': 'Biçim',

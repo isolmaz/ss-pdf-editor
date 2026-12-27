@@ -1,6 +1,7 @@
 export const signaturePart = {
   'sig.dialog.title': 'Add signature',
-  'sig.dialog.intro': 'Draw, type or photograph your signature, then click where it goes on the page.',
+  'sig.dialog.intro': 'Prepare your signature, then click where it should go on the page.',
+  'sig.method': 'Method',
   'sig.notCertified':
     'This is a picture placed on the page, not a certified digital signature. To prove the document has not changed since it was signed, use “Sign with a certificate”.',
   'sig.role': 'Type',
@@ -10,7 +11,6 @@ export const signaturePart = {
   'sig.tab.type': 'Type',
   'sig.tab.upload': 'From a picture',
   'sig.draw.area': 'Signature drawing area',
-  'sig.draw.hint': 'Draw with a mouse, a pen or your finger.',
   'sig.draw.clear': 'Clear',
   'sig.draw.undo': 'Undo the last stroke',
   'sig.type.label': 'Full name',
@@ -31,7 +31,6 @@ export const signaturePart = {
   'sig.saved.use': 'Use: {label}',
   'sig.saved.delete': 'Delete saved signature: {label}',
   'sig.preview': 'Preview',
-  'sig.empty': 'Draw, type or choose a signature first.',
   'sig.place': 'Place',
   'sig.cancel': 'Cancel',
   'sig.placing': 'Click on the page where it goes. Press Esc to cancel.',

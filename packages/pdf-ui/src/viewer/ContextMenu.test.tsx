@@ -126,6 +126,18 @@ describe('ContextMenu', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it('keeps the Escape that closes it from the tool on the page', () => {
+    show({ onFitWidth: vi.fn() });
+    const tool = vi.fn();
+    window.addEventListener('keydown', tool);
+    const press = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    document.body.dispatchEvent(press);
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+    window.removeEventListener('keydown', tool);
+    expect(press.defaultPrevented).toBe(true);
+    expect(tool.mock.calls.map(([event]) => (event as KeyboardEvent).key)).toEqual(['a']);
+  });
+
   it('closes on a press outside the menu, not on one inside it', async () => {
     const { onClose } = show({ onFitWidth: vi.fn() });
     const user = userEvent.setup();

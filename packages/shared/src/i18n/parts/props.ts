@@ -35,6 +35,7 @@ export const propsPart = {
   'props.security.plain': 'Şifresiz',
   'props.security.permissions': 'İzinler',
   'props.security.noPermissions': 'Kısıtlama bildirilmemiş.',
+  'props.security.notAllowed': 'izin verilmiyor',
   'props.security.note': 'İzinler belgenin kendi bildirdiği değerlerdir; parola olmadan doğrulanamaz.',
   'props.sig.title': 'İmzalar',
   'props.sig.empty': 'Belgede imza alanı yok.',

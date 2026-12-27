@@ -219,6 +219,7 @@ export function Magnifier({ viewer, active, t, zoom, onZoomChange }: MagnifierPr
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
+      if (pointerRef.current !== null) event.preventDefault();
       pointerRef.current = null;
       hiddenRef.current = true;
       hide();

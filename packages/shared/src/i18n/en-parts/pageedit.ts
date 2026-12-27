@@ -66,12 +66,10 @@ export const pageeditPart = {
   'print.duplex.shortEdge': 'Flip on short edge',
   'print.duplexHint':
     'Reverse sides are placed on sheets in the produced file; choose the matching flip axis on your printer.',
-  'print.margin': 'Margins (mm)',
-  'print.marginHint': 'Padding at sheet edge; cells are arranged inside this padding.',
-  'print.produce': 'Generate printable PDF',
+  'print.margin': 'Margin (mm)',
+  'print.produce': 'Make print PDF',
   'print.fileName': 'print.pdf',
-  'print.imposeHint':
-    'Pages per sheet, booklet, duplex and margin settings are applied to the generated PDF; “Print” sends pages as-is.',
+  'print.imposeHint': 'Only “Make print PDF” uses these settings; “Print” sends the pages as they are.',
   'print.producing': 'Preparing sheets: {done}/{total}',
   'print.produced': 'Print file ready: {name}',
   'print.reduced': 'Too large for full resolution, printed with less detail: page(s) {pages}.',

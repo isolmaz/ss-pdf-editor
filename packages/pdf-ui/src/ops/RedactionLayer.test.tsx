@@ -24,18 +24,12 @@ const viewer = {
   containerRect: () => ({ x: 0, y: 0, width: 1000, height: 1000 }),
 } as unknown as ViewerApi;
 
-function show(onDone?: () => void) {
+function show() {
   const onMark = vi.fn();
   const { container } = render(
     <div data-testid="pane">
       <div data-viewer-overlay="">
-        <RedactionLayer
-          t={createTranslator('en')}
-          viewer={viewer}
-          currentPage={0}
-          onMark={onMark}
-          onDone={onDone}
-        />
+        <RedactionLayer t={createTranslator('en')} viewer={viewer} currentPage={0} onMark={onMark} />
       </div>
     </div>,
   );
@@ -64,19 +58,14 @@ describe('RedactionLayer', () => {
   it('marks the rectangle between the two corners the viewer maps, in page points', async () => {
     const { layer, onMark } = show();
     await drag(layer, { clientX: 300, clientY: 250 }, { clientX: 200, clientY: 100 });
-    expect(onMark).toHaveBeenCalledExactlyOnceWith({
-      pageIndex: 0,
-      space: 'app-v1',
-      rect: [100, 50, 200, 200],
-    });
-  });
-
-  it('leaves the tool after a mark when the app asks for one-shot marking', async () => {
-    const onDone = vi.fn();
-    const { layer, onMark } = show(onDone);
-    await drag(layer, { clientX: 100, clientY: 100 }, { clientX: 150, clientY: 160 });
-    expect(onMark).toHaveBeenCalledOnce();
-    expect(onDone).toHaveBeenCalledOnce();
+    expect(onMark).toHaveBeenCalledExactlyOnceWith(
+      {
+        pageIndex: 0,
+        space: 'app-v1',
+        rect: [100, 50, 200, 200],
+      },
+      '',
+    );
   });
 
   it('shows the box being drawn relative to the layer, and removes it when the drag ends', async () => {
@@ -115,17 +104,18 @@ describe('RedactionLayer', () => {
     ['a drag narrower than 6 px', { clientX: 100, clientY: 100 }, { clientX: 105, clientY: 200 }],
     ['a drag shorter than 6 px', { clientX: 100, clientY: 100 }, { clientX: 300, clientY: 105 }],
   ])('discards %s', async (_title, from, to) => {
-    const onDone = vi.fn();
-    const { layer, onMark } = show(onDone);
+    const { layer, onMark } = show();
     await drag(layer, from, to);
     expect(onMark).not.toHaveBeenCalled();
-    expect(onDone).not.toHaveBeenCalled();
   });
 
   it('marks a drag of exactly 6 px each way', async () => {
     const { layer, onMark } = show();
     await drag(layer, { clientX: 100, clientY: 100 }, { clientX: 106, clientY: 106 });
-    expect(onMark).toHaveBeenCalledExactlyOnceWith({ pageIndex: 0, space: 'app-v1', rect: [0, 50, 6, 56] });
+    expect(onMark).toHaveBeenCalledExactlyOnceWith(
+      { pageIndex: 0, space: 'app-v1', rect: [0, 50, 6, 56] },
+      '',
+    );
   });
 
   it('holds the pointer through the drag and gives it back at the end, and still marks when the browser already took it', async () => {
@@ -164,8 +154,7 @@ describe('RedactionLayer', () => {
   });
 
   it('adds no rectangle when the browser cancels the gesture, and lets go of the preview and the pointer', async () => {
-    const onDone = vi.fn();
-    const { layer, onMark } = show(onDone);
+    const { layer, onMark } = show();
     const user = userEvent.setup();
     await user.pointer([
       { keys: '[MouseLeft>]', target: layer, coords: { clientX: 100, clientY: 100 } },
@@ -180,7 +169,6 @@ describe('RedactionLayer', () => {
     // What the cancelled drag had drawn is not a mark, whatever arrives after it.
     fireEvent.pointerUp(layer, { pointerId: 1, clientX: 300, clientY: 300 });
     expect(onMark).not.toHaveBeenCalled();
-    expect(onDone).not.toHaveBeenCalled();
   });
 
   it("keeps the drag of one pointer when another pointer moves, lifts or is cancelled, and ends with the drag's own", async () => {
@@ -202,11 +190,14 @@ describe('RedactionLayer', () => {
       { target: layer, coords: { clientX: 200, clientY: 200 } },
       { keys: '[/MouseLeft]', target: layer, coords: { clientX: 200, clientY: 200 } },
     ]);
-    expect(onMark).toHaveBeenCalledExactlyOnceWith({
-      pageIndex: 0,
-      space: 'app-v1',
-      rect: [0, 50, 100, 150],
-    });
+    expect(onMark).toHaveBeenCalledExactlyOnceWith(
+      {
+        pageIndex: 0,
+        space: 'app-v1',
+        rect: [0, 50, 100, 150],
+      },
+      '',
+    );
   });
 
   it('ends nothing for a pointer that began no drag', () => {
@@ -231,6 +222,30 @@ describe('RedactionLayer', () => {
   });
 });
 
+describe('the words under a mark', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('reads the glyphs inside the box, line by line, and none beside it', async () => {
+    const { layer, onMark } = show();
+    const text = document.createElement('div');
+    text.className = 'textLayer';
+    text.innerHTML = '<span>abcdefghij</span><span>klmnopqrst</span><span>below</span>';
+    document.body.append(text);
+    const spans = [...text.querySelectorAll('span')];
+    // Every glyph is 10 px wide; the lines start at x 100 and are 20 px apart.
+    const line = (node: Node) => spans.findIndex((span) => span.contains(node));
+    for (const [row, span] of spans.entries()) {
+      span.getBoundingClientRect = () => new DOMRect(100, 100 + row * 20, 100, 10);
+    }
+    vi.spyOn(Range.prototype, 'getBoundingClientRect').mockImplementation(function (this: Range) {
+      return new DOMRect(100 + this.startOffset * 10, 100 + line(this.startContainer) * 20, 10, 10);
+    });
+    await drag(layer, { clientX: 118, clientY: 98 }, { clientX: 152, clientY: 132 });
+    expect(onMark).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'cde mno');
+    text.remove();
+  });
+});
+
 describe('without dragging', () => {
   const click = (layer: HTMLElement, clientX: number, clientY: number, pointerId = 1) => {
     fireEvent.pointerDown(layer, { button: 0, pointerId, clientX, clientY });
@@ -238,19 +253,19 @@ describe('without dragging', () => {
   };
 
   it('marks the area between two clicked corners, and shows the box between the clicks', () => {
-    const onDone = vi.fn();
-    const { layer, onMark } = show(onDone);
+    const { layer, onMark } = show();
     click(layer, 200, 150);
-    expect(onDone).not.toHaveBeenCalled();
     fireEvent.pointerMove(layer, { pointerId: 1, clientX: 260, clientY: 180 });
     expect(previewOf(layer)?.style.cssText).toBe('left: 170px; top: 130px; width: 60px; height: 30px;');
     click(layer, 300, 250);
-    expect(onMark).toHaveBeenCalledExactlyOnceWith({
-      pageIndex: 0,
-      space: 'app-v1',
-      rect: [100, 100, 200, 200],
-    });
-    expect(onDone).toHaveBeenCalledOnce();
+    expect(onMark).toHaveBeenCalledExactlyOnceWith(
+      {
+        pageIndex: 0,
+        space: 'app-v1',
+        rect: [100, 100, 200, 200],
+      },
+      '',
+    );
     expect(previewOf(layer)).toBeNull();
   });
 
@@ -271,25 +286,29 @@ describe('without dragging', () => {
     click(layer, 700, 350);
     expect(onMark).not.toHaveBeenCalled();
     click(layer, 750, 400);
-    expect(onMark).toHaveBeenCalledExactlyOnceWith({
-      pageIndex: 1,
-      space: 'app-v1',
-      rect: [600, 300, 650, 350],
-    });
+    expect(onMark).toHaveBeenCalledExactlyOnceWith(
+      {
+        pageIndex: 1,
+        space: 'app-v1',
+        rect: [600, 300, 650, 350],
+      },
+      '',
+    );
   });
 
   it('marks an area in the middle of the visible part of the page on Enter', async () => {
-    const onDone = vi.fn();
-    const { onMark } = show(onDone);
+    const { onMark } = show();
     // The page covers 100…500 by 50…900; the pane shows it down to y = 450.
     screen.getByTestId('pane').getBoundingClientRect = () => new DOMRect(0, 0, 1000, 450);
     await userEvent.setup().keyboard('{Enter}');
-    expect(onMark).toHaveBeenCalledExactlyOnceWith({
-      pageIndex: 0,
-      space: 'app-v1',
-      rect: [128, 164, 272, 236],
-    });
-    expect(onDone).toHaveBeenCalledOnce();
+    expect(onMark).toHaveBeenCalledExactlyOnceWith(
+      {
+        pageIndex: 0,
+        space: 'app-v1',
+        rect: [128, 164, 272, 236],
+      },
+      '',
+    );
   });
 
   it('marks nothing on another key, or when none of the page shows', async () => {

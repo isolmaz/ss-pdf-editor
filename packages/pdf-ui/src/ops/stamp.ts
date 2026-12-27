@@ -22,7 +22,7 @@ import { resolveScope } from './scope';
  */
 export const pageNumbersDialog: OperationDialogSpec = {
   id: 'page-numbers',
-  titleKey: 'stamp.title',
+  titleKey: 'tool.tools.numbering.label',
   introKey: 'stamp.intro',
   confirmKey: 'op.apply',
   resultKind: 'replace',

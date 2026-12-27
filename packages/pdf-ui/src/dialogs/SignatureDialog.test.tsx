@@ -126,7 +126,7 @@ afterEach(() => {
 });
 
 function show(overrides: Partial<SignatureDialogProps> = {}) {
-  const handlers = { onClose: vi.fn(), onPlace: vi.fn(), onForget: vi.fn() };
+  const handlers = { onClose: vi.fn(), onPlace: vi.fn(), onForget: vi.fn(), onCertificate: vi.fn() };
   render(<SignatureDialog t={t} saved={[]} {...handlers} {...overrides} />);
   return handlers;
 }
@@ -180,13 +180,11 @@ describe('SignatureDialog drawing', () => {
   it('offers nothing to place until something is drawn', () => {
     show();
     expect(place().disabled).toBe(true);
-    expect(screen.getByText('Draw, type or choose a signature first.')).toBeTruthy();
     stroke([
       [50, 50],
       [150, 50],
     ]);
     expect(place().disabled).toBe(false);
-    expect(screen.queryByText('Draw, type or choose a signature first.')).toBeNull();
   });
 
   it('places the ink trimmed to its bounds as a PNG, with the signature role', async () => {
@@ -345,8 +343,8 @@ describe('SignatureDialog drawing', () => {
 
   it('places initials when that role is chosen, in the chosen ink', async () => {
     const { onPlace } = show();
-    await user.click(screen.getByRole('radio', { name: 'Initials' }));
-    await user.click(screen.getByRole('radio', { name: 'Navy' }));
+    await user.click(screen.getByRole('button', { name: 'Initials' }));
+    await user.click(screen.getByRole('button', { name: 'Navy' }));
     stroke([
       [50, 50],
       [150, 50],
@@ -372,13 +370,22 @@ describe('SignatureDialog drawing', () => {
   });
 });
 
+describe('SignatureDialog foot', () => {
+  it('leads to signing with a certificate instead', async () => {
+    const { onCertificate, onPlace } = show();
+    await user.click(screen.getByRole('button', { name: t('tool.tools.sign.label') }));
+    expect(onCertificate).toHaveBeenCalledOnce();
+    expect(onPlace).not.toHaveBeenCalled();
+  });
+});
+
 describe('SignatureDialog typing', () => {
-  const typeTab = () => user.click(screen.getByRole('tab', { name: 'Type' }));
+  const typeTab = () => user.click(screen.getByRole('button', { name: 'Type' }));
 
   it('places a typed name as a PNG once there is a name', async () => {
     const { onPlace } = show();
     await typeTab();
-    expect(screen.getByRole('tab', { name: 'Type' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Type' }).getAttribute('aria-pressed')).toBe('true');
     expect(place().disabled).toBe(true);
 
     await user.type(screen.getByRole('textbox', { name: 'Full name' }), 'Ada');
@@ -421,7 +428,16 @@ describe('SignatureDialog typing', () => {
     Object.defineProperty(document, 'fonts', { configurable: true, value: { add: () => {} } });
     vi.resetModules();
     const fresh = await import('./SignatureDialog');
-    render(<fresh.SignatureDialog t={t} saved={[]} onClose={vi.fn()} onPlace={vi.fn()} onForget={vi.fn()} />);
+    render(
+      <fresh.SignatureDialog
+        t={t}
+        saved={[]}
+        onClose={vi.fn()}
+        onPlace={vi.fn()}
+        onForget={vi.fn()}
+        onCertificate={vi.fn()}
+      />,
+    );
     await typeTab();
     await user.type(screen.getByRole('textbox', { name: 'Full name' }), 'Ada');
     expect(fonts.at(-1)).toBe('220px "cursive", cursive');
@@ -442,7 +458,7 @@ describe('SignatureDialog typing', () => {
 });
 
 describe('SignatureDialog from a picture', () => {
-  const uploadTab = () => user.click(screen.getByRole('tab', { name: 'From a picture' }));
+  const uploadTab = () => user.click(screen.getByRole('button', { name: 'From a picture' }));
 
   /** A 60 × 20 white picture with a 20 × 10 black mark at (10, 5). */
   function signaturePicture(name = 'sig.png'): File {
@@ -466,7 +482,7 @@ describe('SignatureDialog from a picture', () => {
     await user.upload(chooser(), signaturePicture());
     await screen.findByRole('img', { name: 'Preview' });
     expect(screen.getByText('sig.png')).toBeTruthy();
-    await user.click(screen.getByRole('radio', { name: 'Initials' }));
+    await user.click(screen.getByRole('button', { name: 'Initials' }));
     await screen.findByRole('img', { name: 'Preview' });
 
     await waitFor(() => expect(place().disabled).toBe(false));

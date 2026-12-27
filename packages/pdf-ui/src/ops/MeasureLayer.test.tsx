@@ -815,14 +815,12 @@ describe('MeasureSettings', () => {
     return callbacks;
   }
 
-  it('shows the armed mode pressed, switches to another and turns the armed one off', async () => {
+  it('shows the armed mode pressed and switches to another', async () => {
     const { onMode } = strip();
     expect(screen.getByRole('button', { name: 'Distance' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('button', { name: 'Area' }).getAttribute('aria-pressed')).toBe('false');
     await pointer.click(screen.getByRole('button', { name: 'Area' }));
     expect(onMode).toHaveBeenLastCalledWith('area');
-    await pointer.click(screen.getByRole('button', { name: 'Distance' }));
-    expect(onMode).toHaveBeenLastCalledWith(null);
     await pointer.click(screen.getByRole('button', { name: 'Perimeter' }));
     expect(onMode).toHaveBeenLastCalledWith('perimeter');
   });
@@ -889,7 +887,7 @@ describe('MeasureSettings', () => {
     const { onColor, onOpacity, onThickness } = strip();
     fireEvent.change(screen.getByLabelText('Color'), { target: { value: '#00ff00' } });
     expect(onColor).toHaveBeenCalledExactlyOnceWith('#00ff00');
-    fireEvent.change(screen.getByLabelText('Opacity'), { target: { value: '0.75' } });
+    fireEvent.change(screen.getByRole('slider', { name: 'Opacity' }), { target: { value: '0.75' } });
     expect(onOpacity).toHaveBeenCalledExactlyOnceWith(0.75);
     fireEvent.change(screen.getByLabelText('Thickness'), { target: { value: '5' } });
     expect(onThickness).toHaveBeenCalledExactlyOnceWith(5);
@@ -907,11 +905,5 @@ describe('MeasureSettings', () => {
     cleanup();
     strip({ reading: { primary: '1,00 in', secondary: null, angle: '0,0°', points: 2 } });
     expect(screen.getByRole('status', { name: 'Tool settings' }).textContent).toBe('1,00 in · 0,0°');
-  });
-
-  it('ends the tool from its own button', async () => {
-    const { onStop } = strip();
-    await pointer.click(screen.getByRole('button', { name: 'Close' }));
-    expect(onStop).toHaveBeenCalledTimes(1);
   });
 });

@@ -148,7 +148,7 @@ export function LayersPanel({
   );
 
   if (state.failure !== null) return <PanelMessage text={failureWords(state.failure, t).message} />;
-  if (state.layers === null) return <PanelLoading />;
+  if (state.layers === null) return <PanelLoading text={t('panel.view.loading')} />;
   if (state.layers.length === 0) return <PanelMessage text={t('panel.layers.empty')} />;
 
   // Captured after the guard: the click handler is a closure, and TypeScript keeps no
@@ -202,13 +202,13 @@ function LayerLevel({
       {nodes.map((node) =>
         node.kind === 'group' ? (
           <li key={node.id}>
-            <label className="flex items-center gap-1.5 rounded-sm px-1 py-0.5 text-xs text-kumo-default hover:bg-kumo-tint">
+            <label className="flex items-center min-h-7 gap-2 rounded-pdf-control px-1 text-sm hover:bg-kumo-tint pointer-coarse:min-h-11">
               <input
                 type="checkbox"
                 checked={node.visible}
                 disabled={pending.has(node.id)}
                 onChange={(event) => onToggle(node.id, event.target.checked)}
-                className="size-3.5 shrink-0 accent-kumo-brand"
+                className="size-4 shrink-0 accent-pdf-accent"
               />
               <span className="truncate" title={node.name}>
                 {node.name}

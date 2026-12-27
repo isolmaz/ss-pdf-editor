@@ -9,7 +9,6 @@ export const repairPart = {
   'repair.suffix': 'repaired',
   'repair.done': 'The file was repaired: {name}.',
   'repair.doneClean': 'The file needed no repair; it was rewritten as {name}.',
-  'open.repairHint': 'Try “Repair PDF” in the File menu.',
   'op.note.repair.rebuilt': 'The file was damaged; its structure was rebuilt from the objects found in it.',
   'op.note.repair.check':
     'Check the pages: content that could not be read from the damaged file cannot be restored.',

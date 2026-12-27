@@ -66,9 +66,9 @@ describe('createTranslator', () => {
   });
 
   it('writes a {name:bytes} param as a size in its own language, and the percent sign where it reads', () => {
-    expect(createTranslator('en')('export.thisPdf', { size: 1536 })).toBe('This PDF (1.5 KB)');
-    expect(createTranslator('tr')('export.thisPdf', { size: 1536 })).toBe('Bu PDF (1,5 KB)');
-    expect(createTranslator('tr')('export.thisPdf', {})).toBe('Bu PDF ({size:bytes})');
+    const copy = { name: 'a.pdf', before: 1536 };
+    expect(createTranslator('en')('export.compressedDone', copy)).toContain('(1.5 KB → {after:bytes})');
+    expect(createTranslator('tr')('export.compressedDone', copy)).toContain('(1,5 KB → {after:bytes})');
     const saved = { before: 2048, after: 1024, percent: 50 };
     expect(createTranslator('en')('optimize.saved', saved)).toBe('2.0 KB → 1.0 KB (50% reduction)');
     expect(createTranslator('tr')('optimize.saved', saved)).toBe('2,0 KB → 1,0 KB (%50 azalma)');
@@ -117,7 +117,7 @@ describe('a partial locale', () => {
         {
           id: 'tr',
           dir: 'ltr',
-          load: chunk('tr', { 'toolbar.hand': 'TR hand', 'update.refresh': 'TR refresh' }),
+          load: chunk('tr', { 'toolbar.markup': 'TR hand', 'update.refresh': 'TR refresh' }),
         },
         { id: 'en', dir: 'ltr', load: chunk('en', { 'update.refresh': 'EN refresh' }) },
         { id: 'xx', dir: 'ltr', fallback: 'en', load: chunk('xx', { 'update.available': 'XX available' }) },
@@ -158,7 +158,7 @@ describe('a partial locale', () => {
     expect(translate('update.refresh')).toBe('EN refresh');
     expect(i18n.isLocaleLoaded('tr')).toBe(false);
     await i18n.loadLocale('tr');
-    expect(i18n.createTranslator('xx' as never)('toolbar.hand')).toBe('TR hand');
+    expect(i18n.createTranslator('xx' as never)('toolbar.markup')).toBe('TR hand');
     expect(i18n.createTranslator('xx' as never)('toolbar.fit' as never)).toBe('toolbar.fit');
   });
 

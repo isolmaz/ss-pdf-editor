@@ -467,12 +467,12 @@ describe('ComparePanel while comparing', () => {
     expect(screen.queryByText(/\(0\/0\)/)).toBeNull();
     // A label with counters of its own is filled with whole numbers, the count after it.
     act(() => onProgress?.({ phase: 'ocr', labelKey: 'ocr.running', done: 2.4, total: 10 }));
-    expect(screen.getByText('Recognizing page 3/10 (2/10)')).toBeTruthy();
+    expect(screen.getByText('Reading page 3 (2/10)')).toBeTruthy();
 
     await act(async () => pending.resolve(textResult([textPage(0)])));
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Compare text' }).hasAttribute('disabled')).toBe(false);
-    expect(screen.queryByText('Recognizing page 3/10 (2/10)')).toBeNull();
+    expect(screen.queryByText('Reading page 3 (2/10)')).toBeNull();
   });
 
   it('keeps the earlier table while a second comparison runs', async () => {

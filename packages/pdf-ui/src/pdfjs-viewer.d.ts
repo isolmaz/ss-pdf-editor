@@ -78,6 +78,17 @@ declare module 'pdfjs-dist/web/pdf_viewer.mjs' {
     match(query: string, pageContent: string, pageIndex: number): readonly FindMatch[] | undefined;
     /** The match the next step starts from, once a search has settled on one. */
     readonly _offset: { matchIdx: number | null };
+    /** The match the search is on; `matchIdx` is -1 while there is none. */
+    readonly _selected: { readonly pageIdx: number; readonly matchIdx: number };
+    /**
+     * Brings a match to the reader; the text layer calls it for every match it draws, through the
+     * instance, so an own place on screen can be chosen.
+     */
+    scrollMatchIntoView(match: {
+      readonly element?: HTMLElement | null;
+      readonly pageIndex?: number;
+      readonly matchIndex?: number;
+    }): void;
   }
 
   export interface PDFViewerOptions {

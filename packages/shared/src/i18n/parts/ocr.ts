@@ -4,7 +4,7 @@
 
 export const ocrPart = {
   'ocr.title': 'Metin tanıma (OCR)',
-  'ocr.intro': 'Taranmış sayfaların üzerine aranabilir, görünmez bir metin katmanı eklenir.',
+  'ocr.intro': 'Taranmış sayfalardaki yazı seçilebilir ve aranabilir olur. Görünüm değişmez.',
   'ocr.languages': 'Diller',
   'ocr.languagesHint':
     'Türkçe ve İngilizce Ayarlar bölümünden çevrimdışı için indirilebilir; diğer diller ilk kullanımda iner. Birden fazla dil tanımayı yavaşlatır.',
@@ -46,6 +46,6 @@ export const ocrPart = {
   'ocr.textPresent.skip': 'Metinli sayfaları atla',
   'ocr.textPresent.overwrite': 'Yeniden oku (katman ekler)',
   'ocr.skipped': '{count} sayfa zaten metin içeriyordu; değiştirilmedi.',
-  'ocr.running': 'Sayfa {page}/{total} tanınıyor',
+  'ocr.running': '{page}. sayfa okunuyor',
   'ocr.done': '{count} sayfaya metin katmanı eklendi.',
 } as const;

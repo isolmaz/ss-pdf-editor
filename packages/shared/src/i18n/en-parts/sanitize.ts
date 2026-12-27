@@ -1,7 +1,6 @@
 /** Sanitise the document (`pdf-core/ops/sanitize.ts`). */
 
 export const sanitizePart = {
-  'sanitize.title': 'Sanitize document',
   'sanitize.intro':
     'Removes what the pages do not show but the file holds: scripts, attachments, metadata, hidden layers. The result is verified; digital signatures become invalid.',
   'sanitize.remove': 'What to remove',
@@ -23,8 +22,6 @@ export const sanitizePart = {
   'sanitize.forms.flatten': 'Flatten into the page',
   'sanitize.forms.remove': 'Remove',
   'sanitize.done': 'Document sanitized: {count} items removed.',
-  'tools.sanitize': 'Sanitize document',
-  'tools.sanitizeDesc': 'Remove scripts, attachments, metadata and hidden content in one step',
 
   'op.progress.sanitize.scan': 'Scanning and cleaning the document',
   'op.progress.sanitize.save': 'Writing the file',

@@ -23,7 +23,7 @@ export interface StartDialogProps {
 }
 
 export function StartDialog({ t, spec, context, onClose, onResult }: StartDialogProps) {
-  // A run in flight is cancelled by the form's own close path; the backdrop and Escape
+  // A run in flight is ended by the form's own Stop; the backdrop and Escape
   // must not tear the form down underneath it.
   const running = useRef(false);
   return (
@@ -46,8 +46,8 @@ export function StartDialog({ t, spec, context, onClose, onResult }: StartDialog
           context={context}
           onClose={onClose}
           onResult={onResult}
-          onRunningChange={(value) => {
-            running.current = value;
+          onRunChange={(run) => {
+            running.current = run !== null;
           }}
           renderTitle={(title) => (
             <Dialog.Title className="text-sm font-semibold text-kumo-strong">{title}</Dialog.Title>

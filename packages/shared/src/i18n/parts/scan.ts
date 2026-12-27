@@ -6,7 +6,6 @@ export const scanPart = {
     'Belgeyi kamerayla çekin ya da fotoğraf seçin. Sayfa kenarları bulunur, sayfa düzeltilir, PDF olur. Her şey bu cihazda kalır; görüntü gönderilmez.',
   'scan.command': 'Kamerayla tara',
   'home.start.scan.title': 'Kamerayla tara',
-  'home.start.scan.desc': 'Belgeyi çekin; kenarlar bulunur, sayfa düzelir, PDF olur.',
 
   'scan.camera.label': 'Kamera önizlemesi',
   'scan.camera.select': 'Kamera',

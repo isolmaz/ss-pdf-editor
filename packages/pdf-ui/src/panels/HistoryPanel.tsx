@@ -48,6 +48,11 @@ function labelParams(value: JsonValue | undefined): Readonly<Record<string, stri
   return Object.keys(params).length === 0 ? undefined : params;
 }
 
+/** What a step did, in the interface language. */
+export function stepLabel(t: Translator, entry: JournalEntry): string {
+  return t(entry.labelKey as MessageKey, labelParams(entry.labelParams));
+}
+
 /**
  * Undo or redo. With no step left it says so with `aria-disabled` and does nothing: `disabled` would
  * take the focus from the reader whose press used the last step up.
@@ -116,7 +121,7 @@ export function HistoryPanel({ t, entries, cursor, undoable, redoable, onUndo, o
                     applied ? 'text-kumo-default' : 'text-kumo-subtle'
                   }`}
                 >
-                  {t(entry.labelKey as MessageKey, labelParams(entry.labelParams))}
+                  {stepLabel(t, entry)}
                 </span>
                 {index < cursor - undoable ? (
                   <span className="shrink-0 text-xs text-kumo-subtle">{t('panel.history.final')}</span>

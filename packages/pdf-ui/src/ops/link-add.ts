@@ -42,7 +42,7 @@ function destinationFor(params: DialogParams): LinkDestination {
 
 export const linkAddDialog: OperationDialogSpec = {
   id: 'link-add',
-  titleKey: 'link.title',
+  titleKey: 'link.tool',
   introKey: 'link.intro',
   confirmKey: 'op.apply',
   resultKind: 'replace',

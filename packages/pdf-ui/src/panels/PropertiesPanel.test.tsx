@@ -112,7 +112,7 @@ describe('PropertiesPanel while loading', () => {
   it('shows only the skeleton', () => {
     const { container } = show({ loading: true, fonts: [font()] });
     expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
-    expect(screen.queryByRole('region', { name: t('props.title') })).toBeNull();
+    expect(screen.queryAllByRole('heading')).toEqual([]);
     expect(screen.queryByText('Helvetica')).toBeNull();
   });
 });
@@ -280,7 +280,7 @@ describe('PropertiesPanel security', () => {
     for (const id of permissions) expect(names).not.toContain(id);
   });
 
-  it('shows an encrypted document with its permissions and the note', () => {
+  it('shows an encrypted document with what it allows, what it forbids and the note', () => {
     show({ security: { encrypted: true, permissions: ['print', 'copy'] } });
     const region = regionOf('Security');
     expect(within(region).getByText('Encrypted').className).toContain('text-kumo-success');
@@ -288,7 +288,16 @@ describe('PropertiesPanel security', () => {
       within(region)
         .getAllByRole('listitem')
         .map((item) => item.textContent),
-    ).toEqual(['Printing', 'Copying']);
+    ).toEqual([
+      'Printing',
+      'High quality printing · not allowed',
+      'Copying',
+      'Editing · not allowed',
+      'Adding annotations · not allowed',
+      'Form filling · not allowed',
+      'Page organization · not allowed',
+      'Accessibility extraction · not allowed',
+    ]);
     expect(within(region).getByText(t('props.security.note'))).toBeTruthy();
   });
 
@@ -943,6 +952,18 @@ describe('PropertiesPanel announcements', () => {
     expect(liveRegion(container)?.textContent).toBe('');
     rerender(<PropertiesPanel {...baseProps} fonts={[font(), font({ baseFont: 'Courier' })]} />);
     expect(liveRegion(container)?.textContent).toBe('Font list updated: 2');
+  });
+
+  it('stays while the facts are read again, and says only what is different after it', () => {
+    const attachments = [{ id: 'a', name: 'a', description: '', size: 1 }];
+    const { container, rerender } = show({ attachments, fonts: [font(), font({ baseFont: 'Courier' })] });
+    const region = liveRegion(container);
+    rerender(<PropertiesPanel {...baseProps} attachments={[]} fonts={null} loading />);
+    expect(liveRegion(container)).toBe(region);
+    expect(region?.textContent).toBe('');
+    rerender(<PropertiesPanel {...baseProps} attachments={attachments} fonts={[font()]} />);
+    expect(liveRegion(container)).toBe(region);
+    expect(region?.textContent).toBe('Font list updated: 1');
   });
 
   it('does not announce the first font list, which has nothing to be compared with', () => {

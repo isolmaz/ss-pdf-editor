@@ -33,10 +33,10 @@ export const verifyPart = {
   'verify.fact.signatures': 'imzalar',
 
   /* one sentence per outcome, each naming the facts it is about */
-  'verify.verified': 'Doğrulandı: {facts}.',
-  'verify.degraded': 'Sınırlı doğrulandı: {facts}.',
-  'verify.unsupported': 'Bu sürümde doğrulanamadı: {facts}.',
-  'verify.declared': 'İşlem şunları değiştirebilir: {facts}.',
+  'verify.verified': 'Karşılaştırıldı, aynı',
+  'verify.degraded': 'Kısmen karşılaştırıldı',
+  'verify.unsupported': 'Karşılaştırılamadı',
+  'verify.declared': 'Yapılan işlem bunları değiştirebilir',
 
   /* why a fact did not come back as a preservation claim */
   'verify.reason.budget': 'bellek bütçesi aşıldı',

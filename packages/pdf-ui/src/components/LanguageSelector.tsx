@@ -149,7 +149,7 @@ export function LanguageSelector({ t, className = '' }: LanguageSelectorProps) {
 
   return (
     <div
-      className={`inline-flex items-center rounded-md border border-kumo-line bg-kumo-recessed p-0.5 text-xs font-medium ${className}`}
+      className={`focus-inset flex min-w-0 flex-wrap rounded-pdf-control border border-pdf-control-line text-sm select-none ${className}`}
     >
       {LOCALES.map((info) => (
         <button
@@ -160,13 +160,11 @@ export function LanguageSelector({ t, className = '' }: LanguageSelectorProps) {
           aria-pressed={locale === info.id}
           lang={info.id}
           onClick={() => setLocale(info.id)}
-          className={`rounded px-1.5 py-0.5 text-xs font-semibold uppercase transition-colors ${
-            locale === info.id
-              ? 'bg-kumo-base text-kumo-strong shadow-xs'
-              : 'text-kumo-subtle hover:text-kumo-strong'
+          className={`min-h-7.5 flex-1 rounded-pdf-control px-2.5 whitespace-nowrap pointer-coarse:min-h-11 ${
+            locale === info.id ? 'bg-pdf-accent-tint font-semibold text-pdf-accent' : 'hover:bg-kumo-tint'
           }`}
         >
-          {info.id}
+          {info.nativeName}
         </button>
       ))}
     </div>

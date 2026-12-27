@@ -54,28 +54,22 @@ export const annotationsPart = {
 
   // Annotation tools (the toolbar's armed state and the layer's own labels).
   'ann.tool.squiggly': 'Dalgalı çizgi',
-  'ann.tool.ink': 'Serbest çizim',
   'ann.tool.shapes': 'Şekil çiz',
   'ann.tool.note': 'Not ekle',
   'ann.tool.color': 'Renk',
   'ann.tool.opacity': 'Saydamlık',
   'ann.tool.thickness': 'Kalınlık',
-  'ann.tool.stop': 'Aracı kapat',
 
-  // The active tool's property strip (`tools/ToolProperties.tsx`): what the next
+  // The active tool's settings (`tools/ToolSettings.tsx`): what the next
   // mark carries, and what the shared selection can act on. The strip shows only the
   // properties the armed tool actually has — every creator this app runs takes a
   // colour, a thickness and an opacity, so those three are what a mark tool offers.
   'ann.tool.selection': 'Seçim',
-  'ann.tool.selection.count': '{count} işaret seçili',
-  'ann.tool.deleteSelection': 'Seçilenleri sil',
   'ann.tool.rotateSelection': '90° döndür',
-  'ann.tool.moveSelection': 'Seçimi taşı',
   'ann.tool.moveUp': 'Yukarı taşı (5 pt)',
   'ann.tool.moveDown': 'Aşağı taşı (5 pt)',
   'ann.tool.moveLeft': 'Sola taşı (5 pt)',
   'ann.tool.moveRight': 'Sağa taşı (5 pt)',
-  'ann.tool.clearSelection': 'Seçimi bırak',
   'ann.tool.opacityValue': '%{value}',
   'ann.tool.shape': 'Şekil',
   'ann.tool.shape.square': 'Kare',

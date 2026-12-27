@@ -138,19 +138,19 @@ export function StampPlacementLayer({ viewer, source, hint, onPlace, onCancel }:
     };
 
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
       event.preventDefault();
-      event.stopPropagation();
       latest.current.onCancel();
     };
 
     window.addEventListener('pointermove', onPointerMove, true);
     window.addEventListener('pointerdown', onPointerDown, true);
-    window.addEventListener('keydown', onKeyDown, true);
+    // Not captured: an open menu or dialog takes its Escape first.
+    window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('pointermove', onPointerMove, true);
       window.removeEventListener('pointerdown', onPointerDown, true);
-      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keydown', onKeyDown);
     };
   }, []);
 

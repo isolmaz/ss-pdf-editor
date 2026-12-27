@@ -1,5 +1,4 @@
 export const officePart = {
-  'export.office.title': 'Export to Word, Excel or CSV',
   'export.office.intro':
     'Export text, tables and pictures to an editable Word document, or tables to an Excel workbook or CSV file. Everything happens in this browser.',
   'export.office.format': 'Format',
@@ -29,9 +28,6 @@ export const officePart = {
   'export.office.sheet.table': 'Table {n}',
   'export.office.sheet.page': 'Page {n}',
   'export.office.option': 'Word, Excel or CSV',
-  'export.office.download': 'Download as Word, Excel or CSV',
-  'tools.exportOffice': 'Export to Word, Excel or CSV',
-  'tools.exportOfficeDesc': 'Export the PDF to Word, Excel or CSV',
 
   'op.progress.exportOffice.read': 'Reading the page layout',
   'op.progress.exportOffice.write': 'Writing the file',

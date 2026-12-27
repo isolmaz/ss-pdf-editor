@@ -37,5 +37,4 @@ export const convertPart = {
   'op.note.convert.linksSkipped': '{count} links were left out because their address scheme is not safe.',
 
   'home.start.convert.title': 'Convert to PDF',
-  'home.start.convert.desc': 'Make a PDF from a Word, Excel, PowerPoint, HTML or text file.',
 } as const;

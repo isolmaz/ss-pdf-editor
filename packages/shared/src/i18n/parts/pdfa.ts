@@ -23,8 +23,6 @@ export const pdfaPart = {
   'pdfa.level.3bHint': 'PDF/A-2b gibi, ayrıca gömülü dosyaları (ekleri) korur.',
   'pdfa.done': 'PDF/A dosyası hazır: {name}',
   'pdfa.doneAlready': 'Dosya zaten {level} olarak işaretli ve denetimden geçti; olduğu gibi bırakıldı.',
-  'tools.pdfa': 'PDF/A olarak kaydet',
-  'tools.pdfaDesc': 'Belgeyi PDF/A arşiv biçimine çevirin ve denetleyin',
   'pdfa.command.check': 'PDF/A denetimi',
 
   'op.progress.pdfa.prepare': 'Belge PDF/A için hazırlanıyor',

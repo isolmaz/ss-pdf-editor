@@ -1,9 +1,8 @@
 // @vitest-environment happy-dom
 /**
- * The organize grid: selection by click, modifier-click, the "select several" mode and the
- * keyboard; reordering by drag, by Alt/Ctrl+arrows (a row for up and down), by the move buttons
- * and the "move to" field; the actions on the selection; the size slider; and closing. Like the
- * page list, the view never touches the document: every change leaves as a callback.
+ * The page organiser: selection by click, modifier-click, a tap and the keyboard; reordering by drag,
+ * by Alt/Ctrl+arrows (a row for up and down) and by the "move to" field; the size slider; and opening
+ * a page. Like the page list, the view never touches the document: every change leaves as a callback.
  */
 
 import { act, cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react';
@@ -45,8 +44,8 @@ function reveal(holder: Element, isIntersecting = true) {
   }
 }
 
-/** The grid is 700 px wide: with the 200 px size it makes three columns. */
-const GRID_WIDTH = 700;
+/** The grid is 740 px wide: with the 212 px size it makes three columns. */
+const GRID_WIDTH = 740;
 const COLUMNS = 3;
 
 beforeEach(() => {
@@ -93,21 +92,15 @@ function fakeDocument(
 
 interface Spies {
   readonly onSelectionChange: Mock;
-  readonly onGoToPage: Mock;
+  readonly onOpenPage: Mock;
   readonly onPageAction: Mock;
-  readonly onClose: Mock;
-  readonly onExtract: Mock;
-  readonly onInsert: Mock;
 }
 
 function newSpies(): Spies {
   return {
     onSelectionChange: vi.fn(),
-    onGoToPage: vi.fn(),
+    onOpenPage: vi.fn(),
     onPageAction: vi.fn(),
-    onClose: vi.fn(),
-    onExtract: vi.fn(),
-    onInsert: vi.fn(),
   };
 }
 
@@ -134,11 +127,8 @@ function Host({
       currentPage={0}
       selectedPages={selected}
       onSelectionChange={onSelectionChange}
-      onGoToPage={spies.onGoToPage}
+      onOpenPage={spies.onOpenPage}
       onPageAction={spies.onPageAction}
-      onClose={spies.onClose}
-      onExtract={spies.onExtract}
-      onInsert={spies.onInsert}
       editing
       {...props}
     />
@@ -164,7 +154,6 @@ const selectedCards = () =>
     .filter((item) => item.getAttribute('aria-selected') === 'true')
     .map((item) => Number(item.getAttribute('data-page-option')) + 1);
 const holderOf = (page: number) => card(page).querySelector('[data-thumbnail-page] > div') as HTMLElement;
-const toolbar = (count: number) => screen.getByRole('toolbar', { name: `Selection: ${count} page(s)` });
 const button = (name: string) => screen.getByRole('button', { name });
 const isDisabled = (name: string) => button(name).hasAttribute('disabled');
 const tabStop = () =>
@@ -181,15 +170,25 @@ describe('OrganizeView grid', () => {
     expect(card(3).getAttribute('aria-current')).toBe('page');
     expect(card(1).hasAttribute('aria-current')).toBe(false);
     expect(selectedCards()).toEqual([2, 4]);
-    expect(screen.getByText('2 of 7 page(s) selected')).toBeTruthy();
+    expect(screen.getByText('2 pages selected')).toBeTruthy();
     expect(grid().getAttribute('aria-multiselectable')).toBe('true');
     expect(grid().getAttribute('aria-describedby')).toBe(screen.getByText(/Select pages, then drag/).id);
   });
 
-  it('opens on the page that was on screen: it holds the one tab stop and the focus', () => {
+  it('opens on the page that was on screen: it is in view and holds the one tab stop, and the focus stays', () => {
+    const scrolled: unknown[] = [];
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+      scrolled.push(this);
+    });
+    const tab = document.createElement('button');
+    document.body.append(tab);
+    tab.focus();
     show({ currentPage: 4 });
     expect(tabStop()).toEqual([5]);
-    expect(document.activeElement).toBe(card(5));
+    expect(scrolled).toEqual([card(5)]);
+    // The task row walks its tabs with the arrows: the organiser must not take the focus from it.
+    expect(document.activeElement).toBe(tab);
+    tab.remove();
   });
 
   it('captions each page with its number, and with the file label in front when it differs', async () => {
@@ -224,12 +223,12 @@ describe('OrganizeView grid', () => {
     reveal(holderOf(2));
     await act(async () => {});
     expect(doc.getPageSize).toHaveBeenCalledExactlyOnceWith(1, 1);
-    // A 200 × 300 page in a 200 px cell that is at most 280 px tall: 280 / 300 of its size.
+    // A 200 × 300 page in a 212 px cell that is at most 301 px tall: 301 / 300 of its size.
     const options = (doc.renderPage.mock.calls[0] as unknown as [number, unknown, { scale: number }])[2];
-    expect(options.scale).toBeCloseTo(280 / 300);
+    expect(options.scale).toBeCloseTo(301 / 300);
     const box = card(2).querySelector('[data-thumbnail-page]') as HTMLElement;
-    expect(box.style.width).toBe('187px');
-    expect(box.style.height).toBe('280px');
+    expect(box.style.width).toBe('201px');
+    expect(box.style.height).toBe('301px');
     expect(card(1).querySelector('canvas')).toBeNull();
   });
 
@@ -268,13 +267,20 @@ describe('OrganizeView grid', () => {
 
 describe('OrganizeView size', () => {
   it('opens on the second size on a narrow screen and the third on a wide one', () => {
-    vi.stubGlobal('innerWidth', 375);
-    const narrow = show();
-    expect(grid().style.gridTemplateColumns).toBe('repeat(auto-fill, minmax(160px, 1fr))');
-    narrow.unmount();
+    // Two of these cells and the space around them fit: 2 × 168 + 48, or 2 × 120 + 48.
+    for (const [width, cell] of [
+      [390, 168],
+      [375, 120],
+      [320, 120],
+    ] as const) {
+      vi.stubGlobal('innerWidth', width);
+      const narrow = show();
+      expect(grid().style.gridTemplateColumns).toBe(`repeat(auto-fill, minmax(${cell}px, 1fr))`);
+      narrow.unmount();
+    }
     vi.stubGlobal('innerWidth', 1440);
     show();
-    expect(grid().style.gridTemplateColumns).toBe('repeat(auto-fill, minmax(216px, 1fr))');
+    expect(grid().style.gridTemplateColumns).toBe('repeat(auto-fill, minmax(220px, 1fr))');
   });
 
   it('follows the slider: the cells and the thumbnails are drawn at the chosen width', async () => {
@@ -283,23 +289,23 @@ describe('OrganizeView size', () => {
     const slider = screen.getByRole('slider', { name: 'Thumbnail size' });
     expect(slider.getAttribute('max')).toBe('3');
     fireEvent.change(slider, { target: { value: '3' } });
-    expect(grid().style.gridTemplateColumns).toBe('repeat(auto-fill, minmax(296px, 1fr))');
+    expect(grid().style.gridTemplateColumns).toBe('repeat(auto-fill, minmax(288px, 1fr))');
     reveal(holderOf(1));
     await act(async () => {});
-    // 280 px wide, at most 392 px tall: the page's 1.5 ratio is taller than 1.4, so the height decides.
+    // 280 px wide, at most 398 px tall: the page's 1.5 ratio is taller than 1.42, so the height decides.
     const options = (doc.renderPage.mock.calls.at(-1) as unknown as [number, unknown, { scale: number }])[2];
-    expect(options.scale).toBeCloseTo(392 / 300);
+    expect(options.scale).toBeCloseTo(398 / 300);
     fireEvent.change(slider, { target: { value: '0' } });
-    expect(grid().style.gridTemplateColumns).toBe('repeat(auto-fill, minmax(112px, 1fr))');
+    expect(grid().style.gridTemplateColumns).toBe('repeat(auto-fill, minmax(120px, 1fr))');
   });
 });
 
 describe('OrganizeView selection', () => {
   it('selects the page clicked, Ctrl toggles, Shift takes a range, the grid’s own space clears', () => {
-    const { onGoToPage } = show();
+    const { onOpenPage } = show();
     fireEvent.click(card(2));
     expect(selectedCards()).toEqual([2]);
-    expect(screen.getByText('1 of 7 page(s) selected')).toBeTruthy();
+    expect(screen.getAllByText('1 pages selected')).toBeTruthy();
     fireEvent.click(card(5), { ctrlKey: true });
     expect(selectedCards()).toEqual([2, 5]);
     fireEvent.click(card(2), { metaKey: true });
@@ -312,24 +318,46 @@ describe('OrganizeView selection', () => {
     // Shift with no anchor is a plain click.
     fireEvent.click(card(4), { shiftKey: true });
     expect(selectedCards()).toEqual([4]);
-    // A click selects; it never leaves the view or moves the viewer.
-    expect(onGoToPage).not.toHaveBeenCalled();
+    // A click selects; it never opens the page.
+    expect(onOpenPage).not.toHaveBeenCalled();
   });
 
-  it('toggles with a plain tap while "Select several" is on', async () => {
-    const { user } = show();
-    const mode = button('Select several');
-    expect(mode.getAttribute('aria-pressed')).toBe('false');
-    await user.click(mode);
-    expect(mode.getAttribute('aria-pressed')).toBe('true');
-    await user.click(card(1));
-    await user.click(card(3));
+  it('toggles a page with a tap, because a finger has no Ctrl', () => {
+    show();
+    const tap = (page: number) => {
+      const event = createEvent.click(card(page));
+      Object.defineProperty(event, 'pointerType', { value: 'touch' });
+      fireEvent(card(page), event);
+    };
+    tap(1);
+    tap(3);
     expect(selectedCards()).toEqual([1, 3]);
-    await user.click(card(1));
+    tap(1);
     expect(selectedCards()).toEqual([3]);
-    await user.click(mode);
-    await user.click(card(2));
-    expect(selectedCards()).toEqual([2]);
+  });
+
+  it('takes the focus of the pages it covers to the card of the page that was read, and no other focus', () => {
+    // The body holds the grid, as the page area does in the shell.
+    const first = show({ currentPage: 2 });
+    expect(document.activeElement).toBe(card(3));
+    first.unmount();
+    const tab = document.body.appendChild(document.createElement('button'));
+    tab.focus();
+    show({ currentPage: 2 });
+    expect(document.activeElement).toBe(tab);
+    tab.remove();
+  });
+
+  it('takes all and none from the line above the grid, and hands the focus back to the page', async () => {
+    const { user } = show();
+    expect(isDisabled('Clear selection')).toBe(true);
+    await user.click(button('Select all'));
+    expect(selectedCards()).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(live()).toBe('7 pages selected');
+    await user.click(button('Clear selection'));
+    expect(selectedCards()).toEqual([]);
+    // The button is off now, so it cannot keep the focus.
+    expect(document.activeElement).toBe(card(1));
   });
 
   it('walks the grid with the arrows: a page left and right, a row up and down, and stops at the ends', async () => {
@@ -377,23 +405,21 @@ describe('OrganizeView selection', () => {
     expect(selectedCards()).toEqual([2]);
     await user.keyboard('{Control>}a{/Control}');
     expect(selectedCards()).toEqual([1, 2, 3, 4, 5, 6, 7]);
-    expect(live()).toBe('7 page(s) selected');
+    expect(live()).toBe('7 pages selected');
     await user.keyboard('x');
     expect(selectedCards()).toEqual([1, 2, 3, 4, 5, 6, 7]);
   });
 
-  it('opens the page with Enter or a double click: the viewer goes there and the view closes', async () => {
-    const { user, onGoToPage, onClose } = show();
+  it('opens the page with Enter or a double click', async () => {
+    const { user, onOpenPage } = show();
     card(3).focus();
     await user.keyboard('{Enter}');
-    expect(onGoToPage).toHaveBeenLastCalledWith(2);
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onOpenPage).toHaveBeenLastCalledWith(2);
     fireEvent.doubleClick(card(5));
-    expect(onGoToPage).toHaveBeenLastCalledWith(4);
-    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(onOpenPage).toHaveBeenLastCalledWith(4);
     // Between the cards there is nothing to open.
     fireEvent.doubleClick(grid());
-    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(onOpenPage).toHaveBeenCalledTimes(2);
   });
 
   it('deletes the selection with Delete or Backspace, but never every page', async () => {
@@ -419,9 +445,9 @@ describe('OrganizeView selection', () => {
     expect(viewing.onPageAction).not.toHaveBeenCalled();
   });
 
-  it('answers keys only for the cards: the toolbar’s own controls keep theirs', async () => {
+  it('answers keys only for the cards: the field above the grid keeps its own', async () => {
     const { user, onPageAction } = show({ initial: [0, 1] });
-    const field = screen.getByRole('spinbutton', { name: 'Move to' });
+    const field = screen.getByRole('spinbutton', { name: 'Move to position' });
     await user.click(field);
     await user.keyboard('{Delete}{Control>}a{/Control}');
     expect(onPageAction).not.toHaveBeenCalled();
@@ -431,7 +457,7 @@ describe('OrganizeView selection', () => {
   it('announces the selection in a live region', async () => {
     const { user } = show();
     await user.click(card(1));
-    expect(live()).toBe('1 page(s) selected');
+    expect(live()).toBe('1 pages selected');
   });
 });
 
@@ -481,30 +507,28 @@ describe('OrganizeView reordering', () => {
     expect(viewing.onPageAction).not.toHaveBeenCalled();
   });
 
-  it('moves earlier and later from the toolbar, which stops offering a move at the ends', async () => {
-    const { user, onPageAction } = show({ initial: [1] });
-    await user.click(button('Move later'));
-    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 2 });
-    await user.click(button('Move earlier'));
-    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 1 });
-    cleanup();
-    show({ initial: [0] });
-    expect(isDisabled('Move earlier')).toBe(true);
-    cleanup();
-    show({ initial: [5, 6] });
-    expect(isDisabled('Move later')).toBe(true);
-  });
-
-  it('moves to a typed position, clearing the field', async () => {
+  it('moves to a typed position, clearing the field, and the focus goes along', async () => {
     const { user, onPageAction, onSelectionChange } = show({ initial: [0, 1] });
-    const field = screen.getByRole('spinbutton', { name: 'Move to' }) as HTMLInputElement;
-    expect(isDisabled('Move to')).toBe(true);
+    const field = screen.getByRole('spinbutton', { name: 'Move to position' }) as HTMLInputElement;
+    expect(isDisabled('Move')).toBe(true);
     expect(field.max).toBe('6');
     await user.type(field, '4');
-    await user.click(button('Move to'));
+    await user.click(button('Move'));
     expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 3 });
     expect(onSelectionChange).toHaveBeenLastCalledWith([3, 4]);
     expect(field.value).toBe('');
+    expect(document.activeElement).toBe(card(4));
+  });
+
+  it('offers no move with nothing selected or while viewing, where pages can still be selected', async () => {
+    const field = () => screen.getByRole('spinbutton', { name: 'Move to position' });
+    show();
+    expect(field().hasAttribute('disabled')).toBe(true);
+    cleanup();
+    const { user } = show({ editing: false });
+    await user.click(card(1));
+    expect(selectedCards()).toEqual([1]);
+    expect(field().hasAttribute('disabled')).toBe(true);
   });
 
   describe('by dragging', () => {
@@ -644,87 +668,10 @@ describe('OrganizeView reordering', () => {
   });
 });
 
-describe('OrganizeView actions', () => {
-  it('names the selection on the toolbar and offers nothing to act on without one', () => {
-    show();
-    expect(toolbar(0)).toBeTruthy();
-    for (const name of [
-      'Rotate left',
-      'Rotate right',
-      'Duplicate pages',
-      'Delete pages',
-      'Extract pages',
-      'Move earlier',
-      'Move later',
-    ]) {
-      expect(isDisabled(name)).toBe(true);
-    }
-    expect(screen.getByRole('spinbutton', { name: 'Move to' }).hasAttribute('disabled')).toBe(true);
-    // Inserting pages needs no selection.
-    expect(isDisabled('Insert pages')).toBe(false);
-  });
-
-  it('rotates, duplicates and deletes the selection, and opens the extract and insert forms', async () => {
-    const { user, onPageAction, onExtract, onInsert } = show({ initial: [1, 2] });
-    expect(toolbar(2)).toBeTruthy();
-    await user.click(button('Rotate left'));
-    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'rotate', direction: 'left' });
-    await user.click(button('Rotate right'));
-    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'rotate', direction: 'right' });
-    await user.click(button('Duplicate pages'));
-    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'duplicate' });
-    await user.click(button('Delete pages'));
-    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'delete' });
-    await user.click(button('Extract pages'));
-    expect(onExtract).toHaveBeenCalledTimes(1);
-    await user.click(button('Insert pages'));
-    expect(onInsert).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not offer to delete every page', () => {
-    show({ document: fakeDocument(2).handle, initial: [0, 1] });
-    expect(isDisabled('Delete pages')).toBe(true);
-  });
-
-  it('leaves the extract and insert buttons off when the shell has no form for them', () => {
-    show({ initial: [0], onExtract: undefined, onInsert: undefined });
-    expect(isDisabled('Extract pages')).toBe(true);
-    expect(isDisabled('Insert pages')).toBe(true);
-  });
-
-  it('selects while viewing but offers no action', async () => {
-    const { user } = show({ editing: false });
-    await user.click(card(1));
-    expect(selectedCards()).toEqual([1]);
-    for (const name of [
-      'Rotate left',
-      'Rotate right',
-      'Duplicate pages',
-      'Delete pages',
-      'Extract pages',
-      'Insert pages',
-    ]) {
-      expect(isDisabled(name)).toBe(true);
-    }
-    expect(screen.getByRole('spinbutton', { name: 'Move to' }).hasAttribute('disabled')).toBe(true);
-  });
-});
-
 describe('OrganizeView focus while a change is made', () => {
-  it('puts the focus back on the button that lost it when the view can be edited again', () => {
-    const view = show({ initial: [1] });
-    button('Rotate right').focus();
-    view.again({ editing: false });
-    // A button that is off drops its focus onto the page.
-    (document.activeElement as HTMLElement).blur();
-    expect(document.activeElement).toBe(document.body);
-    view.again({ editing: true });
-    expect(document.activeElement).toBe(button('Rotate right'));
-  });
-
   it('puts the focus back on a field that kept its element', () => {
     const view = show({ initial: [1] });
-    const field = screen.getByRole('spinbutton', { name: 'Move to' });
+    const field = screen.getByRole('spinbutton', { name: 'Move to position' });
     field.focus();
     // The browser drops the focus of a field that turns off; the test does it where it can.
     field.blur();
@@ -734,58 +681,18 @@ describe('OrganizeView focus while a change is made', () => {
     expect(document.activeElement).toBe(field);
   });
 
+  it('puts the focus on the last page when the one that had it was deleted', () => {
+    const view = show({ initial: [6] });
+    card(7).focus();
+    view.again({ document: fakeDocument(6).handle });
+    expect(document.activeElement).toBe(card(6));
+  });
+
   it('leaves the focus alone when it is still somewhere in the view', () => {
     const view = show({ initial: [1] });
     card(4).focus();
     view.again({ editing: false });
     view.again({ editing: true });
     expect(document.activeElement).toBe(card(4));
-  });
-
-  it('keeps Escape working after the focus came back', async () => {
-    const view = show({ initial: [1] });
-    button('Rotate right').focus();
-    view.again({ editing: false });
-    (document.activeElement as HTMLElement).blur();
-    view.again({ editing: true });
-    await view.user.keyboard('{Escape}');
-    expect(view.onClose).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('OrganizeView closing', () => {
-  it('closes with the button and with Escape from a card or from a control', async () => {
-    const { user, onClose } = show();
-    await user.click(button('Back to document'));
-    expect(onClose).toHaveBeenCalledTimes(1);
-    card(2).focus();
-    await user.keyboard('{Escape}');
-    expect(onClose).toHaveBeenCalledTimes(2);
-    button('Select several').focus();
-    await user.keyboard('{Escape}');
-    expect(onClose).toHaveBeenCalledTimes(3);
-    await user.keyboard('a');
-    expect(onClose).toHaveBeenCalledTimes(3);
-  });
-
-  it('gives the focus back to what had it before the view opened', () => {
-    const opener = document.createElement('button');
-    document.body.append(opener);
-    opener.focus();
-    const view = show();
-    expect(document.activeElement).toBe(card(1));
-    view.unmount();
-    expect(document.activeElement).toBe(opener);
-    opener.remove();
-  });
-
-  it('does not focus an opener that has left the page', () => {
-    const opener = document.createElement('button');
-    document.body.append(opener);
-    opener.focus();
-    const view = show();
-    opener.remove();
-    view.unmount();
-    expect(document.activeElement).toBe(document.body);
   });
 });

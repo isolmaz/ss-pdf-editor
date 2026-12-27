@@ -40,8 +40,10 @@
  * consumed when it actually handles one — a target under the pointer — and that
  * consumption cancels the click's own navigation (`clickSuppression` in
  * `mark-interaction.ts`), because navigation is the *click's* default action and
- * survives the pointerdown a tool cancels. A link nobody handled, and every link
- * while no mark tool is armed, navigates as the browser has it.
+ * survives the pointerdown a tool cancels. A link nobody handled, a link pressed with
+ * Ctrl or Cmd held, and every link while no mark tool is armed, navigates as the
+ * browser has it. Enter on a focused link is a click without a pointer: it offers the
+ * link through `onLinkOffer` instead of selecting it under a pointer.
  *
  * ## Gestures are atomic
  *
@@ -52,22 +54,29 @@
  * `onMove` at pointer-up with the pointer's travel in page points; `pointercancel`,
  * `lostpointercapture` and a window blur discard it without touching anything.
  *
- * Keyboard stays where it was: `useShortcuts.ts` owns every binding, and this
- * layer registers no key listener of its own.
+ * `useShortcuts.ts` owns every key binding. This layer listens to keys only to show,
+ * while Ctrl or Cmd is held, that a click follows the link under the pointer.
  *
- * ## Resizing a picture
+ * ## Resizing
  *
- * A single selected mark the shell calls `resizable` (a placed picture or signature)
- * gets four corner handles. Dragging one scales the box about the opposite corner with
- * the picture's aspect kept, previews it as a dashed outline, and commits one `onResize`
- * at pointer-up. The handles are buttons, so the keyboard reaches them too: the arrow
- * keys grow (→, ↑) or shrink (←, ↓) the box by a twentieth per press, about the same
- * opposite corner.
+ * A single selected mark the shell calls `resizable` gets four corner handles. Dragging one moves
+ * that corner about the opposite one, previews the new box as a dashed outline, and commits one
+ * `onResize` at pointer-up; a picture keeps its aspect. The handles are buttons, so the keyboard
+ * reaches them too: the arrow keys grow (→, ↑) or shrink (←, ↓) the box by a twentieth per press.
  */
 
 import { useEffect, useRef, useState } from 'react';
 import type { ViewerApi } from '../viewer/PdfViewerPane';
 import {
+  describeLinks,
+  type LinkClick,
+  type LinkDescription,
+  linkKeyOf,
+  watchFollowKey,
+} from './link-labels';
+import type { LinkTarget } from './link-target';
+import {
+  clickSlop,
   clickSuppression,
   hitTargets,
   type MarkArea,
@@ -77,14 +86,18 @@ import {
   type MarkTarget,
   markPageFrameOf,
   marqueeTargets,
+  overSelection,
   pageFramesAt,
   pageGestureAt,
   releaseFocusHolder,
   targetBounds,
 } from './mark-interaction';
 
-/** The one interaction this surface arms. `null` renders the selection and takes no pointer. */
-export type MarkInteractionMode = 'select';
+/**
+ * What this surface arms. `select` picks, moves and resizes any mark. `adjust` stands beside a tool that
+ * draws: it moves and resizes the selected marks, and every other press is the tool's.
+ */
+export type MarkInteractionMode = 'select' | 'adjust';
 
 export interface MarkInteractionLayerProps {
   readonly viewer: ViewerApi;
@@ -116,10 +129,17 @@ export interface MarkInteractionLayerProps {
   readonly onResize?: (key: string, rect: MarkRect) => void;
   /** Already translated: the handles' accessible name. */
   readonly resizeLabel?: string;
+  /** Enter on a focused link asks for what can be done with it: the link's key. */
+  readonly onLinkOffer?: (key: string) => void;
+  /** While no interaction is armed, a click on a link follows it (the hand tool). */
+  readonly followsLinks?: boolean;
+  /**
+   * The already translated name and tooltip of a link. Another function describes every link again,
+   * so it has to stay the same while the language does. Absent means the links are left as they are.
+   */
+  readonly describeLink?: (target: LinkTarget, click: LinkClick) => LinkDescription;
 }
 
-/** A click's own slop, in screen pixels: turned into page points by the page's scale. */
-const CLICK_SLOP_PX = 4;
 /**
  * The movement that turns a press into a drag rather than a click: a marquee on
  * blank page, a move on a mark. Below it the press is a click — a mark selects, an
@@ -134,7 +154,9 @@ const TEXT_RUN = '.textLayer span';
  */
 const PREVIEW_BOX_CLASS = 'absolute border border-dashed border-pdf-accent/70';
 
-/** The smallest side a resized picture keeps, in page points. */
+/** The space between a selected mark and its frame, in screen pixels. */
+const FRAME_GAP = 5;
+/** The smallest side a resized mark keeps, in page points. */
 const MIN_RESIZE_SIDE = 8;
 /** One arrow-key press scales a picture by this fraction of its size. */
 const KEY_RESIZE_STEP = 0.05;
@@ -174,6 +196,30 @@ export function scaledBox(bounds: MarkRect, anchor: MarkPoint, toward: MarkPoint
   ];
 }
 
+/**
+ * A box with the corner opposite `anchor` moved to `point`. An edge never crosses the anchor and no
+ * side gets shorter than {@link MIN_RESIZE_SIDE}, or than it already is; a side without length (a
+ * straight line's) has nothing to stretch and stays.
+ */
+export function stretchedBox(
+  bounds: MarkRect,
+  anchor: MarkPoint,
+  held: MarkPoint,
+  point: MarkPoint,
+): MarkRect {
+  const side = (low: number, high: number, fixed: number, from: number, to: number): [number, number] => {
+    const length = high - low;
+    if (length === 0) return [low, high];
+    const direction = Math.sign(from - fixed);
+    const reach = Math.max((to - fixed) * direction, Math.min(MIN_RESIZE_SIDE, length));
+    const end = fixed + direction * reach;
+    return [pagePoints(Math.min(fixed, end)), pagePoints(Math.max(fixed, end))];
+  };
+  const [x0, x1] = side(bounds[0], bounds[2], anchor.x, held.x, point.x);
+  const [y0, y1] = side(bounds[1], bounds[3], anchor.y, held.y, point.y);
+  return [x0, y0, x1, y1];
+}
+
 /** The page-space corner a screen corner of the box shows, and the one opposite it. */
 function cornerPair(
   frame: MarkPageFrame,
@@ -192,9 +238,12 @@ interface ResizeGesture {
   readonly key: string;
   readonly frame: MarkPageFrame;
   readonly bounds: MarkRect;
+  readonly keepsAspect: boolean;
   readonly anchor: MarkPoint;
   /** The corner under the pointer at the press, in page space. */
   readonly held: MarkPoint;
+  /** From the press to the corner itself: the handle is a little outside the mark. */
+  readonly offset: MarkPoint;
   rect: MarkRect | null;
 }
 
@@ -290,6 +339,8 @@ interface LatestMarkProps {
   readonly mode: MarkInteractionMode | null;
   readonly onSelectionChange: (keys: readonly string[]) => void;
   readonly onMove?: ((keys: readonly string[], dx: number, dy: number) => void) | undefined;
+  readonly disabled: boolean;
+  readonly onLinkOffer?: ((key: string) => void) | undefined;
 }
 
 /**
@@ -313,6 +364,9 @@ export function MarkInteractionLayer({
   onMove,
   onResize,
   resizeLabel,
+  onLinkOffer,
+  followsLinks = false,
+  describeLink,
 }: MarkInteractionLayerProps) {
   const layerRef = useRef<HTMLDivElement | null>(null);
   const marqueeRef = useRef<HTMLSpanElement | null>(null);
@@ -334,21 +388,55 @@ export function MarkInteractionLayer({
     mode,
     onSelectionChange,
     onMove,
+    disabled,
+    onLinkOffer,
   });
   useEffect(() => {
-    latest.current = { viewer, targets, selectedKeys, mode, onSelectionChange, onMove };
+    latest.current = {
+      viewer,
+      targets,
+      selectedKeys,
+      mode,
+      onSelectionChange,
+      onMove,
+      disabled,
+      onLinkOffer,
+    };
   });
 
   // Mount lifetime, not armed-session lifetime: see `click` above.
   useEffect(() => {
     const onClick = (event: MouseEvent): void => {
-      if (!click.consume()) return;
+      if (!click.consume()) {
+        // Only a click the keyboard made has no count, and Ctrl or Cmd follows the link.
+        const current = latest.current;
+        if (event.detail !== 0 || event.ctrlKey || event.metaKey) return;
+        if (current.mode !== 'select' || current.disabled || current.onLinkOffer === undefined) return;
+        const key = linkKeyOf(event.target);
+        if (key === null || !current.targets.some((target) => target.key === key)) return;
+        current.onLinkOffer(key);
+      }
       event.preventDefault();
       event.stopPropagation();
     };
     window.addEventListener('click', onClick, true);
     return () => window.removeEventListener('click', onClick, true);
   }, [click]);
+
+  // Without the select tool's hold on the page, the viewer's own links take the click.
+  const linkClick: LinkClick =
+    mode === 'select' ? (disabled ? 'follow' : 'select') : followsLinks ? 'follow' : 'none';
+  useEffect(() => {
+    // The layers are mounted in the overlay host, whose parent is the pane that scrolls the pages.
+    const pane = layerRef.current?.closest('[data-viewer-overlay]')?.parentElement;
+    if (pane == null || describeLink === undefined) return;
+    const stopDescribing = describeLinks(pane, viewer.document, linkClick, describeLink);
+    const stopWatching = linkClick === 'select' ? watchFollowKey(pane) : undefined;
+    return () => {
+      stopDescribing();
+      stopWatching?.();
+    };
+  }, [viewer, linkClick, describeLink]);
 
   /**
    * The move preview outlives its gesture by exactly one render. A commit reaches
@@ -375,12 +463,6 @@ export function MarkInteractionLayer({
     const previewNode = previewRef.current as HTMLDivElement;
 
     marqueeNode.style.display = 'none';
-
-    /** A click's slop in page points, so the same 4 px of forgiveness works at every zoom. */
-    const clickSlop = (pageIndex: number): number => {
-      const frame = markPageFrameOf(latest.current.viewer, pageIndex);
-      return frame === null ? CLICK_SLOP_PX : CLICK_SLOP_PX / frame.scale;
-    };
 
     /** The marquee's two corners in content pixels, the frame the overlay draws in. */
     const marqueeBox = (gesture: MarqueeGesture) => {
@@ -512,14 +594,24 @@ export function MarkInteractionLayer({
       if (point === null) return;
       const owner = pageGestureAt(event.clientX, event.clientY);
       if (!owner.available) return;
+      if (
+        mode === 'adjust' &&
+        !overSelection(currentViewer, currentTargets, currentSelection, event.clientX, event.clientY)
+      ) {
+        return;
+      }
       // A press this layer does not consume must leave the next click alone.
       click.reset();
+      // The browser and the viewer follow the link.
+      if (owner.onLink && (event.ctrlKey || event.metaKey)) return;
       // A preview left standing by the previous drag is stale the moment a new one
       // starts; a commit that lands clears it on its own render.
       previewNode.replaceChildren();
-      const additive = event.shiftKey || event.ctrlKey || event.metaKey;
+      const additive = mode === 'select' && (event.shiftKey || event.ctrlKey || event.metaKey);
 
-      const hits = hitTargets(currentTargets, point, clickSlop(point.pageIndex));
+      const hits = hitTargets(currentTargets, point, clickSlop(currentViewer, point.pageIndex)).filter(
+        (target) => mode === 'select' || currentSelection.includes(target.key),
+      );
       const hit = hits[hits.length - 1];
       if (hit !== undefined) {
         let keys: readonly string[];
@@ -592,8 +684,25 @@ export function MarkInteractionLayer({
       }
     };
 
+    /** The page whose pointer says "move" now: it is over a selected mark. */
+    let hovered: Element | null = null;
+    const showMoveCursor = (page: Element | null): void => {
+      if (page === hovered) return;
+      hovered?.removeAttribute('data-over-selection');
+      page?.setAttribute('data-over-selection', '');
+      hovered = page;
+    };
+    const hoverSelection = (event: PointerEvent): void => {
+      const { viewer: currentViewer, targets: currentTargets, selectedKeys: keys } = latest.current;
+      const over =
+        event.buttons === 0 &&
+        overSelection(currentViewer, currentTargets, keys, event.clientX, event.clientY);
+      showMoveCursor(over && event.target instanceof Element ? event.target.closest('.page') : null);
+    };
+
     const onPointerMove = (event: PointerEvent): void => {
       const gesture = gestureRef.current;
+      if (gesture === null) hoverSelection(event);
       if (gesture === null || gesture.pointerId !== event.pointerId) return;
 
       if (gesture.kind === 'marquee') {
@@ -685,6 +794,7 @@ export function MarkInteractionLayer({
       window.removeEventListener('pointercancel', onPointerCancel, true);
       window.removeEventListener('blur', onBlur);
       layer?.removeEventListener('lostpointercapture', onLostPointerCapture);
+      showMoveCursor(null);
       abandonGesture();
     };
   }, [click, disabled, mode]);
@@ -694,10 +804,10 @@ export function MarkInteractionLayer({
   const frames = pageFramesAt(viewer, layout);
   const selection = new Set(selectedKeys);
 
-  /** The one picture the handles hold: a single selected `resizable` mark, while selecting. */
+  /** The one mark the handles hold: a single selected `resizable` one. */
   const resizing =
-    mode === 'select' && !disabled && onResize !== undefined && selectedKeys.length === 1
-      ? (targets.find((target) => target.key === selectedKeys[0] && target.resizable === true) ?? null)
+    mode !== null && !disabled && onResize !== undefined && selectedKeys.length === 1
+      ? (targets.find((target) => target.key === selectedKeys[0] && target.resizable !== undefined) ?? null)
       : null;
   const resizeFrame = resizing === null ? null : frames.of(resizing.pageIndex);
   const resizeBounds = resizing === null ? null : targetBounds(resizing);
@@ -725,7 +835,7 @@ export function MarkInteractionLayer({
   };
 
   return (
-    <div ref={layerRef} className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
+    <div ref={layerRef} className="pointer-events-none absolute inset-0 z-20 overflow-hidden scheme-light">
       {/* Redaction intents are drawn whenever they exist, tools or no tools: the
           mark *is* the area that will be erased, so the page shows it, not only a panel row. Seeing
           the mark is what makes marking
@@ -745,17 +855,15 @@ export function MarkInteractionLayer({
                 aria-hidden="true"
                 data-mark-family={target.family}
                 data-mark-key={target.key}
-                className="absolute border border-red-600/70 bg-red-600/20"
+                className="absolute border border-kumo-danger bg-kumo-danger/20"
                 style={placed}
               />
             );
           });
         })}
 
-      {/* The selection's own bounds, for every family and every mark in it. A
-          translucent ring and a hairline border, never an opaque fill: the mark
-          under it — the text a highlight covers — has to stay as readable as the
-          document is. */}
+      {/* The selection's own bounds, for every family and every mark in it: a line clear of the
+          mark, which stays as readable as it is without a selection. */}
       {targets.map((target) => {
         if (!selection.has(target.key)) return null;
         const frame = frames.of(target.pageIndex);
@@ -768,19 +876,18 @@ export function MarkInteractionLayer({
             aria-hidden="true"
             data-mark-selection={target.family}
             data-mark-key={target.key}
-            className="absolute rounded-xs border-2 border-pdf-accent ring-2 ring-pdf-accent/40"
+            className="absolute border border-pdf-accent"
             style={{
-              left: placed.left - 2,
-              // A hairline stroke still gets a box the user can see.
-              top: placed.top - 2,
-              width: Math.max(placed.width, 2) + 4,
-              height: Math.max(placed.height, 2) + 4,
+              left: placed.left - FRAME_GAP,
+              top: placed.top - FRAME_GAP,
+              width: placed.width + FRAME_GAP * 2,
+              height: placed.height + FRAME_GAP * 2,
             }}
           />
         );
       })}
 
-      {/* A single selected picture's corner handles: drag to resize, or focus one and
+      {/* A single selected mark's corner handles: drag to resize, or focus one and
           use the arrow keys. They are the only part of this layer that takes the
           pointer, and they sit outside the page surfaces, so the window listeners
           above leave their presses alone. */}
@@ -791,10 +898,11 @@ export function MarkInteractionLayer({
               type="button"
               aria-label={resizeLabel}
               data-mark-resize={corner.id}
-              className="pointer-events-auto absolute size-3 touch-none rounded-xs border-2 border-pdf-accent bg-kumo-base focus-visible:outline-2 focus-visible:outline-kumo-focus"
+              className="pointer-events-auto absolute flex size-6 touch-none items-center justify-center pointer-coarse:size-11"
               style={{
-                left: resizePlaced.left + (corner.right ? resizePlaced.width : 0) - 6,
-                top: resizePlaced.top + (corner.bottom ? resizePlaced.height : 0) - 6,
+                left: resizePlaced.left + (corner.right ? resizePlaced.width + FRAME_GAP : -FRAME_GAP),
+                top: resizePlaced.top + (corner.bottom ? resizePlaced.height + FRAME_GAP : -FRAME_GAP),
+                translate: '-50% -50%',
                 cursor: corner.cursor,
               }}
               onPointerDown={(event) => {
@@ -803,13 +911,17 @@ export function MarkInteractionLayer({
                 event.stopPropagation();
                 event.currentTarget.setPointerCapture(event.pointerId);
                 const { held, anchor } = cornerPair(resizeFrame, resizePlaced, corner);
+                const origin = viewer.containerRect();
+                const press = resizeFrame.toPage(event.clientX - origin.x, event.clientY - origin.y);
                 resizeRef.current = {
                   pointerId: event.pointerId,
                   key: resizing.key,
                   frame: resizeFrame,
                   bounds: resizeBounds,
+                  keepsAspect: resizing.resizable === 'scaled',
                   anchor,
                   held,
+                  offset: { x: held.x - press.x, y: held.y - press.y },
                   rect: null,
                 };
               }}
@@ -817,14 +929,17 @@ export function MarkInteractionLayer({
                 const gesture = resizeRef.current;
                 if (gesture === null || gesture.pointerId !== event.pointerId) return;
                 const container = viewer.containerRect();
-                const point = gesture.frame.toPage(event.clientX - container.x, event.clientY - container.y);
+                const at = gesture.frame.toPage(event.clientX - container.x, event.clientY - container.y);
+                const point = { x: at.x + gesture.offset.x, y: at.y + gesture.offset.y };
                 const width = gesture.bounds[2] - gesture.bounds[0];
                 const height = gesture.bounds[3] - gesture.bounds[1];
                 const scale = Math.max(
                   Math.abs(point.x - gesture.anchor.x) / Math.max(width, 0.001),
                   Math.abs(point.y - gesture.anchor.y) / Math.max(height, 0.001),
                 );
-                gesture.rect = scaledBox(gesture.bounds, gesture.anchor, gesture.held, scale);
+                gesture.rect = gesture.keepsAspect
+                  ? scaledBox(gesture.bounds, gesture.anchor, gesture.held, scale)
+                  : stretchedBox(gesture.bounds, gesture.anchor, gesture.held, point);
                 paintResize(gesture.frame, gesture.rect);
               }}
               onPointerUp={(event) => {
@@ -849,9 +964,23 @@ export function MarkInteractionLayer({
                 event.stopPropagation();
                 const { held, anchor } = cornerPair(resizeFrame, resizePlaced, corner);
                 const scale = grow ? 1 + KEY_RESIZE_STEP : 1 - KEY_RESIZE_STEP;
-                onResize?.(resizing.key, scaledBox(resizeBounds, anchor, held, scale));
+                const stretched = {
+                  x: anchor.x + (held.x - anchor.x) * scale,
+                  y: anchor.y + (held.y - anchor.y) * scale,
+                };
+                onResize?.(
+                  resizing.key,
+                  resizing.resizable === 'scaled'
+                    ? scaledBox(resizeBounds, anchor, held, scale)
+                    : stretchedBox(resizeBounds, anchor, held, stretched),
+                );
               }}
-            />
+            >
+              <span
+                aria-hidden="true"
+                className="size-2.75 rounded-xs border border-pdf-accent bg-pdf-paper"
+              />
+            </button>
           ))
         : null}
 
