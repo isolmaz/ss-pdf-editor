@@ -121,15 +121,17 @@ export function PasswordPromptHost({ t, onSubmit }: PasswordPromptHostProps) {
 }
 
 export interface OpenFileInputProps {
-  /** A file the plain input picked (the path without the File System Access picker). */
-  readonly onFile: (file: File) => void;
+  /** The files picked, never an empty list. */
+  readonly onFiles: (files: readonly File[]) => void;
 }
 
 /**
- * The hidden file input. Its own "cancel" drops the tool the start screen was waiting to
- * run, so it cannot run on a document opened later for another reason.
+ * The hidden file input. The browser gives the picked files to the element that opened its file
+ * dialog, so this one stays mounted whatever the shell shows: a restored draft can take the place of
+ * the home screen while the user is still picking. Its own "cancel" drops the tool the start screen
+ * was waiting to run, so it cannot run on a document opened later for another reason.
  */
-export function OpenFileInput({ onFile }: OpenFileInputProps) {
+export function OpenFileInput({ onFiles }: OpenFileInputProps) {
   useEffect(() => {
     // Mounted with the component: a child's ref is attached before its effects run.
     const input = fileInput.current as HTMLInputElement;
@@ -141,11 +143,12 @@ export function OpenFileInput({ onFile }: OpenFileInputProps) {
       ref={fileInput}
       type="file"
       accept={`application/pdf,.pdf,${CONVERT_ACCEPT}`}
+      multiple
       className="hidden"
       onChange={(event) => {
-        const file = event.target.files?.item(0);
-        if (file != null) onFile(file);
+        const files = Array.from(event.target.files ?? []);
         event.target.value = '';
+        if (files.length > 0) onFiles(files);
       }}
     />
   );

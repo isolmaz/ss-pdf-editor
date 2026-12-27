@@ -865,13 +865,15 @@ describe('openFilesFromSurface', () => {
 });
 
 describe('openViaPicker', () => {
-  it('clicks the hidden input when the browser has no File System Access picker', async () => {
+  it('clicks the hidden input for one file when the browser has no File System Access picker', async () => {
     const click = vi.fn();
-    fileInput.current = { click } as unknown as HTMLInputElement;
+    const input = { click, multiple: true };
+    fileInput.current = input as unknown as HTMLInputElement;
 
     await actions().openViaPicker();
 
     expect(click).toHaveBeenCalledOnce();
+    expect(input.multiple).toBe(false);
   });
 
   it('does nothing further when there is no input to click either', async () => {

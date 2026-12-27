@@ -31,7 +31,7 @@ it('says why the tool list is not there and keeps the home screen', async () => 
   render(
     <HomeScreen
       t={t}
-      onOpenFiles={vi.fn()}
+      onPickFiles={vi.fn()}
       onSelectRecent={vi.fn()}
       onStart={vi.fn()}
       commands={[]}

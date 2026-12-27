@@ -105,7 +105,7 @@ test('a tool list whose chunk is gone says so in its tab, the Start tab still op
   await expect(page.getByRole('heading', { name: 'The editor stopped' })).toHaveCount(0);
   await page.getByRole('tab', { name: 'Start', exact: true }).click();
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await expect(page.locator('input[type="file"][accept*="application/pdf"]').first()).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Open a PDF or drop it here' })).toBeEnabled();
 
   await page.unroute(chunk);
   await page.reload();

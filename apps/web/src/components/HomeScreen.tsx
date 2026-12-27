@@ -24,7 +24,6 @@ import {
   Star,
   Trash,
 } from '@phosphor-icons/react';
-import { CONVERT_ACCEPT } from 'pdf-core/ops/convert-formats';
 import { formatBytes, type Translator } from 'pdf-shared';
 import type { Command } from 'pdf-ui';
 import { lazy, type ReactNode, Suspense, useEffect, useId, useMemo, useState } from 'react';
@@ -64,8 +63,8 @@ export type HomeStartAction = 'blank' | 'images' | 'merge' | 'batch' | 'convert'
 
 export interface HomeScreenProps {
   readonly t: Translator;
-  /** A file the user chose or dropped here; with none, the shell opens its picker. */
-  readonly onOpenFiles: (files: readonly File[]) => void;
+  /** Ask for the files to open; the shell takes the answer, since this screen can be gone by then. */
+  readonly onPickFiles: () => void;
   readonly onSelectRecent: (item: RecentDocumentItem) => void;
   readonly onStart: (action: HomeStartAction) => void;
   /** Every command; the tool grid is built from them whatever the interface mode. */
@@ -167,7 +166,7 @@ function StartCard({
 
 export function HomeScreen({
   t,
-  onOpenFiles,
+  onPickFiles,
   onSelectRecent,
   onStart,
   commands,
@@ -259,19 +258,12 @@ export function HomeScreen({
         <div id={startPanelId} role="tabpanel" className="flex flex-1 flex-col">
           <h2 className="sr-only">{t('home.start.title')}</h2>
           <div className="mt-6 grid grid-cols-1 gap-2 max-sm:mt-3 sm:grid-cols-2 sm:gap-3 lg:grid-cols-4">
-            <label className="group relative flex cursor-pointer sm:col-span-2 flex-col items-center justify-center rounded-lg border-2 border-dashed border-kumo-line bg-kumo-base/50 p-4 text-center transition-colors hover:border-pdf-accent hover:bg-kumo-base focus-within:border-kumo-focus max-sm:flex-row max-sm:justify-start max-sm:gap-3 max-sm:p-2.5 max-sm:text-start">
-              <input
-                type="file"
-                accept={`application/pdf,.pdf,${CONVERT_ACCEPT}`}
-                multiple
-                className="sr-only"
-                onChange={(event) => {
-                  const files = Array.from(event.target.files ?? []);
-                  event.target.value = '';
-                  if (files.length > 0) onOpenFiles(files);
-                }}
-                disabled={busy}
-              />
+            <button
+              type="button"
+              onClick={onPickFiles}
+              disabled={busy}
+              className="group flex cursor-pointer sm:col-span-2 flex-col items-center justify-center rounded-lg border-2 border-dashed border-kumo-line bg-kumo-base/50 p-4 text-center transition-colors hover:border-pdf-accent hover:bg-kumo-base focus-visible:border-kumo-focus focus-visible:outline-none max-sm:flex-row max-sm:justify-start max-sm:gap-3 max-sm:p-2.5 max-sm:text-start"
+            >
               <span className="mb-2 flex size-10 shrink-0 items-center justify-center rounded-full bg-kumo-recessed text-pdf-accent transition-transform group-hover:scale-110 max-sm:mb-0 max-sm:size-8">
                 <CloudArrowUp size={24} weight="duotone" aria-hidden="true" />
               </span>
@@ -285,7 +277,7 @@ export function HomeScreen({
                 </span>
                 <span className="mt-1 text-[11px] text-kumo-subtle">{t('home.drop.desc')}</span>
               </span>
-            </label>
+            </button>
             <StartCard
               icon={<FilePlus size={20} weight="duotone" />}
               title={t('home.start.blank.title')}
