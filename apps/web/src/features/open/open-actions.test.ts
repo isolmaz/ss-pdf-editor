@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * How a document comes in: the exact calls the open handlers make into the engine, the
- * session, the recovery storage, the recent list, the busy gate and the status line.
+ * session, the recovery storage, the recent list, the busy gate and the messages.
  */
 
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
@@ -115,10 +115,9 @@ function sizedFile(name: string, size: number, readBytes: number): File {
 
 let session: SessionStore;
 let storage: MemoryStorage;
-const setCurrentPage = vi.fn();
 
 function actions(tier: 'desktop' | 'mobile' = 'desktop') {
-  return createOpenActions({ session, t, tier, setCurrentPage });
+  return createOpenActions({ session, t, tier });
 }
 
 beforeEach(() => {
@@ -196,7 +195,6 @@ describe('openFile', () => {
     });
     expect([...storage.sources.values()]).toEqual([new Uint8Array([1, 2, 3])]);
     expect(outside.putRecentHandle).not.toHaveBeenCalled();
-    expect(setCurrentPage).toHaveBeenCalledWith(0);
     expect(openStore.get()).toMatchObject({ showHomeScreen: false, selectedPages: [], opening: null });
     expect(notice()).toBeNull();
     expect(busy()).toBe(false);
@@ -408,8 +406,6 @@ describe('openFile', () => {
 
     const opening = actions().openFile(pdfFile('b.pdf'));
     await vi.waitFor(() => expect(session.getSnapshot().tabs).toHaveLength(2));
-    expect(setCurrentPage).toHaveBeenCalledWith(0);
-    setCurrentPage.mockClear();
     session.setActive(first.id);
     selectPages([2]);
     const before = session.active;
@@ -417,7 +413,6 @@ describe('openFile', () => {
     await opening;
 
     expect(session.active).toBe(before);
-    expect(setCurrentPage).not.toHaveBeenCalled();
     expect(openStore.get().selectedPages).toEqual([2]);
   });
 
@@ -562,7 +557,6 @@ describe('openProducedTab', () => {
       sha256: 'sha',
     });
     expect(openStore.get().showHomeScreen).toBe(false);
-    expect(setCurrentPage).toHaveBeenCalledWith(0);
     expect(notice()).toBeNull();
   });
 

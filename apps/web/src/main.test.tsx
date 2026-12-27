@@ -51,9 +51,11 @@ vi.mock('pdf-ui/library', () => {
 /**
  * Runs the entry point. It has no exports: its effect is its module body, so each case loads it
  * afresh (`vi.resetModules` in `beforeEach`) through a dynamic import, which is the boundary under test.
+ * The warm-up it starts ends with the offline copy, and is waited for so that it stays in its own case.
  */
-async function runMain(): Promise<unknown> {
-  return import('./main');
+async function runMain(): Promise<void> {
+  await import('./main');
+  await vi.waitFor(() => expect(outside.fillOfflineCopy).toHaveBeenCalled());
 }
 
 /** The page's `#root`, present or not. */
@@ -149,7 +151,7 @@ describe('the entry point', () => {
   it('leaves the offline copy alone while offline and completes it when the network is back', async () => {
     const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     try {
-      await runMain();
+      await import('./main');
       expect(outside.initServiceWorkerUpdates).toHaveBeenCalledTimes(1);
       expect(outside.fillOfflineCopy).not.toHaveBeenCalled();
       window.dispatchEvent(new Event('online'));

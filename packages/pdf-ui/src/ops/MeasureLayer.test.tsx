@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 /**
  * The measurement surface: the overlay that takes the pointer while a tool is armed (a click chain,
- * the live value, snapping, the grid, the marks the session holds) and the settings strip that
- * edits the state the shell owns. The page is a 600 × 800 pt box drawn at 50 % at (100, 50), so a
+ * the live value, snapping, the grid, the marks the session holds) and the settings that
+ * edit the state the shell owns. The page is a 600 × 800 pt box drawn at 50 % at (100, 50), so a
  * page point is half its pixels away from the page's corner, and the scale is 1:1 in inches so a
  * 72 pt chain reads one inch.
  */
@@ -704,7 +704,7 @@ describe('the keyboard', () => {
     expect(onStop).not.toHaveBeenCalled();
   });
 
-  /** A text field on the page, as the settings strip's Scale and Author inputs are. */
+  /** A text field on the page, as the settings' Scale and Author inputs are. */
   function textField(): HTMLInputElement {
     const field = document.createElement('input');
     document.body.append(field);

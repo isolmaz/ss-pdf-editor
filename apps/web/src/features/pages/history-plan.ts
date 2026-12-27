@@ -1,6 +1,6 @@
 /**
  * The decisions behind a page action and an undo/redo press, with nothing they act on: what
- * the gate answers, which pages an action means, which sentence the status line says. The
+ * the gate answers, which pages an action means, which sentence the message says. The
  * handlers in `page-actions.ts` read the live state and call these; every rule here is a
  * function of the values it is handed.
  */
@@ -79,7 +79,7 @@ export function stillCurrent(
   return activeId === tabId && now !== undefined && now === expected;
 }
 
-/** The status line after an undo or redo moved the history. */
+/** The message after an undo or redo moved the history. */
 export function historyNotice(
   direction: 'undo' | 'redo',
   entry: { readonly labelKey: string; readonly labelParams?: unknown },

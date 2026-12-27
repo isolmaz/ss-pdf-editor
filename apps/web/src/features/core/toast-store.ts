@@ -25,7 +25,13 @@ export interface HistoryPlace {
 
 export type Toast =
   | { readonly kind: 'change'; readonly text: string; readonly step: HistoryPlace | null }
-  | { readonly kind: 'result' | 'problem'; readonly text: string; readonly actions: readonly ToastAction[] };
+  | {
+      readonly kind: 'result' | 'problem';
+      readonly text: string;
+      readonly actions: readonly ToastAction[];
+      /** A problem that is a state: it is said as long as this answers `true`, whatever is tried meanwhile. */
+      readonly holds?: () => boolean;
+    };
 
 export interface ToastState {
   readonly toast: Toast | null;
@@ -42,16 +48,25 @@ export function useToast<T>(selector: (state: ToastState) => T, equality?: Equal
   return useStore(toastStore, selector, equality);
 }
 
+/** Whether what `item` says is true still, as far as it can tell. */
+const stands = (item: Toast): boolean => item.kind === 'change' || item.holds?.() !== false;
+
 function show(next: Toast): void {
   toastStore.set(({ toast, waiting }) => {
     // A done line can carry the problem already (a file opened, its copy not stored): it stays, as a problem does.
-    if (next.kind === 'problem' && toast?.kind === 'result' && toast.text.includes(next.text)) {
+    const ownAction = next.kind !== 'change' && next.actions.length > 0;
+    if (next.kind === 'problem' && !ownAction && toast?.kind === 'result' && toast.text.includes(next.text)) {
       return { toast: { ...toast, kind: 'problem' } };
     }
-    const problems = toast?.kind === 'problem' ? [toast, ...waiting] : waiting;
-    // A problem said again comes forward instead of standing there twice.
-    const shown = (next.kind === 'problem' && problems.find((item) => item.text.includes(next.text))) || next;
-    return { toast: shown, waiting: problems.filter((item) => item !== shown) };
+    const problems = (toast?.kind === 'problem' ? [toast, ...waiting] : waiting).filter(stands);
+    // A problem said again comes forward instead of standing there twice. The buttons are those of what is
+    // said now: the same words can be about something else.
+    const again =
+      next.kind === 'problem' && !ownAction
+        ? problems.find((item) => item.text.includes(next.text))
+        : undefined;
+    const shown = again ?? next;
+    return { toast: shown, waiting: problems.filter((item) => item !== shown && item.text !== shown.text) };
   });
 }
 
@@ -105,9 +120,26 @@ export function addToToast(text: string): void {
   else toastStore.set({ toast: { ...toast, text: `${toast.text} ${text}` } });
 }
 
-/** An action is tried again: what was said about the last attempt no longer holds. */
+/** Say what is wrong for as long as `holds` answers `true`. */
+export function showStanding(text: string, holds: () => boolean, ...actions: readonly ToastAction[]): void {
+  show({ kind: 'problem', text, actions, holds });
+}
+
+function keep(kept: (item: Toast) => boolean): void {
+  toastStore.set(({ toast, waiting }) => {
+    const [first = null, ...rest] = [...(toast === null ? [] : [toast]), ...waiting].filter(kept);
+    return { toast: first, waiting: rest };
+  });
+}
+
+/** An action is tried again: what was said about the last attempt no longer holds. What is a state stays. */
 export function clearToasts(): void {
-  toastStore.set(initialToastState());
+  keep((item) => item.kind !== 'change' && item.holds?.() === true);
+}
+
+/** Something a message can be about has changed: those that no longer hold go. */
+export function forgetSettled(): void {
+  keep(stands);
 }
 
 /** What `text` says no longer holds: it leaves the screen, or does not come back to it. */
@@ -120,5 +152,8 @@ export function takeBackMessage(text: string): void {
 
 /** Close the message; the problem it covered comes back. */
 export function closeToast(): void {
-  toastStore.set(({ waiting }) => ({ toast: waiting[0] ?? null, waiting: waiting.slice(1) }));
+  toastStore.set(({ waiting }) => {
+    const [first = null, ...rest] = waiting.filter(stands);
+    return { toast: first, waiting: rest };
+  });
 }

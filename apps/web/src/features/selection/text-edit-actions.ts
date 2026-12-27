@@ -36,6 +36,7 @@ import {
   showProblem,
   showResult,
   showResultIfQuiet,
+  showStanding,
 } from '../core/toast-store';
 import { operationApplied } from '../dialogs/dialogs-store';
 import { clearPageSelection } from '../open/open-store';
@@ -158,7 +159,8 @@ function sayMissing(host: TextEditHost, edit: TextEdit): void {
         () => showProblem(t('text.copyFailed'), copy),
       ),
   };
-  showProblem(t('text.missing'), copy);
+  const name = documentOf(host.session, edit)?.name ?? '';
+  showStanding(t('text.missing', { name }), () => textToolStore.get().waiting[edit.tabId] === edit, copy);
 }
 
 /** Say again that document `tabId` has text waiting whose paragraph is gone; `false` when it has none. */
@@ -286,11 +288,10 @@ export function leaveParagraph(host: TextEditHost): void {
 export function showPage(pageIndex: number): void {
   if (shellStore.get().task === 'pages') leavePages();
   const viewer = currentViewer();
-  if (viewer === null) return;
+  const view = document.querySelector('[data-page-scroller]')?.getBoundingClientRect();
+  if (viewer === null || view === undefined) return;
   const page = viewer.pageRect(pageIndex);
-  const view = viewer.containerRect();
-  if (page === null || page.y + page.height <= view.y || page.y >= view.y + view.height)
-    viewer.goToPage(pageIndex);
+  if (page === null || page.y + page.height <= view.top || page.y >= view.bottom) viewer.goToPage(pageIndex);
 }
 
 /** Open the text of `edit` for typing again, with its page on screen. */
@@ -330,6 +331,24 @@ export function openWaiting(host: TextEditHost): Promise<void> | undefined {
   );
 }
 
+/** What the user has asked for and is not done yet: text that goes into a document behind lets it go first. */
+const asked = new Set<Promise<void>>();
+
+/** Run `action` before any text that is still to be written behind the document in front. */
+export async function beforeTextBehind<T>(action: () => Promise<T>): Promise<T> {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  asked.add(promise);
+  try {
+    return await action();
+  } finally {
+    asked.delete(promise);
+    resolve();
+  }
+}
+
+/** Whether text is being written into a document behind the one in front. */
+export const writesBehind = (): boolean => writing !== null;
+
 /** Write `edit` into its document behind the one in front, or leave it waiting there and say why. */
 async function applyWaiting(host: TextEditHost, edit: TextEdit): Promise<void> {
   const { session, t } = host;
@@ -337,6 +356,10 @@ async function applyWaiting(host: TextEditHost, edit: TextEdit): Promise<void> {
   for (;;) {
     await idle();
     if (!waits()) return;
+    if (asked.size > 0) {
+      await Promise.all(asked);
+      continue;
+    }
     const tab = documentOf(session, edit);
     if (tab === undefined) {
       waitingOver(edit.tabId);
@@ -348,8 +371,9 @@ async function applyWaiting(host: TextEditHost, edit: TextEdit): Promise<void> {
     if (controller === null) continue;
     const { signal } = controller;
     writing = edit;
-    const refuse = (reason: string) =>
-      showProblem(t('text.notApplied', { name: tab.name, reason }), {
+    const notApplied = (reason: string) => t('text.notApplied', { name: tab.name, reason });
+    const refuse = (text: string) =>
+      showStanding(text, waits, {
         label: t('text.restore'),
         run: () => {
           clearPageSelection();
@@ -358,15 +382,15 @@ async function applyWaiting(host: TextEditHost, edit: TextEdit): Promise<void> {
       });
     try {
       const here = await inThisVersion(session, edit);
-      if (here === null) refuse(t('text.missing'));
-      else if (await runsOverWhatIsBelow(here)) refuse(t('op.note.textEdit.overflow'));
+      if (here === null) refuse(t('text.missing', { name: tab.name }));
+      else if (await runsOverWhatIsBelow(here)) refuse(notApplied(t('op.note.textEdit.overflow')));
       else {
         await write(host, here, signal);
         waitingOver(edit.tabId);
         showResultIfQuiet(t('text.appliedBehind', { name: tab.name }));
       }
     } catch (error) {
-      if (!signal.aborted) refuse(failureLine(error, t));
+      if (!signal.aborted) refuse(notApplied(failureLine(error, t)));
     } finally {
       writing = null;
       endOperation(controller);
@@ -380,20 +404,20 @@ async function applyWaiting(host: TextEditHost, edit: TextEdit): Promise<void> {
 }
 
 /**
- * Bring the paragraph being typed in into the document that is about to be used; `false`: it stays
- * open. `tabId` names the document when it can be one behind, whose waiting text is then shown.
+ * Bring the paragraph being typed in into document `tabId`, which is about to be used; `false`: it stays
+ * open. A document behind that has text waiting comes to the front with it.
  */
-export async function settleTextEdit(host: TextEditHost, tabId?: string): Promise<boolean> {
-  if (tabId !== undefined && textToolStore.get().waiting[tabId] !== undefined) {
+export async function settleTextEdit(host: TextEditHost, tabId: string): Promise<boolean> {
+  if (textToolStore.get().waiting[tabId] !== undefined) {
     leaveParagraph(host);
     host.session.setActive(tabId);
     const opening = openWaiting(host);
     if (opening !== undefined) await opening;
   }
-  // The text of the document that was left is written first when it has the gate: one write at a time.
+  // Text that is on its way into a document behind has the gate: one write at a time.
   while (writing !== null) await idle();
   const { edit, applying } = textToolStore.get();
-  if (edit === null) return true;
+  if (edit?.tabId !== tabId) return true;
   if (applying) await idle();
   if (!(await applyTextEdit(host))) return false;
   await documentReady(host.session);

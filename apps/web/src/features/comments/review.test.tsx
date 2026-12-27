@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * Answering a comment: a mark the session holds keeps the reply or state itself (marked dirty,
- * said on the status line); a comment the file carries is written through the shell's one
+ * said in a message); a comment the file carries is written through the shell's one
  * file-annotation writer, as the exact record the review writer takes. Taking a reply back
  * follows the same split.
  */

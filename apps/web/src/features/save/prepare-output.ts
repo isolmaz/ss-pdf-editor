@@ -76,9 +76,8 @@ export async function prepareOutput(
    * still contains the content the user asked to remove. This is deliberately
    * not automatic redaction; the user applies or clears the marks.
    */
-  const waiting = pendingOverlays(tab).redactions.length;
-  if (waiting > 0) {
-    showPendingRedactions(t, waiting, 'download');
+  if (pendingOverlays(tab).redactions.length > 0) {
+    showPendingRedactions(host, tab, 'download');
     return null;
   }
 

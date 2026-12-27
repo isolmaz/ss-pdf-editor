@@ -5,8 +5,8 @@ import { expect, test } from './test';
  * Opening a document.
  *
  * **Boundary:** a native OS file picker cannot be automated, so this spec drives the
- * `<input type="file">` the home screen already renders — the one its "choose from device"
- * label points at. Everything after that boundary is the real application: the same
+ * `<input type="file">` the start screen already renders — the one its "Choose file"
+ * button opens. Everything after that boundary is the real application: the same
  * `openFile` path, pdf.js parsing the real bytes, the viewer painting them.
  */
 test.describe('opening a document', () => {

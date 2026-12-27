@@ -1,6 +1,6 @@
 /**
  * The surfaces that carry a produced result — the print dialog, the camera scanner and the
- * accessibility and PDF/A dock panels — wired to the results store and the notice line. Each
+ * accessibility and PDF/A panels — wired to the results store and the messages. Each
  * loads on demand: they are reached by a gesture, so none belongs in the first paint.
  */
 
@@ -33,7 +33,7 @@ const ScanDialog = lazy(async () => {
   const module = await import('pdf-ui/scan');
   return { default: module.ScanDialog };
 });
-/** The accessibility and PDF/A panels read the working bytes, so they ride the dock panels' own boundary. */
+/** The accessibility and PDF/A panels read the working bytes, so they share the boundary of the panels that do. */
 const AccessibilityPanel = lazy(async () => {
   const module = await import('pdf-ui/panels');
   return { default: module.AccessibilityPanel };
@@ -43,7 +43,7 @@ const PdfAPanel = lazy(async () => {
   return { default: module.PdfAPanel };
 });
 
-/** The text a dock panel shows while its chunk loads. */
+/** The text a panel shows while its chunk loads. */
 function PanelFallback({ label }: { readonly label: string }) {
   return (
     <p aria-busy="true" className="p-2 text-xs text-kumo-subtle">
@@ -119,7 +119,7 @@ export interface AccessibilityDockProps extends TypedProps {
   readonly onWritten: (outcome: AccessibilityOutcome) => Promise<boolean>;
 }
 
-/** The right dock's accessibility tab. */
+/** Accessibility in the right panel. */
 export function AccessibilityDock({
   t,
   read,
@@ -162,7 +162,7 @@ export interface PdfADockProps extends TypedProps {
   readonly onConvert: () => void;
 }
 
-/** The right dock's PDF/A tab. */
+/** The PDF/A check in the right panel. */
 export function PdfADock({ t, read, onConvert, typed, onTyped }: PdfADockProps) {
   return (
     <Suspense fallback={<PanelFallback label={t('panel.pdfa')} />}>

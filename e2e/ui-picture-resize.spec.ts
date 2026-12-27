@@ -3,6 +3,8 @@
  * nothing, and an interrupted drag (pointercancel) leaves the picture where it was.
  */
 
+import type { Page } from 'playwright/test';
+import { notice } from './app-helpers';
 import { expect, test } from './test';
 import { openPdf } from './ui-helpers';
 import { exported, placePicture, rectOf } from './ui-marks-helpers';
@@ -66,4 +68,82 @@ test('the arrows resize a picture again and again from the same handle, and neve
   expect(Math.abs(y1 - top)).toBeLessThan(1);
   expect((x1 - x0) / (right - left)).toBeCloseTo(1.05 ** 3, 1);
   expect((y1 - y0) / (top - bottom)).toBeCloseTo(1.05 ** 3, 1);
+});
+
+/** How much wider the only stamp of the exported file is than `width`. */
+const widthOver = async (page: Page, name: string, width: number): Promise<number> => {
+  const [left, , right] = rectOf(await exported(page, name, 'Stamp'));
+  return (right - left) / width;
+};
+
+test.describe('arrow keys faster than the file is written', () => {
+  for (const pause of [0, 33, 100, 200]) {
+    test(`five presses ${pause} ms apart are five steps`, async ({ page }) => {
+      await openPdf(page);
+      await placePicture(page, 120, 120, 300, 400);
+      const handle = page.locator('[data-mark-resize="se"]');
+      await handle.focus();
+      for (let press = 0; press < 5; press += 1) {
+        await page.keyboard.press('ArrowRight');
+        await page.waitForTimeout(pause);
+      }
+      const frame = page.locator('[data-mark-selection]');
+      // 90 pt at 100 % are 120 px, and the frame stands 5 px off on each side.
+      await expect
+        .poll(async () => (await frame.boundingBox())?.width ?? 0)
+        .toBeGreaterThan(120 * 1.05 ** 5 + 10 - 2);
+      await expect(handle).toBeFocused();
+      expect(await widthOver(page, 'five.pdf', 90)).toBeCloseTo(1.05 ** 5, 2);
+    });
+  }
+
+  test('a held key adds up, and Escape right after it loses no step', async ({ page }) => {
+    await openPdf(page);
+    await placePicture(page, 120, 120, 300, 400);
+    await page.locator('[data-mark-resize="se"]').focus();
+    // Repeated `down`s are what the browser sends for a key that is held.
+    for (let repeat = 0; repeat < 8; repeat += 1) await page.keyboard.down('ArrowRight');
+    await page.keyboard.up('ArrowRight');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-mark-selection]')).toHaveCount(0);
+    await expect
+      .poll(() => widthOver(page, 'held.pdf', 90), { timeout: 60_000 })
+      .toBeGreaterThan(1.05 ** 8 - 0.02);
+    // Few steps in the history, not one per repeat: two Undo take the whole resize back.
+    for (let step = 0; step < 2; step += 1) {
+      await page.getByRole('button', { name: 'Undo', exact: true }).first().click();
+      await expect(notice(page, 'Undone:')).toBeVisible();
+      await expect(notice(page, 'Undone:')).toBeHidden({ timeout: 30_000 });
+    }
+    expect(await widthOver(page, 'undone.pdf', 90)).toBeCloseTo(1, 2);
+  });
+});
+
+for (const key of ['Escape', 'Delete']) {
+  test(`${key} on a corner handle gives the focus to the pages`, async ({ page }) => {
+    await openPdf(page);
+    await placePicture(page, 120, 120, 300, 400);
+    await page.locator('[data-mark-resize="se"]').focus();
+    await page.keyboard.press(key);
+    await expect(page.locator('[data-mark-resize]')).toHaveCount(0);
+    await expect(page.locator('[data-page-scroller]')).toBeFocused();
+  });
+}
+
+test('a picture placed after the handle of another was left with Escape is moved by the arrows, not resized', async ({
+  page,
+}) => {
+  await openPdf(page);
+  await placePicture(page, 120, 120, 150, 300);
+  const frame = page.locator('[data-mark-selection]');
+  await page.locator('[data-mark-resize="se"]').focus();
+  await page.keyboard.press('Escape');
+  await expect(frame).toHaveCount(0);
+  // The new picture is selected once it is in the file, without a click on it.
+  await placePicture(page, 120, 120, 400, 300);
+  await expect(page.locator('[data-mark-resize]:focus')).toHaveCount(0);
+  const before = await frame.boundingBox();
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(async () => (await frame.boundingBox())?.x ?? 0).toBeGreaterThan((before?.x ?? 0) + 0.5);
+  expect((await frame.boundingBox())?.width).toBeCloseTo(before?.width ?? 0, 0);
 });

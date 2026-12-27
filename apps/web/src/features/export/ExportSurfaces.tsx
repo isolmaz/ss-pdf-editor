@@ -64,7 +64,7 @@ export function ContextMenuHost({
       }}
       onRedact={() => {
         // The selected words become pending redaction areas at once; the tool stays
-        // armed so the strip offers the explicit Apply.
+        // armed so its settings offer the explicit Apply.
         const viewerNow = viewer.current;
         if (viewerNow !== null) {
           const areas = selectionRedactAreas(viewerNow);

@@ -13,7 +13,7 @@
  *    rectangle land on the same pixels at every zoom and for all four rotations.
  *    There is no second, hand-written rotation table: one whose 270° row subtracted
  *    the container offset twice would put every mark on a `/Rotate 270` page one
- *    dock-width to the left.
+ *    panel-width to the left.
  *  - **the hit tests**: page points only, and *segments*, not vertices. A stroke
  *    is stored as sparse vertices, so a point-to-vertex test misses the middle of
  *    a long stroke; every distance below is measured to the segment that carries
@@ -337,8 +337,8 @@ export function visibleMiddle(
 /**
  * The page's own surfaces, as pdf.js builds them (`.page` is `PageView.div`'s
  * class, `pdf_viewer.mjs:6543`). A gesture starts **only** inside one of these,
- * which is what keeps the shell's chrome out of it: the floating toolbar, the
- * rails, the menus, the tool library, a dialog and a tooltip portal are not page
+ * which is what keeps the shell's chrome out of it: the bars, the
+ * panels, the menus, the tool library, a dialog and a tooltip portal are not page
  * content, and an overlay that read their clicks as page gestures would break
  * hover, tool switching and every menu at once.
  */
@@ -410,9 +410,9 @@ export function caretAt(
 }
 
 /**
- * Control that holds the keyboard while it is focused: the property strip's inputs,
+ * Control that holds the keyboard while it is focused: the inputs of a tool's settings,
  * the form fields pdf.js renders, a comment row's own editor. `button` is absent on
- * purpose — a rail button holds no text, and releasing it is the browser's own
+ * purpose — a button holds no text, and releasing it is the browser's own
  * default, not a tool's business.
  */
 const FOCUS_HOLDERS =

@@ -13,7 +13,7 @@ import { type JsonValue, type SessionStore, type SessionTab, workingBytesKey } f
 import { ToolError } from 'pdf-shared';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import ts from 'typescript';
-import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existingAnnotationsRead } from './features/annotations/annotations-store';
 import { openText } from './features/annotations/open-text';
 import { keepOpenText, openTextOf } from './features/annotations/open-text-boxes';
@@ -82,7 +82,8 @@ vi.mock('pdf-core/ops/annotation-transform', async (importOriginal) => ({
 let world: MarksWorld;
 let session: SessionStore;
 let tab: SessionTab;
-let viewer: { pageRect: () => null; containerRect: () => object; goToPage: Mock };
+let scroller: HTMLElement;
+let viewer: Pick<ViewerApi, 'pageRect' | 'goToPage'>;
 const goToPage = vi.fn();
 const front = () => session.active as SessionTab;
 /** The steps in the document's history, by what each is called. */
@@ -123,7 +124,6 @@ const pages = () => ({
   currentPage: { current: 0 },
   setProgress: vi.fn(),
   holdEngineValues: vi.fn(),
-  setCurrentPage: vi.fn(),
   orphanSweepInFlight: () => null,
   settleNativeEditors: () => false,
   sweepOrphanAnnotations: async () => {},
@@ -245,7 +245,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   world = marksWorld();
   ({ session, tab } = world);
-  viewer = { pageRect: () => null, containerRect: () => ({ x: 0, y: 0, width: 9, height: 9 }), goToPage };
+  // The reader has scrolled past both pages.
+  scroller = document.body.appendChild(document.createElement('div'));
+  scroller.dataset.pageScroller = '';
+  scroller.getBoundingClientRect = () => new DOMRect(0, 0, 900, 600);
+  const pageRect = (page: number) => ({ x: 0, y: -2000 + page * 800, width: 600, height: 800 });
+  viewer = { pageRect, goToPage };
   viewerChanged({ ...viewer, document: world.handle } as unknown as ViewerApi);
   existingAnnotationsRead([]);
   toastStore.set(initialToastState());
@@ -269,6 +274,7 @@ beforeEach(() => {
   }));
 });
 afterEach(() => {
+  scroller.remove();
   openText.current = null;
   keepOpenText(tab.id, null);
   dropHandle(tab.id);
@@ -308,7 +314,7 @@ describe('every function that writes the document', () => {
   it('is run here', () => {
     // `writeDocument` hands the context of a write to all of them.
     expect(writersInSource()).toEqual(
-      [...Object.keys(WRITERS), 'features/core/write-document.ts writeDocument'].sort(),
+      [...Object.keys(WRITERS), 'features/core/write-document.ts runWrite'].sort(),
     );
   });
 

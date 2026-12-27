@@ -194,7 +194,8 @@ export async function requestOfflineReadiness(): Promise<WorkerReadiness | null>
 /**
  * Fills the cache for the requested capabilities. `null` when the worker is unavailable
  * or did not answer; `failed` lists the paths that did not make it, so an interrupted
- * preparation is reported rather than rounded up to success.
+ * preparation is reported rather than rounded up to success. `'stopped'` when the user deleted the
+ * offline files meanwhile.
  *
  * The worker is asked by capability name, not by URL: it resolves the names against the
  * manifest the build wrote, which is the only place the editor's own chunks (`app`) are
@@ -207,13 +208,14 @@ export async function requestOfflineReadiness(): Promise<WorkerReadiness | null>
  */
 export async function prepareOffline(
   capabilities: readonly OfflineCapability[],
-): Promise<PreparationResult | null> {
+): Promise<PreparationResult | 'stopped' | null> {
   const shipped = capabilities.flatMap((capability) => [...OFFLINE_CAPABILITIES[capability]]);
   const lost = shipped.length > 0 ? shipped : [...capabilities];
   return await askWorker(
     { type: 'PREPARE_PACKAGE', capabilities: [...capabilities], urls: shipped },
     (data) => {
       if (data.type === 'PREPARE_FAILED') return { version: null, prepared: 0, failed: lost };
+      if (data.type === 'PREPARE_STOPPED') return 'stopped';
       if (data.type !== 'PREPARE_DONE') return null;
       return {
         version: typeof data.version === 'string' ? data.version : null,

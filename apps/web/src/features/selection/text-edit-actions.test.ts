@@ -179,7 +179,7 @@ describe('applying the paragraph', () => {
     expect(engine.writeTextEdit).not.toHaveBeenCalled();
     expect(textToolStore.get().waiting[tab.id]?.draft.text).toBe('New words');
     expect(holdsTypedText(tab.id)).toBe(true);
-    expect(toast()).toMatchObject({ kind: 'problem', text: t('text.missing') });
+    expect(toast()).toMatchObject({ kind: 'problem', text: t('text.missing', { name: 'a.pdf' }) });
 
     copied.mockRejectedValueOnce(new Error('denied'));
     press(t('text.copy'));
@@ -288,10 +288,14 @@ describe('dropping the paragraph', () => {
     const typed = openEdit(tab, 'New words');
     const target = { ...typed.target, pageIndex: 3 };
     const goToPage = vi.fn();
+    // Ten pages of 800 px in a window of 600: page 4 is far below what is on screen.
+    const pages = document.body.appendChild(document.createElement('div'));
+    pages.dataset.pageScroller = '';
+    pages.getBoundingClientRect = () => new DOMRect(0, 100, 900, 600);
     viewerChanged({
       goToPage,
-      pageRect: () => null,
-      containerRect: () => ({ x: 0, y: 0, width: 100, height: 100 }),
+      pageRect: (page: number) => ({ x: 0, y: 100 + page * 800, width: 600, height: 800 }),
+      containerRect: () => ({ x: 0, y: 100, width: 900, height: 8000 }),
     } as unknown as ViewerApi);
     paragraphOpened({ ...typed, target });
     discardTextEdit(host());
@@ -303,6 +307,7 @@ describe('dropping the paragraph', () => {
     expect(edit()?.draft.text).toBe('New words');
     expect(openStore.get().selectedPages).toEqual([]);
     viewerChanged(null);
+    pages.remove();
   });
 
   it('says nothing about a paragraph that is as it was, and does nothing with none open', () => {

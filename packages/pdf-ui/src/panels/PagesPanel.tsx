@@ -154,9 +154,9 @@ const PageRow = memo(function PageRow({
         }`}
       >
         <PageThumbnail
-          key={`${page}-${version ?? ''}`}
           document={document}
           pageIndex={page}
+          version={version}
           marks={marks}
           width={THUMBNAIL_WIDTH}
           edge={
@@ -204,7 +204,7 @@ export function PagesPanel({
   const marksByPage = useMarksByPage(marks);
   /**
    * The roving tab stop: exactly one option carries `tabIndex={0}`. It is the page the reader is
-   * looking at, so tabbing into the dock lands there, until the focus moves inside the list — and
+   * looking at, so tabbing into the panel lands there, until the focus moves inside the list — and
    * the reader's page again as soon as that changes.
    */
   const [moved, setMoved] = useState({ page: currentPage, from: currentPage });

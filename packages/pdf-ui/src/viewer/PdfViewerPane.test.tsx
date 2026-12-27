@@ -440,8 +440,14 @@ describe('the viewer stack', () => {
     const pane = await mount();
     emit(lastBus(), 'pagechanging', { pageNumber: 4 });
     emit(lastBus(), 'scalechanging', { scale: 1.75 });
-    expect(pane.onCurrentPageChange).toHaveBeenCalledExactlyOnceWith(3);
+    expect(pane.onCurrentPageChange.mock.calls).toEqual([[0], [3]]);
     expect(pane.onScaleChange).toHaveBeenCalledExactlyOnceWith(1.75);
+  });
+
+  it('says which page a document opens at before it hands over the api of its viewer', async () => {
+    const pane = await mount(makeDocument({ pageCount: 9 }));
+    expect(pane.onCurrentPageChange).toHaveBeenCalledExactlyOnceWith(0);
+    expect(pane.onCurrentPageChange).toHaveBeenCalledBefore(pane.onReady);
   });
 
   it('tells the shell the viewer is gone on unmount, and gives the engine its document back', async () => {
@@ -753,8 +759,25 @@ describe('a rewritten document', () => {
     expect(pane.onReady).toHaveBeenLastCalledWith(null);
   });
 
+  it('reports the page it resumes at, inside the pages that are left, and page 1 for another document', async () => {
+    const pane = await mount(makeDocument({ pageCount: 6 }));
+    const show = async (pageCount: number, documentKey = 'tab-1') => {
+      emit(lastBus(), 'pagesinit');
+      lastViewer().currentPageNumber = 5;
+      emit(lastBus(), 'pagerendered', { pageNumber: 5 });
+      const count = viewers().length;
+      pane.rerender({ document: makeDocument({ pageCount }).handle, documentKey });
+      await settle(() => expect(viewers()).toHaveLength(count + 1));
+      return pane.onCurrentPageChange.mock.lastCall;
+    };
+    expect(await show(6)).toEqual([4]);
+    expect(await show(3)).toEqual([2]);
+    expect(await show(6, 'tab-2')).toEqual([0]);
+  });
+
   it('stops the frozen stack from speaking for the pane', async () => {
     const { pane, first, firstBus, secondBus } = await rewritten();
+    pane.onCurrentPageChange.mockClear();
     emit(firstBus, 'pagechanging', { pageNumber: 5 });
     emit(firstBus, 'scalechanging', { scale: 3 });
     expect(pane.onCurrentPageChange).not.toHaveBeenCalled();

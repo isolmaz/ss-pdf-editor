@@ -1122,7 +1122,7 @@ describe('resizing a picture', () => {
   describe('from the keyboard, while the file is written', () => {
     const arrow = (corner: HTMLElement) => fireEvent.keyDown(corner, { key: 'ArrowRight' });
 
-    it('keeps the focused handle, which takes the arrows without a second resize', () => {
+    it('keeps the focused handle, and lets no pointer start a drag on it', () => {
       const { root, view, props, onResize } = picked();
       const grip = handle(root, 'se');
       act(() => grip.focus());
@@ -1131,7 +1131,6 @@ describe('resizing a picture', () => {
       view.rerender(<MarkInteractionLayer {...props} disabled />);
       expect(document.activeElement).toBe(grip);
       expect(grip.getAttribute('aria-disabled')).toBe('true');
-      expect(arrow(grip)).toBe(false);
       fireEvent.pointerDown(grip, { button: 0, pointerId: 1, clientX: 250, clientY: 400 });
       fireEvent.pointerMove(grip, { pointerId: 1, clientX: 350, clientY: 450 });
       expect(root.querySelector('span.border-dashed')).toBeNull();
@@ -1142,13 +1141,34 @@ describe('resizing a picture', () => {
       expect(onResize).toHaveBeenCalledTimes(2);
     });
 
-    it('gives the focus back to the same corner when the mark had to leave the list', () => {
-      const { root, view, props } = picked();
-      act(() => handle(root, 'sw').focus());
+    it('adds every further step to the size asked for, also while the mark is off the list', () => {
+      const { root, view, props, onResize } = picked();
+      const grip = handle(root, 'se');
+      act(() => grip.focus());
+      arrow(grip);
+      expect(onResize).toHaveBeenLastCalledWith(picture.key, [100, 600, 310, 705]);
+      view.rerender(<MarkInteractionLayer {...props} disabled />);
+      expect(arrow(grip)).toBe(false);
+      expect(onResize).toHaveBeenLastCalledWith(picture.key, [100, 600, 320.5, 710.25]);
       view.rerender(<MarkInteractionLayer {...props} disabled targets={[]} />);
-      expect(handle(root, 'sw')).toBeNull();
-      view.rerender(<MarkInteractionLayer {...props} />);
-      expect(document.activeElement).toBe(handle(root, 'sw'));
+      expect(document.activeElement).toBe(grip);
+      fireEvent.keyDown(grip, { key: 'ArrowLeft' });
+      expect(onResize).toHaveBeenLastCalledWith(picture.key, [100, 600, 309.475, 704.738]);
+      // The list has the mark again: what it says is where the next step starts.
+      const grown = { ...picture, boxes: [[100, 600, 500, 800]] } as const;
+      view.rerender(<MarkInteractionLayer {...props} targets={[grown]} />);
+      expect(document.activeElement).toBe(grip);
+      arrow(grip);
+      expect(onResize).toHaveBeenLastCalledWith(picture.key, [100, 600, 520, 810]);
+    });
+
+    it('takes no step while something else holds the document', () => {
+      const { root, view, props, onResize } = picked();
+      const grip = handle(root, 'se');
+      act(() => grip.focus());
+      view.rerender(<MarkInteractionLayer {...props} disabled />);
+      expect(arrow(grip)).toBe(false);
+      expect(onResize).not.toHaveBeenCalled();
     });
 
     it('leaves the focus where the user has put it meanwhile', () => {
@@ -1161,6 +1181,53 @@ describe('resizing a picture', () => {
       expect(document.activeElement).toBe(field);
       view.rerender(<MarkInteractionLayer {...props} disabled />);
       expect(handle(root, 'sw')).toBeNull();
+      field.remove();
+    });
+  });
+
+  describe('the focus of a handle that goes away', () => {
+    /** The layer inside a pane that takes the focus, as the pages do. */
+    const inPages = () => {
+      const shown = picked();
+      const pages = shown.root.parentElement as HTMLElement;
+      pages.dataset.pageScroller = '';
+      pages.tabIndex = -1;
+      act(() => handle(shown.root, 'se').focus());
+      return { ...shown, pages };
+    };
+
+    it.each([
+      ['the selection is cleared', { selectedKeys: [] }],
+      ['the mark is removed', { selectedKeys: [], targets: [] }],
+      ['another tool is armed', { mode: null }],
+    ] as const)('goes to the pages when %s', (_name, change) => {
+      const { root, view, props, pages } = inPages();
+      view.rerender(<MarkInteractionLayer {...props} {...change} />);
+      expect(handle(root, 'se')).toBeNull();
+      expect(document.activeElement).toBe(pages);
+    });
+
+    it('does not pass to a handle of the mark selected next', () => {
+      const { root, view, props, pages } = inPages();
+      const other = { ...picture, key: 'existing:other', id: 'other' };
+      const both = { ...props, targets: [picture, other] };
+      view.rerender(<MarkInteractionLayer {...both} selectedKeys={[other.key]} />);
+      expect(handle(root, 'se')).not.toBeNull();
+      expect(document.activeElement).toBe(pages);
+      // Nor when nothing was selected in between and nothing has the focus.
+      act(() => handle(root, 'se').focus());
+      view.rerender(<MarkInteractionLayer {...both} selectedKeys={[]} />);
+      act(() => pages.blur());
+      view.rerender(<MarkInteractionLayer {...both} selectedKeys={[picture.key]} />);
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it('stays where the user has moved it', () => {
+      const { view, props } = inPages();
+      const field = document.body.appendChild(document.createElement('input'));
+      field.focus();
+      view.rerender(<MarkInteractionLayer {...props} selectedKeys={[]} />);
+      expect(document.activeElement).toBe(field);
       field.remove();
     });
   });

@@ -110,6 +110,8 @@ async function openOcrForm(page: Page): Promise<void> {
  */
 async function ownOrigin(upstream: string) {
   const requested: string[] = [];
+  const givenUp: string[] = [];
+  let afterWorker: (() => void) | null = null;
   let release: { readonly from: string; readonly to: string } | null = null;
   let stuck: RegExp | null = null;
   let broken: RegExp | null = null;
@@ -117,6 +119,9 @@ async function ownOrigin(upstream: string) {
     void (async () => {
       const { pathname } = new URL(request.url ?? '/', upstream);
       requested.push(pathname);
+      response.once('close', () => {
+        if (!response.writableFinished) givenUp.push(pathname);
+      });
       if (stuck?.test(pathname)) return;
       if (broken?.test(pathname)) {
         response.destroy();
@@ -131,6 +136,10 @@ async function ownOrigin(upstream: string) {
       );
       response.writeHead(answer.status, Object.fromEntries(headers));
       response.end(body);
+      if (pathname === '/sw.js') {
+        afterWorker?.();
+        afterWorker = null;
+      }
     })();
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
@@ -139,6 +148,8 @@ async function ownOrigin(upstream: string) {
   return {
     url: `http://localhost:${address.port}/editor/`,
     requested,
+    /** The files whose request ended before its answer had. */
+    givenUp,
     /** Requests for these files never get an answer. */
     hang: (files: RegExp | null) => {
       stuck = files;
@@ -150,6 +161,12 @@ async function ownOrigin(upstream: string) {
     /** Serve the same build as another release. */
     deploy: (from: string, to: string) => {
       release = { from, to };
+    },
+    /** The same, right after the worker of the first release was served. */
+    deployAfterWorker: (from: string, to: string) => {
+      afterWorker = () => {
+        release = { from, to };
+      };
     },
     stop: async () => {
       const closed = new Promise<void>((done) => server.close(() => done()));
@@ -582,6 +599,70 @@ test.describe('the offline copy the editor makes by itself', { tag: '@service-wo
       site.hang(null);
       await page.reload();
       await automaticCopy(page);
+    } finally {
+      await page.close();
+      await site.stop();
+    }
+  });
+
+  test('deleting all local data ends Prepare, which then neither goes on nor speaks', async ({
+    page,
+    baseURL,
+  }) => {
+    // Nothing is stored by itself, so every request for these files is Prepare's.
+    await page.addInitScript(() =>
+      Object.defineProperty(navigator, 'connection', { value: { saveData: true } }),
+    );
+    const site = await ownOrigin(baseURL ?? 'http://localhost:4178');
+    try {
+      const large = /mupdf-wasm\.wasm$/;
+      site.hang(large);
+      await page.goto(site.url);
+      const settings = await openOfflineSettings(page);
+      await settings.getByRole('button', { name: 'Prepare', exact: true }).click();
+      await expect
+        .poll(() => site.requested.some((path) => large.test(path)), { timeout: 120_000 })
+        .toBe(true);
+      await settings.getByRole('button', { name: 'Delete everything…', exact: true }).click();
+      await settings.getByRole('button', { name: 'Delete everything', exact: true }).click();
+      await expect.poll(() => site.givenUp.some((path) => large.test(path)), { timeout: 30_000 }).toBe(true);
+      await expect(
+        notice(page, 'Everything the editor had stored in this browser was deleted.'),
+      ).toBeVisible();
+      expect(await cacheNames(page)).toEqual([]);
+      expect(site.requested.filter((path) => path.includes('/NotoSans-'))).toEqual([]);
+      await expect(notice(page, /prepared/)).toHaveCount(0);
+    } finally {
+      await page.close();
+      await site.stop();
+    }
+  });
+
+  test('a release that arrives during the first install is not mixed with the one being installed', async ({
+    page,
+    baseURL,
+  }) => {
+    const upstream = baseURL ?? 'http://localhost:4178';
+    const { version } = (await (await fetch(new URL('/offline-manifest.json', upstream))).json()) as {
+      version: string;
+    };
+    const next = `${version}-next`;
+    const site = await ownOrigin(upstream);
+    try {
+      site.deployAfterWorker(version, next);
+      await page.goto(site.url);
+      await expect
+        .poll(() => site.requested.includes('/offline-manifest.json'), { timeout: 60_000 })
+        .toBe(true);
+      // The first release's worker gives up, and leaves nothing of its own behind.
+      await expect
+        .poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length))
+        .toBe(0);
+      expect(await cacheNames(page)).toEqual([]);
+
+      await page.reload();
+      await automaticCopy(page);
+      expect(await cacheNames(page)).toEqual([`pdf-editor-static-${next}`]);
     } finally {
       await page.close();
       await site.stop();

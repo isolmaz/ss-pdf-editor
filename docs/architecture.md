@@ -275,11 +275,13 @@ Drafts and document copies live in the origin's private file system, which all w
   interrupted is completed at the next start. It does not ask when the browser is set to save data.
 - That copy gives way. It fetches one file at a time at low priority, waits while a page is loading something,
   and stops when an update is found, because a worker that still has work holds the update back. An update
-  that waits stores its own copy before it takes over. Deleting all local data ends a copy under way first.
+  that waits stores its own copy before it takes over. Deleting all local data first ends
+  a copy under way, one made by Prepare included.
 - Every pinned file is in a capability, or `apps/web/src/offline.test.ts` gives the reason why a prepared
   device can do without it.
 - A cache holds one release. The worker copies nothing while the server offers another release, and does not
-  store a newer start page over its own.
+  store a newer start page over its own. If a release arrives while a worker is being installed, the install fails
+  with nothing stored, and the browser installs the new release's worker at its next check.
 - File conversion, text recognition and PDF/A wait for **Prepare** in the settings.
 - "Ready" means that every file of a capability is in this build's cache. The lists are in
   `apps/web/src/offline-packages.json`. The build adds the editor's own files: `tools/offline-chunks.mjs`

@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 /**
- * The narrow boundaries: a dock panel that cannot load is a sentence in its place (the app
+ * The narrow boundaries: a side panel that cannot load is a sentence in its place (the app
  * around it keeps running), and a layer over the pages that cannot load draws nothing and says
- * why on the notice line.
+ * why in a message.
  */
 
 import { cleanup, render, screen } from '@testing-library/react';

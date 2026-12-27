@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
 /** Escape: one press takes one step back, the first that applies. */
 
-import { cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup, render, renderHook } from '@testing-library/react';
 import { SessionStore } from 'pdf-model';
 import { createTranslator } from 'pdf-shared';
 import type { OperationDialogSpec } from 'pdf-ui/ui';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { coreStore, initialCoreState, selectTool } from '../core/core-store';
+import { coreStore, initialCoreState, selectTool, useCore } from '../core/core-store';
 import {
   dialogsStore,
   fieldTyped,
@@ -19,7 +19,7 @@ import { initialSelectionState, selectionStore, selectMarks } from '../selection
 import { openEdit } from '../selection/text-edit-fixtures';
 import { initialTextToolState, paragraphOpened, textToolStore } from '../selection/text-tool-store';
 import { CANVAS_ID } from './canvas-focus';
-import { initialShellState, openRightPanel, setTask, shellStore } from './shell-store';
+import { initialShellState, openRightPanel, setTask, shellStore, useShell } from './shell-store';
 import { useEscape } from './use-escape';
 
 const session = new SessionStore();
@@ -88,31 +88,63 @@ describe('Escape', () => {
     expect(state()).toMatchObject({ find: false, tool: 'select' });
   });
 
-  it('gives the pages the focus the panel had, and leaves it on a button of the tool row', () => {
-    document.body.innerHTML = `<div role="toolbar"><button></button></div><main id="${CANVAS_ID}" tabindex="-1"></main><input>`;
-    const [button, field] = [document.querySelector('button'), document.querySelector('input')];
-    field?.focus();
-    openRightPanel('tools.ocr');
-    press(field ?? document.body);
-    expect(document.activeElement?.id).toBe(CANVAS_ID);
-    button?.focus();
-    openRightPanel('tools.ocr');
-    press(button ?? document.body);
-    expect(document.activeElement).toBe(button);
-  });
+  describe('and the focus', () => {
+    /** The page, its list, the tool row, and a panel that is there while a tool is active. */
+    function Editor() {
+      const armed = useCore((state) => state.canvasTool !== 'select');
+      const panel = useShell((state) => state.rightPanel.command !== null);
+      return (
+        <>
+          <div role="toolbar">
+            <button type="button" />
+          </div>
+          <div role="listbox">
+            <div role="option" aria-selected="true" tabIndex={0} />
+          </div>
+          <main id={CANVAS_ID} tabIndex={-1} />
+          {armed || panel ? <input /> : null}
+        </>
+      );
+    }
+    const focused = (selector: string): HTMLElement => {
+      const element = document.querySelector<HTMLElement>(selector) as HTMLElement;
+      element.focus();
+      return element;
+    };
+    beforeEach(() => void render(<Editor />));
 
-  it('puts the tool away from a field of its settings, unless the field used the key', () => {
-    document.body.innerHTML = `<main id="${CANVAS_ID}" tabindex="-1"></main><input>`;
-    const field = document.querySelector('input') as HTMLInputElement;
-    selectTool('measure');
-    field.focus();
-    field.addEventListener('keydown', (event) => event.preventDefault(), { once: true });
-    press(field);
-    expect(state().tool).toBe('measure');
-    expect(document.activeElement).toBe(field);
-    press(field);
-    expect(state().tool).toBe('select');
-    expect(document.activeElement?.id).toBe(CANVAS_ID);
+    it('gives the pages the focus the panel had', () => {
+      act(() => openRightPanel('tools.ocr'));
+      press(focused('input'));
+      expect(document.querySelector('input')).toBeNull();
+      expect(document.activeElement?.id).toBe(CANVAS_ID);
+    });
+
+    it('gives the pages a focus that was nowhere', () => {
+      act(() => selectTool('ink'));
+      press();
+      expect(document.activeElement?.id).toBe(CANVAS_ID);
+    });
+
+    it.each(['[role="toolbar"] button', '[role="option"]'])('leaves it on %s', (selector) => {
+      act(() => selectTool('text'));
+      const element = focused(selector);
+      press(element);
+      expect(state().tool).toBe('select');
+      expect(document.activeElement).toBe(element);
+    });
+
+    it('puts the tool away from a field of its settings, unless the field used the key', () => {
+      act(() => selectTool('measure'));
+      const field = focused('input');
+      field.addEventListener('keydown', (event) => event.preventDefault(), { once: true });
+      press(field);
+      expect(state().tool).toBe('measure');
+      expect(document.activeElement).toBe(field);
+      press(field);
+      expect(state().tool).toBe('select');
+      expect(document.activeElement?.id).toBe(CANVAS_ID);
+    });
   });
 
   it('refuses the open form: what was typed in it does not come back', () => {

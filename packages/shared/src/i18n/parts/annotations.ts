@@ -52,7 +52,7 @@ export const annotationsPart = {
   'ann.data.otherDocument': 'Yorumlar içe aktarılmadı: dosya okunurken başka bir belgeye geçildi.',
   'ann.data.empty': 'Dışa aktarılacak yorum bulunmuyor.',
 
-  // Annotation tools (the toolbar's armed state and the layer's own labels).
+  // Annotation tools (the tool row's armed state and the layer's own labels).
   'ann.tool.squiggly': 'Dalgalı çizgi',
   'ann.tool.shapes': 'Şekil çiz',
   'ann.tool.note': 'Not ekle',
@@ -61,7 +61,7 @@ export const annotationsPart = {
   'ann.tool.thickness': 'Kalınlık',
 
   // The active tool's settings (`tools/ToolSettings.tsx`): what the next
-  // mark carries, and what the shared selection can act on. The strip shows only the
+  // mark carries, and what the shared selection can act on. They show only the
   // properties the armed tool actually has — every creator this app runs takes a
   // colour, a thickness and an opacity, so those three are what a mark tool offers.
   'ann.tool.selection': 'Seçim',

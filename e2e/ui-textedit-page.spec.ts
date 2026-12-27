@@ -8,7 +8,7 @@ import { expect, test } from './test';
 import { labelledPdf, readProducedPageTexts } from './tool-fixture';
 import { turnedPdf } from './ui-side-panel-fixture';
 import { runsPdf } from './ui-text-runs-helpers';
-import { downloaded, field, openForText, paragraph, settings } from './ui-textedit-helpers';
+import { downloaded, field, openForText, paragraph, savedFont, settings } from './ui-textedit-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 }, locale: 'en-US' });
 test.describe.configure({ timeout: 150_000 });
@@ -60,6 +60,41 @@ test('without a mouse: a paragraph is reached, rewritten in Turkish, undone, red
   await page.keyboard.type('İzmir');
   await expect(page.locator('.textLayer .highlight').first()).toHaveText('İzmir');
 });
+
+const UPRIGHT_AFTER = 'This paragraph is in italics; applying the change writes it upright.';
+
+/** The look on screen of each face the writer embeds, by the name it has in a file. */
+const FACES = [
+  { name: /^[A-Z]{6}\+noto-sans$/, weight: '400' },
+  { name: /^[A-Z]{6}\+noto-sans-semibold$/, weight: '600' },
+] as const;
+
+for (const { font, italic } of [
+  { font: 'Helvetica', italic: false },
+  { font: 'Helvetica-Oblique', italic: true },
+  { font: 'Helvetica-Bold', italic: false },
+  { font: 'Times-BoldItalic', italic: true },
+]) {
+  test(`words in ${font} are typed in the face they are saved in`, async ({ page }) => {
+    await openForText(page, runsPdf([{ text: 'Some words to change', x: 72, y: 700 }], font));
+    await paragraph(page, 'Some words to change').click();
+    await expect(settings(page).getByText(UPRIGHT_AFTER)).toHaveCount(italic ? 1 : 0);
+    await field(page).fill('Words that are saved');
+    const typed = await field(page).evaluate((element) => {
+      const { fontFamily, fontStyle, fontWeight } = getComputedStyle(element);
+      return { fontFamily, fontStyle, fontWeight };
+    });
+    await page.keyboard.press('Control+Enter');
+    await expect(paragraph(page, 'Words that are saved')).toBeVisible({ timeout: 60_000 });
+
+    const saved = await savedFont(await downloaded(page), 'Words that are saved');
+    const face = FACES.find(({ name }) => name.test(saved.name));
+    expect(face, saved.name).toBeDefined();
+    expect(typed.fontFamily).toMatch(/^"Pdf Noto Sans"/);
+    expect(typed.fontWeight).toBe(face?.weight);
+    expect(typed.fontStyle).toBe(saved.style);
+  });
+}
 
 test('the field lies on the words at every zoom, and the words land where they were typed', async ({
   page,
@@ -119,7 +154,9 @@ for (const rotate of [90, 180, 270] as const) {
   });
 }
 
-test('the caret stands where the paragraph was clicked, in a 2 px frame', async ({ page }) => {
+test('the caret stands where the paragraph was clicked, in a 2 px frame clear of the words', async ({
+  page,
+}) => {
   await openForText(page, labelledPdf('Original', 1));
   const box = await boxOf(paragraph(page, 'Original 1'));
   await page.mouse.click(box.x + box.width * 0.5, box.y + box.height / 2);
@@ -127,6 +164,7 @@ test('the caret stands where the paragraph was clicked, in a 2 px frame', async 
   expect(caret).toBeGreaterThan(3);
   expect(caret).toBeLessThan(7);
   await expect(field(page)).toHaveCSS('outline-width', '2px');
+  await expect(field(page)).toHaveCSS('outline-offset', '4px');
 });
 
 test('Escape gives the paragraph back, and "Restore" the typed text; a click outside applies once', async ({
@@ -206,6 +244,14 @@ test('text with letters the face lacks stays in its field, with what to do about
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test('the sheet says that slanted words are written upright', async ({ page }) => {
+    await openForText(page, runsPdf([{ text: 'Slanted words', x: 72, y: 700 }], 'Helvetica-Oblique'));
+    await paragraph(page, 'Slanted words').click();
+    const strip = page.getByRole('region', { name: 'Tool settings' });
+    await strip.getByRole('button', { name: 'Settings' }).click();
+    await expect(page.getByRole('dialog', { name: 'Paragraph' }).getByText(UPRIGHT_AFTER)).toBeVisible();
+  });
 
   test('the strip holds the ways out, the sheet the settings, and the keyboard does not cover the text', async ({
     page,

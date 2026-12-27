@@ -2,12 +2,13 @@
 
 import { SessionStore } from 'pdf-model';
 import { createTranslator, ToolError } from 'pdf-shared';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { toastText } from './toast.fixtures';
 import {
   addToToast,
   clearToasts,
   closeToast,
+  forgetSettled,
   historyPlace,
   problemStands,
   showChange,
@@ -15,6 +16,7 @@ import {
   showProblem,
   showResult,
   showResultIfQuiet,
+  showStanding,
   takeBackMessage,
   toastStore,
 } from './toast-store';
@@ -23,6 +25,39 @@ const t = createTranslator('en');
 beforeEach(clearToasts);
 
 describe('one message at a time', () => {
+  it('gives the same words the button of what is said now', () => {
+    const run = vi.fn();
+    const older = vi.fn();
+    showProblem('Your text is kept.', { label: 'Copy', run: older });
+    showProblem('Your text is kept.', { label: 'Copy', run });
+    const { toast, waiting } = toastStore.get();
+    if (toast?.kind === 'problem') toast.actions[0]?.run();
+    expect(run).toHaveBeenCalledOnce();
+    expect(older).not.toHaveBeenCalled();
+    expect(waiting).toEqual([]);
+  });
+
+  it('keeps a problem that is a state through another try, and lets it go once it is over', () => {
+    let over = false;
+    showStanding('kept', () => !over);
+    showProblem('failed');
+    clearToasts();
+    expect(toastText()).toBe('kept');
+    showResult('downloaded');
+    closeToast();
+    expect(toastText()).toBe('kept');
+    showResult('copied');
+    over = true;
+    closeToast();
+    expect(toastStore.get().toast).toBeNull();
+
+    over = false;
+    showStanding('kept', () => !over);
+    over = true;
+    forgetSettled();
+    expect(toastStore.get().toast).toBeNull();
+  });
+
   it('replaces a result with whatever is said next', () => {
     showResult('first');
     showResult('second');

@@ -3,14 +3,19 @@
 
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createTranslator } from 'pdf-shared';
+import { createTranslator, type MessageKey } from 'pdf-shared';
+import type { Command } from 'pdf-ui';
+import type { StampSource } from 'pdf-ui/dialog';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { recordingHost } from '../../command-host.fixtures';
 import { buildCommands, type CommandHost } from '../../commands';
 import { TASKS, type TaskId } from '../../task-table';
-import { coreStore, initialCoreState, selectTool } from '../core/core-store';
+import { armStampTool, coreStore, initialCoreState, selectTool, useCore } from '../core/core-store';
+import { armMeasure, useMeasureMode } from '../measure/measure-store';
 import { closeReading, toggleReading } from '../reading/reading-store';
-import { initialShellState, openRightPanel, setTask, shellStore } from './shell-store';
+import { panelOfDialog } from './right-panel';
+import { initialShellState, openRightPanel, type RightPanelId, setTask, shellStore } from './shell-store';
+import { startTool } from './start-tool';
 import { ToolRow } from './ToolRow';
 
 const t = createTranslator('en');
@@ -118,6 +123,106 @@ describe('a setting of a task', () => {
     expect(item.getAttribute('aria-checked')).toBe('true');
     await userEvent.click(item);
     expect(runTool).toHaveBeenCalledExactlyOnceWith('settings.sensitive-session');
+  });
+});
+
+describe('every tool that stays on screen', () => {
+  const picture = (role: StampSource['role']): StampSource => ({
+    role,
+    bytes: new Uint8Array([1]),
+    dataUrl: 'data:,',
+    pixelWidth: 1,
+    pixelHeight: 1,
+  });
+  let stampRole: StampSource['role'];
+
+  /** The row with commands that arm and open what the shell's do, once their dialog is answered. */
+  function LiveRow() {
+    const activeTool = useCore((state) => state.canvasTool);
+    const stamp = useCore((state) => state.pendingStamp?.role ?? null);
+    const measureMode = useMeasureMode();
+    const { host } = recordingHost({
+      activeTool,
+      stamp,
+      measureMode,
+      armTool: selectTool,
+      measure: armMeasure,
+      openSignature: () => armStampTool(picture(stampRole)),
+      addImage: () => armStampTool(picture('image')),
+      openPanel: openRightPanel,
+      openDialog: (id) => openRightPanel(panelOfDialog(id) as RightPanelId),
+      detectFormFields: () => openRightPanel('tools.form-detect'),
+    });
+    const commands = buildCommands(host);
+    return (
+      <ToolRow
+        t={t}
+        commands={commands}
+        runTool={(id) => {
+          runTool(id);
+          startTool(commands.find((command) => command.id === id) as Command);
+        }}
+      />
+    );
+  }
+
+  const staying = TASKS.flatMap((task) =>
+    task.tools.filter(({ kind }) => kind !== 'action').map((tool) => ({ ...tool, task: task.id })),
+  );
+  /** Its dialog holds the whole form, and nothing of it is left on the page. */
+  const MODAL = 'tools.xfa-fill';
+  const cases = staying
+    .filter(({ id }) => id !== MODAL)
+    .map((tool) => ({ ...tool, name: tool.id, role: 'signature' as StampSource['role'] }));
+  const signature = cases.find(({ id }) => id === 'tools.signature-simple') as (typeof cases)[number];
+
+  it.each([...cases, { ...signature, name: `${signature.id} with initials`, role: 'initials' as const }])(
+    '$name is marked with its own hint, and a second press puts it away',
+    async ({ id, task, level, kind, hintKey, role }) => {
+      stampRole = role;
+      setTask(task);
+      const { container } = render(<LiveRow />);
+      const name = t(
+        buildCommands(recordingHost().host).find((command) => command.id === id)?.labelKey as MessageKey,
+      );
+      const user = userEvent.setup();
+      if (level === 'row') await user.click(within(row()).getByRole('button', { name }));
+      else {
+        await user.click(more());
+        await user.click(await screen.findByRole('menuitem', { name }));
+      }
+      expect(pressed()).toEqual([name]);
+      expect(container.querySelector('p')?.textContent).toBe(
+        kind === 'panel' ? '' : `${t(hintKey as MessageKey)} · ${t('shell.escToSelect')}`,
+      );
+      await user.click(within(row()).getByRole('button', { name }));
+      expect(coreStore.get().canvasTool).toBe('select');
+      expect(shellStore.get().rightPanel.command).toBeNull();
+      expect(pressed()).toEqual(task === 'pages' ? [] : ['Select']);
+      expect(runTool).toHaveBeenCalledExactlyOnceWith(id);
+    },
+  );
+
+  it('is the link while the form for the drawn area is open, which waits for nothing on the page', async () => {
+    setTask('edit');
+    const { container } = render(<LiveRow />);
+    // The area is drawn: the tool is done and its form is open.
+    act(() => openRightPanel('tools.link'));
+    const name = t('link.tool');
+    expect(pressed()).toEqual([name]);
+    expect(container.querySelector('p')?.textContent).toBe('');
+    await userEvent.click(within(row()).getByRole('button', { name }));
+    expect(shellStore.get().rightPanel.command).toBeNull();
+    expect(runTool).not.toHaveBeenCalled();
+  });
+
+  it('is the armed measure alone while the panel holds the settings all three share', () => {
+    setTask('annotate');
+    act(() => armMeasure('area'));
+    openRightPanel('tools.measure-distance');
+    render(<LiveRow />);
+    expect(pressed()).toHaveLength(1);
+    expect(inRow().at(-1)?.getAttribute('aria-pressed')).toBe('true');
   });
 });
 

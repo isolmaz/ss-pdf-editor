@@ -5,6 +5,7 @@
  */
 
 import { act, cleanup, render, screen } from '@testing-library/react';
+import { SessionStore } from 'pdf-model';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   askPassword,
@@ -14,6 +15,7 @@ import {
   dismissPasswordPrompt,
   dropHomeCommand,
   endOpening,
+  followPageSelection,
   hideStartScreen,
   initialOpenState,
   lockedTabForgotten,
@@ -131,6 +133,33 @@ describe('the open store', () => {
     expect(openStore.get().pendingHomeCommand).toBe('rotate');
     dropHomeCommand();
     expect(openStore.get().pendingHomeCommand).toBeNull();
+  });
+});
+
+describe('followPageSelection', () => {
+  it('drops the ticked pages when another document comes to the front, and only then', () => {
+    const session = new SessionStore();
+    const open = (name: string) =>
+      session.openDocument({ name, bytes: new Uint8Array([1]), sha256: name, pageCount: 5 }).id;
+    const first = open('a.pdf');
+    const stop = followPageSelection(session);
+    const afterTicking = (act: () => void) => {
+      selectPages([3]);
+      act();
+      return openStore.get().selectedPages;
+    };
+    expect(afterTicking(() => session.setDirty(first, true))).toEqual([3]);
+    let second = '';
+    expect(
+      afterTicking(() => {
+        second = open('b.pdf');
+      }),
+    ).toEqual([]);
+    expect(afterTicking(() => session.setActive(first))).toEqual([]);
+    expect(afterTicking(() => session.closeTab(second))).toEqual([3]);
+    expect(afterTicking(() => session.closeTab(first))).toEqual([]);
+    stop();
+    expect(afterTicking(() => open('c.pdf'))).toEqual([3]);
   });
 });
 

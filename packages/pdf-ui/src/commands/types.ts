@@ -8,7 +8,7 @@
  *
  * Commands are built by the app on every render (they close over live state) and
  * passed down; the components stay presentational so the library, the menus and
- * the toolbar can never drift apart.
+ * the tool row can never drift apart.
  */
 
 import type { MessageKey } from 'pdf-shared';

@@ -10,13 +10,16 @@ import { expect, test } from './test';
 import { labelledPdf, readProducedPageTexts, readProducedPdf } from './tool-fixture';
 import {
   applyForm,
+  chooseTool,
   menuButton,
   menuItem,
   openComments,
   openPdf,
   openTask,
+  pageFrame,
   rightPanel,
   runCommand,
+  toClient,
   toolButton,
   toolRow,
 } from './ui-helpers';
@@ -56,6 +59,29 @@ test('a sensitive session is switched on and off where it lives, and is no activ
   }
   await toolButton(page, 'More').click();
   await expect(setting).toHaveAttribute('aria-checked', 'false');
+});
+
+test('"Add link" stays marked while its form is open, and a second press closes the form', async ({
+  page,
+}) => {
+  await openPdf(page);
+  await chooseTool(page, 'Edit', 'Add link');
+  const button = toolButton(page, 'Add link');
+  await expect(toolRow(page)).toContainText('Drag to draw the link area');
+  const frame = await pageFrame(page);
+  const [from, to] = [toClient(frame, 100, 420), toClient(frame, 260, 380)];
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+  await page.mouse.up();
+  const form = rightPanel(page, 'Add link');
+  await expect(form).toBeVisible({ timeout: 30_000 });
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await expect(toolButton(page, 'Select')).toHaveAttribute('aria-pressed', 'false');
+  await expect(toolRow(page)).not.toContainText('Click an item on the page to select it');
+  await button.click();
+  await expect(form).toBeHidden();
+  await expect(toolButton(page, 'Select')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('tool letters and page keys answer after a click on a task', async ({ page }) => {
@@ -148,6 +174,20 @@ test('the start screen takes the focus from the button that opened it', async ({
   await openPdf(page);
   await showStartScreen(page);
   await expect(page.locator('main button').first()).toBeFocused();
+});
+
+test('the panel keys answer from the control a panel puts the focus in', async ({ page }) => {
+  await openPdf(page);
+  const left = page.getByRole('region', { name: 'Left panel', exact: true });
+  await expect(left).toBeVisible();
+  const comments = await openComments(page);
+  await expect(comments.getByRole('combobox', { name: 'Filter comment type' })).toBeFocused();
+  await page.keyboard.press('F4');
+  await expect(left).toBeHidden();
+  await page.keyboard.press('F4');
+  await expect(left).toBeVisible();
+  await page.keyboard.press('Shift+F4');
+  await expect(comments).toBeHidden();
 });
 
 test('a left panel the user closed beside the right one stays closed', async ({ page }) => {

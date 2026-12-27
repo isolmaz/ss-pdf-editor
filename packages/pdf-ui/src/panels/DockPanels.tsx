@@ -1,5 +1,5 @@
 /**
- * The dock panels whose modules carry a **writer**.
+ * The side panels whose modules carry a **writer**.
  *
  * Each of these three panels is the only consumer of an operation module that
  * loads an engine: the properties panel needs the font reader, the signature

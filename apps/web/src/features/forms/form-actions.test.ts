@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * What the user does with a form: the exact calls each gesture makes into pdf-core and the
- * session, what the status line says, and which gate refuses a busy document before anything
+ * session, what the message says, and which gate refuses a busy document before anything
  * is read.
  */
 
@@ -10,6 +10,7 @@ import type { FieldCandidate, FormDetection } from 'pdf-core/ops/form-detect';
 import { SessionStore, type SessionTab } from 'pdf-model';
 import { createTranslator, ToolError } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { keepOpenText } from '../annotations/open-text-boxes';
 import { cancelOperation, coreStore, initialCoreState, operationRunning, setBusy } from '../core/core-store';
 import { adoptHandle, dropHandle, handleFor } from '../core/handles';
 import { toastText } from '../core/toast.fixtures';
@@ -208,6 +209,24 @@ describe('openXfaForm', () => {
     expect(coreStore.get().busy).toBe(false);
     expect(pdfCore.materializeBase).toHaveBeenCalledTimes(3);
     dropHandle(second.id);
+  });
+});
+
+describe('openXfaForm beside typed text', () => {
+  it('stays shut while the page cannot take the text, and says so', async () => {
+    keepOpenText(tab.id, {
+      text: '→',
+      pageIndex: 0,
+      x: 1,
+      y: 1,
+      width: 220,
+      refused: { chars: '→', below: 9 },
+    });
+    await openXfaForm(host);
+    expect(formsStore.get().xfaForm).toBeNull();
+    expect(pdfCore.inspectXfa).not.toHaveBeenCalled();
+    expect(toastText()).toBe(t('ann.freetext.waiting', { page: 1 }));
+    keepOpenText(tab.id, null);
   });
 });
 

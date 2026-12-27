@@ -1,7 +1,7 @@
 /**
  * A new, empty document.
  *
- * The home screen's "blank document" starts here: a page size, an orientation and a page
+ * The start screen's "blank document" starts here: a page size, an orientation and a page
  * count become a PDF of that many empty pages, written by MuPDF like every other file
  * this product produces. The pages carry an empty content stream and no resources, so a
  * reader shows exactly a white page and the document has nothing to report as lost.

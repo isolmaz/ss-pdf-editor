@@ -1,5 +1,5 @@
 /**
- * The notice line as data: what the shell says when a draft restore
+ * The shell's sentences as data: what the shell says when a draft restore
  * ends, when a promise it cannot await rejects, and what a verification table reads as.
  *
  * These are cases a person would only see in the product: a restore that applied

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * What the user does with a stamp: the exact write each gesture makes into pdf-core, what the
- * status line says, which tool is armed afterwards, and which gate refuses a busy or read-only
+ * message says, which tool is armed afterwards, and which gate refuses a busy or read-only
  * document before anything opens.
  */
 

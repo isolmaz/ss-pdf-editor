@@ -141,6 +141,13 @@ describe('prepareOfflinePackages', () => {
     expect(notice()).toBeNull();
   });
 
+  it('says nothing when the files were deleted meanwhile: the deletion has said it', async () => {
+    worker.prepareOffline.mockResolvedValue('stopped');
+    await prepareOfflinePackages(t);
+    expect(notice()).toBeNull();
+    expect(worker.requestOfflineReadiness).not.toHaveBeenCalled();
+  });
+
   it('names the optional tools it left out', async () => {
     worker.prepareOffline.mockResolvedValue(prepared());
     worker.requestOfflineReadiness.mockResolvedValue(readiness('tesseract', 'pdfa'));

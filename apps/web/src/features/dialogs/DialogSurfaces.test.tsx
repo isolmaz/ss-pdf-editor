@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * The modals the dialogs store opens: each is on screen exactly while the store says so, loads
- * on demand, and its own controls write the store (or the status line) back.
+ * on demand, and its own controls write the store (or say a message) back.
  */
 
 import { act, cleanup, render, screen } from '@testing-library/react';

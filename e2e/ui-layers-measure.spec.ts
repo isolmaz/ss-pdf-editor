@@ -128,7 +128,7 @@ test('the strip edits scale, unit, grid, snapping and style; the exported line c
   const bar = strip(page);
   await expect(bar.getByRole('textbox', { name: 'Author', exact: true })).toHaveCount(0);
 
-  // A scale the strip cannot read is named, and the previous scale stays in force.
+  // A scale the settings cannot read is named, and the previous scale stays in force.
   const scale = bar.getByRole('textbox', { name: 'Scale', exact: true });
   await scale.fill('1:50');
   await expect(scale).toHaveAttribute('aria-invalid', 'false');
@@ -324,7 +324,7 @@ test('the settings switch mode, a tool put away drops a half-clicked chain, and 
   await page.keyboard.press('Enter');
   await expect(page.locator('button[data-measure]')).toHaveCount(1);
 
-  // Another mode from the strip keeps the tool armed.
+  // Another mode from the settings keeps the tool armed.
   await strip(page).getByRole('button', { name: 'Perimeter', exact: true }).click();
   await expect(strip(page).getByRole('button', { name: 'Perimeter', exact: true })).toHaveAttribute(
     'aria-pressed',

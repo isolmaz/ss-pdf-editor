@@ -3,6 +3,7 @@ import type { SessionStore } from 'pdf-model';
 import type { Translator } from 'pdf-shared';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useCore } from '../features/core/core-store';
+import { useOpenPanelSteps } from '../features/core/panel-steps';
 import { closeToast, historyPlace, type Toast, useToast } from '../features/core/toast-store';
 import { focusCanvas } from '../features/shell/canvas-focus';
 import { placeToast } from './toast-place';
@@ -131,11 +132,15 @@ function ToastCard({ t, toast, leaving, session, onUndo }: ToastCardProps) {
   );
 }
 
-/** Whether the step of `toast` is still the one Undo takes back in the document in front. */
+/**
+ * Whether the step of `toast` is still the one Undo takes back in the document in front. While an open
+ * panel has edits that are not applied, Undo takes those back.
+ */
 function useUndoable(session: SessionStore, toast: Toast): boolean {
   const busy = useCore((state) => state.busy || state.formRunning);
+  const panelEdits = useOpenPanelSteps()?.pending === true;
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot);
   if (toast.kind !== 'change' || toast.step === null || snapshot.reach.undo === 0) return false;
   const now = historyPlace(snapshot.tabs.find((tab) => tab.id === snapshot.activeId));
-  return !busy && now?.tabId === toast.step.tabId && now.entryId === toast.step.entryId;
+  return !busy && !panelEdits && now?.tabId === toast.step.tabId && now.entryId === toast.step.entryId;
 }

@@ -1,6 +1,6 @@
 /**
  * The accessibility views (audit report, PDF/UA rules, tags tree) answering for MuPDF failing
- * where the file is sound (`engine-faults.ts`): the panel says so, the notice line says so, the
+ * where the file is sound (`engine-faults.ts`): the panel says so, a message says so, the
  * document is as it was, and the same gesture works afterwards.
  */
 

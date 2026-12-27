@@ -1,7 +1,7 @@
 /** XFA forms (`pdf-core/ops/xfa-form.ts`, `xfa-flatten.ts`, `pdf-ui/dialogs/XfaFormDialog.tsx`). */
 
 export const xfaPart = {
-  // the notice under the tool strip
+  // the notice under the tool row
   'xfa.banner.static':
     'Statik XFA formu. Alanlar normal form olarak doldurulur; her yazımda XFA verisi de güncellenir.',
   'xfa.banner.dynamic':

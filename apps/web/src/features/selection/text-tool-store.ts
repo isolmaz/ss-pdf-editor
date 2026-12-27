@@ -6,6 +6,7 @@
 
 import type { MessageKey } from 'pdf-shared';
 import type { TextDraft, TextEditTarget } from 'pdf-ui/text-edit';
+import { forgetSettled } from '../core/toast-store';
 import { createStore, type Equality, useStore } from '../store';
 
 /** A paragraph open for typing. */
@@ -129,6 +130,7 @@ export function editWaits(edit: TextEdit): void {
 
 export function waitingOver(tabId: string): void {
   textToolStore.set(({ waiting }) => ({ waiting: without(waiting, tabId) }));
+  forgetSettled();
 }
 
 export function editDiscarded(edit: TextEdit): void {

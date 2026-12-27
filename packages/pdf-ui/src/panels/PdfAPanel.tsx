@@ -38,7 +38,7 @@ export interface PdfAPanelProps extends TypedProps {
   readonly read: (context: OperationContext) => Promise<Uint8Array>;
   /** Open the "Save as PDF/A" dialog. */
   readonly onConvert?: () => void;
-  /** The shell's notice line; receives already-translated text. */
+  /** Says it in a message of the shell; receives already-translated text. */
   readonly onNotice?: (message: string) => void;
 }
 

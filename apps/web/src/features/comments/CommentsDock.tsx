@@ -10,7 +10,7 @@ const CommentsPanel = lazy(async () => {
   return { default: module.CommentsPanel };
 });
 
-/** The comments tab of the right dock: the panel, with its own name standing in while it loads. */
+/** The comments in the right panel: the panel, with its own name standing in while it loads. */
 export function CommentsDock(props: CommentsPanelProps) {
   return (
     <Suspense

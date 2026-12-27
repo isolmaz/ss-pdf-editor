@@ -25,7 +25,7 @@ export interface AutosaveHost {
  * Immutable byte snapshots are stored once; each draft update writes only model data. The writes
  * run under the cross-window vault lock (`queueVaultWrite`), so a sweep in another window never
  * lists a snapshot blob this save has written and its manifest has not named yet. A failure
- * is worded on the notice line and never repeated over a notice that already says it: it recurs
+ * is said in a message, and not again while that one stands: it recurs
  * on every change while the browser's storage stays full.
  */
 export function useDraftAutosave({ session, store, persist, translator }: AutosaveHost): void {

@@ -3,7 +3,7 @@
  * points, a click or a right-button press is not a mark, and the tool stays for the next one.
  */
 
-import { notice } from './app-helpers';
+import { dismissNotice, notice } from './app-helpers';
 import { holdNext, injectEngineFaults } from './engine-faults';
 import { expect, test } from './test';
 import {
@@ -165,4 +165,70 @@ test('a picture of one colour that is not to be touched is said to be still ther
   await expect(notice(page, /the images under the marks were left as they are/)).toBeVisible({
     timeout: 60_000,
   });
+});
+
+test.describe('while the code of the erasure loads', () => {
+  // What a service worker answers does not pass the route that holds the code back.
+  test.use({ serviceWorkers: 'block' });
+
+  test('a drag between the button and the start of the erasure marks nothing, and the erasure is applied', async ({
+    page,
+  }) => {
+    const { promise: loaded, resolve: load } = Promise.withResolvers<void>();
+    const { promise: asked, resolve: ask } = Promise.withResolvers<void>();
+    await page.route('**/assets/dialog-*.js', async (route) => {
+      ask();
+      await loaded;
+      await route.continue();
+    });
+    await openPdf(page, 'secret.pdf', labelledPdf('Secret', 1));
+    await chooseTool(page, 'Redact and protect', 'Redact');
+    const areas = page.locator('[data-mark-family="redaction"]');
+    const frame = await pageFrame(page);
+    await drag(page, toClient(frame, 60, 730), toClient(frame, 200, 690));
+    await expect(areas).toHaveCount(1);
+
+    // The code that runs the erasure is still on its way.
+    await rightPanel(page, 'Redact').getByRole('button', { name: 'Apply redaction' }).click();
+    await asked;
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+    await drag(page, toClient(frame, 60, 600), toClient(frame, 200, 560));
+    await expect(areas).toHaveCount(1);
+    load();
+    await expect(notice(page, /1 area\(s\) removed/)).toBeVisible({ timeout: 60_000 });
+    await expect(areas).toHaveCount(0);
+  });
+});
+
+test('that marked areas hold the download back is no longer said once they are erased, or undone', async ({
+  page,
+}) => {
+  await openPdf(page, 'secret.pdf', labelledPdf('Secret', 1));
+  await chooseTool(page, 'Redact and protect', 'Redact');
+  const areas = page.locator('[data-mark-family="redaction"]');
+  const held = page.getByText('1 redaction area(s) not applied yet');
+  const markAndDownload = async () => {
+    const frame = await pageFrame(page);
+    await drag(page, toClient(frame, 60, 730), toClient(frame, 200, 690));
+    await expect(areas).toHaveCount(1);
+    await page.getByRole('button', { name: 'Download', exact: true }).click();
+    await expect(held).toBeVisible();
+  };
+
+  await markAndDownload();
+  await page.keyboard.press('Control+z');
+  await expect(areas).toHaveCount(0);
+  // A problem covered by a later message comes back after it.
+  await dismissNotice(page, /^Undone/);
+  await page.waitForTimeout(300);
+  await expect(held).toHaveCount(0);
+
+  await markAndDownload();
+  await rightPanel(page, 'Redact').getByRole('button', { name: 'Apply redaction' }).click();
+  await expect(notice(page, /1 area\(s\) removed/)).toBeVisible({ timeout: 60_000 });
+  await dismissNotice(page, /1 area\(s\) removed/);
+  await page.waitForTimeout(300);
+  await expect(held).toHaveCount(0);
 });

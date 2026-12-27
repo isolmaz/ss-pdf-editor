@@ -21,7 +21,7 @@
  *  - the pointer is over a page (`pointToPage` answers), and
  *  - it is not over a form control, a pdf.js widget or another protected control
  *    (`PROTECTED_TARGETS` in `mark-interaction.ts`), which is what keeps a drag
- *    inside the property strip, a dialog or a panel out of the marks' hands, and
+ *    inside a tool's settings, a dialog or a panel out of the marks' hands, and
  *  - **in select mode** the browser reports no text there — neither a caret
  *    inside a run's own text nor a press inside a text-layer run's box
  *    (`caretPositionFromPoint`/`caretRangeFromPoint`, then the run under the
@@ -219,6 +219,13 @@ export function stretchedBox(
   const [x0, x1] = side(bounds[0], bounds[2], anchor.x, held.x, point.x);
   const [y0, y1] = side(bounds[1], bounds[3], anchor.y, held.y, point.y);
   return [x0, y0, x1, y1];
+}
+
+/** A mark with resize handles, and where it is. */
+interface ResizeHold {
+  readonly target: MarkTarget;
+  readonly frame: MarkPageFrame;
+  readonly bounds: MarkRect;
 }
 
 /** The page-space corner a screen corner of the box shows, and the one opposite it. */
@@ -521,7 +528,7 @@ export function MarkInteractionLayer({
      * The marquee's own rectangles, one per page any target lives on.
      *
      * `MarkPageFrame.toPage` answers in content pixels — the frame `marqueeBox` returns.
-     * Feeding it client pixels would put every marquee a dock-width down and to the right of the
+     * Feeding it client pixels would put every marquee a panel-width down and to the right of the
      * pointer, selecting marks the gesture never crosses and missing the ones it does.
      */
     const marqueeAreas = (gesture: MarqueeGesture): readonly MarkArea[] => {
@@ -826,29 +833,57 @@ export function MarkInteractionLayer({
   const frames = pageFramesAt(viewer, layout);
   const selection = new Set(selectedKeys);
 
-  /**
-   * The corner whose handle has the keyboard. A resize is written into the file, which disables
-   * the layer and can take the mark off its list for a moment: the handles stay for the key that
-   * comes meanwhile, and the focus comes back with them when they had to go.
-   */
-  const [keyCorner, setKeyCorner] = useState<string | null>(null);
-  /** The one mark the handles hold: a single selected `resizable` one. */
-  const resizing =
-    mode !== null && (!disabled || keyCorner !== null) && onResize !== undefined && selectedKeys.length === 1
-      ? (targets.find((target) => target.key === selectedKeys[0] && target.resizable !== undefined) ?? null)
-      : null;
-  const resizeFrame = resizing === null ? null : frames.of(resizing.pageIndex);
-  const resizeBounds = resizing === null ? null : targetBounds(resizing);
-  const resizePlaced =
-    resizeFrame === null || resizeBounds === null ? null : resizeFrame.toScreenBox(resizeBounds);
+  /** The one mark that can have handles. */
+  const handleKey =
+    mode !== null && onResize !== undefined && selectedKeys.length === 1 ? selectedKeys[0] : undefined;
+  const resizable =
+    targets.find((target) => target.key === handleKey && target.resizable !== undefined) ?? null;
+  const resizableFrame = resizable === null ? null : frames.of(resizable.pageIndex);
+  const resizableBounds = resizable === null ? null : targetBounds(resizable);
+  /** The mark as it is listed and laid out now. */
+  const listed: ResizeHold | null =
+    resizable === null || resizableFrame === null || resizableBounds === null
+      ? null
+      : { target: resizable, frame: resizableFrame, bounds: resizableBounds };
+  /** A resize can start from the box on screen. */
+  const settled = !disabled && listed !== null;
 
-  const hasHandles = resizePlaced !== null;
+  /** The mark whose handle has the keyboard. */
+  const [grippedKey, setGrippedKey] = useState<string | null>(null);
+  /**
+   * That mark as it was last listed. A resize is written into the file, which disables the layer
+   * and leaves the mark unlisted for a moment: its handles stay for the keys that come meanwhile.
+   */
+  const [lastListed, setLastListed] = useState<ResizeHold | null>(null);
+  const isGripped = grippedKey !== null && grippedKey === handleKey;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the frame is measured anew with the layout, and is another object each time
   useEffect(() => {
-    if (!hasHandles || keyCorner === null) return;
-    if (document.activeElement === document.body) {
-      layerRef.current?.querySelector<HTMLElement>(`[data-mark-resize="${keyCorner}"]`)?.focus();
-    } else if (document.activeElement?.closest('[data-mark-resize]') === null) setKeyCorner(null);
-  }, [hasHandles, keyCorner]);
+    if (isGripped && listed !== null) setLastListed(listed);
+  }, [isGripped, resizable, viewer, layout]);
+  const held = settled ? listed : isGripped ? (listed ?? lastListed) : null;
+  const heldBox = held === null ? null : held.frame.toScreenBox(held.bounds);
+
+  // The handles are gone with their mark or its selection: the focus they had is the pages'.
+  useEffect(() => {
+    if (grippedKey === null || isGripped) return;
+    setGrippedKey(null);
+    setLastListed(null);
+    if (document.activeElement !== document.body) return;
+    layerRef.current?.closest<HTMLElement>('[data-page-scroller]')?.focus({ preventScroll: true });
+  }, [grippedKey, isGripped]);
+
+  /**
+   * The size last asked for, until the mark is listed with it: the next step starts from there,
+   * so quick or held keys add up.
+   */
+  const askedRef = useRef<{ readonly key: string; readonly rect: MarkRect } | null>(null);
+  useEffect(() => {
+    if (settled) askedRef.current = null;
+  });
+  const askSize = (key: string, rect: MarkRect): void => {
+    askedRef.current = { key, rect };
+    onResize?.(key, rect);
+  };
 
   /** The dashed outline of the box a resize would commit. */
   const paintResize = (frame: MarkPageFrame, rect: MarkRect): void => {
@@ -927,40 +962,41 @@ export function MarkInteractionLayer({
           use the arrow keys. They are the only part of this layer that takes the
           pointer, and they sit outside the page surfaces, so the window listeners
           above leave their presses alone. */}
-      {resizing !== null && resizeFrame !== null && resizeBounds !== null && resizePlaced !== null
+      {held !== null && heldBox !== null
         ? CORNERS.map((corner) => (
             <button
-              key={corner.id}
+              // Another mark has handles of its own: the focus does not pass from mark to mark.
+              key={`${held.target.key} ${corner.id}`}
               type="button"
               aria-label={resizeLabel}
               data-mark-resize={corner.id}
-              aria-disabled={disabled || undefined}
-              onFocus={() => setKeyCorner(corner.id)}
-              onBlur={() => setKeyCorner(null)}
+              aria-disabled={!settled || undefined}
+              onFocus={() => setGrippedKey(held.target.key)}
+              onBlur={() => setGrippedKey(null)}
               className="pointer-events-auto absolute flex size-6 touch-none items-center justify-center pointer-coarse:size-11"
               style={{
-                left: resizePlaced.left + (corner.right ? resizePlaced.width + FRAME_GAP : -FRAME_GAP),
-                top: resizePlaced.top + (corner.bottom ? resizePlaced.height + FRAME_GAP : -FRAME_GAP),
+                left: heldBox.left + (corner.right ? heldBox.width + FRAME_GAP : -FRAME_GAP),
+                top: heldBox.top + (corner.bottom ? heldBox.height + FRAME_GAP : -FRAME_GAP),
                 translate: '-50% -50%',
                 cursor: corner.cursor,
               }}
               onPointerDown={(event) => {
-                if (event.button !== 0 || disabled) return;
+                if (event.button !== 0 || !settled) return;
                 event.preventDefault();
                 event.stopPropagation();
                 event.currentTarget.setPointerCapture(event.pointerId);
-                const { held, anchor } = cornerPair(resizeFrame, resizePlaced, corner);
+                const { target, frame, bounds } = held;
+                const pair = cornerPair(frame, heldBox, corner);
                 const origin = viewer.containerRect();
-                const press = resizeFrame.toPage(event.clientX - origin.x, event.clientY - origin.y);
+                const press = frame.toPage(event.clientX - origin.x, event.clientY - origin.y);
                 resizeRef.current = {
                   pointerId: event.pointerId,
-                  key: resizing.key,
-                  frame: resizeFrame,
-                  bounds: resizeBounds,
-                  keepsAspect: resizing.resizable === 'scaled',
-                  anchor,
-                  held,
-                  offset: { x: held.x - press.x, y: held.y - press.y },
+                  key: target.key,
+                  frame,
+                  bounds,
+                  keepsAspect: target.resizable === 'scaled',
+                  ...pair,
+                  offset: { x: pair.held.x - press.x, y: pair.held.y - press.y },
                   rect: null,
                 };
               }}
@@ -989,7 +1025,7 @@ export function MarkInteractionLayer({
                   previewRef.current?.replaceChildren();
                   return;
                 }
-                onResize?.(gesture.key, gesture.rect);
+                askSize(gesture.key, gesture.rect);
               }}
               onPointerCancel={() => {
                 resizeRef.current = null;
@@ -1001,18 +1037,22 @@ export function MarkInteractionLayer({
                 if (!grow && !shrink) return;
                 event.preventDefault();
                 event.stopPropagation();
-                if (disabled) return;
-                const { held, anchor } = cornerPair(resizeFrame, resizePlaced, corner);
+                const { target, frame, bounds } = held;
+                const asked = askedRef.current;
+                // Something else holds the document: no size was asked for to go on from.
+                if (!settled && asked?.key !== target.key) return;
+                const from = settled || asked === null ? bounds : asked.rect;
+                const { held: grip, anchor } = cornerPair(frame, frame.toScreenBox(from), corner);
                 const scale = grow ? 1 + KEY_RESIZE_STEP : 1 - KEY_RESIZE_STEP;
                 const stretched = {
-                  x: anchor.x + (held.x - anchor.x) * scale,
-                  y: anchor.y + (held.y - anchor.y) * scale,
+                  x: anchor.x + (grip.x - anchor.x) * scale,
+                  y: anchor.y + (grip.y - anchor.y) * scale,
                 };
-                onResize?.(
-                  resizing.key,
-                  resizing.resizable === 'scaled'
-                    ? scaledBox(resizeBounds, anchor, held, scale)
-                    : stretchedBox(resizeBounds, anchor, held, stretched),
+                askSize(
+                  target.key,
+                  target.resizable === 'scaled'
+                    ? scaledBox(from, anchor, grip, scale)
+                    : stretchedBox(from, anchor, grip, stretched),
                 );
               }}
             >

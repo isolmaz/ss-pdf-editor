@@ -7,7 +7,7 @@
  * **pages** (thumbnails to reorder, retake and delete, the filter, the output settings).
  *
  * The same dialog serves two doors:
- *  - `document` (home screen, File menu): the pages become a new PDF
+ *  - `document` (start screen, tool library): the pages become a new PDF
  *    (`scanPagesToPdf`), handed to the shell to open in a new tab, with the choice of being
  *    offered OCR on it;
  *  - `pages` (the insert-pages flow): the straightened pages come back as JPEG files, which

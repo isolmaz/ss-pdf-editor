@@ -1,7 +1,7 @@
 /**
  * The operation dialog registry.
  *
- * Every capability the file/page/tools menus can run is described by exactly one
+ * Every operation the tool rows, the menus and the library can run is described by exactly one
  * `OperationDialogSpec`, and each spec is loaded **when its dialog opens** rather
  * than with the shell. The specs are not small — field tables, page-scope
  * handling, per-mode previews — and none of them is needed to paint the editor,

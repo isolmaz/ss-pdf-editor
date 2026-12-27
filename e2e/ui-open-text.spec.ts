@@ -19,8 +19,9 @@ import {
 import { expect, test } from './test';
 import { labelledPdf } from './tool-fixture';
 import { layerTreePdf } from './ui-form-panel-helpers';
-import { openLeftView, reviewHeading } from './ui-helpers';
+import { chooseTool, openLeftView, reviewHeading } from './ui-helpers';
 import { clickAt, ofSubtype, readAnnotations } from './ui-layers-helpers';
+import { dynamicXfaPdf } from './ui-xfa-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 120_000 });
@@ -326,3 +327,14 @@ async function drop(page: Page, label: string): Promise<void> {
     { name: `${label}.pdf`, bytes: [...labelledPdf(label, 1)] },
   );
 }
+
+test('an XFA form that could not be saved beside refused text does not open, and the reason is said', async ({
+  page,
+}) => {
+  await openApp(page, 'form.pdf', dynamicXfaPdf());
+  await typeRefused(page);
+  await chooseTool(page, 'Fill and sign', 'Fill XFA form');
+  await expect(notice(page, /The text you are typing is not on the page yet/)).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(editor(page)).toHaveValue('10 → 20');
+});

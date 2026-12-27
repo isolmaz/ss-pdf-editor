@@ -12,10 +12,12 @@ import { createTranslator, ToolError } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Operations from '../../operations';
 import { applyProducedBytes, materializeBase } from '../../operations';
+import { keepOpenText } from '../annotations/open-text-boxes';
 import { cancelOperation, coreStore, initialCoreState, selectTool, setBusy } from '../core/core-store';
 import { adoptHandle, dropHandle, handleFor } from '../core/handles';
 import { initialToastState, toastStore } from '../core/toast-store';
 import { deferred, tick } from '../marks/marks-fixtures';
+import { closeTab } from '../save/close-actions';
 import { followDocumentTask, initialShellState, shellStore } from '../shell/shell-store';
 import { afterText } from './settle-text';
 import { openEdit, paragraph } from './text-edit-fixtures';
@@ -38,7 +40,10 @@ const engine = vi.hoisted(() => ({ runsOver: vi.fn(), writeTextEdit: vi.fn(), fi
 vi.mock('pdf-ui/text-edit', () => engine);
 
 const t = createTranslator('en');
-const mounted = { destroy: vi.fn() } as unknown as PdfDocumentHandle;
+const mounted = {
+  destroy: vi.fn(),
+  raw: { annotationStorage: new Map() },
+} as unknown as PdfDocumentHandle;
 const written = { bytes: new Uint8Array([2]), lines: 1, report: { steps: [], notes: [] } };
 let session: SessionStore;
 let stopFollowing: () => void;
@@ -47,7 +52,10 @@ let tabs: SessionTab[];
 /** Open a document, which comes to the front. */
 function open(name: string): SessionTab {
   const tab = session.openDocument({ name, bytes: new Uint8Array([1]), sha256: name, pageCount: 1 });
-  adoptHandle(tab.id, { destroy: async () => {} } as unknown as PdfDocumentHandle);
+  adoptHandle(tab.id, {
+    destroy: async () => {},
+    raw: { annotationStorage: new Map() },
+  } as unknown as PdfDocumentHandle);
   tabs.push(tab);
   return tab;
 }
@@ -246,6 +254,93 @@ describe('one write at a time', () => {
   });
 });
 
+describe('what is asked for a document while text goes into another', () => {
+  const discardTab = vi.fn();
+  /** The real close: it is refused while an operation runs. */
+  const close = (id: string) => afterText(host(), () => closeTab({ ...host(), discardTab }, id), id);
+
+  it('closes a document behind with its text in it, before the text of the one in front is written', async () => {
+    refuse();
+    const behind = session.active as SessionTab;
+    type('Waiting words');
+    act(() => session.setActive((tabs[0] as SessionTab).id));
+    await waitFor(() => expect(Object.keys(state().waiting)).toEqual([behind.id]));
+    act(() => toastStore.set(initialToastState()));
+    type('Typed words');
+    engine.writeTextEdit.mockResolvedValue(written);
+    let writtenBefore: string[] = [];
+    discardTab.mockImplementationOnce(() => {
+      writtenBefore = writtenTo();
+    });
+    act(() => close(behind.id));
+    await waitFor(() => expect(discardTab).toHaveBeenCalledExactlyOnceWith(behind.id));
+    expect(writtenBefore).toEqual([behind.name]);
+    await waitFor(() => expect(writtenTo()).toEqual([behind.name, tabs[0]?.name]));
+    await settled();
+  });
+
+  it('waits for text that is on its way into a document behind instead of refusing', async () => {
+    const release = deferred<typeof written>();
+    engine.writeTextEdit.mockReturnValue(release.promise);
+    type('Typed words');
+    act(() => session.setActive((tabs[0] as SessionTab).id));
+    await waitFor(() => expect(coreStore.get().busy).toBe(true));
+    const action = vi.fn(() => expect(coreStore.get().busy).toBe(false));
+    act(() => afterText(host(), action));
+    await settled();
+    expect(action).not.toHaveBeenCalled();
+    await act(async () => release.resolve(written));
+    await waitFor(() => expect(action).toHaveBeenCalledOnce());
+  });
+
+  it('leaves the paragraph in front alone when a third document closes while text is written behind', async () => {
+    const [first, second] = tabs as [SessionTab, SessionTab];
+    const third = open('c.pdf');
+    act(() => session.setActive(second.id));
+    const release = deferred<typeof written>();
+    engine.writeTextEdit.mockReturnValueOnce(release.promise);
+    type('Typed words');
+    act(() => session.setActive(first.id));
+    await waitFor(() => expect(coreStore.get().busy).toBe(true));
+    type('Still typing');
+    act(() => close(third.id));
+    await act(async () => release.resolve(written));
+    await waitFor(() => expect(discardTab).toHaveBeenCalledExactlyOnceWith(third.id));
+    await settled();
+    expect(writtenTo()).toEqual([second.name]);
+    expect(state().edit?.draft.text).toBe('Still typing');
+  });
+
+  it('closes another document while the text of the one in front is refused', async () => {
+    refuse();
+    type('Refused words');
+    const front = session.active as SessionTab;
+    const other = tabs.find((tab) => tab.id !== front.id) as SessionTab;
+    act(() => close(other.id));
+    expect(discardTab).toHaveBeenCalledExactlyOnceWith(other.id);
+    expect(state().edit?.draft.text).toBe('Refused words');
+    expect(toastStore.get().toast).toBeNull();
+
+    // The same for a text box; the document it is in is brought to the front and stays open.
+    keepOpenText(front.id, {
+      text: '→',
+      pageIndex: 0,
+      x: 1,
+      y: 1,
+      width: 220,
+      refused: { chars: '→', below: 9 },
+    });
+    act(() => close(other.id));
+    expect(discardTab).toHaveBeenCalledTimes(2);
+    act(() => session.setActive(other.id));
+    act(() => close(front.id));
+    expect(session.active?.id).toBe(front.id);
+    expect(toastStore.get().toast?.text).toBe(t('ann.freetext.waiting', { page: 1 }));
+    expect(discardTab).toHaveBeenCalledTimes(2);
+    keepOpenText(front.id, null);
+  });
+});
+
 describe('the document changes under the paragraph', () => {
   const rewrite = () =>
     session.applyOperation({
@@ -286,12 +381,16 @@ describe('the document changes under the paragraph', () => {
     engine.findParagraph.mockResolvedValue(null);
     type();
     act(rewrite);
-    await waitFor(() => expect(toastStore.get().toast?.text).toBe(t('text.missing')));
+    await waitFor(() =>
+      expect(toastStore.get().toast?.text).toBe(t('text.missing', { name: session.active?.name ?? '' })),
+    );
     expect(state().edit).toBeNull();
     expect(state().waiting[session.active?.id ?? '']?.draft.text).toBe('New words');
     act(() => session.undo(session.active?.id ?? ''));
     await waitFor(() => expect(state().edit?.draft.text).toBe('New words'));
     expect(state().waiting).toEqual({});
+    // What the message said is over, so it is off the screen.
+    expect(toastStore.get().toast).toBeNull();
   });
 });
 

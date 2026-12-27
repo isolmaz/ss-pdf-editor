@@ -23,7 +23,7 @@ import { stepPanel } from '../core/panel-steps';
 import { showChange, showFailure, showProblem, showResult } from '../core/toast-store';
 import { writeDocument } from '../core/write-document';
 import { clearPageSelection, selectPages } from '../open/open-store';
-import { settleText } from '../selection/settle-text';
+import { withText } from '../selection/settle-text';
 import { historyNotice, historyPress, operationGate, pageSelection, stillCurrent } from './history-plan';
 
 /** What a page action needs from the shell. */
@@ -43,7 +43,6 @@ export interface StepHost {
   readonly t: Translator;
   /** Keep a tab's mark values until its viewer can take them; `undefined` forgets what was kept. */
   readonly holdEngineValues: (tabId: string, values: EngineValuesDraft | undefined) => void;
-  readonly setCurrentPage: (update: (page: number) => number) => void;
 }
 
 /** What an undo/redo press needs from the shell, beyond the step itself. */
@@ -130,7 +129,6 @@ export async function stepHistory(host: StepHost, direction: 'undo' | 'redo'): P
         const values = pendingOverlays(session.active).engineValues;
         host.holdEngineValues(tab.id, values);
         swapHandle(t, tab.id, result.handle);
-        host.setCurrentPage((page) => Math.min(page, result.handle.pageCount - 1));
       }
       showResult(historyNotice(direction, result.entry, t));
     } catch (error) {
@@ -185,9 +183,7 @@ export function stepHistoryNow(host: PressHost, direction: 'undo' | 'redo'): boo
     return false;
   }
   if (host.settleNativeEditors()) void host.sweepOrphanAnnotations();
-  const run = async (): Promise<void> => {
-    // The step follows what is typed on the page, which is a step of its own first.
-    if (session.active?.id !== tab.id || !(await settleText(host))) return;
+  const step = async (): Promise<void> => {
     // A step queued behind another starts from the version that one produced, so the handle is
     // read when this step begins, not when the key was pressed.
     const start = handleFor(tab.id);
@@ -208,6 +204,11 @@ export function stepHistoryNow(host: PressHost, direction: 'undo' | 'redo'): boo
     await host.checkpointEngineValues();
     if (stillCurrent(session.active?.id, tab.id, handleFor(tab.id), start))
       await stepHistory(host, direction);
+  };
+  const run = async (): Promise<void> => {
+    // The step follows what is typed on the page, which is a step of its own first.
+    if (session.active?.id !== tab.id) return;
+    await withText(host, step);
   };
   historyPending += 1;
   historyTail = historyTail
@@ -235,14 +236,13 @@ export function usePageActions(host: PressHost & ActionHost) {
     holdEngineValues,
     orphanSweepInFlight,
     setProgress,
-    setCurrentPage,
     settleNativeEditors,
     sweepOrphanAnnotations,
     checkpointEngineValues,
   } = host;
   const step = useCallback(
-    (direction: 'undo' | 'redo') => stepHistory({ session, t, holdEngineValues, setCurrentPage }, direction),
-    [session, t, holdEngineValues, setCurrentPage],
+    (direction: 'undo' | 'redo') => stepHistory({ session, t, holdEngineValues }, direction),
+    [session, t, holdEngineValues],
   );
   const stepNow = useCallback(
     (direction: 'undo' | 'redo') =>
@@ -252,7 +252,6 @@ export function usePageActions(host: PressHost & ActionHost) {
           t,
           holdEngineValues,
           orphanSweepInFlight,
-          setCurrentPage,
           settleNativeEditors,
           sweepOrphanAnnotations,
           checkpointEngineValues,
@@ -264,7 +263,6 @@ export function usePageActions(host: PressHost & ActionHost) {
       t,
       holdEngineValues,
       orphanSweepInFlight,
-      setCurrentPage,
       settleNativeEditors,
       sweepOrphanAnnotations,
       checkpointEngineValues,

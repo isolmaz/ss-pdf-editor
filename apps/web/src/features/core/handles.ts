@@ -66,7 +66,7 @@ export function replaceHandle(tabId: string, handle: PdfDocumentHandle, onDestro
 
 /**
  * An operation produced `handle` for `tabId`: swap it in. A previous handle that would not
- * shut down says so on the status line, in the language of `t`.
+ * shut down says so in a message, in the language of `t`.
  */
 export function swapHandle(t: Translator, tabId: string, handle: PdfDocumentHandle): void {
   replaceHandle(tabId, handle, () => showProblem(t('notice.engineReleaseFailed')));

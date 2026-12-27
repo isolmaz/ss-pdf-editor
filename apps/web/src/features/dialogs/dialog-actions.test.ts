@@ -2,7 +2,7 @@
 /**
  * Opening and running the operation dialogs: the exact calls the openers make into the
  * session, the engine and the busy gate, what each result does with the produced files, and
- * what the status line says.
+ * what the message says.
  */
 
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
@@ -32,6 +32,7 @@ import { initialResultsState, resultsStore } from '../results/results-store';
 import { initialShellState, openRightPanel, shellStore } from '../shell/shell-store';
 import { createDialogOpeners, createDialogRuns } from './dialog-actions';
 import {
+  dialogRunChanged,
   dialogsStore,
   dismissOperationDialog,
   type FormCopy,
@@ -54,6 +55,7 @@ const mocks = vi.hoisted(() => ({
   listPdfImages: vi.fn(),
   unlockDocument: vi.fn(),
 }));
+vi.mock('pdf-ui/dialog', () => ({}));
 vi.mock('pdf-ui/ui', () => ({
   dialogById: mocks.dialogById,
   hasDialog: mocks.hasDialog,
@@ -272,26 +274,74 @@ describe('openDialog', () => {
     expect(operationRunning()).toBe(false);
   });
 
-  it('opens no panel for erasing asked for in the strip of a narrow window', async () => {
+  /** Ask for erasing, up to its form being there. */
+  const eraseAsked = async (): Promise<void> => {
     specs.set('redact', spec({ id: 'redact' }));
-    coreStore.set({ compactViewport: true });
     openers().openDialog('redact');
-    await vi.waitFor(() => expect(dialogsStore.get().dialogSpec).toBe(specs.get('redact')), 60_000);
+    await vi.waitFor(() => expect(dialogsStore.get().dialogSpec).toBe(specs.get('redact')));
+  };
+  /** The form in the panel starts its run. */
+  const eraseStarted = async (): Promise<void> => {
+    dialogRunChanged({ progress: null, stopping: false, stop: () => {} });
+    await settled();
+  };
+
+  it('opens no panel for erasing asked for in the strip of a narrow window', async () => {
+    coreStore.set({ compactViewport: true });
+    await eraseAsked();
     expect(shellStore.get().rightPanel.command).toBeNull();
-  }, 60_000);
+    await eraseStarted();
+  });
+
+  it('holds the document until the erasure has started, which then holds it itself', async () => {
+    await eraseAsked();
+    // What the form says when it comes on screen.
+    dialogRunChanged(null);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(busy()).toBe(true);
+    await eraseStarted();
+    expect(coreStore.get().formRunning).toBe(true);
+    expect(dialogsStore.get().dialogSpec).toBe(specs.get('redact'));
+    expect(notice()).toBeNull();
+  });
+
+  it('says that nothing was erased when the form is gone before the erasure started', async () => {
+    await eraseAsked();
+    dismissOperationDialog();
+    await settled();
+    expect(notice()).toBe(t('op.runDropped'));
+  });
+
+  it('starts no erasure after the user stopped it', async () => {
+    await eraseAsked();
+    cancelOperation();
+    await settled();
+    expect(dialogsStore.get().dialogSpec).toBeNull();
+    expect(notice()).toBeNull();
+  });
+
+  it('erases again in a new form where one that failed is still open', async () => {
+    await eraseAsked();
+    await eraseStarted();
+    dialogRunChanged(null);
+    openers().openDialog('redact');
+    expect(dialogsStore.get().dialogSpec).toBeNull();
+    await vi.waitFor(() => expect(dialogsStore.get().dialogSpec).toBe(specs.get('redact')));
+    await eraseStarted();
+  });
 
   it('erases in the panel of the marks where it is open, and beside the page', async () => {
-    specs.set('redact', spec({ id: 'redact' }));
     coreStore.set({ compactViewport: true });
     openRightPanel('tools.redact');
-    openers().openDialog('redact');
-    await settled();
+    await eraseAsked();
+    await eraseStarted();
     expect(shellStore.get().rightPanel.command).toBe('tools.redact');
+    dialogRunChanged(null);
     dialogsStore.set(initialDialogsState());
     shellStore.set(initialShellState());
     coreStore.set({ compactViewport: false });
-    openers().openDialog('redact');
-    await settled();
+    await eraseAsked();
+    await eraseStarted();
     expect(shellStore.get().rightPanel.command).toBe('tools.redact');
   });
 

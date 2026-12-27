@@ -64,6 +64,8 @@ export function ParagraphSettings({
     <>
       <PanelBody>
         <p className="text-kumo-subtle">{t('text.help')}</p>
+        {/* Every face the writer embeds is upright. */}
+        {own.italic ? <p className="text-kumo-subtle">{t('text.uprightAfter')}</p> : null}
         {onRestore === undefined ? null : (
           <div className="flex items-center justify-between gap-2">
             <p>{t('text.discarded')}</p>

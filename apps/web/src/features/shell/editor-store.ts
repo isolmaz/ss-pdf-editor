@@ -1,11 +1,11 @@
 /**
- * The editor chunk's loader. The home screen is all the first paint needs; the editor layout and
+ * The editor chunk's loader. The start screen is all the first paint needs; the editor layout and
  * its tool strip (`editor.ts`) load while a document opens, and `main.tsx` warms them on idle so
  * the first open does not wait for the network.
  *
  * A surface is never rendered through `React.lazy`: a lazy boundary commits its fallback for at
- * least one frame even when the module is already cached. The shell shows the home screen, with
- * the "document opening" overlay it already shows while a file is read, until `surfaces` is in
+ * least one frame even when the module is already cached. The shell shows the start screen, with
+ * the name of the file it already shows while that is read, until `surfaces` is in
  * the store, and renders the editor in the same commit that finds it there.
  */
 
@@ -61,7 +61,7 @@ export function requestEditor(t: Translator): void {
   });
 }
 
-/** The loaded editor surfaces, or `null` while the home screen has to stand in. */
+/** The loaded editor surfaces, or `null` while the start screen has to stand in. */
 export function useEditorSurfaces(): EditorSurfaces | null {
   return useStore(editorStore, (state) => state.surfaces);
 }

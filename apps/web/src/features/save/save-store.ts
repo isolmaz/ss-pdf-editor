@@ -3,7 +3,7 @@
  * zoom and page the viewer reports, the close-document question, the file-changed question and
  * the layout counter.
  *
- * None of it is document data. The viewer API is what the shortcut layer, the dock panels and
+ * None of it is document data. The viewer API is what the shortcut layer, the side panels and
  * the save handlers reach the engine's view through; a handler reads it with `currentViewer()`
  * **at call time**, and a component that has to re-render when it arrives reads `viewer` with
  * `useSave`.
@@ -43,7 +43,7 @@ export interface SaveState {
   readonly viewer: ViewerApi | null;
   /** The scale the viewer reports. */
   readonly zoom: number;
-  /** The page being read, 0-based. */
+  /** The page being read, 0-based. The viewer alone says which; without one it is the first. */
   readonly currentPage: number;
   /**
    * Counts the viewer's layout changes (zoom, fit-width on a resize, a spread change, a rewritten
@@ -130,16 +130,16 @@ export function documentDownloaded(tabId: string, stateId: string): void {
 
 /** The viewer handed back its API for a document (or `null` as it went away). */
 export function viewerChanged(viewer: ViewerApi | null): void {
-  saveStore.set({ viewer });
+  saveStore.set(viewer === null ? { viewer, currentPage: 0 } : { viewer });
 }
 
 export function zoomChanged(zoom: number): void {
   saveStore.set({ zoom });
 }
 
-/** Show page `page`, or the page `update` derives from the current one. */
-export function setCurrentPage(page: number | ((current: number) => number)): void {
-  saveStore.set((state) => ({ currentPage: typeof page === 'function' ? page(state.currentPage) : page }));
+/** The viewer shows page `currentPage`. */
+export function currentPageChanged(currentPage: number): void {
+  saveStore.set({ currentPage });
 }
 
 /** The viewer's layout changed: the overlays that measure the pages render again. */

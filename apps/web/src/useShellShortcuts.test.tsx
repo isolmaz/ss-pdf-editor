@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * The key handler against real keydown events: which keystrokes the shell answers and consumes,
- * and which it leaves to the browser. `F5` is the browser's reload and is not bound (the tools dock is
+ * and which it leaves to the browser. `F5` is the browser's reload and is not bound (the right panel is
  * `Shift+F4`); the tool letters answer only as plain letters outside a field, a menu and a dialog.
  */
 
@@ -98,6 +98,25 @@ describe('the dock keys', () => {
     expect(actions.toggleRightDock).toHaveBeenCalledTimes(1);
     expect(actions.toggleLeftDock).not.toHaveBeenCalled();
     expect(event.defaultPrevented).toBe(true);
+  });
+
+  it.each([
+    ['a select', '<select><option>All</option></select>'],
+    ['a checkbox', '<input type="checkbox">'],
+  ])('answer from %s, where a panel puts the focus', (_name, markup) => {
+    const actions = shortcuts();
+    renderHook(() => useShellShortcuts(actions));
+    document.body.innerHTML = markup;
+    const pressInControl = (init: KeyboardEventInit) => {
+      const event = new KeyboardEvent('keydown', { key: 'F4', bubbles: true, cancelable: true, ...init });
+      document.body.firstElementChild?.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(pressInControl({})).toBe(true);
+    expect(actions.toggleLeftDock).toHaveBeenCalledTimes(1);
+    expect(pressInControl({ shiftKey: true })).toBe(true);
+    expect(actions.toggleRightDock).toHaveBeenCalledTimes(1);
+    document.body.replaceChildren();
   });
 
   it('toggles the page panel on a plain F4', () => {

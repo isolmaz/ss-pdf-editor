@@ -142,9 +142,9 @@ const OrganizeCard = memo(function OrganizeCard({
       className={`relative cursor-pointer rounded-pdf-control p-1 text-center ${dragging ? 'opacity-40' : ''}`}
     >
       <PageThumbnail
-        key={`${page}-${version ?? ''}`}
         document={document}
         pageIndex={page}
+        version={version}
         marks={marks}
         width={size}
         maxHeight={Math.round(size * TALLEST)}

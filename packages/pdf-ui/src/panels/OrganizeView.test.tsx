@@ -274,7 +274,9 @@ describe('OrganizeView grid', () => {
     reveal(holderOf(1));
     await act(async () => {});
     expect(doc.renderPage).toHaveBeenCalledTimes(1);
+    const pressed = card(1).querySelector('[data-thumbnail-page]');
     view.again({ version: 'b' });
+    expect(card(1).querySelector('[data-thumbnail-page]')).toBe(pressed);
     reveal(holderOf(1));
     await act(async () => {});
     expect(doc.renderPage).toHaveBeenCalledTimes(2);

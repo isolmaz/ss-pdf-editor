@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 
 /**
  * The shell's keyboard layer: the shortcut infrastructure, with undo/redo, the
- * tool library and the docks.
+ * tool library and the side panels.
  *
  * One place owns the bindings so a second, competing handler cannot appear later.
  * `Ctrl+F` and `F3` are the document search's own
@@ -37,7 +37,8 @@ import { useEffect } from 'react';
  * the one that matters most: saving must keep working from anywhere. Undo is
  * deliberately part of the "editing wins" set: `Ctrl+Z` inside a form field must undo
  * the typing, not the document's last operation. A select, a checkbox or a slider has no typing to
- * undo: undo and redo run from there (`fromControls`), everything else is the control's.
+ * undo: undo and redo run from there (`fromControls`), and so do the keys of the two side panels, because a
+ * panel puts the focus in its first control by itself. Everything else is the control's.
  *
  * An open dialog wins the same way: the document behind it is not what its keys mean, so only the
  * `fromAnywhere` bindings run until it closes.
@@ -90,7 +91,7 @@ export interface ShellShortcuts {
   readonly previousPage: ShellAction;
   readonly firstPage: ShellAction;
   readonly lastPage: ShellAction;
-  /** Editing, tool library and docks. */
+  /** Editing, tool library and side panels. */
   readonly undo: ShellAction;
   readonly redo: ShellAction;
   readonly library: () => void;
@@ -336,6 +337,7 @@ export const SHELL_SHORTCUTS: readonly ShellShortcut[] = [
     group: 'view',
     labelKey: 'tool.view.right-dock.label',
     chords: [{ key: 'F4', shift: true }],
+    fromControls: true,
     run: (shortcuts) => shortcuts.toggleRightDock(),
   },
   {
@@ -343,6 +345,7 @@ export const SHELL_SHORTCUTS: readonly ShellShortcut[] = [
     group: 'view',
     labelKey: 'tool.view.left-dock.label',
     chords: [{ key: 'F4' }],
+    fromControls: true,
     run: (shortcuts) => shortcuts.toggleLeftDock(),
   },
   {

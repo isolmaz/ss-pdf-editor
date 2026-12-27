@@ -32,7 +32,7 @@ import { RedactionMarkLayer } from '../marks/RedactionSurfaces';
 import type { MarkActions } from '../marks/use-mark-actions';
 import { MeasureOverlay } from '../measure/MeasureOverlay';
 import { ReadingOrderLayer } from '../reading/ReadingOrderLayer';
-import { layoutChanged, setCurrentPage, useSave, zoomChanged } from '../save/save-store';
+import { currentPageChanged, layoutChanged, useSave, zoomChanged } from '../save/save-store';
 import { findReported } from '../search/find-store';
 import { openNote } from '../selection/selection-actions';
 import {
@@ -133,7 +133,7 @@ export function ViewerArea({ session, tier, t, actions }: ViewerAreaProps) {
       formsLocked={locked || viewingOnly}
       onReady={actions.onReady}
       onDocumentReleased={actions.onDocumentReleased}
-      onCurrentPageChange={setCurrentPage}
+      onCurrentPageChange={currentPageChanged}
       onScaleChange={zoomChanged}
       onModifiedChange={actions.onModifiedChange}
       onLayoutChange={layoutChanged}
@@ -154,7 +154,7 @@ export function ViewerArea({ session, tier, t, actions }: ViewerAreaProps) {
               suspended={!canEdit}
             />
             {/* Measurements remain visible after switching to selection. Only creation
-                  and the settings strip follow the armed tool, not the marks themselves. */}
+                  and the settings follow the armed tool, not the marks themselves. */}
             <LayerBoundary t={t}>
               <MeasureOverlay
                 t={t}

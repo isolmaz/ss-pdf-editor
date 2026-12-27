@@ -202,9 +202,31 @@ button:disabled {
   --text-color-kumo-inverse: var(--color-pdf-on-accent);
 }
 
-/* Off, the edge is what shows the switch: its track is close to the ground under it. */
-[role="switch"][aria-checked="false"] {
+/* Where the thumb stands says on or off, so it is at least 3:1 to its track, on, off and disabled.
+   What cannot be used is told by the missing accent and edge: fading would take the thumb too. */
+[role="switch"] {
   --tw-ring-color: var(--color-pdf-control-line);
+  background-color: var(--color-kumo-base);
+}
+[role="switch"] > div {
+  background-color: var(--color-pdf-control-line);
+}
+[role="switch"][aria-checked="true"] {
+  --tw-ring-color: var(--color-pdf-accent);
+  background-color: var(--color-pdf-accent);
+}
+[role="switch"][aria-checked="true"] > div {
+  background-color: var(--color-pdf-on-accent);
+}
+[role="switch"]:disabled {
+  --tw-ring-color: var(--color-kumo-line);
+  opacity: 1;
+}
+[role="switch"][aria-checked="true"]:disabled {
+  background-color: var(--color-pdf-control-line);
+}
+[role="switch"][aria-checked="true"]:disabled > div {
+  background-color: var(--color-kumo-base);
 }
 
 /* The edge of a floating surface is a separator, not a control. */
@@ -273,6 +295,13 @@ label:has(> [role="checkbox"], > [role="radio"]) {
   :is([aria-selected="true"], [aria-pressed="true"], [data-active]) {
     outline: 2px solid Highlight;
     outline-offset: -2px;
+  }
+  /* Only a system colour is kept as a fill. */
+  [role="switch"][aria-checked] > div {
+    background-color: ButtonText;
+  }
+  [role="switch"][aria-checked]:disabled > div {
+    background-color: GrayText;
   }
 }
 

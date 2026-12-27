@@ -1,5 +1,5 @@
 /**
- * The home screen and the operations that start a document from nothing
+ * The start screen and the operations that start a document from nothing
  * (blank document, images, merging files).
  */
 

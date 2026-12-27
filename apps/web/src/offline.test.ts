@@ -338,6 +338,11 @@ describe('the page ↔ worker exchange', () => {
     expect(result).toEqual({ version: null, prepared: 0, failed: [...OFFLINE_CAPABILITIES.fonts] });
   });
 
+  it('tells a preparation that was stopped from one that failed', async () => {
+    stubWorker(() => ({ type: 'PREPARE_STOPPED' }));
+    expect(await prepareOffline(['fonts'])).toBe('stopped');
+  });
+
   it('never reports a failed preparation as empty, even when only build-listed capabilities were asked for', async () => {
     // `app` has no path in the shipped list, so an empty `failed` would read as success.
     stubWorker(() => ({ type: 'PREPARE_FAILED' }));

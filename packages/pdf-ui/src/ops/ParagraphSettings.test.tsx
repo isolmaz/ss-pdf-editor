@@ -13,6 +13,7 @@ afterEach(cleanup);
 
 const own = { fontSize: 12.494999885559082, leading: 14.993999862670897 };
 const target = { block: { style: own } } as unknown as TextEditTarget;
+const slanted = { block: { style: { ...own, italic: true } } } as unknown as TextEditTarget;
 const start: TextDraft = {
   text: 'Words',
   align: 'left',
@@ -22,7 +23,7 @@ const start: TextDraft = {
   hyphenate: false,
 };
 
-function show(busy = false, onRestore?: () => void) {
+function show(busy = false, onRestore?: () => void, italic = false) {
   const seen = { draft: start };
   const calls = { onDelete: vi.fn(), onCancel: vi.fn(), onApply: vi.fn() };
   function Host() {
@@ -31,7 +32,7 @@ function show(busy = false, onRestore?: () => void) {
     return (
       <ParagraphSettings
         t={createTranslator('en')}
-        target={target}
+        target={italic ? slanted : target}
         draft={draft}
         busy={busy}
         onRestore={onRestore}
@@ -82,6 +83,15 @@ describe('ParagraphSettings', () => {
       color: '#cc0000',
       hyphenate: true,
     });
+  });
+
+  it('says before applying that a slanted paragraph is written upright, and nothing of an upright one', () => {
+    const line = 'This paragraph is in italics; applying the change writes it upright.';
+    show();
+    expect(screen.queryByText(line)).toBeNull();
+    cleanup();
+    show(false, undefined, true);
+    expect(screen.getByText(line)).toBeTruthy();
   });
 
   it('offers the text that was left only while there is one', async () => {

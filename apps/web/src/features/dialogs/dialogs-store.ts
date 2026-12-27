@@ -1,5 +1,5 @@
 /**
- * Which dialog the shell is showing: the operation dialog in the tools panel and the bytes it
+ * Which dialog the shell is showing: the operation dialog in the right panel and the bytes it
  * was frozen with, the standalone operation in its modal, the batch dialog, the report of a
  * result that was delivered unread and the shortcut list. None of it is document data — it belongs to the window — except `dialogInput`, which
  * names the tab and working version it was frozen from so a dialog that outlived its document
@@ -38,7 +38,7 @@ export interface FormCopy {
 export interface DialogsState {
   /** The batch dialog is open. */
   readonly batchOpen: boolean;
-  /** The operation shown in the tools panel, or `null`. */
+  /** The operation shown in the right panel, or `null`. */
   readonly dialogSpec: OperationDialogSpec | null;
   /**
    * The frozen input of the open dialog. Storing the origin here — instead of reading the
@@ -102,7 +102,7 @@ export function closeBatchDialog(): void {
   dialogsStore.set({ batchOpen: false });
 }
 
-/** An operation dialog opened on `input` in the tools panel. */
+/** An operation dialog opened on `input` in the right panel. */
 export function operationDialogOpened(input: DialogInput, spec: OperationDialogSpec): void {
   dialogsStore.set({ dialogInput: input, dialogSpec: spec });
 }

@@ -49,7 +49,7 @@ import { resizeTarget } from './features/marks/resize-target';
 import { useMarkActions, useWriterActions } from './features/marks/use-mark-actions';
 import { OpenFileInput, PasswordPromptHost } from './features/open/OpenSurfaces';
 import { openAndFingerprint } from './features/open/open-actions';
-import { selectedPagesNow, useOpen } from './features/open/open-store';
+import { followPageSelection, selectedPagesNow, useOpen } from './features/open/open-store';
 import { useFileDrop } from './features/open/use-file-drop';
 import { useOpenActions } from './features/open/use-open-actions';
 import { usePageActions } from './features/pages/page-actions';
@@ -66,9 +66,9 @@ import { discardDocument } from './features/save/close-actions';
 import { prepareOutput as prepareDocumentOutput } from './features/save/prepare-output';
 import { CloseDocumentHost, SaveConflictHost } from './features/save/SaveSurfaces';
 import { type SaveOptions, saveDocument } from './features/save/save-actions';
-import { setCurrentPage, useSave, viewerRef } from './features/save/save-store';
+import { useSave, viewerRef } from './features/save/save-store';
 import { useSaveActions } from './features/save/use-save-actions';
-import { afterText, settleText } from './features/selection/settle-text';
+import { afterText, withText } from './features/selection/settle-text';
 import { useSelectionActions } from './features/selection/use-selection';
 import { ShellBody } from './features/shell/ShellBody';
 import { ShellHeader } from './features/shell/ShellHeader';
@@ -108,6 +108,7 @@ export function App({ store }: AppProps) {
   const session = useSyncExternalStore(store.subscribe, store.getSnapshot);
   useCompactViewport();
   useEffect(() => followDocumentTask(store), [store]);
+  useEffect(() => followPageSelection(store), [store]);
   /**
    * The translator, reachable from effect bodies **without** becoming one of their
    * dependencies: a recovery that took `t` in its dep list would run again when the interface
@@ -193,7 +194,7 @@ export function App({ store }: AppProps) {
     passwordGivenUp,
     repairAndOpen,
     selectRecent,
-  } = useOpenActions({ session: store, t, tier, setCurrentPage });
+  } = useOpenActions({ session: store, t, tier });
   const fileDrop = useFileDrop(openFilesFromSurface);
 
   /** The annotation handlers: the engine's editor takeover, native editors and the orphan sweep. */
@@ -206,9 +207,12 @@ export function App({ store }: AppProps) {
     [store, t],
   );
   const saveActive = useCallback(
-    async (tabId?: string, options?: SaveOptions): Promise<boolean> =>
-      (await settleText({ session: store, t }, tabId)) &&
-      saveDocument({ session: store, t, prepareOutput }, tabId ?? store.active?.id, options),
+    (tabId?: string, options?: SaveOptions): Promise<boolean> =>
+      withText(
+        { session: store, t },
+        () => saveDocument({ session: store, t, prepareOutput }, tabId ?? store.active?.id, options),
+        tabId,
+      ),
     [prepareOutput, store, t],
   );
   const discardTab = useCallback(
@@ -229,7 +233,7 @@ export function App({ store }: AppProps) {
   );
   const exportActive = useCallback(
     async (tabId?: string) => {
-      if (await settleText({ session: store, t }, tabId)) await exportDocument(tabId);
+      await withText({ session: store, t }, () => exportDocument(tabId), tabId);
     },
     [exportDocument, store, t],
   );
@@ -356,7 +360,6 @@ export function App({ store }: AppProps) {
     holdEngineValues,
     orphanSweepInFlight,
     setProgress,
-    setCurrentPage,
     settleNativeEditors,
     sweepOrphanAnnotations,
     checkpointEngineValues,

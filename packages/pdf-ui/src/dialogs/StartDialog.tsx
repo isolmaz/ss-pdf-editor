@@ -1,9 +1,9 @@
 /**
  * The modal host of a `standalone` operation (`OperationDialogSpec.standalone`).
  *
- * The tools panel belongs to the open tab: a form there is frozen against that tab's bytes
+ * The right panel belongs to the open tab: a form there is frozen against that tab's bytes
  * and dismissed when the tab changes. An operation that *starts* a document has no tab to
- * belong to — it runs from the home screen just as well — so it gets this modal instead,
+ * belong to — it runs from the start screen just as well — so it gets this modal instead,
  * with the same `OperationForm` body every other operation renders, and the shell opens its
  * one result in a new tab.
  */

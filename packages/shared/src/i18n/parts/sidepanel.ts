@@ -1,4 +1,4 @@
-/** The right panel, the selected object, the redaction panel and the settings strip. */
+/** The right panel, the selected object, the redaction panel and the strip of a narrow window. */
 
 export const sidePanelPart = {
   'panel.close': 'Paneli kapat',

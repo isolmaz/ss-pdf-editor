@@ -54,7 +54,7 @@ export interface PrintedFile {
   readonly bytes: Uint8Array;
 }
 
-/** What the results hosts hand to the dock and dialogs that produce a result. */
+/** What the results hosts hand to the panels and dialogs that produce a result. */
 export interface ResultsActions {
   /** Resolves with whether the bytes, made from version `workingId`, became the document's version. */
   readonly applyAccessibility: (outcome: AccessibilityOutcome, workingId: string) => Promise<boolean>;
@@ -71,7 +71,7 @@ export function createResultsActions(deps: ResultsDeps): ResultsActions {
    * The accessibility writers' results arrive as bytes plus notes; they land in the session
    * exactly like every other produced file (journal entry → save), so the panel never
    * writes a file of its own. It is an operation like the others: refused while one holds the
-   * document, cancellable, and a failure is a notice — the dock calls it without awaiting, so
+   * document, cancellable, and a failure is a notice — the panel calls it without awaiting, so
    * nothing here may reject.
    */
   async function applyAccessibility(outcome: AccessibilityOutcome, workingId: string): Promise<boolean> {

@@ -227,12 +227,12 @@ describe('deleteLocalData', () => {
     const ended: string[] = [];
     const worker = (name: string) => ({
       postMessage: (message: unknown, [port]: MessagePort[]) => {
-        expect(message).toEqual({ type: 'STOP_FILL' });
+        expect(message).toEqual({ type: 'STOP_COPIES' });
         setTimeout(() => {
           // What the copy wrote last, before it ended.
           cacheNames.add(`pdf-editor-static-${name}`);
           ended.push(name);
-          port?.postMessage({ type: 'FILL_STOPPED' });
+          port?.postMessage({ type: 'COPIES_STOPPED' });
         }, 20);
       },
     });

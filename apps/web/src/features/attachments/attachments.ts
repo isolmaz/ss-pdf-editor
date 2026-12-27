@@ -2,7 +2,7 @@
  * Embedded files: listing the ones a document carries, reading one out, and the writes that
  * add or remove them.
  *
- * The feature owns no state of its own — the busy gate and the status line are the core's, the
+ * The feature owns no state of its own — the busy gate and the messages are the core's, the
  * tabs are the session's, the engine handle is `core/handles.ts`'s — so this module is the
  * handlers alone. They take what the shell still holds (the translator and the shared writer
  * pipeline) as `AttachmentDeps`, and read the active tab, its handle and the busy gate **at call time**.
@@ -37,7 +37,7 @@ export interface AttachmentDeps {
   ) => Promise<void>;
 }
 
-/** The two writes the left dock's attachments panel asks for: files to embed, or name-tree keys to drop. */
+/** The two writes the left panel's list of attachments asks for: files to embed, or name-tree keys to drop. */
 export interface AttachmentWrite {
   readonly add?: readonly File[];
   readonly remove?: readonly string[];
@@ -89,7 +89,7 @@ function payloadsOf(files: readonly File[], mimeOf: (file: File) => string) {
 }
 
 /** The handlers behind the properties panel (add, remove, read out) and the attachments panel (write). */
-/** What the dock panels ask of the attachments. */
+/** What the panels ask of the attachments. */
 export interface AttachmentActions {
   /** Embed the picked files in the document. */
   readonly addToDocument: (files: readonly File[]) => Promise<void>;

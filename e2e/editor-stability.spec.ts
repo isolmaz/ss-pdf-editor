@@ -189,7 +189,7 @@ test('a protected PDF asks for its password, refuses a wrong one and opens read-
   await expect(toolButton(page, 'Add text')).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Create unlocked copy' })).toBeVisible();
 
-  // Permanent redaction is refused through every door, not only the toolbar. Nothing is
+  // Permanent redaction is refused through every door, not only the tool row. Nothing is
   // written to a protected tab, so neither its form nor its drawing layer may appear.
   const redactForm = page.getByRole('region', { name: 'Redact', exact: true });
   const redactLayer = page.locator('[data-redaction-layer]');

@@ -10,7 +10,8 @@ import {
 } from './app-helpers';
 import { expect, test } from './test';
 import { labelledPdf } from './tool-fixture';
-import { chooseTool, rightPanel } from './ui-helpers';
+import { chooseTool, openPdf, rightPanel } from './ui-helpers';
+import { openTagsView, rowOf, taggedFixture } from './ui-tags-helpers';
 
 /** Where a message is while the screen under it changes, and which one is shown when several are said. */
 
@@ -80,6 +81,30 @@ test('a change is offered for undo while a problem is open, and the problem come
   await rotated.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(page.getByRole('button', { name: /^Redo/ }).first()).toBeEnabled();
   await expect(refused).toBeVisible({ timeout: 15_000 });
+});
+
+test('Undo is off the message of a change while a panel has edits to apply, and takes back that change after them', async ({
+  page,
+}) => {
+  await openPdf(page, 'tagged.pdf', await taggedFixture());
+  await openTagsView(page);
+  await rotateCurrentPage(page);
+  const rotated = notice(page, /^1 page\(s\) rotated\./);
+  const undo = rotated.getByRole('button', { name: 'Undo', exact: true });
+  await expect(undo).toBeVisible();
+
+  await rowOf(page, 'P', 'Second paragraph').click();
+  await page.getByTestId('tags-up').click();
+  await expect(page.getByText('1 change(s) not yet applied.')).toBeVisible();
+  // At once, not when the message has had its time.
+  await expect(undo).toHaveCount(0, { timeout: 1000 });
+  await expect(rotated).toBeVisible();
+
+  // The top bar's Undo is the panel's; with the panel's edits gone the message offers its own step again.
+  await page.getByRole('banner').getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(page.getByText('No changes yet.')).toBeVisible();
+  await undo.click();
+  await expect(notice(page, 'Undone: 1 page(s) rotated.')).toBeVisible({ timeout: 30_000 });
 });
 
 test('a message said before the editor is there stands above its bars once it is', async ({ page }) => {

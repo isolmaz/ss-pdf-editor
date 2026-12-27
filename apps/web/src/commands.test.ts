@@ -182,7 +182,7 @@ describe('buildCommands', () => {
         expect(label, command.id).not.toMatch(/Ctrl|⌘|Alt\+|Shift\+/);
         const shortcut = command.shortcut as string;
         // A single tool letter is a substring of many labels ("Hand"), so for it the printed form
-        // that matters is the parenthesised one the rail tooltip uses.
+        // that matters is the parenthesised one the tool row's tooltip uses.
         expect(label, command.id).not.toContain(shortcut.length === 1 ? `(${shortcut})` : shortcut);
       }
       expect(translate(byId(commands, 'help.palette').labelKey)).toBe(
@@ -297,7 +297,7 @@ describe('buildCommands', () => {
     expect(byId(viewing, 'tools.ocr').disabled).toBe(true);
     expect(byId(viewing, 'page.deskew').disabled).toBe(true);
     // Redaction rewrites the file: a protected (read-only) tab refuses it from the tool library
-    // exactly as the toolbar does.
+    // exactly as the tool row does.
     expect(byId(viewing, 'tools.redact').disabled).toBe(true);
   });
 

@@ -939,7 +939,7 @@ export function FieldList({
    * One grid for every dialog: a field spans the full width, except the short controls
    * (a number, a colour, a select, a page scope), which share a row two by two once the container is
    * wide enough. The container query — not the viewport — decides, because the same list
-   * renders in a modal and in the narrow tools panel.
+   * renders in a modal and in the narrow right panel.
    */
   const cell = (field: FieldSpec, node: ReactNode): ReactNode =>
     node === null ? null : (

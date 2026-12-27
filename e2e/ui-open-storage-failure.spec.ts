@@ -68,7 +68,7 @@ async function waitForSourceWrites(page: Page, attempts: number): Promise<void> 
  * The attempt is counted as it is made, and what the application does with the refusal is a
  * promise chain that ends in one state update, run before the page's next task. Two animation
  * frames are the page's own signal that this update has been drawn, so an assertion about what the
- * notice line says now is made after the refusal was handled and not after a guessed delay.
+ * message says now is made after the refusal was handled and not after a guessed delay.
  */
 async function afterRefusalHandled(page: Page): Promise<void> {
   await page.evaluate(

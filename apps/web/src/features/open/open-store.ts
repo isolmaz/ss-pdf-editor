@@ -6,6 +6,7 @@
  * cleared by the gestures that mean "another document").
  */
 
+import type { SessionStore } from 'pdf-model';
 import type { ToastAction } from '../core/toast-store';
 import { createStore, type Equality, useStore } from '../store';
 
@@ -181,6 +182,20 @@ export function selectAllPages(pageCount: number): void {
 
 export function clearPageSelection(): void {
   openStore.set({ selectedPages: NO_PAGES });
+}
+
+/**
+ * The ticked pages belong to the document in front: another one that comes there, on whichever way,
+ * starts with none. Returns the stop function.
+ */
+export function followPageSelection(session: Pick<SessionStore, 'subscribe' | 'getSnapshot'>): () => void {
+  let front = session.getSnapshot().activeId;
+  return session.subscribe(() => {
+    const { activeId } = session.getSnapshot();
+    if (activeId === front) return;
+    front = activeId;
+    clearPageSelection();
+  });
 }
 
 /**

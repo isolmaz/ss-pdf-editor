@@ -59,7 +59,7 @@ export interface ComparePanelProps extends TypedProps {
   readonly readDocument: () => Promise<Uint8Array>;
   /** Jump the viewer to a page (0-based) — the callback the pages panel already takes. */
   readonly onGoToPage?: (pageIndex: number) => void;
-  /** The shell's notice line; receives already-translated text. */
+  /** Says it in a message of the shell; receives already-translated text. */
   readonly onNotice?: (message: string) => void;
   /** The host is not taking work right now (no document, viewing tier, busy). */
   readonly disabled?: boolean;
@@ -209,7 +209,7 @@ export function ComparePanel({
     [],
   );
 
-  /** The failure of a read or a comparison, said in the panel and on the shell's notice line. */
+  /** The failure of a read or a comparison, said in the panel and in a message. */
   const fail = useCallback((error: unknown) => {
     const failure = toToolError(error);
     const { t: translate, onNotice: notify } = handlers.current;

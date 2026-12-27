@@ -1,6 +1,6 @@
 /**
  * Embedded files: what the properties panel lists, and the exact calls the add / remove / read-out
- * handlers and the attachments panel's write make into the engine, the session and the status line.
+ * handlers and the attachments panel's write make into the engine, the session and the messages.
  */
 
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';

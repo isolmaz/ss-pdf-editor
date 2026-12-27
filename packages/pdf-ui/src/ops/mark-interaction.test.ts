@@ -29,7 +29,7 @@ import {
  *  - a mark's own stroke width is part of what it covers, so a hairline and a
  *    20 pt line are not equally easy to click; the reach adds half the stroke;
  *  - the projection's 270° row must subtract the container offset once, not twice,
- *    or every mark on a `/Rotate 270` page lands one dock-width to the left;
+ *    or every mark on a `/Rotate 270` page lands one panel-width to the left;
  *  - and a mark's box must not be placed as if the page box started at 0, or a cropped page
  *    (`/CropBox [20 30 620 830]`) draws its marks 20 pt off.
  *

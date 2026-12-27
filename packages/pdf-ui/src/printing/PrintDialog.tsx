@@ -99,7 +99,7 @@ export function PrintDialog({ t, viewer, read, open, onClose, onNotice, onProduc
   const errorText = message ?? produceError;
 
   // A failed rasterisation is the one error that arrives after the click: the
-  // shell's status line carries it past closing the dialog.
+  // shell's message carries it past closing the dialog.
   useEffect(() => {
     if (failureText !== null) onNotice?.(failureText);
   }, [failureText, onNotice]);

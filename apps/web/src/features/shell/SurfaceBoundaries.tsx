@@ -35,7 +35,7 @@ export function PanelBoundary({ t, children }: SurfaceBoundaryProps) {
 
 /**
  * Around a layer over the pages (the ruler, the text blocks, the reading-order boxes). It draws
- * nothing once it has failed, and the notice line says why.
+ * nothing once it has failed, and a message says why.
  */
 export function LayerBoundary({ t, children }: SurfaceBoundaryProps) {
   return (
@@ -52,7 +52,7 @@ export interface DialogBoundaryProps extends SurfaceBoundaryProps {
 
 /**
  * Around a lazy dialog, in place of its `Suspense`. A dialog that fails is closed, so the shell
- * is not left waiting for an answer nobody can give, and the notice line says why.
+ * is not left waiting for an answer nobody can give, and a message says why.
  */
 export function DialogBoundary({ t, onClose, children }: DialogBoundaryProps) {
   return (

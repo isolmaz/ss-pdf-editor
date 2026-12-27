@@ -197,6 +197,36 @@ describe('SearchResultsPanel', () => {
     expect(screen.queryByRole('button', { name: /first document hit/ })).toBeNull();
   });
 
+  it('shows no match of the last query under another one, typed or asked for, until its own are found', async () => {
+    const pending = deferred<PdfSearchMatch[]>();
+    searchPdfText.mockResolvedValueOnce([match(0)]).mockReturnValue(pending.promise);
+    const { user, rerender, onGoToPage } = show({ initialQuery: 'fox' });
+    const listed = () => screen.queryAllByRole('listitem').length;
+    await screen.findByText('1 matches');
+    await user.type(box(), 'y');
+    expect(listed()).toBe(0);
+    expect(screen.getByText('Searching…')).toBeTruthy();
+    // Back on the word that has its answer before the pause is over.
+    await user.type(box(), '{Backspace}');
+    expect(listed()).toBe(1);
+    expect(searchPdfText).toHaveBeenCalledOnce();
+
+    rerender(
+      <SearchResultsPanel
+        document={DOCUMENT}
+        t={t}
+        initialQuery="hound"
+        currentPage={0}
+        onGoToPage={onGoToPage}
+      />,
+    );
+    expect(listed()).toBe(0);
+    await waitFor(() => expect(searchPdfText).toHaveBeenCalledTimes(2));
+    expect(listed()).toBe(0);
+    await act(async () => pending.resolve([match(1), match(2)]));
+    expect(listed()).toBe(2);
+  });
+
   it('says what failed and tells the shell when the scan fails', async () => {
     searchPdfText.mockImplementation(async () => {
       throw new ToolError('internal', { engine: 'pdfjs' });

@@ -6,6 +6,7 @@ import { SessionStore } from 'pdf-model';
 import { createTranslator, type MessageKey } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { coreStore, initialCoreState } from '../features/core/core-store';
+import { panelStepsChanged } from '../features/core/panel-steps';
 import { toastText } from '../features/core/toast.fixtures';
 import { clearToasts, showChange, showProblem, showResult } from '../features/core/toast-store';
 import { ToastHost } from './Toast';
@@ -24,6 +25,7 @@ beforeEach(() => {
   onUndo.mockClear();
   coreStore.set(initialCoreState());
   clearToasts();
+  panelStepsChanged(null);
   session = new SessionStore();
   session.openDocument({ name: 'a.pdf', bytes: new Uint8Array([1]), sha256: 'a', pageCount: 1 });
   render(<ToastHost t={t} session={session} onUndo={onUndo} />);
@@ -144,6 +146,18 @@ describe('Undo in the message', () => {
         void session.openDocument({ name: 'b.pdf', bytes: new Uint8Array([2]), sha256: 'b', pageCount: 1 }),
     );
     expect(undo()).toBeNull();
+  });
+
+  it('waits while an open panel has edits that are not applied: Undo would take those back', () => {
+    act(() => {
+      mark('ann.engineEdit');
+      showChange('1 mark added.', session);
+      panelStepsChanged({ pending: true, undo: vi.fn(), redo: null });
+    });
+    expect(undo()).toBeNull();
+    expect(toastText()).toBe('1 mark added.');
+    act(() => panelStepsChanged({ pending: false, undo: null, redo: vi.fn() }));
+    expect(undo()).not.toBeNull();
   });
 
   it('waits while an operation holds the document', () => {

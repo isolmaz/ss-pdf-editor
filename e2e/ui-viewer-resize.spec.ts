@@ -43,7 +43,7 @@ test('fit width and fit page follow the window when it is resized; a fixed zoom 
   await expect.poll(fitsWidth).toBe(true);
   const wide = await paneSize();
   await page.setViewportSize({ width: 1000, height: 900 });
-  // The pane is not narrower at 1000 px: the dock folds away below a breakpoint and gives it room.
+  // The pane is not narrower at 1000 px: the left panel folds away below a breakpoint and gives it room.
   await expect.poll(async () => Math.abs((await paneSize()).width - wide.width)).toBeGreaterThan(100);
   await expect.poll(fitsWidth).toBe(true);
   const resized = await paneSize();

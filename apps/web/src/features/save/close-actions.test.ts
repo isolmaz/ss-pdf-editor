@@ -345,7 +345,8 @@ describe('the answers to the close question', () => {
   });
 
   describe('Save and close', () => {
-    const host = () => ({ session, discardTab, saveActive });
+    const remindOfWaiting = vi.fn();
+    const host = () => ({ session, discardTab, saveActive, remindOfWaiting });
 
     it('closes the document once the save left it clean', async () => {
       const tab = open();
@@ -385,6 +386,7 @@ describe('the answers to the close question', () => {
       await saveAndClose(host(), tab.id);
       expect(discardTab).not.toHaveBeenCalled();
       expect(saveStore.get().closeRequest).toBe(tab.id);
+      expect(remindOfWaiting).toHaveBeenCalledWith(tab.id);
     });
 
     it('does nothing for a tab that went away while the save ran', async () => {

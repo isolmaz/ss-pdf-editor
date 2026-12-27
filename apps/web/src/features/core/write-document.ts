@@ -8,7 +8,7 @@ import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import type { SessionStore, SessionTab } from 'pdf-model';
 import type { Translator } from 'pdf-shared';
 import type { WriteContext } from '../../operations';
-import { refuseBesideText, settleText } from '../selection/settle-text';
+import { refuseBesideText, withText } from '../selection/settle-text';
 import { documentContext } from './document';
 import { runGatedOperation } from './gated-operation';
 import { handleFor } from './handles';
@@ -30,29 +30,13 @@ export interface MadeFrom {
   readonly workingId: string;
 }
 
-/**
- * Run `work` on the document in front and resolve with whether it ran to its end. Text being typed is
- * written first; when it cannot be, nothing runs and the user is told. A result that is `madeFrom` a
- * version is refused instead while there is such text, and once the document is another version.
- *
- * `work` runs again when a form value or a mark came in while it ran: those leave the bytes alone, and
- * the write has to carry them.
- */
-export async function writeDocument(
-  host: { readonly session: SessionStore; readonly t: Translator },
+/** Run `work` on document `asked` as the one operation that holds it; it `repeats` when overtaken. */
+async function runWrite(
+  { session, t }: { readonly session: SessionStore; readonly t: Translator },
+  asked: string,
   work: (write: DocumentWrite) => Promise<void>,
-  madeFrom?: MadeFrom,
+  repeats: boolean,
 ): Promise<boolean> {
-  const { session, t } = host;
-  const asked = madeFrom?.tabId ?? session.active?.id;
-  if (asked === undefined || handleFor(asked) === undefined) return false;
-  if (madeFrom === undefined) {
-    const settled = settleText(host);
-    if (!(typeof settled === 'boolean' ? settled : await settled)) return false;
-  } else if (session.active?.id !== asked || session.active.working.id !== madeFrom.workingId) {
-    showProblem(t('op.runDropped'));
-    return false;
-  } else if (refuseBesideText(host)) return false;
   let done = false;
   await runGatedOperation(t, async (signal) => {
     for (;;) {
@@ -72,9 +56,33 @@ export async function writeDocument(
         done = !signal.aborted;
         return;
       } catch (error) {
-        if (madeFrom !== undefined || signal.aborted || !overtaken(error, session, tab)) throw error;
+        if (!repeats || signal.aborted || !overtaken(error, session, tab)) throw error;
       }
     }
   });
   return done;
+}
+
+/**
+ * Run `work` on the document in front and resolve with whether it ran to its end. Text being typed is
+ * written first; when it cannot be, nothing runs and the user is told. A result that is `madeFrom` a
+ * version is refused instead while there is such text, and once the document is another version.
+ *
+ * `work` runs again when a form value or a mark came in while it ran: those leave the bytes alone, and
+ * the write has to carry them.
+ */
+export async function writeDocument(
+  host: { readonly session: SessionStore; readonly t: Translator },
+  work: (write: DocumentWrite) => Promise<void>,
+  madeFrom?: MadeFrom,
+): Promise<boolean> {
+  const { session, t } = host;
+  const asked = madeFrom?.tabId ?? session.active?.id;
+  if (asked === undefined || handleFor(asked) === undefined) return false;
+  if (madeFrom === undefined) return withText(host, () => runWrite(host, asked, work, true));
+  if (session.active?.id !== asked || session.active.working.id !== madeFrom.workingId) {
+    showProblem(t('op.runDropped'));
+    return false;
+  } else if (refuseBesideText(host)) return false;
+  return runWrite(host, asked, work, false);
 }

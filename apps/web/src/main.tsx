@@ -46,7 +46,7 @@ loadLocale(getStoredLocale()).then(render, render);
 // It is the same same-origin chunk the open path would fetch - no new request appears
 // that a cold open would not have made.
 //
-// The editor layout (`features/shell/editor.ts`: the docks, the canvas and the tool strip an
+// The editor layout (`features/shell/editor.ts`: the panels, the canvas and the tool rows an
 // open document shows) is warmed the same way, so opening a file never waits on its chunk.
 //
 // The two surfaces the shell reaches through a dynamic boundary (`pdf-ui/printing`,

@@ -73,11 +73,11 @@ async function deleteSettings(): Promise<void> {
   window.dispatchEvent(new StorageEvent('storage', { key: null }));
 }
 
-/** How long a worker may take to end its copy; one of an older release does not know the request. */
+/** How long a worker may take to end its copies; one of an older release does not know the request. */
 const STOP_WAIT_MS = 3000;
 
-/** Ends the offline copy a worker may be making, which would write on into the deleted cache. */
-async function stopOfflineCopy(): Promise<void> {
+/** Ends what a worker may be storing, by itself or for Prepare: it would write on into the deleted cache. */
+async function stopOfflineCopies(): Promise<void> {
   const registration = await navigator.serviceWorker?.getRegistration('/editor/');
   const workers = [registration?.active, registration?.waiting].filter((worker) => worker != null);
   await Promise.all(
@@ -92,14 +92,14 @@ async function stopOfflineCopy(): Promise<void> {
           };
           const timer = setTimeout(end, STOP_WAIT_MS);
           port1.onmessage = end;
-          worker.postMessage({ type: 'STOP_FILL' }, [port2]);
+          worker.postMessage({ type: 'STOP_COPIES' }, [port2]);
         }),
     ),
   );
 }
 
 async function deleteOfflineFiles(): Promise<void> {
-  await stopOfflineCopy();
+  await stopOfflineCopies();
   for (const name of await caches.keys()) {
     if (name.startsWith('pdf-editor-static-')) await caches.delete(name);
   }

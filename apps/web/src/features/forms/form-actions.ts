@@ -19,6 +19,7 @@ import { handleFor, swapHandle } from '../core/handles';
 import { showChange, showFailure, showResult } from '../core/toast-store';
 import { writeDocument } from '../core/write-document';
 import type { WriteFileAnnotation } from '../marks/host';
+import { withText } from '../selection/settle-text';
 import { openRightPanel } from '../shell/shell-store';
 import {
   currentDetect,
@@ -40,10 +41,14 @@ export interface FormsHost {
 /**
  * Open the dynamic XFA form in its dialog, from the bytes of the version on screen. A static
  * XFA, or none, is refused with the reason; a version that landed while the bytes were being
- * read keeps the dialog shut.
+ * read keeps the dialog shut, and so does typed text the document cannot take.
  */
 export async function openXfaForm(host: FormsHost): Promise<void> {
-  const { store, t } = host;
+  // Saved beside text the page cannot take, the form would be refused, with everything filled in by then.
+  await withText({ session: host.store, t: host.t }, () => readXfaForm(host));
+}
+
+async function readXfaForm({ store, t }: FormsHost): Promise<void> {
   const tab = store.active;
   const handle = tab === null ? null : (handleFor(tab.id) ?? null);
   if (tab === null || handle === null) return;

@@ -97,6 +97,8 @@ export async function prepareOfflinePackages(t: Translator, extra?: OptionalCapa
   takeBack();
   const needed = extra === undefined ? PREPARED_CAPABILITIES : [...PREPARED_CAPABILITIES, extra];
   const result = await prepareOffline(needed);
+  // The deletion that ended it has said what became of the files.
+  if (result === 'stopped') return;
   if (result === null) {
     say(showProblem, t('offline.unavailable'));
     return;

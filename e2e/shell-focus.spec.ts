@@ -7,7 +7,7 @@ import type { Locator, Page } from 'playwright/test';
 import { CANVAS, notice, openApp, rotateButton, rotateCurrentPage, runTool } from './app-helpers';
 import { expect, test } from './test';
 import { labelledPdf } from './tool-fixture';
-import { openHistory, openPdf } from './ui-helpers';
+import { chooseTool, openHistory, openPdf, toolButton } from './ui-helpers';
 import { framed } from './ui-layers-helpers';
 import { placePicture } from './ui-marks-helpers';
 
@@ -115,4 +115,24 @@ test('after a refused page number the first click on Zoom in still lands', async
   await expect(page.getByRole('alert').filter({ hasText: 'Enter 1–2' })).toBeHidden();
   await page.mouse.up();
   await expect(level).not.toHaveAttribute('aria-label', before ?? '');
+});
+
+test('Escape puts the armed tool away and leaves the focus in the page list', async ({ page }) => {
+  await openApp(page, 'list.pdf', labelledPdf('List', 2));
+  await chooseTool(page, 'Edit', 'Edit text');
+  const second = page.getByRole('option', { name: 'Go to page 2' });
+  await second.focus();
+  await page.keyboard.press('Escape');
+  await expect(toolButton(page, 'Select')).toHaveAttribute('aria-pressed', 'true');
+  await expect(second).toBeFocused();
+});
+
+test('Escape in the settings of a tool puts both away and gives the focus to the pages', async ({ page }) => {
+  await openApp(page, 'settings.pdf', labelledPdf('Settings', 2));
+  await chooseTool(page, 'Annotate', 'Freehand');
+  const settings = page.getByRole('spinbutton', { name: 'Thickness' });
+  await settings.focus();
+  await page.keyboard.press('Escape');
+  await expect(settings).toHaveCount(0);
+  await expect(page.locator('[data-page-scroller]')).toBeFocused();
 });

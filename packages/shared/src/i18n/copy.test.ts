@@ -14,7 +14,7 @@ type Key = keyof typeof tr;
 interface ToolName {
   readonly tr: string;
   readonly en: string;
-  /** Every key that names this tool: menu, library, rail, panel, dialog title, context menu. */
+  /** Every key that names this tool: menu, library, tool row, panel, dialog title, context menu. */
   readonly keys: readonly Key[];
 }
 

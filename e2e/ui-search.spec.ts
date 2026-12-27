@@ -49,6 +49,23 @@ test('typing lists every match with its page and the count, and a query without 
   await expect(page.getByText('Type the word you are looking for.')).toBeVisible();
 });
 
+test('a changed query shows no match of the last one while its own search has not run', async ({ page }) => {
+  await openPdf(page);
+  await openResults(page, 'line');
+  await expect(results(page)).toHaveCount(5);
+  // Read in the frame after the keystroke, before the typing pause is over.
+  const left = await box(page).evaluate(async (input: HTMLInputElement) => {
+    input.focus();
+    input.select();
+    document.execCommand('insertText', false, 'anchor');
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return document.querySelectorAll('ul[aria-label="Results"] li').length;
+  });
+  expect(left).toBe(0);
+  await expect(results(page)).toHaveCount(1);
+  await expect(results(page).locator('strong')).toHaveText('anchor');
+});
+
 test('Enter searches at once; a result takes the viewer to its page and marks the page it sits on', async ({
   page,
 }) => {

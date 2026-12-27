@@ -209,7 +209,7 @@ export interface AnnotationLayerProps {
   readonly opacity: number;
   readonly thickness: number;
   readonly author: string;
-  /** The shape the shapes tool draws; the property strip picks it. */
+  /** The shape the shapes tool draws; the tool's settings pick it. */
   readonly shape?: 'square' | 'circle' | 'line';
   /** Typed text: its colour and its size in points. */
   readonly textColor?: string;
@@ -790,7 +790,7 @@ export function AnnotationLayer({
 
   /**
    * Text selected **before** a text-markup tool was armed — from the context menu, the
-   * menu bar, the tool library or the rail — is marked at once. The tool does not wait for a
+   * tool library or the tool row — is marked at once. The tool does not wait for a
    * new selection: otherwise "select, right-click, Highlight" would arm the tool and mark nothing.
    * Read through refs: this runs on arming only, not on every style change.
    */

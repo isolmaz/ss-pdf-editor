@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
- * The document canvas: the viewer, every mark layer drawn over its pages and the dock edge
- * handles. The viewer pane and each layer are pdf-ui's or their feature's own (and tested there);
+ * The document canvas: the viewer and every mark layer drawn over its pages.
+ * The viewer pane and each layer are pdf-ui's or their feature's own (and tested there);
  * here they are stand-ins that expose the props the shell wires, so each handler can be driven
  * and its call into the feature action or store asserted.
  */

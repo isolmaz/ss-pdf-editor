@@ -6,7 +6,7 @@
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 
-/** One text run: drawn in Helvetica at `size` points with its baseline at (`x`, `y`). */
+/** One text run: drawn at `size` points with its baseline at (`x`, `y`). */
 export interface Run {
   readonly text: string;
   readonly x: number;
@@ -17,10 +17,10 @@ export interface Run {
 }
 
 /**
- * A single A4-size page (595 × 842) with `runs`, each in its own text object so the viewer's
+ * A single A4-size page (595 × 842) with `runs` in `font` (a standard PDF font), each in its own text object so the viewer's
  * text layer gets one span per run. All content is ASCII, so offsets are byte offsets.
  */
-export function runsPdf(runs: readonly Run[]): Uint8Array {
+export function runsPdf(runs: readonly Run[], font = 'Helvetica'): Uint8Array {
   const content = runs
     .map(
       (run) =>
@@ -32,7 +32,7 @@ export function runsPdf(runs: readonly Run[]): Uint8Array {
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
     `<< /Length ${content.length} >>\nstream\n${content}endstream`,
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    `<< /Type /Font /Subtype /Type1 /BaseFont /${font} /Encoding /WinAnsiEncoding >>`,
   ];
   const chunks: string[] = ['%PDF-1.7\n'];
   const offsets: number[] = [];

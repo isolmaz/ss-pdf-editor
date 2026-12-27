@@ -170,7 +170,7 @@ export interface MeasureLayerProps {
   /**
    * End the tool. Escape calls it once the chain is empty — an overlay that covers the
    * viewer and swallows every pointer event must have a way out that is not “find the
-   * settings strip” (with the tool armed, the tool library underneath it is unclickable, and the
+   * settings” (with the tool armed, the tool library underneath it is unclickable, and the
    * library is the shell's own route to everything).
    */
   readonly onStop?: () => void;
@@ -407,7 +407,7 @@ export function MeasureLayer({
       if (points.length < MIN_CHAIN_POINTS) return;
       const frame = frameOf(chain.pageIndex);
       // An area whose edges cross has no area to write: the polygon stays open for the user
-      // to fix (Backspace removes the last point) and the strip says why nothing happened.
+      // to fix (Backspace removes the last point) and the settings say why nothing happened.
       if (mode === 'area' && chainCrosses(frame, points)) {
         setRefused(true);
         return;
@@ -436,7 +436,7 @@ export function MeasureLayer({
 
   // Escape, Enter and Backspace are the tool's own keys: a click chain needs its
   // own keyboard path (the shell's shortcut layer only knows single-shot tools).
-  // They are the tool's only while the keyboard is not in a field: the strip's own
+  // They are the tool's only while the keyboard is not in a field: the settings' own
   // Scale input sits on the same page, and a Backspace taken from them
   // would leave a typo that cannot be deleted (Enter would write the chain, Escape
   // end the tool, from inside a text box). Only an unfinished line hears Escape from there too:
@@ -720,7 +720,7 @@ function GridOverlay({
     >
       {pages.map((frame) => {
         // A grid denser than a few pixels is noise, not a guide: it is skipped, and
-        // the strip's spacing control is the way out.
+        // the spacing in the settings is the way out.
         if (step * frame.scale < MIN_GRID_PIXELS) return null;
         const box = frame.geometry.box;
         const horizontal: string[] = [];

@@ -15,6 +15,7 @@
 export const texteditPart = {
   'text.title': 'Paragraf',
   'text.help': 'Metni doğrudan sayfada yazın. Sayfanın geri kalanı yerinde kalır.',
+  'text.uprightAfter': 'Bu paragraf eğik yazıyla yazılmış; uygulayınca dik yazılır.',
   'text.hyphenate': 'Satır sonunda hecele',
   'text.delete': 'Paragrafı sil',
   'text.deleted': 'Paragraf silindi.',
@@ -23,7 +24,7 @@ export const texteditPart = {
   'text.appliedBehind': '{name} belgesinde metin güncellendi.',
   'text.notApplied': '{name} belgesine yazdığınız metin uygulanmadı. {reason}',
   'text.missing':
-    'Yazdığınız paragraf belgenin bu sürümünde yok. Metniniz saklanıyor: metni kopyalayın ya da paragrafı kaldıran değişikliği geri alın.',
+    'Yazdığınız paragraf {name} belgesinin bu sürümünde yok. Metniniz saklanıyor: metni kopyalayın ya da paragrafı kaldıran değişikliği geri alın.',
   'text.unfinished':
     'Yazdığınız paragraf henüz belgede değil. Uygulayın ya da paragrafta Esc tuşuna basın, sonra yeniden deneyin.',
   'text.copy': 'Metni kopyala',

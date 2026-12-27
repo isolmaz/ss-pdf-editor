@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * What becomes of a produced result: the exact calls the accessibility, scanner and print
- * handlers make into the session, the tab opener, the busy gate and the status line.
+ * handlers make into the session, the tab opener, the busy gate and the messages.
  */
 
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';

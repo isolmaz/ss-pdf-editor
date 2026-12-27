@@ -1,5 +1,5 @@
 /**
- * Operation-dialog, command and dock vocabulary.
+ * Operation-dialog and command vocabulary.
  *
  * Only the keys the shared dialog framework itself authors live here: the field
  * renderer, the progress/cancel state machine and the result report. A
@@ -8,7 +8,7 @@
  * every key here is used by `packages/pdf-ui/src/dialogs/**`, `commands/**`,
  * `shell/**` or `panels/**`.
  *
- * The cross-cutting vocabulary (`op.*`, `progress.*`, `dock.*`) lives in other parts;
+ * The cross-cutting vocabulary (`op.*`, `progress.*`) lives in other parts;
  * this one holds the sentences the framework alone says: the second half of a destructive
  * confirmation, the number-field range error, the headings of two report groups, and the
  * redaction mark's page line.

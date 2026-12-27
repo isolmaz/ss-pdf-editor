@@ -25,7 +25,7 @@ const BatchDialog = lazy(async () => {
 });
 /**
  * The modal host of an operation that starts a document (blank, images, merge): it runs
- * with no document open, so it cannot live in a tab's tools panel.
+ * with no document open, so it cannot live in a tab's right panel.
  */
 const StartDialog = lazy(async () => {
   const module = await import('pdf-ui/dialog');

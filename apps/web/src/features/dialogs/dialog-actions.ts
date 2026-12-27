@@ -73,6 +73,24 @@ export interface DialogOpenerDeps {
   readonly setImages: (images: readonly PdfImageInfo[] | null) => void;
 }
 
+/**
+ * Resolves once the form just opened has started its run, or will not: it is gone, or `signal`
+ * stopped it.
+ */
+function runStarted(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const look = (): void => {
+      const { dialogInput, dialogRun } = dialogsStore.get();
+      if (dialogRun === null && dialogInput !== null && !signal.aborted) return;
+      unsubscribe();
+      signal.removeEventListener('abort', look);
+      resolve();
+    };
+    const unsubscribe = dialogsStore.subscribe(look);
+    signal.addEventListener('abort', look);
+  });
+}
+
 export function createDialogOpeners(deps: DialogOpenerDeps) {
   const { t } = deps;
 
@@ -142,6 +160,9 @@ export function createDialogOpeners(deps: DialogOpenerDeps) {
       showProblem(t('op.runDropped'));
       return true;
     };
+    const erasing = id === 'redact';
+    // A form still open after a failed erasure starts none by itself: a new one takes its place.
+    if (erasing) dismissOperationDialog();
     void (async () => {
       try {
         const executed: SaveStepDescription[] = [];
@@ -157,9 +178,8 @@ export function createDialogOpeners(deps: DialogOpenerDeps) {
         const own = await dialogById(id);
         if (own === undefined || stale()) return;
         const spec = copy === undefined ? own : copy.of(own);
-        const waiting = pendingOverlays(tab).redactions.length;
-        if (heldByPendingRedactions(spec) && waiting > 0) {
-          showPendingRedactions(t, waiting, 'other');
+        if (heldByPendingRedactions(spec) && pendingOverlays(tab).redactions.length > 0) {
+          showPendingRedactions(deps, tab, 'other');
           return;
         }
         // The image dialog's target list is document data, so it is read here, from
@@ -174,14 +194,13 @@ export function createDialogOpeners(deps: DialogOpenerDeps) {
         // close, signature warning, print).
         // Erasing asked for in the strip of a narrow window has nothing more to ask, and its sheet would
         // cover the page: it works out of sight. Its form has to be there for that, or say why not.
-        const outOfSight =
-          id === 'redact' &&
-          coreStore.get().compactViewport &&
-          shellStore.get().rightPanel.command !== panelId;
-        if (outOfSight) {
+        if (erasing) {
           await import('pdf-ui/dialog');
           if (stale()) return;
-        } else if (panelId !== undefined) openRightPanel(panelId);
+        }
+        const outOfSight =
+          erasing && coreStore.get().compactViewport && shellStore.get().rightPanel.command !== panelId;
+        if (!outOfSight && panelId !== undefined) openRightPanel(panelId);
         operationDialogOpened(
           {
             tabId: tab.id,
@@ -196,6 +215,13 @@ export function createDialogOpeners(deps: DialogOpenerDeps) {
         // The run's own report knows only its input, not how the typed values got into it.
         const warning = warningLine(stepWarnings(executed), t);
         if (warning !== null) showProblem(warning);
+        if (!erasing) return;
+        // The form erases by itself. Until it does, the document stays held: a mark drawn now would
+        // change the version the form was opened for, and close it with nothing erased.
+        await runStarted(controller.signal);
+        if (dialogsStore.get().dialogRun !== null) return;
+        if (controller.signal.aborted) dismissOperationDialog();
+        else showProblem(t('op.runDropped'));
       } catch (error) {
         if (controller.signal.aborted) return;
         showFailure(error, t);
@@ -316,7 +342,7 @@ export function createDialogRuns(deps: DialogRunDeps) {
     /**
      * The dialog is done the moment its result action has been taken, and it closes
      * here rather than waiting for a "Kapat" press. Two reasons: the outcome is
-     * already reported where the product says it belongs — the notice line, the
+     * already reported where the product says it belongs — the message, the
      * History panel and the save report — and a dialog left mounted past its last action leaves an
      * invisible Base UI backdrop over the shell, which swallows the next click anywhere in the app.
      */

@@ -18,6 +18,8 @@ function releaseCanvas(canvas: HTMLCanvasElement): void {
 export interface PageThumbnailProps {
   readonly document: PdfDocumentHandle;
   readonly pageIndex: number;
+  /** Changes with the working version: the page is drawn again, in the same element. */
+  readonly version: string | undefined;
   readonly marks: readonly AnnotationMark[];
   /** The width the page is drawn at; the page's own aspect ratio supplies the height. */
   readonly width: number;
@@ -46,6 +48,7 @@ export interface PageThumbnailProps {
 export function PageThumbnail({
   document,
   pageIndex,
+  version,
   marks,
   width,
   maxHeight,
@@ -110,16 +113,18 @@ export function PageThumbnail({
     [document, pageIndex, width, maxHeight],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new version of the page is a new picture
   useEffect(() => {
     // The holder is rendered unconditionally, so the ref is set by the time an effect runs.
     const holder = holderRef.current as HTMLDivElement;
-    // `draw` changes exactly when the handle, the page or the size does, so what is painted is
-    // stale from here on. The item keeps its key across a document swap of the same
-    // length (two freshly opened files are both state `source`) and across a write
-    // whose new handle lands after its new state id — a flag that survived either would keep the
-    // previous document's picture on screen.
+    // The version is new, or `draw` is, with the handle, the page or the size: what is painted is
+    // stale from here on. It stays on screen until the new picture takes its place.
     paintedRef.current = false;
     setFrame(null);
+    const clear = () => {
+      for (const canvas of holder.querySelectorAll('canvas')) releaseCanvas(canvas);
+      holder.replaceChildren();
+    };
     /** The render of the current visit; every visit has its own, so leaving stops exactly that one. */
     let attempt: AbortController | null = null;
     // Lazy, and **staying** lazy: the observer is not disconnected after the first
@@ -132,15 +137,17 @@ export function PageThumbnail({
           if (paintedRef.current) return;
           attempt?.abort();
           attempt = new AbortController();
-          void draw(holder, attempt.signal).catch(() => undefined);
+          const { signal } = attempt;
+          draw(holder, signal).catch(() => {
+            // No new picture: an empty page, never what the page showed before.
+            if (!signal.aborted) clear();
+          });
           return;
         }
         // Out of reach: stop a render still running, and give a finished picture's buffer up.
         attempt?.abort();
         attempt = null;
-        if (!paintedRef.current) return;
-        for (const canvas of holder.querySelectorAll('canvas')) releaseCanvas(canvas);
-        holder.replaceChildren();
+        clear();
         paintedRef.current = false;
         setFrame(null);
       },
@@ -151,7 +158,7 @@ export function PageThumbnail({
       observer.disconnect();
       attempt?.abort();
     };
-  }, [draw, rootMargin]);
+  }, [draw, rootMargin, version]);
 
   // The canvas and the marks share one isolated box the size of the painted page: a
   // highlight's multiply then blends with the page under it and nothing outside.
@@ -165,7 +172,8 @@ export function PageThumbnail({
           height: shownSize?.height ?? (maxHeight === undefined ? 140 : Math.min(maxHeight, width * 1.3)),
         }}
       >
-        <div ref={holderRef} />
+        {/* A press is on the box, which stays: a picture replaced before the release would take the click along. */}
+        <div ref={holderRef} className="pointer-events-none" />
         {frame === null || marks.length === 0 ? null : (
           <div aria-hidden="true" className="pointer-events-none absolute inset-0" data-thumbnail-marks="">
             {marks.map((mark) => markVisual(mark, frame, false))}

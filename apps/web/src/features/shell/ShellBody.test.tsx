@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 /**
- * The body is the home screen while no editor is shown, and the editor otherwise, with the dialogs and the status overlay beside either. What the user does on the
- * home screen and the status overlay reaches the stores and the shell's actions as the exact
- * calls the shell wires. The panels, the canvas and the dialogs are their own (and tested
+ * The body is the start screen while no editor is shown, and the editor otherwise, with the dialogs
+ * and the messages beside either. What the user does on the start screen and in a message reaches the
+ * stores and the shell's actions as the exact calls the shell wires. The panels, the canvas and the dialogs are their own (and tested
  * there); here each is a stand-in that exposes the props the shell wires.
  */
 

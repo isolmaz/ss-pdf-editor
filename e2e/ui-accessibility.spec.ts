@@ -11,7 +11,7 @@ import type { Locator, Page } from 'playwright/test';
 import { notice } from './app-helpers';
 import { expect, test } from './test';
 import { readProducedEntry, readProducedPdf, toolFixturePdf } from './tool-fixture';
-import { chooseTool, exportBytes, openPdf } from './ui-helpers';
+import { chooseTool, exportBytes, openPdf, toolRow } from './ui-helpers';
 import { taggedFixture, untaggedFixture, viewingOnlyFixture } from './ui-tags-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -34,7 +34,9 @@ async function openUa(page: Page, name: string, bytes: Uint8Array): Promise<void
   await expect(rules(page).first()).toBeVisible({ timeout: 60_000 });
 }
 
-test('the views are tabs: the arrows move between them and wrap, other keys do nothing', async ({ page }) => {
+test('the views are tabs: the arrows move between them and wrap, a tool letter is the shell’s, other keys do nothing', async ({
+  page,
+}) => {
   await openPdf(page, 'tagged.pdf', await taggedFixture());
   await openAccessibility(page, 'report');
   const root = page.locator('[data-a11y-view]');
@@ -42,8 +44,10 @@ test('the views are tabs: the arrows move between them and wrap, other keys do n
   await expect(tab(page, 'report')).toHaveAttribute('tabindex', '0');
   await expect(tab(page, 'ua')).toHaveAttribute('tabindex', '-1');
 
-  await tab(page, 'report').press('x');
+  // No tool has this letter.
+  await tab(page, 'report').press('q');
   await expect(root).toHaveAttribute('data-a11y-view', 'report');
+  await expect(tab(page, 'report')).toBeFocused();
   await tab(page, 'report').press('ArrowRight');
   await expect(root).toHaveAttribute('data-a11y-view', 'ua');
   await expect(tab(page, 'ua')).toBeFocused();
@@ -56,6 +60,14 @@ test('the views are tabs: the arrows move between them and wrap, other keys do n
   await expect(page.locator('[data-tags-mode]')).toBeVisible({ timeout: 60_000 });
   await tab(page, 'tags').press('ArrowLeft');
   await expect(root).toHaveAttribute('data-a11y-view', 'ua');
+
+  // The tabs keep the focus after a click, so the letter of a tool still arms it.
+  await tab(page, 'ua').press('x');
+  await expect(page.getByRole('tab', { name: 'Redact and protect', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(toolRow(page).locator('[aria-pressed="true"]')).toHaveText('Redact');
 });
 
 test('the report: an audit groups what it found, names what it did not check, and lists the figures without alt text', async ({

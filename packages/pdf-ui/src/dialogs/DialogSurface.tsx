@@ -2,9 +2,9 @@
  * The dialog surface, behind one dynamic-import boundary.
  *
  * The modal dialogs (close, password, signature, signature warning, export, shortcuts,
- * batch) and `OperationForm` — the one body every operation renders in the tools panel —
+ * batch) and `OperationForm` — the one body every operation renders in the right panel —
  * carry the field widgets, the report panel and the run hook. None of that is reachable
- * before it is opened, so the shell loads it on demand (the same reason the dock panels
+ * before it is opened, so the shell loads it on demand (the same reason the side panels
  * have their own boundary). The picture helpers a stamp is made of (`ops/stamp-source.ts`)
  * ride along: only the signature dialog and the image picker need them.
  *

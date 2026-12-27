@@ -1,11 +1,11 @@
 /**
- * The step list (right dock: "History (labelled step list, e.g. “Rotated page 3”)",
+ * The step list (right panel: "History (labelled step list, e.g. “Rotated page 3”)",
  * with live-region announcements).
  *
  * The journal is data, not functions (`pdf-model/journal.ts`): each entry carries
  * an i18n key plus JSON params, so the panel can only render what the entry
  * declared — it cannot invent a sentence, and an untranslated label is a compile
- * error rather than an English string in the dock.
+ * error rather than an English string in the panel.
  *
  * The list is a log, not a widget: nothing inside it is focusable, the current
  * position is marked with `aria-current="step"`, and the two controls that do

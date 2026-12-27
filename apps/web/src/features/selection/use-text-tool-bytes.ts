@@ -13,8 +13,8 @@ import { textToolBytesFrozen } from './text-tool-store';
 /**
  * Freeze the working bytes for the text tool the moment it is armed. Arming is a user gesture,
  * so this is one engine pass per tool activation — not a per-render cost — and the model cannot
- * describe a document the user has already changed. A document that cannot be read says why on
- * the status line and returns the user to the select tool.
+ * describe a document the user has already changed. A document that cannot be read says why in
+ * a message and returns the user to the select tool.
  */
 export function useTextToolBytes(
   session: SessionStore,

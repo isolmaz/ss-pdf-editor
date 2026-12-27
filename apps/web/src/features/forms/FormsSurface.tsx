@@ -1,6 +1,6 @@
 /**
  * The forms feature's pieces of the shell's markup: the XFA banner, the review frames drawn on
- * the pages, the forms tab of the right dock, and the dialog that fills a dynamic XFA form.
+ * the pages, the forms in the right panel, and the dialog that fills a dynamic XFA form.
  */
 
 import type { OperationOutcome } from 'pdf-core';
@@ -164,7 +164,7 @@ export function FieldCandidateHost({
 }
 
 /**
- * The forms tab of the right dock: detect fields on a flat page, review what was found, and
+ * The forms in the right panel: detect fields on a flat page, review what was found, and
  * fill the fields the document has. `tab` is the document on screen.
  */
 export function FormsPanel({

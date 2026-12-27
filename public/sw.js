@@ -138,53 +138,62 @@ async function pruneSupersededChunks(cache, manifest) {
   }
 }
 
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then(async (cache) => {
-      await cache.addAll(CORE_SHELL_URLS);
-      const manifest = await readManifest();
-      // The rest of the core package — the interface's own fonts — is the shell too: the
-      // first visit fetched them before this worker controlled the page, so nothing else
-      // would cache them, and a reload offline would fall back to system fonts.
-      for (const path of manifest?.capabilities?.core ?? []) {
-        if (typeof path !== 'string' || CORE_SHELL_URLS.includes(path)) continue;
-        try {
-          const res = await fetch(path);
-          if (res.ok) await cache.put(path, res);
-        } catch {
-          // a font missed here is cached by the next online load that fetches it
-        }
-      }
-      for (const path of shellPathsOf(manifest)) {
-        try {
-          const res = await fetch(path);
-          if (res.ok) await cache.put(path, res);
-        } catch {
-          // a catalogue missed here is cached by the next online load that fetches it
-        }
-      }
-      try {
-        const htmlRes = await fetch('/editor/index.html');
-        if (htmlRes.ok) {
-          const html = await htmlRes.clone().text();
-          const matches = html.matchAll(/(?:src|href)="(\/editor\/assets\/[^"]+\.(?:js|css))"/g);
-          for (const match of matches) {
-            const assetUrl = match[1];
-            if (assetUrl) {
-              try {
-                const res = await fetch(assetUrl);
-                if (res.ok) await cache.put(assetUrl, res);
-              } catch {
-                // asset fetch error tolerated during install
-              }
-            }
-          }
-        }
-      } catch {
-        // HTML crawl failure tolerated
-      }
+/** Ends the install when the origin names another release; a build without a list has nothing to compare. */
+function requireThisRelease(manifest) {
+  if (manifest !== null && manifest.version !== CACHE_VERSION) {
+    throw new Error(`the origin serves release ${manifest.version}, not ${CACHE_VERSION}`);
+  }
+}
+
+/** A file and its whole body, or `null` when it cannot be had. */
+async function download(path) {
+  try {
+    const response = await fetch(path);
+    if (!response.ok) return null;
+    await response.clone().arrayBuffer();
+    return response;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Stores the shell. Its pages and fonts keep their address from release to release, so they are
+ * stored only when the origin still names this release after the last of them has arrived. If it
+ * names another one, the install fails with nothing stored, and the browser's next look at
+ * `sw.js` finds that release's own worker.
+ */
+async function installShell() {
+  const manifest = await readManifest();
+  requireThisRelease(manifest);
+  // The interface's own fonts are the shell too: the first visit fetched them before this worker
+  // controlled the page, so nothing else would cache them, and a reload offline would fall back
+  // to system fonts.
+  const paths = [...new Set([...CORE_SHELL_URLS, ...pathsOf(manifest, ['core'])])];
+  const files = new Map(await Promise.all(paths.map(async (path) => [path, await download(path)])));
+  const lost = CORE_SHELL_URLS.filter((path) => files.get(path) === null);
+  if (lost.length > 0) throw new Error(`the shell is incomplete: ${lost.join(', ')}`);
+  requireThisRelease(await readManifest());
+
+  const html = await files.get('/editor/index.html').clone().text();
+  const cache = await caches.open(CACHE_NAME);
+  await Promise.all(CORE_SHELL_URLS.map((path) => cache.put(path, files.get(path))));
+  // A font, a catalogue or a script missed here is cached by the next online load that fetches it.
+  const linked = [...html.matchAll(/(?:src|href)="(\/editor\/assets\/[^"]+\.(?:js|css))"/g)].map(
+    (match) => match[1],
+  );
+  const rest = new Set([...paths, ...shellPathsOf(manifest), ...linked]);
+  for (const path of CORE_SHELL_URLS) rest.delete(path);
+  await Promise.all(
+    [...rest].map(async (path) => {
+      const response = files.get(path) ?? (await download(path));
+      if (response !== null) await cache.put(path, response).catch(() => undefined);
     }),
   );
+}
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(installShell());
 });
 
 /**
@@ -449,6 +458,16 @@ async function fillCache(names, signal) {
   }
 }
 
+/** The preparations that are writing into the cache: the end of each, and what stops it. */
+const copies = new Set();
+
+function startCopy(write) {
+  const stop = new AbortController();
+  const copy = { stop, done: write(stop.signal).finally(() => copies.delete(copy)) };
+  copies.add(copy);
+  return copy;
+}
+
 /** The automatic preparation in progress, or `null`: several windows ask for the same one. */
 let filling = null;
 
@@ -476,26 +495,30 @@ self.addEventListener('message', (event) => {
 
   if (data.type === 'FILL_CACHE') {
     if (filling === null) {
-      const stop = new AbortController();
       const names = Array.isArray(data.capabilities) ? data.capabilities : [];
       // A lost connection, a full disk or an update ends it early, and so does a page
       // that deletes the cache: the next start goes on from there.
-      const done = fillCache(names, stop.signal)
-        .catch(() => undefined)
-        .finally(() => {
-          filling = null;
-        });
-      filling = { stop, done };
+      filling = startCopy((signal) =>
+        fillCache(names, signal)
+          .catch(() => undefined)
+          .finally(() => {
+            filling = null;
+          }),
+      );
     }
     event.waitUntil(filling.done);
     return;
   }
 
-  if (data.type === 'STOP_FILL') {
+  if (data.type === 'STOP_COPIES') {
     // Answered once nothing is written any more: the page deletes the cache next.
-    const stopped = filling?.done ?? Promise.resolve();
-    stopFilling();
-    event.waitUntil(stopped.then(() => event.ports[0]?.postMessage({ type: 'FILL_STOPPED' })));
+    const ends = [...copies].map(({ stop, done }) => {
+      stop.abort();
+      return done;
+    });
+    event.waitUntil(
+      Promise.allSettled(ends).then(() => event.ports[0]?.postMessage({ type: 'COPIES_STOPPED' })),
+    );
     return;
   }
 
@@ -505,7 +528,7 @@ self.addEventListener('message', (event) => {
     // Registered synchronously: work started in a message handler without `waitUntil`
     // can be terminated with the event.
     event.waitUntil(
-      (async () => {
+      startCopy(async (signal) => {
         const manifest = await readManifest();
         if (manifest === null) {
           event.ports[0]?.postMessage({ type: 'PREPARE_FAILED', error: 'offline manifest unavailable' });
@@ -528,7 +551,7 @@ self.addEventListener('message', (event) => {
         const failed = [];
         for (const url of requested) {
           try {
-            const res = await fetch(url);
+            const res = await fetch(url, { signal });
             if (res.ok) {
               await cache.put(url, res);
               count++;
@@ -540,6 +563,10 @@ self.addEventListener('message', (event) => {
             // is what the caller must trust, and it is computed from the cache itself.
             failed.push(url);
           }
+          if (signal.aborted) {
+            event.ports[0]?.postMessage({ type: 'PREPARE_STOPPED' });
+            return;
+          }
         }
         await pruneSupersededChunks(cache, manifest);
         event.ports[0]?.postMessage({
@@ -548,7 +575,7 @@ self.addEventListener('message', (event) => {
           count,
           failed,
         });
-      })().catch((error) => {
+      }).done.catch((error) => {
         event.ports[0]?.postMessage({ type: 'PREPARE_FAILED', error: String(error) });
       }),
     );

@@ -28,7 +28,7 @@ import {
  * The document's right-click menu.
  *
  * Every entry is an intent the shell already has a route for — the same armed tool the
- * rail sets, the same page action the page panel runs — so the menu adds no second way
+ * tool row sets, the same page action the page panel runs — so the menu adds no second way
  * of doing anything. With text selected, the markup entries mark **that selection** (the
  * annotation layer commits a selection that is already there when a text tool is
  * armed), and "redact" turns it into pending redaction areas.

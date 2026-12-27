@@ -1,6 +1,8 @@
 /** Driving Edit text the way a user does: open a file, arm the tool, point at a paragraph, download. */
 
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import type { Locator, Page } from 'playwright/test';
 import { expect, test } from './test';
 
@@ -39,4 +41,37 @@ export async function downloaded(page: Page): Promise<Uint8Array> {
   const path = test.info().outputPath(file.suggestedFilename());
   await file.saveAs(path);
   return new Uint8Array(readFileSync(path));
+}
+
+/** What a structured-text line of MuPDF says of itself. */
+interface FileLine {
+  readonly text: string;
+  readonly font: { readonly name: string; readonly style: string };
+}
+
+/** The font the line with `words` is drawn with on the first page of `bytes`, as MuPDF reads the file. */
+export async function savedFont(bytes: Uint8Array, words: string): Promise<FileLine['font']> {
+  const coreRequire = createRequire(new URL('../packages/pdf-core/package.json', import.meta.url));
+  const mupdf = (await import(pathToFileURL(coreRequire.resolve('mupdf')).href)) as {
+    readonly Document: {
+      openDocument(
+        bytes: Uint8Array,
+        magic: string,
+      ): {
+        loadPage(index: number): { toStructuredText(options: string): { asJSON(): string } };
+        destroy(): void;
+      };
+    };
+  };
+  const doc = mupdf.Document.openDocument(bytes.slice(), 'application/pdf');
+  try {
+    const page = JSON.parse(doc.loadPage(0).toStructuredText('').asJSON()) as {
+      readonly blocks: readonly { readonly lines?: readonly FileLine[] }[];
+    };
+    const line = page.blocks.flatMap(({ lines = [] }) => lines).find(({ text }) => text.includes(words));
+    if (line === undefined) throw new Error(`the file has no line with “${words}”`);
+    return line.font;
+  } finally {
+    doc.destroy();
+  }
 }

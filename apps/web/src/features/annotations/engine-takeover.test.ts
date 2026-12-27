@@ -1,6 +1,6 @@
 /**
  * Taking over what the engine's annotation editor produced: which entries become marks, what the
- * engine is told to drop, what the session and the status line receive — and what is left alone.
+ * engine is told to drop, what the session receives and what the message says — and what is left alone.
  */
 
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';

@@ -19,7 +19,7 @@ beforeEach(() => {
   saveActive.mockResolvedValue(true);
 });
 
-const host = () => ({ session, discardTab, saveActive });
+const host = () => ({ session, discardTab, saveActive, remindOfWaiting: vi.fn() });
 
 describe('the file-changed answers', () => {
   it('Cancel only closes the question', () => {

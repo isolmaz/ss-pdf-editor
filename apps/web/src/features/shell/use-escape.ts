@@ -8,6 +8,7 @@
  */
 
 import { useEffect } from 'react';
+import { flushSync } from 'react-dom';
 import { forgetTyped } from '../dialogs/dialogs-store';
 import { clearPageSelection, openStore } from '../open/open-store';
 import { closeFind } from '../search/find-store';
@@ -26,11 +27,7 @@ export function stepBack(host: TextEditHost): boolean {
   if (closeFind()) return true;
   // The key refuses an open form, as its Cancel does.
   if (shellStore.get().rightPanel.command !== null) forgetTyped();
-  if (putToolAway()) {
-    // The panel that had the focus is gone with the tool.
-    if (document.activeElement?.closest('[role="toolbar"]') === null) focusCanvas();
-    return true;
-  }
+  if (putToolAway()) return true;
   // The page organiser covers the marks: there the key is about the pages alone.
   if (shellStore.get().task !== 'pages' && selectedMarkKeys().length > 0) {
     clearMarkSelection();
@@ -45,7 +42,12 @@ export function useEscape({ session, t }: TextEditHost): void {
   useEffect(() => {
     const onEscape = (event: KeyboardEvent) => {
       window.removeEventListener('keydown', onEscape);
-      if (!event.defaultPrevented && stepBack({ session, t })) event.preventDefault();
+      if (event.defaultPrevented) return;
+      // On screen before the focus is looked at: what the step closed is gone, and its focus with it.
+      if (!flushSync(() => stepBack({ session, t }))) return;
+      event.preventDefault();
+      // Anywhere but on the page body the focus is where the user has it, or what closed gave it on.
+      if (document.activeElement === document.body) focusCanvas();
     };
     // Added while the key goes down, so it is the last listener the key reaches on its way up.
     const onKeyDown = (event: KeyboardEvent) => {

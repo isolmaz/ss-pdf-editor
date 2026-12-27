@@ -105,6 +105,8 @@ export interface CloseAnswerHost {
   readonly session: SessionStore;
   readonly discardTab: (id: string) => void;
   readonly saveActive: (tabId: string) => Promise<boolean>;
+  /** Say again that a document keeps typed text it has no paragraph for. */
+  readonly remindOfWaiting: (tabId: string) => unknown;
 }
 
 /** "Cancel": stop what is running for the question and keep the document open. */
@@ -121,11 +123,16 @@ export function discardAndClose(host: Pick<CloseAnswerHost, 'discardTab'>, id: s
   }
 }
 
-/** "Save and close": close `id` once the save has left it clean. A refused or failed save keeps it open. */
+/**
+ * "Save and close": close `id` once the save has left it clean. A refused or failed save keeps it open, and
+ * so does typed text that is in no file, which is said.
+ */
 export async function saveAndClose(host: CloseAnswerHost, id: string): Promise<void> {
   const saved = await host.saveActive(id);
   const tab = host.session.getSnapshot().tabs.find((item) => item.id === id);
-  if (saved && tab !== undefined && !tab.dirty && !holdsTypedText(id)) {
+  if (!saved || tab === undefined) return;
+  if (holdsTypedText(id)) host.remindOfWaiting(id);
+  else if (!tab.dirty) {
     host.discardTab(id);
     cancelClose();
   }

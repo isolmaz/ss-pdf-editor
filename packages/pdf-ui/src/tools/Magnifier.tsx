@@ -182,7 +182,7 @@ export function Magnifier({ viewer, active, t, zoom, onZoomChange }: MagnifierPr
     const onPointerMove = (event: PointerEvent) => {
       const image = pageImageAt(event.clientX, event.clientY);
       if (image === null) {
-        // Off the pages — the surround, the dock, a page that has not rendered
+        // Off the pages — the surround, a panel, a page that has not rendered
         // yet: nothing to magnify. Leaving the pages also arms the lens again
         // after an `Escape`.
         const wasShowing = pointerRef.current !== null;

@@ -8,6 +8,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { forgetRenderedRadios, prepareFormFields } from './form-fields';
 import { hideEditorMarkers } from './marker-text';
 import { createPageFind, type FindReport } from './page-find';
+import { PageHandover } from './page-handover';
 import { labelViewer, NO_L10N } from './viewer-labels';
 
 export type { FindReport } from './page-find';
@@ -325,6 +326,8 @@ interface LiveStack {
   painted: boolean;
   /** Read the reader's place (page, zoom, offset) out of this stack. */
   captureView(): void;
+  /** The focus and the values on its pages, which go to the stack that replaces it. */
+  readonly handover: PageHandover;
   /** Out of flow and still painted: the replacement draws beside it, not over it. */
   freeze(): void;
   /** Drop the listeners, the engine state and the pixels; the slot is free again. */
@@ -687,6 +690,14 @@ export function PdfViewerPane({
         viewer.getCachedPageViews().has(viewer.getPageView(pageIndex) as PDFPageView),
       );
 
+      const handover = new PageHandover({
+        container,
+        slot: slots[slot],
+        document: document.raw,
+        goToPage: (page) => {
+          viewer.currentPageNumber = page;
+        },
+      });
       /** A frozen stack stops speaking for the pane: see `LiveStack.freeze`. */
       let frozenStack = false;
       let stackDisposed = false;
@@ -702,6 +713,8 @@ export function PdfViewerPane({
         if (frozenReleased) return;
         frozenReleased = true;
         eventBus.off('pagerendered', releaseWhenPainted);
+        eventBus.off('annotationlayerrendered', onFieldsReplaced);
+        container.removeEventListener('compositionend', releaseWhenReady);
         // Every run records the stack it freezes here, and a stack that is disposed while a
         // later run froze another one never releases (`dispose(true)`), so this is always
         // the stack being released.
@@ -709,22 +722,35 @@ export function PdfViewerPane({
         frozen?.dispose();
       };
       const paintedPages = new Set<number>();
-      const releaseWhenPainted = (event: { pageNumber: number; error?: unknown }): void => {
-        if (event.error) return;
-        paintedPages.add(event.pageNumber);
+      /** The pages with their fields and links drawn. */
+      const fieldPages = new Set<number>();
+      const releaseWhenReady = (): void => {
         const viewport = container.getBoundingClientRect();
-        let visible = 0;
+        const visible = new Set<number>();
         for (let index = 0; index < viewer.pagesCount; index += 1) {
           const page = viewer.getPageView(index);
           if (page === undefined) continue;
           const rect = page.div.getBoundingClientRect();
           if (rect.bottom <= viewport.top || rect.top >= viewport.bottom) continue;
           if (rect.right <= viewport.left || rect.left >= viewport.right) continue;
-          visible += 1;
+          visible.add(index + 1);
           if (!paintedPages.has(index + 1)) return;
         }
         // One painted page is not enough in a spread or between page boundaries.
-        if (visible > 0) releaseFrozen();
+        if (visible.size === 0 || frozen?.handover.ready(visible, fieldPages) === false) return;
+        // Both are on the page now: what the reader types goes on in the new one.
+        const valuesCame = frozen?.handover.handOver(handover) === true;
+        releaseFrozen();
+        if (valuesCame) onEngineEdit();
+      };
+      const releaseWhenPainted = (event: { pageNumber: number; error?: unknown }): void => {
+        if (event.error) return;
+        paintedPages.add(event.pageNumber);
+        releaseWhenReady();
+      };
+      const onFieldsReplaced = ({ pageNumber }: { pageNumber: number }): void => {
+        fieldPages.add(pageNumber);
+        releaseWhenReady();
       };
 
       /**
@@ -762,6 +788,7 @@ export function PdfViewerPane({
         slot,
         identity: viewIdentity,
         painted: false,
+        handover,
         captureView,
         freeze: () => {
           if (frozenStack) return;
@@ -802,31 +829,35 @@ export function PdfViewerPane({
           else viewer.currentScaleValue = value;
         });
       };
+      /**
+       * The view these pages open at: a rewritten document (same identity: the shell's `documentKey`,
+       * else the handle's fingerprint) resumes where the reader was, `null` for any other.
+       */
+      const rememberedView = (): ViewerViewState | null => {
+        const remembered = viewStateRef.current;
+        return remembered !== null && viewIdentity !== null && remembered.identity === viewIdentity
+          ? remembered.state
+          : null;
+      };
+      /** The page they open at, 1-based. The page count can shrink under an operation. */
+      const firstPage = Math.min(
+        Math.max(rememberedView()?.pageNumber ?? 1, 1),
+        Math.max(document.pageCount, 1),
+      );
       const onPagesInit = () => {
         // A count belongs to the document it was found in: the new one has not been
         // searched, and the next step through the matches starts a fresh search of it.
         pageFind.reset();
-        // A rewritten document (same identity: the shell's `documentKey`, else the
-        // handle's fingerprint) resumes where the reader was; a first open or a
-        // different document starts at fit-width on page 1, like any new document.
-        const remembered = viewStateRef.current;
+        // A first open or a different document starts at fit-width on page 1, like any new document.
+        const restore = rememberedView();
         viewStateRef.current = null;
-        const restore =
-          remembered !== null && viewIdentity !== null && remembered.identity === viewIdentity
-            ? remembered.state
-            : null;
         if (restore === null) {
           setScale('auto');
           container.scrollTop = 0;
         } else {
           viewer.spreadMode = restore.spreadMode;
           setScale(restore.scaleValue === null || restore.scaleValue === '' ? 'auto' : restore.scaleValue);
-          // The page count can shrink under an operation, so the remembered page is
-          // clamped rather than trusted (`goToPage` does the same against the engine).
-          viewer.currentPageNumber = Math.min(
-            Math.max(restore.pageNumber, 1),
-            Math.max(viewer.pagesCount, 1),
-          );
+          viewer.currentPageNumber = firstPage;
           const applyPageOffset = () => {
             if (disposed) return;
             const pageView = viewer.getPageView(viewer.currentPageNumber - 1);
@@ -877,7 +908,10 @@ export function PdfViewerPane({
           void forgetRenderedRadios(document.raw).then(report, report);
         });
       };
-      const onFieldsDrawn = () => prepareFormFields(slots[slot], formsLockedRef.current);
+      const onFieldsDrawn = () => {
+        prepareFormFields(slots[slot], formsLockedRef.current);
+        handover.drawn();
+      };
       /** The pages whose text layer pdf.js's highlighter knows. */
       const highlighted = new Set<PDFPageView>();
       const onTextDrawn = ({ source }: { source: PDFPageView }) => {
@@ -931,6 +965,11 @@ export function PdfViewerPane({
         captureEngineValues: async () => {
           await forgetRenderedRadios(document.raw);
           const { map } = document.raw.annotationStorage.serializable;
+          // A value read while the document is being replaced is dropped by the shell, and the pane sees
+          // the replacement a frame later at the latest.
+          requestAnimationFrame(() => {
+            if (!frozenStack) handover.taken();
+          });
           return encodeEngineValues(map instanceof Map ? map.entries() : []);
         },
         applyEngineValues: async (values) => {
@@ -1097,6 +1136,9 @@ export function PdfViewerPane({
         // pixels until the replacement's render event (also emitted on render failure),
         // rather than exposing its empty backing store on `pagesloaded`.
         eventBus.on('pagerendered', releaseWhenPainted);
+        eventBus.on('annotationlayerrendered', onFieldsReplaced);
+        // After the listener of the replaced pages, which notes that the composition ended.
+        container.addEventListener('compositionend', releaseWhenReady);
         if (document.pageCount === 0) releaseFrozen();
       }
       if (document.pageCount === 0) {
@@ -1131,6 +1173,7 @@ export function PdfViewerPane({
         eventBus.off('pagesinit', onPagesInit);
         eventBus.off('pagechanging', onPageChanging);
         pageFind.dispose();
+        handover.dispose();
         eventBus.off('scalechanging', onScaleChanging);
         eventBus.off('pagerendered', markPainted);
         eventBus.off('annotationlayerrendered', onFieldsDrawn);
@@ -1148,9 +1191,13 @@ export function PdfViewerPane({
         if (eventBusRef.current === eventBus) eventBusRef.current = null;
         if (viewerHandleRef.current === viewer) viewerHandleRef.current = null;
         eventBus.off('pagerendered', releaseWhenPainted);
+        eventBus.off('annotationlayerrendered', onFieldsReplaced);
+        container.removeEventListener('compositionend', releaseWhenReady);
       };
       // Nothing above awaits, so this run cannot have been superseded since the check after the import.
       liveStackRef.current = stack;
+      // Before the api, so that whatever acts on "the page on screen" never has another document's page.
+      callbacksRef.current.onCurrentPageChange?.(firstPage - 1);
       callbacksRef.current.onReady?.(api);
       setReady(true);
     })();

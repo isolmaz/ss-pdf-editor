@@ -85,7 +85,7 @@ test('the page keys turn one page each and stop at the ends; Escape ends the pre
   await page.keyboard.press('x');
   await expect.poll(() => topPage(page)).toBe(0);
 
-  // In full screen only the viewer is shown — the toolbar button is behind it — so the way out
+  // In full screen only the viewer is shown — the view menu is behind it — so the way out
   // is Escape; the button ends an in-page presentation (the tests below).
   await page.keyboard.press('Escape');
   await expect.poll(() => fullscreen(page)).toBe(false);

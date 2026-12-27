@@ -108,6 +108,11 @@ export function ParagraphEditor({
     if (field === null) return;
     field.focus({ preventScroll: true });
     field.setSelectionRange(caret, caret);
+    // A paragraph that is brought back can be anywhere in the document; one that is clicked is in view.
+    const shownIn = field.closest('[data-page-scroller]')?.getBoundingClientRect();
+    const { top: from, bottom: to } = field.getBoundingClientRect();
+    if (shownIn !== undefined && (to <= shownIn.top || from >= shownIn.bottom))
+      field.scrollIntoView({ block: 'center' });
     if (page === null || view === null) return;
     const shown = displayedBox(
       block.rect,
@@ -163,7 +168,7 @@ export function ParagraphEditor({
         autoComplete="off"
         onChange={(event) => onText(event.target.value)}
         onKeyDown={onKeyDown}
-        className="pointer-events-auto absolute m-0 block origin-top-left resize-none overflow-hidden rounded-xs border-0 bg-pdf-paper p-0 whitespace-pre-wrap outline-2 outline-offset-4 outline-pdf-accent"
+        className="pointer-events-auto absolute m-0 block origin-top-left resize-none overflow-hidden rounded-xs border-0 bg-pdf-paper p-0 whitespace-pre-wrap outline-2 outline-offset-4 outline-pdf-accent [--pdf-focus-offset:4px]"
         style={{
           left: `${page.x - container.x + left * scale}px`,
           top: `${page.y - container.y + top * scale}px`,

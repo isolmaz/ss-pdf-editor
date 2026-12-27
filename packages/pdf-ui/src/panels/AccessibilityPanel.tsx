@@ -98,7 +98,7 @@ export interface AccessibilityPanelProps extends TypedProps {
   /** Hand produced bytes to the host, which journals them and routes the save. */
   readonly onTagged?: (outcome: WrittenOutcome) => void;
   readonly onAltWritten?: (outcome: WrittenOutcome) => Taken;
-  /** The shell's notice line; receives already-translated text. */
+  /** Says it in a message of the shell; receives already-translated text. */
   readonly onNotice?: (message: string) => void;
 }
 

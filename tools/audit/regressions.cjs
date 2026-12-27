@@ -360,9 +360,6 @@ function swHarness({
       const key = [...cached.keys()].find((url) => new URL(url, 'https://local.test').href === request.url);
       return cached.delete(key);
     },
-    async addAll(urls) {
-      for (const url of urls) await cache.put(url, await context.fetch(url));
-    },
   };
   const context = {
     URL,
@@ -975,7 +972,7 @@ async function main() {
       h.held.set('/editor/assets/index-1.js', new Promise(() => {}));
       const filling = fill(h);
       await tick();
-      assert.equal((await askWorker(h, { type: 'STOP_FILL' })).type, 'FILL_STOPPED');
+      assert.equal((await askWorker(h, { type: 'STOP_COPIES' })).type, 'COPIES_STOPPED');
       h.cached.clear();
       h.held.clear();
       await Promise.all(filling.lifetimes);
@@ -984,9 +981,26 @@ async function main() {
       // The next start is not taken for the one that was ended, and none running is answered too.
       await Promise.all(fill(h).lifetimes);
       assert.deepEqual(pathsHeld(h), [...PARTS.app, ...PARTS.core].sort());
-      assert.equal((await askWorker(h, { type: 'STOP_FILL' })).type, 'FILL_STOPPED');
+      assert.equal((await askWorker(h, { type: 'STOP_COPIES' })).type, 'COPIES_STOPPED');
     },
   );
+  await check('a page that deletes the cache ends a preparation the user asked for too', async () => {
+    const h = swHarness({ capabilities: PARTS });
+    h.held.set('/editor/assets/pdf-1.js', new Promise(() => {}));
+    const answers = [];
+    const preparing = h.dispatch('message', {
+      data: { type: 'PREPARE_PACKAGE' },
+      ports: [{ postMessage: (message) => answers.push(message.type) }],
+    });
+    await tick();
+    assert.equal((await askWorker(h, { type: 'STOP_COPIES' })).type, 'COPIES_STOPPED');
+    h.cached.clear();
+    await Promise.all(preparing.lifetimes);
+    // Neither "prepared" nor "failed": what followed the file on its way was not asked for.
+    assert.deepEqual(answers, ['PREPARE_STOPPED']);
+    assert.equal(h.requests.includes('/editor/assets/office-1.js'), false);
+    assert.equal(h.cached.size, 0);
+  });
   await check("a page of the next release is not stored over this release's own", async () => {
     const h = swHarness();
     const url = 'https://local.test/editor/';
@@ -1220,6 +1234,62 @@ async function main() {
     assert.equal(h.requests.includes('https://remote.test/x.js'), false);
     assert.equal(h.requests.includes('/elsewhere/tr.js'), false);
   });
+  await check('service-worker install stores nothing when the origin moves to another release', async () => {
+    const install = async (h, whileArriving) => {
+      const lifetime = Promise.all(h.dispatch('install').lifetimes);
+      const outcome = lifetime.then(
+        () => 'installed',
+        (error) => error.message,
+      );
+      await tick();
+      whileArriving();
+      return outcome;
+    };
+    const deploy = () => {
+      swManifestVersion = 'v2';
+    };
+    const refused = 'the origin serves release v2, not v1';
+    const stored = (h) => [...h.cached.keys()].filter((url) => url !== '/offline-manifest.json');
+    try {
+      // Between the shell's first file and its last.
+      const during = swHarness();
+      const last = Promise.withResolvers();
+      during.held.set('/theme-boot.js', last.promise);
+      const outcome = await install(during, () => {
+        deploy();
+        last.resolve();
+      });
+      assert.equal(outcome, refused);
+      assert.deepEqual(stored(during), []);
+      // Between `sw.js` and the shell.
+      const before = swHarness();
+      assert.equal(await install(before, () => {}), refused);
+      assert.deepEqual(stored(before), []);
+    } finally {
+      swManifestVersion = 'v1';
+    }
+  });
+  await check(
+    'service-worker install goes through without a font or a list, not without a page',
+    async () => {
+      const lose = (path) => {
+        const h = swHarness();
+        const lost = Promise.reject(new TypeError('network error'));
+        lost.catch(() => {});
+        h.held.set(path, lost);
+        return { h, done: Promise.all(h.dispatch('install').lifetimes) };
+      };
+      for (const path of ['/engines/core.js', '/offline-manifest.json']) {
+        const { h, done } = lose(path);
+        await done;
+        assert.ok(h.cached.has('/editor/index.html'), path);
+        assert.equal(h.cached.has('/engines/core.js'), false, path);
+      }
+      const { h, done } = lose('/editor/');
+      await assert.rejects(done, /the shell is incomplete: \/editor\//);
+      assert.equal(h.cached.has('/editor/index.html'), false);
+    },
+  );
   await check('message work extends the service-worker lifetime', async () => {
     const h = swHarness();
     const event = h.dispatch('message', { data: { type: 'CHECK_READINESS' }, ports: [] });

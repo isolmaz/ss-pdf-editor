@@ -4,14 +4,14 @@
  * the active tab's pending overlay, and every change is one undoable journal step.
  */
 
-import type { SessionStore } from 'pdf-model';
+import type { SessionStore, SessionTab } from 'pdf-model';
 import type { Translator } from 'pdf-shared';
 import { useCallback, useSyncExternalStore } from 'react';
 import type { MarkedRedaction } from '../../annotation-interaction';
 import { pendingOverlays } from '../../operations';
 import { coreStore } from '../core/core-store';
 import { type OverlayChange, writeOverlay } from '../core/overlays';
-import { showProblem } from '../core/toast-store';
+import { showProblem, takeBackMessage } from '../core/toast-store';
 import type { ShellActions } from '../shell/shell-actions';
 import { openRightPanel, startCanvasTool } from '../shell/shell-store';
 import { redactionChoicesOf } from './redaction-store';
@@ -46,17 +46,40 @@ export function applyRedactions(session: SessionStore, openDialog: ShellActions[
   if (tab !== null) openDialog('redact', { ...redactionChoicesOf(tab.id) });
 }
 
+/** The messages about marks that wait, and the documents each was said of (tab ids). */
+const saidOf = new Map<string, Set<string>>();
+
+/** Take `text` back once no mark waits in any document it was said of. */
+function takeBackOnceNoneWaits(session: SessionStore, tabId: string, text: string): void {
+  const tabs = saidOf.get(text) ?? new Set<string>();
+  if (tabs.has(tabId)) return;
+  saidOf.set(text, tabs.add(tabId));
+  const unsubscribe = session.subscribe(() => {
+    const tab = session.getSnapshot().tabs.find((item) => item.id === tabId);
+    if (tab !== undefined && pendingOverlays(tab).redactions.length > 0) return;
+    unsubscribe();
+    tabs.delete(tabId);
+    if (tabs.size > 0) return;
+    saidOf.delete(text);
+    takeBackMessage(text);
+  });
+}
+
 /**
- * Say that marked areas hold an action back, with the way to them. `download` names the count,
- * because the file the user waits for did not arrive.
+ * Say that the marked areas of `tab` hold an action back, with the way to them, for as long as they
+ * wait. `download` names the count, because the file the user waits for did not arrive.
  */
-export function showPendingRedactions(t: Translator, count: number, held: 'download' | 'other'): void {
-  showProblem(
+export function showPendingRedactions(
+  { session, t }: { readonly session: SessionStore; readonly t: Translator },
+  tab: SessionTab,
+  held: 'download' | 'other',
+): void {
+  const text =
     held === 'download'
-      ? t('redact.blocked', { count })
-      : `${t('error.pending-redactions.message')} ${t('error.pending-redactions.hint')}`,
-    { label: t('redact.review'), run: reviewRedactions },
-  );
+      ? t('redact.blocked', { count: pendingOverlays(tab).redactions.length })
+      : `${t('error.pending-redactions.message')} ${t('error.pending-redactions.hint')}`;
+  showProblem(text, { label: t('redact.review'), run: reviewRedactions });
+  takeBackOnceNoneWaits(session, tab.id, text);
 }
 
 /**
@@ -68,8 +91,8 @@ export function showPendingRedactions(t: Translator, count: number, held: 'downl
  * `true` means the action was refused.
  */
 export function refuseUnappliedRedactions(session: SessionStore, t: Translator): boolean {
-  const waiting = pendingOverlays(session.active).redactions.length;
-  if (waiting === 0) return false;
-  showPendingRedactions(t, waiting, 'other');
+  const tab = session.active;
+  if (tab === null || pendingOverlays(tab).redactions.length === 0) return false;
+  showPendingRedactions({ session, t }, tab, 'other');
   return true;
 }

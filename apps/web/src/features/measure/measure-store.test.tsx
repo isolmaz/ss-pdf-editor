@@ -10,7 +10,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { coreStore, initialCoreState, selectTool } from '../core/core-store';
 import {
   armMeasure,
-  chooseMeasureMode,
   initialMeasureState,
   measureStore,
   setMeasureGrid,
@@ -73,19 +72,11 @@ describe('arming the ruler', () => {
     expect(coreStore.get().canvasTool).toBe('measure');
   });
 
-  it('arms the clicked mode and stops on a repeated click (the strip reports null)', () => {
-    chooseMeasureMode('perimeter');
-    expect(measureStore.get().subMode).toBe('perimeter');
-    expect(coreStore.get().canvasTool).toBe('measure');
-    chooseMeasureMode(null);
-    expect(coreStore.get().canvasTool).toBe('select');
-    expect(measureStore.get().subMode).toBe('perimeter');
-  });
-
-  it('stops by putting the pointer back in select', () => {
-    armMeasure('distance');
+  it('stops by putting the pointer back in select, and keeps the measurement', () => {
+    armMeasure('perimeter');
     stopMeasure();
     expect(coreStore.get().canvasTool).toBe('select');
+    expect(measureStore.get().subMode).toBe('perimeter');
   });
 });
 

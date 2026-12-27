@@ -7,7 +7,16 @@
 import type { Locator, Page } from 'playwright/test';
 import { expect, test } from './test';
 import { readProducedPdf } from './tool-fixture';
-import { chooseTool, exportBytes, inkPng, openPdf, pageFrame, toClient } from './ui-helpers';
+import {
+  chooseTool,
+  exportBytes,
+  inkPng,
+  openPdf,
+  pageFrame,
+  toClient,
+  toolButton,
+  toolRow,
+} from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -59,6 +68,28 @@ async function placeAt(page: Page, x: number, y: number) {
   await expect(page.locator('[data-stamp-placement] img')).toBeVisible();
   await page.mouse.click(point.x, point.y);
 }
+
+test('the armed signature is marked in the tool row with its hint, and a second press puts it away', async ({
+  page,
+}) => {
+  await openPdf(page);
+  const dialog = await openSignatureDialog(page);
+  await drawStroke(page, [0.1, 0.7], [0.5, 0.3]);
+  await dialog.getByRole('button', { name: 'Place', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  const button = toolButton(page, 'Add signature');
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await expect(toolButton(page, 'Select')).toHaveAttribute('aria-pressed', 'false');
+  await expect(toolRow(page)).toContainText('Click where the signature should go · Esc returns to selection');
+  await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  await expect(toolButton(page, 'Select')).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog).toBeHidden();
+  // Nothing is left to place.
+  const point = toClient(await pageFrame(page), 300, 500);
+  await page.mouse.move(point.x, point.y, { steps: 4 });
+  await expect(page.locator('[data-stamp-placement] img')).toHaveCount(0);
+});
 
 test('draw: the pad needs ink, undo and clear take it back, and the placed stroke becomes a 160 pt stamp where clicked', async ({
   page,

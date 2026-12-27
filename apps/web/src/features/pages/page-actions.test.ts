@@ -118,7 +118,6 @@ function pressHost(
   } = {},
 ) {
   if (options.cancel?.current) coreStore.set({ operation: options.cancel.current });
-  const setCurrentPage = vi.fn();
   const sweepOrphanAnnotations = vi.fn(async () => undefined);
   const settleNativeEditors = vi.fn(() => options.settle ?? false);
   const checkpointEngineValues = vi.fn(options.checkpoint ?? (async () => true));
@@ -131,14 +130,13 @@ function pressHost(
       else held.set(tabId, values);
     },
     orphanSweepInFlight: () => options.sweep ?? null,
-    setCurrentPage,
     settleNativeEditors,
     sweepOrphanAnnotations,
     checkpointEngineValues,
   };
   return Object.assign(host, {
     held,
-    mocks: { setCurrentPage, sweepOrphanAnnotations },
+    mocks: { sweepOrphanAnnotations },
   });
 }
 
@@ -420,7 +418,7 @@ describe('stepHistory', () => {
     expect(operationRunning()).toBe(false);
   });
 
-  it('mounts the bytes a byte step restored: new handle, carried engine values, clamped page', async () => {
+  it('mounts the bytes a byte step restored: new handle, carried engine values', async () => {
     const restored = fakeHandle(2);
     const values = { fields: { city: 'Ankara' } };
     session.setOverlays(
@@ -435,8 +433,6 @@ describe('stepHistory', () => {
 
     expect(host.held.get(tabId)).toEqual(values);
     expect(handleFor(tabId)).toBe(restored);
-    const update = host.mocks.setCurrentPage.mock.calls[0]?.[0] as (page: number) => number;
-    expect([update(0), update(1), update(5)]).toEqual([0, 1, 1]);
     expect(said()).toBe(t('op.undo.done', { label: t('pages.rotate.done', { count: 1 }) }));
   });
 

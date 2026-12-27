@@ -1,7 +1,7 @@
 /**
  * Native editors and the orphan sweep: when a restored gesture is committed, and the exact calls
  * the sweep makes (lock, materialise, mount) or refuses to make (busy, no document, a tab that
- * moved on, a cancel), with the one status line that reports a failure.
+ * moved on, a cancel), with the one message that reports a failure.
  */
 
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';

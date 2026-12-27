@@ -36,7 +36,9 @@ interface RowTool {
   readonly icon: Icon;
   readonly shortcut: string | undefined;
   readonly unavailable: string | undefined;
-  /** Its tool is armed, or its panel is open. An action is never active: a press always runs it. */
+  /** Its tool is armed. An action never is: a press always runs it. */
+  readonly armed: boolean;
+  /** Its tool is armed, or its panel is open: a press puts it away. */
   readonly active: boolean;
   /** Whether the setting an action switches is on. */
   readonly checked?: boolean | undefined;
@@ -122,6 +124,7 @@ export function ToolRow({ t, commands, runTool }: ToolRowProps) {
       hintKey?: MessageKey,
     ): RowTool => {
       const command = byId.get(id) as Command;
+      const armed = kind !== 'action' && command.checked === true;
       return {
         id,
         kind,
@@ -132,7 +135,9 @@ export function ToolRow({ t, commands, runTool }: ToolRowProps) {
         shortcut: command.shortcut,
         unavailable:
           command.disabled === true ? t(command.disabledReason ?? 'cmd.reason.notReady') : undefined,
-        active: kind === 'panel' ? openPanel === id : kind === 'page' && command.checked === true,
+        armed,
+        // Beside an armed tool the panel holds its settings, under the name of one of its commands.
+        active: armed || (openPanel === id && (kind === 'panel' || canvasTool === 'select')),
         checked: kind === 'action' ? command.checked : undefined,
       };
     };
@@ -141,7 +146,7 @@ export function ToolRow({ t, commands, runTool }: ToolRowProps) {
       hand: toolOf(HAND, 'page'),
       tools: task.tools.map((tool) => toolOf(tool.id, tool.kind, tool.descriptionKey, tool.hintKey)),
     };
-  }, [commands, openPanel, t, task]);
+  }, [canvasTool, commands, openPanel, t, task]);
 
   // Below 900 px Pan is one of the tools in the sheet.
   const all = compact && !onPages ? [...tools, hand] : tools;
@@ -214,7 +219,8 @@ export function ToolRow({ t, commands, runTool }: ToolRowProps) {
   );
 
   const moreLabel = compact ? t('shell.moreCount', { count: all.length - shown.length }) : t('shell.more');
-  const awaited = active === null ? task.hintKey : active.hintKey;
+  // An open panel waits for nothing on the page.
+  const awaited = active === null ? task.hintKey : active.armed ? active.hintKey : undefined;
   const hint = [
     // Reading mode covers the pages the hint is about.
     ...(awaited === undefined || canvasTool === 'hand' || reading ? [] : [t(awaited)]),

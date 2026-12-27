@@ -1,6 +1,7 @@
 export const texteditPart = {
   'text.title': 'Paragraph',
   'text.help': 'Type directly on the page. The rest of the page stays where it is.',
+  'text.uprightAfter': 'This paragraph is in italics; applying the change writes it upright.',
   'text.hyphenate': 'Hyphenate at line ends',
   'text.delete': 'Delete paragraph',
   'text.deleted': 'Paragraph deleted.',
@@ -9,7 +10,7 @@ export const texteditPart = {
   'text.appliedBehind': 'Text updated in {name}.',
   'text.notApplied': 'The text you typed in {name} was not applied. {reason}',
   'text.missing':
-    'The paragraph you typed in is not in this version of the document. Your text is kept: copy it, or undo the change that took the paragraph away.',
+    'The paragraph you typed in is not in this version of {name}. Your text is kept: copy it, or undo the change that took the paragraph away.',
   'text.unfinished':
     'The paragraph you are typing in is not in the document yet. Apply it or press Esc in it, then try again.',
   'text.copy': 'Copy text',

@@ -51,8 +51,6 @@ export interface OpenDeps {
   readonly session: SessionStore;
   readonly t: Translator;
   readonly tier: DeviceTier;
-  /** The viewer goes back to the first page of the document that just opened. */
-  readonly setCurrentPage: (pageIndex: number) => void;
 }
 
 /**
@@ -140,7 +138,7 @@ export interface OpenActions {
 }
 
 export function createOpenActions(deps: OpenDeps): OpenActions {
-  const { session, t, tier, setCurrentPage } = deps;
+  const { session, t, tier } = deps;
 
   /**
    * Handle `file` after the files already being opened: an open holds the busy gate until it
@@ -285,7 +283,7 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
     try {
       /**
        * The size gate runs **inside** the guarded block. Thrown before it, the error would escape
-       * the function itself: the drop zone, the home screen and the file
+       * the function itself: the drop area, the start screen and the file
        * input all call this fire-and-forget, so an oversized file would produce no notice at all —
        * the one failure the limit exists to explain.
        */
@@ -322,9 +320,8 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
       adoptHandle(tab.id, handle);
       beginOpening({ ...opening, cancel: null });
       // The view is reset in the step that brings the new tab to the front: the user can go to
-      // another tab as soon as anything below awaits, and that tab's page and selection are its own.
-      // No zoom reset: the viewer reports the scale it draws the new document at (fit width).
-      setCurrentPage(0);
+      // another tab as soon as anything below awaits, and that tab's selection is its own.
+      // The viewer reports the page and the scale it draws the new document at.
       clearPageSelection();
       hideStartScreen();
       const lines: (string | null)[] = [];
@@ -430,7 +427,6 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
         sha256,
       });
     }
-    setCurrentPage(0);
     hideStartScreen();
     return sensitive ? null : keepRecoveryCopy(tab.id, sha256, bytes);
   }
@@ -556,7 +552,7 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
     inTurn(file, () => openAny(file, handle));
 
   /**
-   * Several files at once (a drop, a multi-file pick on the home screen): each opens in its
+   * Several files at once (a drop, a multi-file pick on the start screen): each opens in its
    * own tab, one after the other.
    */
   async function openFilesFromSurface(

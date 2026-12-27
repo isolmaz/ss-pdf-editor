@@ -5,8 +5,8 @@ import type { ReactElement, ReactNode } from 'react';
  * The shell's one tooltip: Kumo's tooltip primitive (base-ui), wrapped for three properties.
  *
  * 1. **It portals.** The popup is appended to `document.body` and positioned
- *    against the viewport, so the `overflow-hidden` viewer, a scrolling tool rail
- *    or a dock panel cannot clip it. Collisions flip and shift the chip
+ *    against the viewport, so the `overflow-hidden` viewer, a scrolling tool row
+ *    or a side panel cannot clip it. Collisions flip and shift the chip
  *    back inside the viewport (`collisionPadding` keeps 8px of daylight).
  * 2. **It is a chip, not a title.** `bg-kumo-contrast` / `text-kumo-inverse` are
  *    the pair Kumo declares for the highest-contrast surface — near-black on
@@ -14,7 +14,7 @@ import type { ReactElement, ReactNode } from 'react';
  *    never declares would compile every tip to a transparent chip with white text:
  *    invisible over paper in light mode.
  * 3. **It never takes the pointer.** `pointer-events-none` means the tip cannot
- *    interrupt the hover that opened it, so moving along a tool rail cannot
+ *    interrupt the hover that opened it, so moving along a tool row cannot
  *    flicker a tip on and off.
  *
  * Hover opens it after `delay`; keyboard focus opens it at once — base-ui asks the
@@ -48,7 +48,7 @@ export interface TooltipProps {
   readonly disabled?: boolean;
 }
 
-/** A rail is crossed in a few hundred milliseconds; the tip waits for the pointer to settle. */
+/** A row of tools is crossed in a few hundred milliseconds; the tip waits for the pointer to settle. */
 const HOVER_DELAY_MS = 500;
 
 /**

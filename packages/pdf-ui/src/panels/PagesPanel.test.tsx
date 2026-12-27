@@ -949,17 +949,41 @@ describe('PagesPanel thumbnails', () => {
     await waitFor(() => expect(second.renderPage).toHaveBeenCalledOnce());
   });
 
-  it('starts a fresh thumbnail when the document version changes', async () => {
+  it('draws a new document version in the same element, with the old picture up until then', async () => {
     const doc = fakeDocument(1);
     const spies: Spies = { onSelectionChange: vi.fn(), onGoToPage: vi.fn(), onPageAction: vi.fn() };
     const { rerender } = render(<Host spies={spies} initial={[]} document={doc.handle} version="a" />);
     reveal(holderOf(1));
     await waitFor(() => expect(holderOf(1).querySelector('canvas')).not.toBeNull());
 
+    // What a press lands on: the browser sends no click when it is gone before the release.
+    const pressed = option(1).querySelector('[data-thumbnail-page]');
+    const old = holderOf(1).querySelector('canvas');
     rerender(<Host spies={spies} initial={[]} document={doc.handle} version="b" />);
-    expect(holderOf(1).querySelector('canvas')).toBeNull();
+    expect(option(1).querySelector('[data-thumbnail-page]')).toBe(pressed);
+    expect(holderOf(1).querySelector('canvas')).toBe(old);
     reveal(holderOf(1));
-    await waitFor(() => expect(doc.renderPage).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(holderOf(1).querySelector('canvas')).not.toBe(old));
+    expect(doc.renderPage).toHaveBeenCalledTimes(2);
+    expect(holderOf(1).className).toContain('pointer-events-none');
+  });
+
+  it('shows no picture rather than the old one when a new version cannot be drawn', async () => {
+    let broken = false;
+    const doc = fakeDocument(1, {
+      renderPage: async () => {
+        if (broken) throw new Error('cannot draw');
+      },
+    });
+    const spies: Spies = { onSelectionChange: vi.fn(), onGoToPage: vi.fn(), onPageAction: vi.fn() };
+    const { rerender } = render(<Host spies={spies} initial={[]} document={doc.handle} version="a" />);
+    reveal(holderOf(1));
+    await waitFor(() => expect(holderOf(1).querySelector('canvas')).not.toBeNull());
+
+    broken = true;
+    rerender(<Host spies={spies} initial={[]} document={doc.handle} version="b" />);
+    reveal(holderOf(1));
+    await waitFor(() => expect(holderOf(1).querySelector('canvas')).toBeNull());
   });
 
   it('stops watching a thumbnail that is gone', () => {
