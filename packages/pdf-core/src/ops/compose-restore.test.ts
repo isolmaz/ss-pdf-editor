@@ -9,10 +9,11 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { ColorSpace, PDFDocument, type PDFObject } from 'mupdf';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { arrayIn } from '../engines/mupdf-write';
 import { openWithPdfjs } from '../engines/pdfjs-handle';
 import { type ComposeOptions, composeDocument, mergeDocuments } from './compose';
 import { joinFields } from './compose-fields';
-import { relinkTags } from './compose-restore';
+import { entriesOf, relinkTags } from './compose-restore';
 import { readFormFields } from './forms';
 import { buildPrintDocument, imposeDocument } from './impose';
 import { insertPages, replacePages } from './page-insert';
@@ -973,6 +974,121 @@ describe('fields of one name', () => {
       ]);
       expect(await valuesOf(out.bytes)).toEqual({ a: '1', b: '2', toplam: '3', a_2: '10', toplam_2: '3' });
     }
+  });
+
+  describe('that a script adds up by the name of their group', () => {
+    /** `satir.a` on page 1 and `satir.b` on page 2, with their sum on page 1. */
+    const sum = (a: string, b: string) =>
+      build(2, (doc, root) => {
+        const field = (page: number, name: string, value: string, extra: object) => {
+          const widget = doc.addObject({
+            Type: 'Annot',
+            Subtype: 'Widget',
+            FT: 'Tx',
+            Rect: [0, 0, 50, 20],
+            T: doc.newString(name),
+            V: doc.newString(value),
+            ...extra,
+          });
+          arrayIn(doc, doc.findPage(page), 'Annots').push(widget);
+          return widget;
+        };
+        const group = doc.addObject({ T: doc.newString('satir') });
+        group.put('Kids', [field(0, 'a', a, { Parent: group }), field(1, 'b', b, { Parent: group })]);
+        const script = doc.newString('AFSimple_Calculate("SUM", "satir");');
+        const total = field(0, 'toplam', '3', { AA: { C: { S: 'JavaScript', JS: script } } });
+        root.put('AcroForm', { Fields: [group, total], CO: [total] });
+      });
+    const merge = (base: Uint8Array, added: Uint8Array) =>
+      mergeDocuments({ bytes: base, pageCount: 2 }, [{ name: 'b.pdf', bytes: added, pageCount: 2 }], 1, run);
+    /** The group each sum of the calculation order adds up. */
+    const sums = (bytes: Uint8Array) =>
+      inspect(bytes, (_doc, root) =>
+        entriesOf(root.get('AcroForm', 'CO')).map((total) => [
+          total.get('T').asString(),
+          total.get('AA', 'C', 'JS').asString(),
+        ]),
+      );
+
+    it('keep a group for each document, so no sum counts the other one', async () => {
+      const out = await merge(sum('1', '2'), sum('2', '1'));
+      expect(await valuesOf(out.bytes)).toEqual({
+        'satir.a': '1',
+        'satir.b': '2',
+        toplam: '3',
+        'satir_2.a': '2',
+        'satir_2.b': '1',
+        toplam_2: '3',
+      });
+      expect(sums(out.bytes)).toEqual([
+        ['toplam', 'AFSimple_Calculate("SUM", "satir");'],
+        ['toplam_2', 'AFSimple_Calculate("SUM", "satir_2");'],
+      ]);
+      expect(renamedIn(out)).toBe('toplam → toplam_2, satir.a → satir_2.a, satir.b → satir_2.b');
+    });
+
+    it('share the group when it holds the same in both documents', async () => {
+      const out = await merge(sum('1', '2'), sum('1', '2'));
+      expect(await valuesOf(out.bytes)).toEqual({ 'satir.a': '1', 'satir.b': '2', toplam: '3' });
+      expect(sums(out.bytes)).toEqual([['toplam', 'AFSimple_Calculate("SUM", "satir");']]);
+    });
+
+    it('stay one group when only one of its pages is duplicated', async () => {
+      const out = await compose(sum('1', '2'), { sources: [{ pages: [0, 0, 1] }], pageCount: 3 });
+      expect(await valuesOf(out.bytes)).toEqual({ 'satir.a': '1', 'satir.b': '2', toplam: '3' });
+      expect(renamedIn(out)).toBeUndefined();
+    });
+  });
+
+  describe('that differ in a setting', () => {
+    const field = (settings: { Ff?: number; MaxLen?: number; DV?: string }) =>
+      build(1, (doc, root) => {
+        const { DV, ...rest } = settings;
+        const widget = doc.addObject({
+          Type: 'Annot',
+          Subtype: 'Widget',
+          FT: 'Tx',
+          Rect: [0, 0, 50, 20],
+          T: doc.newString('ad'),
+          V: doc.newString('Ada'),
+          ...rest,
+        });
+        if (DV !== undefined) widget.put('DV', doc.newString(DV));
+        doc.findPage(0).put('Annots', [widget]);
+        root.put('AcroForm', { Fields: [widget] });
+      });
+    const settingsOf = (bytes: Uint8Array) =>
+      inspect(bytes, (_doc, root) =>
+        entriesOf(root.get('AcroForm', 'Fields')).map((entry) =>
+          ['T', 'Ff', 'MaxLen', 'DV'].map((key) => String(entry.get(key))),
+        ),
+      );
+
+    it.each([
+      ['read-only', { Ff: 1 << 0 }, ['1', 'null', 'null']],
+      ['required', { Ff: 1 << 1 }, ['2', 'null', 'null']],
+      ['multiline', { Ff: 1 << 12 }, ['4096', 'null', 'null']],
+      ['password', { Ff: 1 << 13 }, ['8192', 'null', 'null']],
+      ['comb', { Ff: 1 << 24, MaxLen: 5 }, ['16777216', '5', 'null']],
+      ['maximum length', { MaxLen: 5 }, ['null', '5', 'null']],
+      ['default value', { DV: 'Yok' }, ['null', 'null', '(Yok)']],
+    ])('keep it when it shows or limits what is typed: %s', async (_name, settings, kept) => {
+      const out = await ADDITIONS[0][1](field({}), field(settings));
+      expect(settingsOf(out.bytes)).toEqual([
+        ['(ad)', 'null', 'null', 'null'],
+        ['(ad_2)', ...kept],
+      ]);
+      expect(renamedIn(out)).toBe('ad → ad_2');
+    });
+
+    it.each([
+      ['left out of an export', 1 << 2],
+      ['not spell-checked', 1 << 22],
+    ])('become one when nobody sees it: %s', async (_name, Ff) => {
+      const out = await ADDITIONS[0][1](field({}), field({ Ff }));
+      expect(await valuesOf(out.bytes)).toEqual({ ad: 'Ada' });
+      expect(renamedIn(out)).toBeUndefined();
+    });
   });
 
   it('stay apart from a group of the same name, whichever comes first', async () => {
