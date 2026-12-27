@@ -460,7 +460,12 @@ async function main() {
   await check(
     'marking a document sensitive, or purging it, forgets the handle that reopens its file',
     async () => {
-      for (const name of ['toggleSensitiveSession', 'purgeActiveDocument']) {
+      // `null` is the answer of a browser that cannot say which windows are open.
+      for (const [name, otherWindows] of [
+        ['toggleSensitiveSession', false],
+        ['purgeActiveDocument', false],
+        ['purgeActiveDocument', null],
+      ]) {
         const store = new model.SessionStore();
         const tab = store.openDocument(documentInput());
         const forgotten = [];
@@ -473,7 +478,11 @@ async function main() {
         });
         const persistence = modules('persistence-store.ts');
         persistence.persistenceStore.set({
-          channel: { runExclusive: (work) => work(), peerReferences: () => [] },
+          channel: {
+            runExclusive: (work) => work(),
+            peerReferences: () => [],
+            otherWindowsOpen: async () => otherWindows,
+          },
           draftStorage: {
             readDraftInventory: async () => ({ drafts: [], unreadable: [] }),
             deleteDraft: async () => {},
@@ -486,7 +495,7 @@ async function main() {
             : modules('draft-vault.ts').purgeActiveDocument;
         await run(store, (key) => key);
         await persistence.draftWrites.current;
-        assert.deepEqual(forgotten, [tab.id], name);
+        assert.deepEqual(forgotten, [tab.id], `${name}, other windows: ${otherWindows}`);
       }
     },
   );
