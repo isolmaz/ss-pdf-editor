@@ -73,15 +73,27 @@ async function fileSize(path: string, name: string): Promise<number | null> {
   }
 }
 
+/** How often a file is asked for before a failure to read it counts as the answer. */
+const READ_ATTEMPTS = 3;
+
+/**
+ * The bytes of `name`, or `null` when there is no such file. `getFile()` hands out a snapshot, and
+ * a save in another window replaces the file under it: Chromium then rejects the read with
+ * NotReadableError, or with NotFoundError although the file is there. Asking for the file again
+ * reads what was saved; a file that is absent or damaged gives the same answer every time.
+ */
 async function readFile(path: string, name: string): Promise<Uint8Array | null> {
-  try {
-    const target = await directory(path);
-    const handle = await target.getFileHandle(name);
-    const file = await handle.getFile();
-    return new Uint8Array(await file.arrayBuffer());
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'NotFoundError') return null;
-    throw error;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      const target = await directory(path);
+      const handle = await target.getFileHandle(name);
+      const file = await handle.getFile();
+      return new Uint8Array(await file.arrayBuffer());
+    } catch (error) {
+      if (attempt < READ_ATTEMPTS) continue;
+      if (error instanceof DOMException && error.name === 'NotFoundError') return null;
+      throw error;
+    }
   }
 }
 
