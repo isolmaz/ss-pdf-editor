@@ -215,8 +215,6 @@ export async function importAnnotationData(host: DataHost, file: File): Promise<
         });
         return [...current, ...imported];
       });
-      const id = session.active?.id;
-      if (id !== undefined) session.setDirty(id, true);
     }
     const answers = result.marks.reduce(
       (sum, mark) => sum + (mark.replies?.length ?? 0) + (mark.review === undefined ? 0 : 1),

@@ -103,10 +103,9 @@ export function PasswordPromptHost({ t, onSubmit }: PasswordPromptHostProps) {
     dismissPasswordPrompt();
   };
   return (
-    <DialogBoundary t={t} onClose={cancel}>
+    // The next file's question starts with an empty field, and is asked although this one could not be.
+    <DialogBoundary key={promptsAnswered} t={t} onClose={cancel}>
       <PasswordDialog
-        // The next file's question starts with an empty field.
-        key={promptsAnswered}
         t={t}
         name={prompt.file.name}
         incorrect={prompt.incorrect}
