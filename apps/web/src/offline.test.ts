@@ -10,6 +10,7 @@
 
 import { readFileSync } from 'node:fs';
 import type * as RealAssets from 'pdf-core/assets';
+import { OPEN_FAMILIES } from 'pdf-core/ops/ocr-font-catalog';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { engineVersions } from '../../../tools/fetch-engines.mjs';
 import type { WorkerReadiness } from './offline';
@@ -98,6 +99,32 @@ describe('the shipped path list matches the pinned assets', () => {
     // `tools/assemble-dist.mjs` refuses a non-empty list and writes the real one into the manifest.
     expect(OFFLINE_CAPABILITIES.app).toEqual([]);
     expect(OFFLINE_CAPABILITIES.convert).toEqual([]);
+  });
+
+  it('names every pinned file, or here is why a prepared device can do without it', () => {
+    const faces = new Set(OPEN_FAMILIES.flatMap((family) => Object.values(family.files)));
+    const without: readonly (readonly [string, (path: string) => boolean])[] = [
+      ['a licence text', (path) => /\/LICENSE[^/]*$/.test(path)],
+      ['the adapter names the other build of the worker', (path) => path.endsWith('/pdf.worker.min.mjs')],
+      [
+        'for a browser without WebAssembly, where MuPDF cannot run',
+        (path) => path.endsWith('_nowasm_fallback.js'),
+      ],
+      ["runs a document's scripts, which the editor never does", (path) => path.includes('/quickjs-eval.')],
+      ['the core carries it inline', (path) => path.endsWith('/tesseract-core-simd-lstm.wasm')],
+      [
+        'a language or quality that downloads on first use',
+        (path) => /\/lang\/(?!fast\/(tur|eng)\.)/.test(path),
+      ],
+      ['a face the Word export tries for a scan, and does without', (path) => faces.has(path)],
+    ];
+    const listed = new Set(Object.values(packages.capabilities).flat() as string[]);
+    const unlisted = Object.values(pins.engines)
+      .flatMap((engine) => engine.files.map((file) => `/${file.path}`))
+      .filter((path) => !listed.has(path));
+    expect(unlisted.filter((path) => !without.some(([, holds]) => holds(path)))).toEqual([]);
+    // A reason that explains nothing any more would hide the next file it happens to fit.
+    expect(without.filter(([, holds]) => !unlisted.some(holds)).map(([reason]) => reason)).toEqual([]);
   });
 
   it('lists every pinned file the OCR and MuPDF capabilities need', () => {

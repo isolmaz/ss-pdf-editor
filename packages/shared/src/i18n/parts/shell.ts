@@ -100,7 +100,7 @@ export const shellPart = {
   'settings.deleteAll.confirm': 'Her şeyi sil',
   'settings.offline': 'Çevrimdışı paketler',
   'settings.offline.hint':
-    'Düzenleme araçları kendiliğinden iner. Hazırla, onları dosya dönüştürmeyle birlikte hemen indirir.',
+    'Düzenleme araçları kendiliğinden iner; tarayıcıda veri tasarrufu açıksa inmez. Hazırla, onları dosya dönüştürmeyle birlikte hemen indirir.',
   'settings.offline.check': 'Durumu denetle',
   'settings.offline.prepare': 'Hazırla',
   'settings.offline.ocr': 'Çevrimdışı metin tanıma',

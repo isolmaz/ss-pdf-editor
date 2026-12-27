@@ -223,6 +223,29 @@ describe('deleteLocalData', () => {
     expect(coreStore.get().canvasTool).toBe('ink');
   });
 
+  it('deletes the offline files only once each worker has ended its copy', async () => {
+    const ended: string[] = [];
+    const worker = (name: string) => ({
+      postMessage: (message: unknown, [port]: MessagePort[]) => {
+        expect(message).toEqual({ type: 'STOP_FILL' });
+        setTimeout(() => {
+          // What the copy wrote last, before it ended.
+          cacheNames.add(`pdf-editor-static-${name}`);
+          ended.push(name);
+          port?.postMessage({ type: 'FILL_STOPPED' });
+        }, 20);
+      },
+    });
+    vi.stubGlobal('navigator', {
+      storage: { getDirectory: async () => ({ removeEntry }) },
+      serviceWorker: { getRegistration: async () => ({ active: worker('old'), waiting: worker('new') }) },
+    });
+    await deleteLocalData(new SessionStore(), t);
+    expect(ended.sort()).toEqual(['new', 'old']);
+    expect([...cacheNames]).toEqual(['landing-1']);
+    expect(notice()).toBe(t('vault.allDeleted'));
+  });
+
   it('creates no store for the language models where none was left', async () => {
     databases.delete('keyval-store');
     await deleteLocalData(new SessionStore(), t);

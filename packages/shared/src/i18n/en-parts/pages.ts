@@ -1,5 +1,5 @@
 export const pagesPart = {
-  'pages.selected': '{count} pages selected',
+  'pages.selected': '{count} page(s) selected',
   'pages.moveTo': 'Move to position',
   'pages.move': 'Move',
   'pages.selectAll': 'Select all',

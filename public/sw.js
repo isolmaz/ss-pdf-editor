@@ -478,7 +478,8 @@ self.addEventListener('message', (event) => {
     if (filling === null) {
       const stop = new AbortController();
       const names = Array.isArray(data.capabilities) ? data.capabilities : [];
-      // A lost connection, a full disk or an update ends it early: the next start goes on from there.
+      // A lost connection, a full disk or an update ends it early, and so does a page
+      // that deletes the cache: the next start goes on from there.
       const done = fillCache(names, stop.signal)
         .catch(() => undefined)
         .finally(() => {
@@ -487,6 +488,14 @@ self.addEventListener('message', (event) => {
       filling = { stop, done };
     }
     event.waitUntil(filling.done);
+    return;
+  }
+
+  if (data.type === 'STOP_FILL') {
+    // Answered once nothing is written any more: the page deletes the cache next.
+    const stopped = filling?.done ?? Promise.resolve();
+    stopFilling();
+    event.waitUntil(stopped.then(() => event.ports[0]?.postMessage({ type: 'FILL_STOPPED' })));
     return;
   }
 

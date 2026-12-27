@@ -79,7 +79,7 @@ the bytes on the disk are not overwritten.
 - **Password-protected documents** open read-only. An unlocked copy can be edited.
 - **Repair** cannot bring back content that is missing from the file.
 - **Offline:** after the first visit the editor downloads by itself what opening, editing, printing and saving
-  need, about 7 MB; stay online until it is done. File conversion, OCR and PDF/A need **Prepare** under
+  need, about 9 MB; stay online until it is done. File conversion, OCR and PDF/A need **Prepare** under
   **Settings → Offline packages**. With the browser's data saver on, everything does.
 
 ## Setup
@@ -129,8 +129,8 @@ Copyright (C) 2026 isolmaz <info@isolmaz.com>. Licensed under the GNU Affero Gen
 version 3 or later; see [LICENSE](LICENSE). It comes without any warranty.
 
 The distribution contains MuPDF (AGPL-3.0-or-later) and Ghostscript (AGPL-3.0-only), so the combined
-work is distributed under version 3. **Help → Source code** in the editor links to this repository, as
-section 13 of the licence requires.
+work is distributed under version 3. **Settings and help → Source code** in the editor links to this
+repository, as section 13 of the licence requires.
 
 The licence texts of every bundled engine, library and font ship in `dist/licenses/`, listed in its
 `INDEX.json`. Their sources are named in [`tools/licence-texts.mjs`](tools/licence-texts.mjs).

@@ -170,7 +170,7 @@ describe('OrganizeView grid', () => {
     expect(card(3).getAttribute('aria-current')).toBe('page');
     expect(card(1).hasAttribute('aria-current')).toBe(false);
     expect(selectedCards()).toEqual([2, 4]);
-    expect(screen.getByText('2 pages selected')).toBeTruthy();
+    expect(screen.getByText('2 page(s) selected')).toBeTruthy();
     expect(grid().getAttribute('aria-multiselectable')).toBe('true');
     expect(grid().getAttribute('aria-describedby')).toBe(screen.getByText(/Select pages, then drag/).id);
   });
@@ -305,7 +305,7 @@ describe('OrganizeView selection', () => {
     const { onOpenPage } = show();
     fireEvent.click(card(2));
     expect(selectedCards()).toEqual([2]);
-    expect(screen.getAllByText('1 pages selected')).toBeTruthy();
+    expect(screen.getAllByText('1 page(s) selected')).toBeTruthy();
     fireEvent.click(card(5), { ctrlKey: true });
     expect(selectedCards()).toEqual([2, 5]);
     fireEvent.click(card(2), { metaKey: true });
@@ -353,7 +353,7 @@ describe('OrganizeView selection', () => {
     expect(isDisabled('Clear selection')).toBe(true);
     await user.click(button('Select all'));
     expect(selectedCards()).toEqual([1, 2, 3, 4, 5, 6, 7]);
-    expect(live()).toBe('7 pages selected');
+    expect(live()).toBe('7 page(s) selected');
     await user.click(button('Clear selection'));
     expect(selectedCards()).toEqual([]);
     // The button is off now, so it cannot keep the focus.
@@ -405,7 +405,7 @@ describe('OrganizeView selection', () => {
     expect(selectedCards()).toEqual([2]);
     await user.keyboard('{Control>}a{/Control}');
     expect(selectedCards()).toEqual([1, 2, 3, 4, 5, 6, 7]);
-    expect(live()).toBe('7 pages selected');
+    expect(live()).toBe('7 page(s) selected');
     await user.keyboard('x');
     expect(selectedCards()).toEqual([1, 2, 3, 4, 5, 6, 7]);
   });
@@ -457,7 +457,7 @@ describe('OrganizeView selection', () => {
   it('announces the selection in a live region', async () => {
     const { user } = show();
     await user.click(card(1));
-    expect(live()).toBe('1 pages selected');
+    expect(live()).toBe('1 page(s) selected');
   });
 });
 

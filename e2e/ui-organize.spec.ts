@@ -47,7 +47,7 @@ test.describe('on a desktop', () => {
     await card(page, 2).click();
     await card(page, 3).click({ modifiers: ['Control'] });
     expect(await selectedPages(page)).toEqual([2, 3]);
-    await expect(page.getByText('2 pages selected').filter({ visible: true }).first()).toBeVisible();
+    await expect(page.getByText('2 page(s) selected').filter({ visible: true }).first()).toBeVisible();
 
     // Dropped on the right half of page 5: after it.
     const target = card(page, 5);

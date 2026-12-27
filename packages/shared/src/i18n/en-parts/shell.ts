@@ -95,7 +95,7 @@ export const shellPart = {
   'settings.deleteAll.confirm': 'Delete everything',
   'settings.offline': 'Offline packages',
   'settings.offline.hint':
-    'The editing tools download by themselves. Prepare downloads them now, with file conversion.',
+    'The editing tools download by themselves, unless the browser is set to save data. Prepare downloads them now, with file conversion.',
   'settings.offline.check': 'Check status',
   'settings.offline.prepare': 'Prepare',
   'settings.offline.ocr': 'Text recognition offline',

@@ -29,7 +29,7 @@ test.describe.configure({ timeout: 180_000 });
 
 const list = (page: Page): Locator => page.getByRole('listbox', { name: 'Pages' });
 /** How many pages are selected, as the list says it. */
-const selectionCount = (page: Page, count: number): Locator => page.getByText(`${count} pages selected`);
+const selectionCount = (page: Page, count: number): Locator => page.getByText(`${count} page(s) selected`);
 const pageNumber = (page: Page): Locator => page.getByRole('textbox', { name: 'Page number' });
 
 /** The text of every page of the exported file, trimmed: the order the user would read. */

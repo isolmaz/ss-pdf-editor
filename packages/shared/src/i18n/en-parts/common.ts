@@ -31,7 +31,7 @@ export const commonPart = {
   'op.result.apply': 'Apply to document',
   'op.result.newTab': 'Open in new tab',
   'op.result.download': 'Download',
-  'op.result.applied': 'Applied to document: {label} (Undo with Ctrl+Z)',
+  'op.result.applied': 'Applied to document: {label}',
   'op.result.details': 'Details',
   'op.result.noChangePages': 'Nothing changed: no page to apply the action to.',
   'op.result.nothing': 'Nothing changed: the operation produced no file to write.',

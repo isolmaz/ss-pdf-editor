@@ -194,7 +194,7 @@ describe('PagesPanel list', () => {
     expect(option(3).getAttribute('aria-current')).toBe('page');
     expect(option(1).hasAttribute('aria-current')).toBe(false);
     expect(selectedOptions()).toEqual([2, 4]);
-    expect(screen.getByText('2 pages selected')).toBeTruthy();
+    expect(screen.getByText('2 page(s) selected')).toBeTruthy();
     expect(listbox().getAttribute('aria-multiselectable')).toBe('true');
   });
 

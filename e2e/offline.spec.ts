@@ -11,10 +11,12 @@ import {
   readProducedEntry,
   readProducedPageTexts,
   scannedPdf,
+  textNotePdf,
   toolFixturePdf,
 } from './tool-fixture';
-import { finishRun, openLastReport } from './ui-helpers';
+import { applyForm, chooseTool, finishRun, openLastReport } from './ui-helpers';
 import { clickAt } from './ui-layers-helpers';
+import { dynamicXfaPdf } from './ui-xfa-helpers';
 
 /** Every script and style the build put under `/editor/assets/` — what the editor can load. */
 const BUILT_CHUNKS = readdirSync(fileURLToPath(new URL('../dist/editor/assets/', import.meta.url)))
@@ -269,8 +271,8 @@ test.describe('offline shell', { tag: '@service-worker' }, () => {
   });
 
   // A first visit loads the editor's scripts before the worker controls the page, and a tool's
-  // code is fetched only when the tool is opened: neither lands in the cache by itself. Prepare
-  // is the promise that they do, and "ready" is only true when they are.
+  // code only when the tool is opened, so using the editor does not fill the cache. Prepare does
+  // it at once and says so, and "ready" is only true when every file is there.
   test('a first-visit user who prepared opens, rotates and exports a PDF with the network off', async ({
     page,
     context,
@@ -530,6 +532,60 @@ test.describe('the offline copy the editor makes by itself', { tag: '@service-wo
     await banner.getByRole('button', { name: 'Redo', exact: true }).click();
     await expect(notice(page, 'Redone:')).toBeVisible({ timeout: 30_000 });
     expect(await pages('redone.pdf')).toEqual(['Doc 2', 'Doc 3', written]);
+  });
+
+  test("a file's note is drawn with its icon and an XFA form is converted with the network off", async ({
+    page,
+    context,
+  }) => {
+    await page.goto('/editor/');
+    await automaticCopy(page);
+    const unserved: string[] = [];
+    page.on('response', (response) => {
+      if (response.status() === 503) unserved.push(new URL(response.url()).pathname);
+    });
+    await context.setOffline(true);
+    await page.reload();
+    await openApp(page, 'noted.pdf', await textNotePdf('A note the file already had'), { navigate: false });
+    const icon = page.locator('.annotationLayer .textAnnotation img').first();
+    await expect
+      .poll(() => icon.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0))
+      .toBe(true);
+
+    await page.reload();
+    await openApp(page, 'xfa.pdf', dynamicXfaPdf(), { navigate: false });
+    await chooseTool(page, 'Fill and sign', 'Convert XFA to normal PDF');
+    const form = page.getByRole('region', { name: 'Convert XFA to normal PDF' });
+    await form.getByRole('radio').first().check();
+    await applyForm(form, 'Open in new tab');
+    await expect(page).toHaveTitle('xfa-flat.pdf — Unsaved changes', { timeout: 60_000 });
+    expect(unserved).toEqual([]);
+  });
+
+  test('deleting all local data ends a copy under way, and the next start makes a new one', async ({
+    page,
+    baseURL,
+  }) => {
+    const site = await ownOrigin(baseURL ?? 'http://localhost:4178');
+    try {
+      site.hang(/mupdf-wasm\.wasm$/);
+      await page.goto(site.url);
+      await expect
+        .poll(() => site.requested.some((path) => path.endsWith('mupdf-wasm.wasm')), { timeout: 120_000 })
+        .toBe(true);
+      expect(await cacheNames(page)).toHaveLength(1);
+      const settings = await openSettings(page);
+      await settings.getByRole('button', { name: 'Delete everything…', exact: true }).click();
+      await settings.getByRole('button', { name: 'Delete everything', exact: true }).click();
+      await expect.poll(() => cacheNames(page)).toEqual([]);
+
+      site.hang(null);
+      await page.reload();
+      await automaticCopy(page);
+    } finally {
+      await page.close();
+      await site.stop();
+    }
   });
 
   test.describe('without a tool that waits for Prepare', () => {

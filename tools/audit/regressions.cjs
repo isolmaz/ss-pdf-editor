@@ -968,6 +968,25 @@ async function main() {
     await Promise.all(filling.lifetimes);
     assert.deepEqual(pathsHeld(h), ['/engines/core.js']);
   });
+  await check(
+    'a page that deletes the cache is answered once the automatic preparation has ended',
+    async () => {
+      const h = swHarness({ capabilities: PARTS });
+      h.held.set('/editor/assets/index-1.js', new Promise(() => {}));
+      const filling = fill(h);
+      await tick();
+      assert.equal((await askWorker(h, { type: 'STOP_FILL' })).type, 'FILL_STOPPED');
+      h.cached.clear();
+      h.held.clear();
+      await Promise.all(filling.lifetimes);
+      await tick();
+      assert.equal(h.cached.size, 0);
+      // The next start is not taken for the one that was ended, and none running is answered too.
+      await Promise.all(fill(h).lifetimes);
+      assert.deepEqual(pathsHeld(h), [...PARTS.app, ...PARTS.core].sort());
+      assert.equal((await askWorker(h, { type: 'STOP_FILL' })).type, 'FILL_STOPPED');
+    },
+  );
   await check("a page of the next release is not stored over this release's own", async () => {
     const h = swHarness();
     const url = 'https://local.test/editor/';
