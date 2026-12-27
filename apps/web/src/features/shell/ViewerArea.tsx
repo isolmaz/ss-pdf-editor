@@ -12,6 +12,7 @@ import { Suspense } from 'react';
 import { useAnnotationMarks } from '../annotations/annotation-marks';
 import { styledToolOf } from '../annotations/annotation-style';
 import { useAnnotationAuthor, useToolStyle } from '../annotations/annotations-store';
+import { openText } from '../annotations/open-text';
 import { selectTool, showLeftDock, showRightDock, useCore } from '../core/core-store';
 import { FieldCandidateHost } from '../forms/FormsSurface';
 import { useExistingAnnotations } from '../forms/forms-store';
@@ -161,7 +162,9 @@ export function ViewerArea({ session, tier, t, actions }: ViewerAreaProps) {
                 viewer={viewer}
                 currentPage={currentPage}
                 layout={layout}
-                tool={canEdit ? annotationLayerTool : null}
+                tool={annotationLayerTool}
+                suspended={!canEdit}
+                openText={openText}
                 marks={visibleMarks.annotations}
                 color={color}
                 opacity={opacity}

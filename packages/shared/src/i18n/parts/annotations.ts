@@ -113,4 +113,6 @@ export const annotationsPart = {
   'ann.tool.markupKind': 'Görünüm',
   'ann.freetext.placeholder': 'Metni yazın…',
   'ann.freetext.editor': 'Sayfaya eklenecek metin',
+  'ann.freetext.unfinished':
+    'Yazdığınız metin henüz sayfada değil. Nedeni kutunun altında yazıyor. Metni düzeltin ya da Esc tuşuna basın, sonra yeniden deneyin.',
 } as const;

@@ -390,6 +390,12 @@ export function holdsKeyboard(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest(FOCUS_HOLDERS) !== null;
 }
 
+/**
+ * How far a press travels, in CSS pixels, before it is a drag and not a click: a hand trembles by
+ * the same distance on the screen at every zoom.
+ */
+export const MARK_DRAG_PX = 6;
+
 /** A dialog on screen, as the app's own shortcuts recognise one (`useShortcuts.ts`). */
 const OPEN_DIALOG = '[role="dialog"][data-open],[role="alertdialog"][data-open]';
 

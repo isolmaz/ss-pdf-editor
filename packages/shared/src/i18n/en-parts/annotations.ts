@@ -81,4 +81,6 @@ export const annotationsPart = {
   'ann.tool.markupKind': 'Style',
   'ann.freetext.placeholder': 'Type your text…',
   'ann.freetext.editor': 'Text to add to the page',
+  'ann.freetext.unfinished':
+    'The text you are typing is not on the page yet. The message under its box says why. Correct the text or press Esc, then try again.',
 } as const;

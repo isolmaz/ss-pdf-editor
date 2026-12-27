@@ -97,11 +97,12 @@ import { annotationKindKey } from 'pdf-core/ops/annotations';
 import type { LinkTargetRect } from 'pdf-core/ops/link-edit';
 import { appToDisplayPoint } from 'pdf-core/ops/measure';
 import type { MessageKey, Translator } from 'pdf-shared';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { type Ref, useCallback, useEffect, useId, useImperativeHandle, useRef, useState } from 'react';
 import type { ViewerApi } from '../viewer/PdfViewerPane';
 import {
   clickSuppression,
   KEYBOARD_BOX,
+  MARK_DRAG_PX,
   type MarkPageFrame,
   type MarkPoint,
   markPageFrameOf,
@@ -128,10 +129,23 @@ export type AnnotationTool = AnnotationKind | 'link';
 /** The kinds `markStyle` paints with one styled box per line: ink, shapes and typed text have their own branches. */
 type MarkupKind = Exclude<AnnotationKind, 'ink' | 'shapes' | 'freetext'>;
 
+/** What a command that writes the document asks of the text box being typed. */
+export interface OpenText {
+  /** Put the typed text on the page. `false`: it is refused, and its box stays and says why. */
+  readonly commit: () => boolean;
+}
+
 export interface AnnotationLayerProps {
   readonly t: Translator;
   /** The armed tool; `null` renders only the marks the session already holds. */
   readonly tool: AnnotationTool | null;
+  /**
+   * The document takes no marks for now (an operation holds it): the tool draws nothing, and a text
+   * box being typed waits as it is.
+   */
+  readonly suspended?: boolean;
+  /** The text box being typed, for a command that writes the document while the caret is in it. */
+  readonly openText?: Ref<OpenText>;
   readonly viewer: ViewerApi;
   /** The page a mark placed from the keyboard goes on (0-based). */
   readonly currentPage: number;
@@ -202,7 +216,11 @@ interface DragState {
   /** Where this press began, and whether it has moved: a press that moves is a drag of its own. */
   readonly pressX: number;
   readonly pressY: number;
+  readonly pressClientX: number;
+  readonly pressClientY: number;
   moved: boolean;
+  /** The press places the opposite corner of a waiting box. */
+  readonly closing: boolean;
   /** The press landed on a link: drawing over one must not also open it. */
   readonly onLink: boolean;
   currentX: number;
@@ -211,7 +229,7 @@ interface DragState {
   points: number[] | null;
 }
 
-/** Below this (in page points) a drag is a click, not a rectangle or a line. */
+/** A box or a line smaller than this, in page points, is none. */
 const MIN_MARK_POINTS = 3;
 
 /** The side of a note placed with a click, in page points. */
@@ -253,7 +271,9 @@ function cssOpacity(value: number): number {
 
 export function AnnotationLayer({
   t,
-  tool,
+  tool: armed,
+  suspended = false,
+  openText,
   viewer,
   currentPage,
   layout,
@@ -269,10 +289,13 @@ export function AnnotationLayer({
   textColor = '#000000',
   fontSize = FREETEXT_DEFAULT_SIZE,
 }: AnnotationLayerProps) {
+  const tool = suspended ? null : armed;
   const layerRef = useRef<HTMLDivElement | null>(null);
   /** The text box being typed, and its field: one at a time, committed on blur. */
   const [draft, setDraft] = useState<TextDraft | null>(null);
   const draftRef = useRef<HTMLTextAreaElement | null>(null);
+  /** Commits the open box, if there is one; whether nothing stands in the way of writing the document. */
+  const commitRef = useRef<() => boolean>(() => true);
   const refusalId = useId();
   const dragRef = useRef<DragState | null>(null);
   /**
@@ -424,6 +447,7 @@ export function AnnotationLayer({
         textPress = event.pointerId;
         return;
       }
+      const typing = draftRef.current !== null && document.activeElement === draftRef.current;
       if (!isTextTool(tool)) {
         releaseFocusHolder();
         event.preventDefault();
@@ -435,9 +459,8 @@ export function AnnotationLayer({
         // above); a press anywhere else first blurs it, which commits it. The next box
         // starts only once the current one is gone.
         if (draftRef.current !== null) {
-          // The press was cancelled above, so the browser will not move focus: the
-          // box is committed here, by the same blur a click elsewhere would cause.
-          draftRef.current.blur();
+          // Letting go of the focus above committed a box that had it; one without it is committed here.
+          if (!typing) commitRef.current();
           return;
         }
         openDraft(point.pageIndex, point);
@@ -459,8 +482,8 @@ export function AnnotationLayer({
       }
       // A click after a first corner places the opposite one; on another page it is a new first corner.
       const waiting = dragRef.current;
-      const { startX, startY } =
-        waiting?.pageIndex === point.pageIndex ? waiting : { startX: point.x, startY: point.y };
+      const closing = waiting?.pageIndex === point.pageIndex;
+      const { startX, startY } = closing ? waiting : { startX: point.x, startY: point.y };
       dragRef.current = {
         pointerId: event.pointerId,
         held: true,
@@ -469,7 +492,10 @@ export function AnnotationLayer({
         startY,
         pressX: point.x,
         pressY: point.y,
+        pressClientX: event.clientX,
+        pressClientY: event.clientY,
         moved: false,
+        closing,
         onLink: owner.onLink,
         currentX: point.x,
         currentY: point.y,
@@ -488,7 +514,8 @@ export function AnnotationLayer({
       if (
         drag.held &&
         !drag.moved &&
-        (away || Math.hypot(point.x - drag.pressX, point.y - drag.pressY) >= MIN_MARK_POINTS)
+        (away ||
+          Math.hypot(event.clientX - drag.pressClientX, event.clientY - drag.pressClientY) >= MARK_DRAG_PX)
       ) {
         // A drag, not the click that places a corner: its box starts where it was pressed.
         drag.moved = true;
@@ -567,10 +594,9 @@ export function AnnotationLayer({
       const width = Math.abs(drag.currentX - drag.startX);
       const height = Math.abs(drag.currentY - drag.startY);
       // A line has a length and no area: straight across the page it is 0 points high.
-      const drawn =
-        tool === 'shapes' && shape === 'line'
-          ? Math.hypot(width, height) >= MIN_MARK_POINTS
-          : Math.min(width, height) >= MIN_MARK_POINTS;
+      const size =
+        tool === 'shapes' && shape === 'line' ? Math.hypot(width, height) : Math.min(width, height);
+      const drawn = (drag.moved || drag.closing) && size >= MIN_MARK_POINTS;
       if (drag.moved && !drawn) return; // too flat to be a box
       // Both a first corner and a finished box are this press's, so a link under it stays shut.
       if (drag.onLink) click.suppress();
@@ -650,11 +676,11 @@ export function AnnotationLayer({
     };
   }, [click, finishMark, fontSize, shape, tool, viewer]);
 
-  // Disarming the tool drops a box nobody committed, but not a text that was refused: the
+  // Putting the tool away drops a box nobody committed, but not a text that was refused: the
   // press on another tool is what tried to commit it, and the words are still the user's.
   useEffect(() => {
-    if (tool !== 'freetext') setDraft((open) => (open !== null && open.refused !== null ? open : null));
-  }, [tool]);
+    if (armed !== 'freetext') setDraft((open) => (open !== null && open.refused !== null ? open : null));
+  }, [armed]);
 
   /** Names the characters of a text the writer cannot draw; `null` until its font is read. */
   const checkRef = useRef<((text: string) => string) | null>(null);
@@ -694,22 +720,25 @@ export function AnnotationLayer({
    * corner the user clicked and the width it offered; its height is what the text
    * measured, which is also what the writer's own layout arrives at. A text with characters
    * the writer cannot draw stays in its box, which names them: as a mark it would stop every
-   * save of the document.
+   * save of the document. So does any text while the tool is suspended: a mark added while an
+   * operation holds the document would miss what that operation writes. Returns whether no typed
+   * text is left unwritten for a reason the user has to deal with.
    */
   const commitDraft = useCallback(
-    (current: TextDraft, field: HTMLTextAreaElement, focusMoved: boolean) => {
+    (current: TextDraft, field: HTMLTextAreaElement, focusMoved: boolean): boolean => {
+      if (suspended) return current.refused === null;
       const text = field.value.replace(/\s+$/u, '');
       const chars = checkRef.current?.(text) ?? '';
       if (chars !== '') {
         setDraft({ ...current, refused: { chars, below: field.offsetHeight } });
         // Ctrl+Enter and a press on the page leave the focus nowhere: it goes back to the text.
         if (!focusMoved) field.focus();
-        return;
+        return false;
       }
       setDraft(null);
-      if (text.trim() === '') return;
+      if (text.trim() === '') return true;
       const frame = markPageFrameOf(viewer, current.pageIndex);
-      if (frame === null) return;
+      if (frame === null) return true;
       const size = Math.min(Math.max(fontSize, 1), 200);
       const lines = Math.max(
         1,
@@ -740,9 +769,15 @@ export function AnnotationLayer({
         fontSize: size,
         ...(turn === 0 ? {} : { rotation: turn }),
       });
+      return true;
     },
-    [finishMark, fontSize, textColor, viewer],
+    [finishMark, fontSize, suspended, textColor, viewer],
   );
+  useEffect(() => {
+    commitRef.current = () =>
+      draft === null || draftRef.current === null || commitDraft(draft, draftRef.current, false);
+  });
+  useImperativeHandle(openText, () => ({ commit: () => commitRef.current() }), []);
 
   // One reading of the pages per layout: three marks on a page are measured once, and a
   // new layout revision measures them again.
@@ -865,6 +900,7 @@ export function AnnotationLayer({
                     aria-invalid={refused === null ? undefined : true}
                     aria-describedby={refused === null ? undefined : refusalId}
                     placeholder={t('ann.freetext.placeholder')}
+                    readOnly={suspended}
                     rows={1}
                     onInput={(event) => {
                       const field = event.currentTarget;

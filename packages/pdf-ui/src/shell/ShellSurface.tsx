@@ -56,6 +56,7 @@ export {
   AnnotationLayer,
   type AnnotationLayerProps,
   type AnnotationTool,
+  type OpenText,
 } from '../ops/AnnotationLayer';
 export { RedactionLayer, type RedactionLayerProps } from '../ops/RedactionLayer';
 export type { TextSelection } from '../ops/selection-boxes';

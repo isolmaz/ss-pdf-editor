@@ -15,6 +15,7 @@ import {
   orphanSweepInFlight,
   useAnnotationAuthor,
 } from './features/annotations/annotations-store';
+import { afterOpenText } from './features/annotations/open-text';
 import { useAnnotationActions, useSettleNativeEditors } from './features/annotations/use-annotation-actions';
 import { createAttachmentActions } from './features/attachments/attachments';
 import { useCommentReview } from './features/comments/review';
@@ -153,12 +154,28 @@ export function App({ store }: AppProps) {
     (): boolean => refuseUnappliedRedactionsFor(store, t),
     [store, t],
   );
-  const openPrint = useCallback(() => {
-    if (!refuseUnappliedRedactions()) openPrintDialog();
-  }, [refuseUnappliedRedactions]);
-  const openSnapshotMenu = useCallback(() => {
-    if (!refuseUnappliedRedactions()) openSnapshot();
-  }, [refuseUnappliedRedactions]);
+  const openPrint = useMemo(
+    () =>
+      afterOpenText(
+        t,
+        () => {
+          if (!refuseUnappliedRedactions()) openPrintDialog();
+        },
+        undefined,
+      ),
+    [refuseUnappliedRedactions, t],
+  );
+  const openSnapshotMenu = useMemo(
+    () =>
+      afterOpenText(
+        t,
+        () => {
+          if (!refuseUnappliedRedactions()) openSnapshot();
+        },
+        undefined,
+      ),
+    [refuseUnappliedRedactions, t],
+  );
 
   /** The persistence callbacks: the work is in `features/persistence`, and these bind it to the shell's session and device tier. */
   const forgetTabDraft = useCallback((tabId: string) => forgetDraft(store, tabId), [store]);
@@ -212,9 +229,14 @@ export function App({ store }: AppProps) {
       prepareDocumentOutput({ session: store, t }, tabId, controller, executedSteps),
     [store, t],
   );
-  const saveActive = useCallback(
-    (tabId?: string, options?: SaveOptions): Promise<boolean> =>
-      saveDocument({ session: store, t, prepareOutput }, tabId ?? store.active?.id, options),
+  const saveActive = useMemo(
+    () =>
+      afterOpenText(
+        t,
+        (tabId?: string, options?: SaveOptions): Promise<boolean> =>
+          saveDocument({ session: store, t, prepareOutput }, tabId ?? store.active?.id, options),
+        Promise.resolve(false),
+      ),
     [prepareOutput, store, t],
   );
   const discardTab = useCallback(
@@ -222,13 +244,21 @@ export function App({ store }: AppProps) {
     [store, forgetTabDraft],
   );
   /** Closing, exporting and the viewer's reports (`features/save/`). */
-  const { closeTab, exportActive, checkpointEngineValues, markActiveDirty, handleViewerReady } =
-    useSaveActions({ session: store, t, prepareOutput, discardTab, takeEngineAnnotations });
+  const {
+    closeTab: closeNow,
+    exportActive: exportNow,
+    checkpointEngineValues,
+    markActiveDirty,
+    handleViewerReady,
+  } = useSaveActions({ session: store, t, prepareOutput, discardTab, takeEngineAnnotations });
+  const closeTab = useMemo(() => afterOpenText(t, closeNow, undefined), [closeNow, t]);
+  const exportActive = useMemo(() => afterOpenText(t, exportNow, Promise.resolve()), [exportNow, t]);
 
-  const { openStart, openDialog, showShortcuts, closeShortcuts } = useMemo(
-    () => createDialogOpeners({ session: store, t, setImages }),
-    [store, t],
-  );
+  const { openStart, openDialog, showShortcuts, closeShortcuts } = useMemo(() => {
+    const openers = createDialogOpeners({ session: store, t, setImages });
+    // A dialog works on the document's bytes as they are when it opens.
+    return { ...openers, openDialog: afterOpenText(t, openers.openDialog, undefined) };
+  }, [store, t]);
   const exportChoice = useMemo(
     () => createExportChoice({ exportActive, openDialog }),
     [exportActive, openDialog],
@@ -333,7 +363,7 @@ export function App({ store }: AppProps) {
   });
 
   /** Page actions and undo/redo (`features/pages/page-actions.ts`). */
-  const { runPageAction, stepHistoryNow } = usePageActions({
+  const pageActions = usePageActions({
     session: store,
     t,
     selectedPages: selectedPagesNow,
@@ -346,6 +376,15 @@ export function App({ store }: AppProps) {
     sweepOrphanAnnotations,
     checkpointEngineValues,
   });
+  // The page or the version they leave has no place for a box that is still open.
+  const runPageAction = useMemo(
+    () => afterOpenText(t, pageActions.runPageAction, undefined),
+    [pageActions.runPageAction, t],
+  );
+  const stepHistoryNow = useMemo(
+    () => afterOpenText(t, pageActions.stepHistoryNow, true),
+    [pageActions.stepHistoryNow, t],
+  );
 
   const actions: ShellActions = {
     t,
