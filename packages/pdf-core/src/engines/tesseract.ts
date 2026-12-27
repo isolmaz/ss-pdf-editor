@@ -138,13 +138,23 @@ let tesseractModule: Promise<TesseractModule> | null = null;
 async function deleteStoredModels(): Promise<void> {
   const databases = await indexedDB.databases();
   if (!databases.some((database) => database.name === 'keyval-store')) return;
-  const request = indexedDB.open('keyval-store');
-  request.onsuccess = () => {
-    const transaction = request.result.transaction('keyval', 'readwrite');
+  const database = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open('keyval-store');
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  try {
+    if (!database.objectStoreNames.contains('keyval')) return;
+    const transaction = database.transaction('keyval', 'readwrite');
     const store = transaction.objectStore('keyval');
     for (const code of OCR_LANGUAGE_CODES_ALL) store.delete(`./${code}.traineddata`);
-    transaction.oncomplete = () => request.result.close();
-  };
+    await new Promise<void>((resolve, reject) => {
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error);
+    });
+  } finally {
+    database.close();
+  }
 }
 
 /**
