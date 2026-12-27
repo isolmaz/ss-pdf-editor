@@ -28,7 +28,7 @@ import {
   trackRevocations,
   withPageSizes,
 } from './ui-document-helpers';
-import { exportBytes, openPdf, rail } from './ui-helpers';
+import { chooseTool, exportBytes, menuButton, menuEntry, menuItem, openPdf } from './ui-helpers';
 import { clickAt, framed } from './ui-layers-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -63,6 +63,12 @@ async function onlyJob(page: Page): Promise<readonly PrintedSheet[]> {
   const [job] = await printedJobs(page);
   if (job === undefined) throw new Error('no print job');
   return job;
+}
+
+/** Choose how many pages go on one sheet of the produced file. */
+async function choosePerSheet(panel: Locator, count: string): Promise<void> {
+  await panel.getByRole('combobox', { name: 'Pages per sheet' }).click();
+  await panel.page().getByRole('option', { name: count, exact: true }).click();
 }
 
 test('All pages: every page is laid out in order at the A4 width, the dialog closes and the sheets are released', async ({
@@ -229,9 +235,9 @@ test('Generate Printable PDF: N-up puts several pages on a sheet and opens the f
 }) => {
   await openPdf(page, 'print.pdf', labelledPdf('Print', 3));
   const panel = await openPrint(page);
-  await expect(panel.getByRole('button', { name: 'Generate printable PDF' })).toBeEnabled();
-  await panel.getByRole('radio', { name: '2', exact: true }).check();
-  await panel.getByRole('button', { name: 'Generate printable PDF' }).click();
+  await expect(panel.getByRole('button', { name: 'Make print PDF' })).toBeEnabled();
+  await choosePerSheet(panel, '2');
+  await panel.getByRole('button', { name: 'Make print PDF' }).click();
   await expect(notice(page, 'Print file ready: print.pdf')).toBeVisible({ timeout: 60_000 });
   await expect(dialog(page)).toBeHidden();
   const texts = (await readProducedPageTexts(await exportBytes(page, 'two-up.pdf'))).map((text) =>
@@ -248,8 +254,8 @@ test('Generate Printable PDF: the file is a new A4 tab beside the source, which 
 }) => {
   await openPdf(page, 'source.pdf', labelledPdf('Source', 3));
   const panel = await openPrint(page);
-  await panel.getByRole('radio', { name: '2', exact: true }).check();
-  await panel.getByRole('button', { name: 'Generate printable PDF' }).click();
+  await choosePerSheet(panel, '2');
+  await panel.getByRole('button', { name: 'Make print PDF' }).click();
   await expect(notice(page, 'Print file ready: print.pdf')).toBeVisible({ timeout: 60_000 });
   await expect(dialog(page)).toBeHidden();
 
@@ -271,15 +277,9 @@ test('Generate Printable PDF: the file is a new A4 tab beside the source, which 
   expect(texts[1]).toContain('Source 3');
 
   // Two documents are open now; the file is a document of its own, not a step on the source.
-  await page
-    .getByRole('button', { name: /^print\.pdf/ })
-    .first()
-    .click();
-  await expect(page.getByRole('button', { name: 'Close tab' })).toHaveCount(2);
-  await page
-    .getByRole('button', { name: /^source\.pdf/ })
-    .first()
-    .click();
+  await menuButton(page, 'Document').click();
+  await expect(menuEntry(page, /^Close .+\.pdf$/)).toHaveCount(2);
+  await menuEntry(page, /^source\.pdf$/).click();
   await expect(page.getByText('/ 3', { exact: true })).toBeVisible({ timeout: 30_000 });
   const source = await exportBytes(page, 'source-after.pdf');
   expect((await readProducedPdf(source)).pageCount).toBe(3);
@@ -291,7 +291,7 @@ test('Generate Printable PDF: the file is a new A4 tab beside the source, which 
 
   // Nothing is left running: the dialog opens again on the source and offers the file again.
   await openPrint(page);
-  await expect(dialog(page).getByRole('button', { name: 'Generate printable PDF' })).toBeEnabled();
+  await expect(dialog(page).getByRole('button', { name: 'Make print PDF' })).toBeEnabled();
 });
 
 test('Generate Printable PDF: a booklet is a signature — four pages to a sheet, ordered front and back', async ({
@@ -301,7 +301,7 @@ test('Generate Printable PDF: a booklet is a signature — four pages to a sheet
   const panel = await openPrint(page);
   await panel.getByRole('checkbox', { name: 'Booklet (imposition)' }).check();
   // A signature replaces the grid choice.
-  await expect(panel.getByRole('radio', { name: '2', exact: true })).toHaveCount(0);
+  await expect(panel.getByRole('combobox', { name: 'Pages per sheet' })).toBeDisabled();
   // A signature is printed on both sides of the sheet: one-sided gives way and cannot be chosen.
   await expect(panel.getByRole('combobox', { name: 'Two-sided (duplex)' })).toContainText(
     'Flip on short edge',
@@ -309,7 +309,7 @@ test('Generate Printable PDF: a booklet is a signature — four pages to a sheet
   await panel.getByRole('combobox', { name: 'Two-sided (duplex)' }).click();
   await expect(page.getByRole('option', { name: 'Single-sided' })).toBeDisabled();
   await page.getByRole('option', { name: 'Flip on long edge' }).click();
-  await panel.getByRole('button', { name: 'Generate printable PDF' }).click();
+  await panel.getByRole('button', { name: 'Make print PDF' }).click();
   await expect(notice(page, 'Print file ready: print.pdf')).toBeVisible({ timeout: 60_000 });
   const texts = (await readProducedPageTexts(await exportBytes(page, 'booklet.pdf'))).map((text) =>
     text.trim(),
@@ -361,7 +361,7 @@ test('Generate Printable PDF carries a mark that has not been saved, and leaves 
   await openPdf(page, 'marks.pdf', toolFixturePdf());
   await framed(page);
 
-  await rail(page, 'Add text').click();
+  await chooseTool(page, 'Edit', 'Add text');
   await page.getByLabel('Color', { exact: true }).first().fill('#ff0000');
   await page.getByLabel('Size', { exact: true }).fill('24');
   await clickAt(page, 100, 300);
@@ -369,7 +369,7 @@ test('Generate Printable PDF carries a mark that has not been saved, and leaves 
   await page.keyboard.press('Control+Enter');
 
   const panel = await openPrint(page);
-  await panel.getByRole('button', { name: 'Generate printable PDF' }).click();
+  await panel.getByRole('button', { name: 'Make print PDF' }).click();
   await expect(notice(page, 'Print file ready: print.pdf')).toBeVisible({ timeout: 60_000 });
   // The sheet is page content now (a form XObject carries no annotations), so pdf.js reads the
   // mark's words as the page's own text; a file that only carries the mark as an annotation has none.
@@ -378,14 +378,7 @@ test('Generate Printable PDF carries a mark that has not been saved, and leaves 
 
   // The source is untouched: it still holds the mark as an unsaved one, written once on export.
   // The document name in the header opens the list of open tabs.
-  await page
-    .getByRole('button', { name: /^print\.pdf/ })
-    .first()
-    .click();
-  await page
-    .getByRole('button', { name: /^marks\.pdf/ })
-    .first()
-    .click();
+  await menuItem(page, 'Document', /^marks\.pdf$/);
   const saved = await exportBytes(page, 'after.pdf');
   expect((await readProducedPageTexts(saved))[0]).not.toContain('Styled words');
   const source = await readProducedPdf(saved);

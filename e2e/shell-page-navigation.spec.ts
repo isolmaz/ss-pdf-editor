@@ -1,4 +1,4 @@
-import { openApp } from './app-helpers';
+import { documentButton, openApp } from './app-helpers';
 import { expect, test } from './test';
 import { labelledPdf } from './tool-fixture';
 
@@ -9,7 +9,7 @@ test.use({ viewport: { width: 1440, height: 900 } });
 test('the page field takes a page that exists, and drops one that does not or is not a number', async ({
   page,
 }) => {
-  await openApp(page, 'three.pdf', labelledPdf('Three', 3), { advanced: false });
+  await openApp(page, 'three.pdf', labelledPdf('Three', 3));
   const field = page.getByRole('textbox', { name: 'Page number' });
   await expect(field).toHaveValue('1');
 
@@ -43,16 +43,13 @@ test('the page field takes a page that exists, and drops one that does not or is
 });
 
 test('Escape closes the list of open documents without choosing one', async ({ page }) => {
-  await openApp(page, 'first.pdf', labelledPdf('First', 1), { advanced: false });
-  await openApp(page, 'second.pdf', labelledPdf('Second', 2), { advanced: false, navigate: false });
-  await page
-    .getByRole('button', { name: /^second\.pdf/ })
-    .first()
-    .click();
-  const close = page.getByRole('button', { name: 'Close tab' });
+  await openApp(page, 'first.pdf', labelledPdf('First', 1));
+  await openApp(page, 'second.pdf', labelledPdf('Second', 2), { navigate: false });
+  await documentButton(page, 'second.pdf').click();
+  const close = page.getByRole('menuitem', { name: /^Close \w+\.pdf$/ });
   // The list shows one close control per document.
   await expect(close).toHaveCount(2);
-  await expect(page.getByRole('button', { name: /^first\.pdf/ }).first()).toBeVisible();
+  await expect(page.getByRole('menuitemradio', { name: 'first.pdf', exact: true })).toBeVisible();
 
   await page.keyboard.press('Escape');
   await expect(close).toHaveCount(0);

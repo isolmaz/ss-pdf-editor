@@ -4,10 +4,10 @@
  */
 
 import type { Locator, Page } from 'playwright/test';
-import { CANVAS, notice, openApp, rotateCurrentPage, runTool, statusRotate } from './app-helpers';
+import { CANVAS, notice, openApp, rotateButton, rotateCurrentPage, runTool } from './app-helpers';
 import { expect, test } from './test';
 import { labelledPdf } from './tool-fixture';
-import { openPdf } from './ui-helpers';
+import { openHistory, openPdf } from './ui-helpers';
 import { framed } from './ui-layers-helpers';
 import { placePicture } from './ui-marks-helpers';
 
@@ -20,17 +20,17 @@ async function pressAndSettle(page: Page, control: Locator, done: string | RegEx
 }
 
 test('rotate keeps the focus, so a second press turns the page again', async ({ page }) => {
-  await openApp(page, 'turn.pdf', labelledPdf('Turn', 2), { advanced: false });
-  await pressAndSettle(page, statusRotate(page), 'Applied');
-  await expect(statusRotate(page)).toBeFocused();
+  await openApp(page, 'turn.pdf', labelledPdf('Turn', 2));
+  await pressAndSettle(page, rotateButton(page), 'rotated.');
+  await expect(rotateButton(page)).toBeFocused();
 });
 
 test('undo and redo keep the focus when they take the last step', async ({ page }) => {
   await openApp(page, 'steps.pdf', labelledPdf('Steps', 2));
   await rotateCurrentPage(page);
-  await page.getByRole('tab', { name: 'History', exact: true }).click();
-  const undo = page.getByRole('button', { name: 'Undo', exact: true });
-  const redo = page.getByRole('button', { name: 'Redo', exact: true });
+  const history = await openHistory(page);
+  const undo = history.getByRole('button', { name: 'Undo', exact: true });
+  const redo = history.getByRole('button', { name: 'Redo', exact: true });
   await undo.focus();
   await page.keyboard.press('Enter');
   await expect(notice(page, 'Undone:')).toBeVisible({ timeout: 30_000 });
@@ -61,20 +61,23 @@ test("'Move right' keeps the focus, so a second press moves the selected mark ag
   }
 });
 
-test('a tool opened from the library starts at its title; cancelling it goes to the tool list', async ({
+test('a form opened from the library takes the focus; cancelling it gives the focus back to where the user was', async ({
   page,
 }) => {
   await openApp(page, 'form.pdf', labelledPdf('Form', 2));
-  await runTool(page, 'Split document');
-  const form = page.getByRole('region', { name: 'Split document' });
-  await expect(form.getByRole('heading', { name: 'Split document' })).toBeFocused({ timeout: 30_000 });
+  const thumbnail = page.getByRole('option', { name: 'Go to page 1' });
+  // The form belongs to the task on screen, so the thumbnails stay where they are.
+  await thumbnail.focus();
+  await runTool(page, 'Add watermark');
+  const form = page.getByRole('region', { name: 'Add watermark' });
+  await expect(form.locator(':focus')).toHaveCount(1, { timeout: 30_000 });
   await form.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(form).toBeHidden();
-  await expect(page.locator('[data-tool="split"]')).toBeFocused();
+  await expect(thumbnail).toBeFocused();
 });
 
 test('a dialog opened from the library returns the focus to where the user was', async ({ page }) => {
-  await openApp(page, 'back.pdf', labelledPdf('Back', 2), { advanced: false });
+  await openApp(page, 'back.pdf', labelledPdf('Back', 2));
   const thumbnail = page.getByRole('option', { name: 'Go to page 1' });
   for (const [command, dialog] of [
     ['Keyboard shortcuts', /Keyboard shortcuts/],
@@ -90,7 +93,7 @@ test('a dialog opened from the library returns the focus to where the user was',
 });
 
 test('after a refused page number the first click on Zoom in still lands', async ({ page }) => {
-  await openApp(page, 'zoom.pdf', labelledPdf('Zoom', 2), { advanced: false });
+  await openApp(page, 'zoom.pdf', labelledPdf('Zoom', 2));
   await expect(page.locator(CANVAS).first()).toBeVisible();
   const field = page.getByRole('textbox', { name: 'Page number' });
   const zoomIn = page

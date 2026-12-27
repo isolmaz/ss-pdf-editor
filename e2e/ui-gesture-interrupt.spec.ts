@@ -4,7 +4,7 @@
  */
 
 import { expect, test } from './test';
-import { drag, openPdf, pageFrame, rail, toClient } from './ui-helpers';
+import { chooseTool, drag, openPdf, pageFrame, toClient, toolButton } from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 1000 } });
 
@@ -14,8 +14,8 @@ test('a pointercancel in the middle of a shape drag discards the shape; the next
   page,
 }) => {
   await openPdf(page);
+  await chooseTool(page, 'Annotate', SHAPE_TOOL);
   const frame = await pageFrame(page);
-  await rail(page, SHAPE_TOOL).click();
   await page.evaluate(() => {
     window.addEventListener('pointerdown', (event) => {
       Object.assign(window, { lastPointerId: event.pointerId });
@@ -35,7 +35,7 @@ test('a pointercancel in the middle of a shape drag discards the shape; the next
   await expect(preview).toHaveCount(0);
   await page.mouse.up();
   await expect(page.locator('[data-ann]')).toHaveCount(0);
-  await expect(rail(page, SHAPE_TOOL)).toHaveAttribute('aria-pressed', 'true');
+  await expect(toolButton(page, SHAPE_TOOL)).toHaveAttribute('aria-pressed', 'true');
 
   await drag(page, start, toClient(frame, 220, 280), 6);
   await expect(page.locator('[data-ann]')).toHaveCount(1);

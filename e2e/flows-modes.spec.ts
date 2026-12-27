@@ -2,43 +2,42 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Page } from 'playwright/test';
-import { statusRotate } from './app-helpers';
-import { useAdvancedMode } from './settings';
+import { notice, rotateButton } from './app-helpers';
 import { makeSignerContainer, readSignature, SIGNER } from './signer-fixture';
 import { expect, test } from './test';
 import { readProducedPageTexts, readProducedPdf, toolFixturePdf } from './tool-fixture';
-import { applyForm } from './ui-helpers';
+import {
+  applyForm,
+  chooseTool,
+  exportBytes,
+  leftPanel,
+  menuButton,
+  menuEntry,
+  menuItem,
+  openPdf,
+  openTask,
+  runCommand,
+  toolButton,
+} from './ui-helpers';
 
 /**
- * Keyboard history, the home screen's status bar, reading mode and presentation mode.
+ * Keyboard history, the status bar without a document, reading mode, presentation mode, the update
+ * notice, certificate signatures, and the view and settings commands with their reasons.
  */
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-const CANVAS = '.pdfViewer[data-active-viewer] .page canvas';
-
-async function open(page: Page, name: string, bytes: Uint8Array): Promise<void> {
-  await page.goto('/editor/');
-  await page
-    .locator('input[type="file"][accept*="application/pdf"]')
-    .first()
-    .setInputFiles({ name, mimeType: 'application/pdf', buffer: Buffer.from(bytes) });
-  await expect(page.locator(CANVAS).first()).toBeVisible({ timeout: 30_000 });
-  // The page shows before the open finishes (the source is still being stored), and the
-  // shell refuses other work until then: a gesture sent earlier is dropped under load.
-  await expect(page.getByText('Opening the document…')).toHaveCount(0, { timeout: 30_000 });
-}
-
-const thumbs = (page: Page) => page.getByRole('option');
-const notice = (page: Page, text: string) => page.locator('[role="status"]').filter({ hasText: text });
+/** The page list beside the page. */
+const thumbs = (page: Page) => leftPanel(page).getByRole('option');
 
 test('two Ctrl+Z presses sent back to back undo two steps', async ({ page }) => {
-  await open(page, 'undo.pdf', toolFixturePdf());
+  await openPdf(page, 'undo.pdf', toolFixturePdf());
   for (const count of [3, 4]) {
     await thumbs(page).first().click();
-    await page.getByRole('menuitem', { name: 'Page', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Duplicate' }).click();
+    await runCommand(page, 'Duplicate');
     await expect(thumbs(page)).toHaveCount(count);
+    // The tool belongs to the Pages task, whose cards lie over the page list.
+    await openTask(page, 'Edit');
   }
   await expect(notice(page, 'duplicated')).toBeVisible();
 
@@ -49,20 +48,18 @@ test('two Ctrl+Z presses sent back to back undo two steps', async ({ page }) => 
 });
 
 test('the status bar shows no zoom once the document is closed', async ({ page }) => {
-  await open(page, 'close.pdf', toolFixturePdf());
-  await useAdvancedMode(page);
-  const bar = page.getByRole('contentinfo');
+  await openPdf(page, 'close.pdf', toolFixturePdf());
+  const bar = page.getByRole('region', { name: 'Status bar' });
   await expect(bar.getByText(/\d+%/).first()).toBeVisible();
-  await page.keyboard.press('Control+k');
-  await page.getByRole('dialog').getByRole('combobox').fill('Close document');
-  await page.getByRole('option').filter({ hasText: 'Close document' }).first().click();
-  // The home screen is back, with no document open.
-  await expect(page.getByRole('tab', { name: 'Recent', exact: true })).toBeVisible();
-  await expect(bar).not.toContainText('%');
+  await runCommand(page, 'Close document');
+  // The start screen is back, with no document open.
+  await expect(page.getByRole('heading', { name: 'Recent files' })).toBeVisible();
+  await expect(bar).toHaveCount(0);
+  await expect(page.getByText(/\d+%/)).toHaveCount(0);
 });
 
 test('reading mode shows the page text, pages with the keyboard and closes with Escape', async ({ page }) => {
-  await open(page, 'read.pdf', toolFixturePdf());
+  await openPdf(page, 'read.pdf', toolFixturePdf());
   await page.keyboard.press('F9');
   const pane = page.getByRole('region', { name: 'Reading mode' });
   await expect(pane).toBeVisible();
@@ -87,7 +84,7 @@ test('reading mode shows the page text, pages with the keyboard and closes with 
 test('presentation mode shows one page full screen, pages with the keyboard and leaves with Escape', async ({
   page,
 }) => {
-  await open(page, 'present.pdf', toolFixturePdf());
+  await openPdf(page, 'present.pdf', toolFixturePdf());
   const fullscreen = () => page.evaluate(() => document.fullscreenElement !== null);
   const topPage = () =>
     page.evaluate(() => {
@@ -97,7 +94,7 @@ test('presentation mode shows one page full screen, pages with the keyboard and 
       const top = container.getBoundingClientRect().top;
       return pages.findIndex((p) => Math.abs(p.getBoundingClientRect().top - top) < 40);
     });
-  await page.getByRole('button', { name: 'Full-screen presentation' }).click();
+  await menuItem(page, 'View', 'Full screen');
   await expect.poll(fullscreen).toBe(true);
   await expect(page.locator('.pdfPresentationMode')).toHaveCount(1);
   await expect.poll(topPage).toBe(0);
@@ -196,25 +193,15 @@ test('a new release raises the update banner; Refresh activates its worker and r
   }
 });
 
-/** Sign the open document with a fresh identity through the Tools menu; the stamp goes bottom right. */
+/** Sign the open document with a fresh identity; the stamp goes bottom right. */
 async function signOpenDocument(page: Page, dir: string): Promise<void> {
   const container = makeSignerContainer(dir);
-  await page.getByRole('menuitem', { name: 'Tools', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Sign with certificate' }).click();
-  const form = page.getByRole('region', { name: /Sign document/ });
+  await chooseTool(page, 'Fill and sign', 'Sign with certificate');
+  const form = page.getByRole('region', { name: 'Sign with certificate' });
   await form.locator('input[type="file"]').setInputFiles(container);
   await form.getByRole('textbox', { name: 'PKCS#12 password' }).fill(SIGNER.password);
   await applyForm(form, 'Sign');
   await expect(notice(page, `Signature applied (${SIGNER.commonName})`)).toBeVisible({ timeout: 60_000 });
-}
-
-/** Export through the header button and read the downloaded bytes back. */
-async function exported(page: Page, name: string): Promise<Uint8Array> {
-  const download = page.waitForEvent('download', { timeout: 120_000 });
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
-  const path = test.info().outputPath(name);
-  await (await download).saveAs(path);
-  return new Uint8Array(readFileSync(path));
 }
 
 /** How many pixels of the first page's canvas, inside a page-space box, are not white. */
@@ -237,17 +224,17 @@ test('signing stamps the page and writes a signature that an independent verifie
   page,
 }) => {
   const dir = test.info().outputPath('signer');
-  await open(page, 'sign.pdf', toolFixturePdf());
+  await openPdf(page, 'sign.pdf', toolFixturePdf());
   expect(await inkIn(page, STAMP_BOX)).toBe(0);
   await signOpenDocument(page, dir);
 
   // The stamp is on the page, and the status bar says the document carries a signature.
   await expect.poll(() => inkIn(page, STAMP_BOX)).toBeGreaterThan(0);
-  await expect(page.getByRole('contentinfo').getByText('Signatures: 1')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Status bar' }).getByText('Signatures: 1')).toBeVisible();
 
   // Exporting the file the signing just wrote is not a change to it: no warning, and the
   // bytes are the signed ones.
-  const bytes = await exported(page, 'signed.pdf');
+  const bytes = await exportBytes(page, 'signed.pdf');
   const signature = readSignature(bytes, dir);
   expect(signature?.coversWholeFile).toBe(true);
   expect(signature?.verifies).toBe(true);
@@ -265,12 +252,12 @@ test('editing after signing warns before the save, and saving anyway breaks the 
   page,
 }) => {
   const dir = test.info().outputPath('signer');
-  await open(page, 'resign.pdf', toolFixturePdf());
+  await openPdf(page, 'resign.pdf', toolFixturePdf());
   await signOpenDocument(page, dir);
-  await statusRotate(page).click();
+  await rotateButton(page).click();
   await expect(notice(page, '1 page(s) rotated')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await page.getByRole('button', { name: 'Download', exact: true }).click();
   const warning = page.getByRole('dialog', { name: 'Saving will invalidate existing signature' });
   await expect(warning).toBeVisible();
   await expect(warning).toContainText(SIGNER.commonName);
@@ -278,7 +265,7 @@ test('editing after signing warns before the save, and saving anyway breaks the 
   await expect(warning).toBeHidden();
 
   const download = page.waitForEvent('download', { timeout: 120_000 });
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await page.getByRole('button', { name: 'Download', exact: true }).click();
   await page.getByRole('button', { name: 'Save anyway' }).click();
   const path = test.info().outputPath('broken.pdf');
   await (await download).saveAs(path);
@@ -286,17 +273,10 @@ test('editing after signing warns before the save, and saving anyway breaks the 
   expect(signature?.verifies).toBe(false);
 });
 
-test('view and settings commands from the menu bar act and are named in the interface language', async ({
-  page,
-}) => {
-  await open(page, 'menus.pdf', toolFixturePdf());
+test('view and settings commands act and are named in the interface language', async ({ page }) => {
+  await openPdf(page, 'menus.pdf', toolFixturePdf());
   // The interface follows the browser's English, and so does the document's language.
   expect(await page.evaluate(() => document.documentElement.lang)).toBe('en');
-  await useAdvancedMode(page);
-  const menu = async (bar: string, item: string, kind: 'menuitem' | 'menuitemcheckbox' = 'menuitem') => {
-    await page.getByRole('menuitem', { name: bar, exact: true }).click();
-    await page.getByRole(kind, { name: item }).click();
-  };
   const pageWidth = () =>
     page.evaluate(
       () =>
@@ -310,60 +290,86 @@ test('view and settings commands from the menu bar act and are named in the inte
         Math.round(p.getBoundingClientRect().top),
       ),
     );
-  await menu('View', 'Two pages');
+  await menuItem(page, 'View', 'Two pages');
   await expect.poll(async () => new Set(await tops()).size).toBe(1);
-  await menu('View', 'Single page');
+  await menuItem(page, 'View', 'Single page');
   await expect.poll(async () => new Set(await tops()).size).toBe(2);
 
   // Fit page shrinks the page so the whole of it is in view.
-  await menu('View', 'Fit width');
+  await page.getByRole('button', { name: 'Fit width', exact: true }).click();
   const wide = await pageWidth();
-  await menu('View', 'Fit page');
+  await page.getByRole('button', { name: 'Fit page', exact: true }).click();
   await expect.poll(pageWidth).toBeLessThan(wide);
 
   // The magnifier's lens control is in the interface language.
-  await menu('View', 'Magnifier', 'menuitemcheckbox');
+  await menuItem(page, 'View', 'Magnifier');
   await expect(page.getByText('Magnifier', { exact: true })).toBeVisible();
-  await menu('View', 'Magnifier', 'menuitemcheckbox');
+  await menuItem(page, 'View', 'Magnifier');
 
   // The dark theme reaches the document element, then the light one takes it back.
-  await menu('Settings', 'Dark theme', 'menuitemcheckbox');
+  await menuItem(page, 'Settings and help', 'Dark theme');
   await expect(page.locator('html')).toHaveAttribute('data-mode', 'dark');
-  await menu('Settings', 'Light theme', 'menuitemcheckbox');
+  await menuItem(page, 'Settings and help', 'Light theme');
   await expect(page.locator('html')).not.toHaveAttribute('data-mode', 'dark');
 
   // The batch dialog opens in the interface language.
-  await menu('File', 'Batch processing');
+  await runCommand(page, 'Batch processing');
   await expect(page.getByRole('dialog', { name: 'Batch operations' })).toBeVisible();
 });
 
-test('menus rule off their sections, say why an entry is unavailable and drop the Settings menu in the simple mode', async ({
+test('every task is on screen from the start, and a tool that cannot be used says why where it stands', async ({
   page,
 }) => {
-  await open(page, 'sections.pdf', toolFixturePdf());
-  // The header has a Settings button, so a menu holding only "Settings" would say it twice.
-  await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: 'Settings', exact: true })).toHaveCount(0);
+  await openPdf(page, 'sections.pdf', toolFixturePdf());
+  // No mode hides a task: all six are there for a document that was just opened.
+  const tabs = page.getByRole('tablist', { name: 'Tasks' }).getByRole('tab');
+  await expect(tabs).toHaveCount(6);
+  for (const [index, task] of [
+    'Edit',
+    'Annotate',
+    'Pages',
+    'Fill and sign',
+    'Redact and protect',
+    'Document tools',
+  ].entries())
+    await expect(tabs.nth(index)).toHaveAccessibleName(task);
 
-  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
-  const menu = page.getByRole('menu');
-  // Find | every mark | undo, redo | the selected mark | pages | the document's name: one section for each place.
-  await expect(menu.getByRole('separator')).toHaveCount(5);
-  const undo = menu.getByRole('menuitem', { name: /^Undo/ });
-  await expect(undo).toBeDisabled();
-  await expect(undo).toHaveAttribute('aria-description', 'Nothing to undo.');
+  // A button of the top bar.
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  await expect(undo).toHaveAttribute('aria-disabled', 'true');
   await expect(undo).toHaveAttribute('title', 'Nothing to undo.');
-  // Nothing is selected, so deleting a mark says what to do first.
-  await expect(menu.getByRole('menuitem', { name: /^Delete/ })).toHaveAttribute(
+
+  // A tool of the "More" list; one that can be used says what it does.
+  await openTask(page, 'Fill and sign');
+  await toolButton(page, 'More').click();
+  const xfa = menuEntry(page, /^Remove XFA/);
+  await expect(xfa).toBeDisabled();
+  await expect(xfa).toHaveAttribute('aria-description', 'This document has no XFA form.');
+  const data = menuEntry(page, /^Form data/);
+  await expect(data).toBeEnabled();
+  await expect(data).toHaveAttribute(
     'aria-description',
-    'Select a mark first.',
+    'Save the answers to a file or load them into the form.',
   );
-  // An available entry has no such text.
-  await expect(menu.getByRole('menuitem', { name: /^Rename/ })).not.toHaveAttribute('aria-description');
   await page.keyboard.press('Escape');
 
-  await useAdvancedMode(page);
-  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
-  // Privacy | settings and theme.
-  await expect(page.getByRole('menu').getByRole('separator')).toHaveCount(1);
+  // An entry of the document menu that can be used gives no reason.
+  await menuButton(page, 'Document').click();
+  const rename = menuEntry(page, /^Rename/);
+  await expect(rename).toBeEnabled();
+  await expect(rename).not.toHaveAttribute('aria-description');
+  await page.keyboard.press('Escape');
+
+  // A row of the library: nothing is selected, so deleting a mark says what to do first.
+  await page.keyboard.press('Control+k');
+  const library = page.getByRole('dialog');
+  await library.getByRole('combobox').fill('Delete selected mark');
+  await expect(library.getByRole('option', { name: /Delete selected mark/ })).toContainText(
+    'Select a mark first.',
+  );
+  await page.keyboard.press('Escape');
+
+  // The settings menu is ruled off into the settings, the theme and the help.
+  await menuButton(page, 'Settings and help').click();
+  await expect(page.getByRole('menu').getByRole('separator')).toHaveCount(2);
 });

@@ -20,11 +20,9 @@
  * Structure-sensitive checks (links, outline, layers, attachments) and the signing
  * check follow the same rule: assert the produced file, not the announcement.
  *
- * Two prerequisites the driver sets rather than hopes for: the browser context is pinned to
+ * One prerequisite the driver sets rather than hopes for: the browser context is pinned to
  * `tr-TR`, because every label it looks up is Turkish and the app otherwise takes the
- * host's language; and the advanced commands that the simple mode hides (measure,
- * compare, accessibility, batch) are reached only after the run leaves the default simple
- * mode through the header's own switch. A missing Playwright browser fails the run with an
+ * host's language. A missing Playwright browser fails the run with an
  * install line instead of skipping it: this driver *is* the browser evidence, and a green
  * exit without a browser would report acceptance that never ran.
  */
@@ -172,24 +170,34 @@ async function openFromLibrary(pattern) {
   }
 }
 
+/** The page list beside the page, one option per page. */
+const PAGE_LIST = '[aria-label="Sol panel"] [role="option"][data-page-option]';
+
+/** Go to a task and press one of the tools in its row, by their Turkish labels. */
+async function runTool(task, tool) {
+  await page.getByRole('tab', { name: task, exact: true }).click();
+  await page
+    .getByRole('toolbar', { name: task, exact: true })
+    .getByRole('button', { name: tool, exact: true })
+    .click();
+}
+
 /**
- * The shell's own "at rest" signal: the tool strip's settings group is disabled unless the
- * document is editable (`isEditable`: the viewer shows the working version and no operation
- * holds the shell) and, for the select tool, the file's own annotations are read.
+ * The shell's own "at rest" signal: a tool that changes the document is disabled unless the
+ * document is editable (the viewer shows the working version and no operation holds the shell).
  */
 async function documentAtRest(timeout = 60_000) {
   await page
-    .locator('fieldset[aria-label="Araç ayarları"]:enabled')
-    .first()
-    .waitFor({ state: 'attached', timeout });
+    .getByRole('toolbar')
+    .getByRole('button', { name: 'Metni düzenle', exact: true, disabled: false })
+    .waitFor({ state: 'visible', timeout });
 }
 
-/** Export the current version through File → Dışa aktar and save the download. */
-async function exportViaMenu(target) {
-  const download = page.waitForEvent('download', { timeout: 120_000 });
-  await runMenuCommand('Dosya', 'Dışa aktar');
-  const saved = await download;
-  await saved.saveAs(target);
+/** Download the current version and save it to `target`. */
+async function downloadTo(target) {
+  const download = page.waitForEvent('download', { timeout: 180_000 });
+  await page.getByRole('button', { name: 'İndir', exact: true }).click();
+  await (await download).saveAs(target);
 }
 
 /**
@@ -250,33 +258,12 @@ async function waitForServer(url, child = null, timeoutMs = 20_000) {
   }
 }
 
-/** A menu command by a label *pattern*, so a wording change reports itself instead of hanging. */
-async function runMenuCommand(menu, pattern) {
-  const bar = page.getByRole('menubar');
-  await bar.getByRole('menuitem', { name: menu, exact: true }).first().click();
-  const menuPanel = page.getByRole('menu');
-  await menuPanel.waitFor({ state: 'visible', timeout: 10_000 });
-  const matcher = new RegExp(pattern, 'i');
-  const names = await menuPanel.getByRole('menuitem').allInnerTexts();
-  const item = menuPanel
-    .getByRole('menuitem', { name: matcher })
-    .or(menuPanel.getByRole('menuitemcheckbox', { name: matcher }))
-    .first();
-  if ((await item.count()) === 0) {
-    throw new Error(`no menu entry matches /${pattern}/ — entries: ${JSON.stringify(names)}`);
-  }
-  await item.click();
-  // Running an entry closes the menu; the panel going away is the signal. What the command
-  // did is waited for by the check that ran it, on that command's own result.
-  await menuPanel.waitFor({ state: 'hidden', timeout: 10_000 });
-}
-
 async function openFixture(path) {
   await page.setInputFiles('input[type="file"][accept*="application/pdf"]', path);
   await page.waitForSelector('.pdfViewer .page', { timeout: 60_000 });
   await page.waitForFunction(
-    (expected) => (document.querySelector('footer')?.textContent ?? '').includes(`/ ${expected}`),
-    FIXTURE_PAGES,
+    ([list, expected]) => document.querySelectorAll(list).length === expected,
+    [PAGE_LIST, FIXTURE_PAGES],
     { timeout: 60_000 },
   );
 }
@@ -349,7 +336,7 @@ try {
       state: 'attached',
       timeout: 30_000,
     });
-    await page.waitForSelector('footer', { timeout: 30_000 });
+    await page.getByText('Dosyalarınız cihazınızdan çıkmaz').waitFor({ timeout: 30_000 });
     const isolated = await page.evaluate(() => globalThis.crossOriginIsolated === true);
     if (!isolated) throw new Error('crossOriginIsolated is false: COOP/COEP are not in force');
     return 'shell painted, crossOriginIsolated true';
@@ -361,7 +348,7 @@ try {
   });
 
   await check('text model: the text tool paints one overlay per block on page 1', async () => {
-    await runMenuCommand('Araçlar', '^Metni düzenle(?: \\S.*)?$');
+    await runTool('Düzenle', 'Metni düzenle');
     await page.waitForSelector('[data-text-block]', { timeout: 60_000 });
     const blocks = await page.evaluate(() =>
       [...document.querySelectorAll('[data-text-block]')].map((node) => ({
@@ -394,10 +381,10 @@ try {
       );
       throw new Error(`no block carries the sentinel — blocks: ${JSON.stringify(texts)}`);
     }
-    // Every operation opens in the tools panel as a region named by its title.
-    const form = page.getByRole('region', { name: 'Metni düzenle' });
-    await form.waitFor({ state: 'visible', timeout: 30_000 });
-    const prefilled = await form.locator('textarea').first().inputValue();
+    // The paragraph is typed in at its own place on the page.
+    const field = page.getByRole('textbox', { name: 'Paragraf', exact: true });
+    await field.waitFor({ state: 'visible', timeout: 30_000 });
+    const prefilled = await field.inputValue();
     if (!prefilled.includes('KADIKÖY')) {
       throw new Error(`the editor did not prefill the block text: "${prefilled.slice(0, 120)}"`);
     }
@@ -405,40 +392,25 @@ try {
   });
 
   await check('text edit: replacing the paragraph produces a new version', async () => {
-    const form = page.getByRole('region', { name: 'Metni düzenle' });
-    const area = form.locator('textarea').first();
-    await area.fill(
+    const field = page.getByRole('textbox', { name: 'Paragraf', exact: true });
+    await field.fill(
       `${REPLACEMENT} şubesi bu kuralı istisnasız uygular ve arşivini yerel tutar. Metin düzenleme kabul ölçütü.`,
     );
-    // The run applies a clean result at once and shows the report of one that has to be read
-    // first ("Belgeye uygula"); a failure shows the dictionary sentence plus the engine's own
-    // diagnostic. Waiting on the form closing alone would report all three outcomes as
-    // "timed out", which says nothing.
-    await form.getByRole('button', { name: 'Uygula', exact: true }).click();
-    await page.waitForFunction(
-      () =>
-        /Belgeye uygula/.test(document.body.innerText) ||
-        document.querySelector('[data-dialog-diagnostic]') !== null ||
-        document.querySelector('section[aria-label="Metni düzenle"]') === null,
-      undefined,
-      { timeout: 180_000 },
-    );
-    const failure = await page.evaluate(
-      () =>
-        document.querySelector('[data-dialog-diagnostic]')?.getAttribute('data-dialog-diagnostic') ?? null,
-    );
-    if (failure !== null) throw new Error(`the operation failed its own verification: ${failure}`);
-    const reviewAction = page.getByRole('button', { name: 'Belgeye uygula' }).first();
-    if (await reviewAction.isVisible()) await reviewAction.click();
-    // Applying swaps the working version and closes the form in one step; then the viewer
-    // takes the new version, which the shell at rest says (the next check searches it).
-    await form.waitFor({ state: 'hidden', timeout: 60_000 });
-    await documentAtRest();
-    const pages = await page.evaluate(() => document.querySelector('footer')?.textContent ?? '');
-    if (!pages.includes(`/ ${FIXTURE_PAGES}`)) {
-      throw new Error(`page count moved after the edit: ${pages}`);
+    await field.press('Control+Enter');
+    // Applying swaps the working version and closes the field in one step. A refusal, and text that
+    // would run over what is below it, leave the field open under a message that says why.
+    const message = page.getByRole('alert').filter({ hasText: /\S/ });
+    await Promise.race([
+      field.waitFor({ state: 'hidden', timeout: 180_000 }),
+      message.first().waitFor({ state: 'visible', timeout: 180_000 }),
+    ]);
+    if (await field.isVisible()) {
+      throw new Error(`the edit was not applied: ${await message.first().innerText()}`);
     }
-    return 'the edit ran, its report offered the document action, page count held';
+    await documentAtRest();
+    const pages = await page.locator(PAGE_LIST).count();
+    if (pages !== FIXTURE_PAGES) throw new Error(`page count moved after the edit: ${pages}`);
+    return 'the edit was applied, page count held';
   });
 
   await check('text edit: the new text is searchable in the app', async () => {
@@ -448,27 +420,24 @@ try {
     await field.fill(REPLACEMENT);
     await field.press('Enter');
     await page.waitForFunction(
-      () => /eşleşme|bulunamadı/i.test(document.querySelector('search')?.textContent ?? ''),
+      () =>
+        /^\d+ \/ \d+$|^Eşleşme yok$/.test(
+          document.querySelector('search [role="status"]')?.textContent?.trim() ?? '',
+        ),
       undefined,
       { timeout: 30_000 },
     );
     const label = await page.evaluate(
-      () => document.querySelector('search')?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+      () => document.querySelector('search [role="status"]')?.textContent?.trim() ?? '',
     );
-    if (!/\d+\s*\/\s*\d+/.test(label)) throw new Error(`no match reported: ${label}`);
+    if (!/^\d+ \/ [1-9]\d*$/.test(label)) throw new Error(`no match reported: ${label}`);
     await page.keyboard.press('Escape');
     return label;
   });
 
   await check('text edit: the exported file lost the targeted occurrence only', async () => {
-    const download = page.waitForEvent('download', { timeout: 180_000 });
-    await page.getByRole('menubar').getByRole('menuitem', { name: 'Dosya', exact: true }).first().click();
-    const fileMenu = page.getByRole('menu');
-    await fileMenu.waitFor({ state: 'visible', timeout: 10_000 });
-    await fileMenu.getByText('Dışa aktar', { exact: false }).first().click();
-    const file = await download;
     const saved = join(fixtureDir, 'edited.pdf');
-    await file.saveAs(saved);
+    await downloadTo(saved);
 
     const texts = await pageTexts(saved);
     const joined = texts.join('\n');
@@ -515,53 +484,11 @@ try {
     },
   );
   /**
-   * Measurement, comparison, accessibility and batch. Each drives the app's own route — the tool
-   * library or a menu — and
-   * asserts the produced artefact, exactly like the checks above. Signing has its own
-   * driver (`sign-check.mts`), because its acceptance is a cryptographic verdict
+   * Measurement, comparison, accessibility and batch. Each drives the app's own route through the
+   * tool library and asserts the produced artefact, exactly like the checks above. Signing has its
+   * own driver (`sign-check.mts`), because its acceptance is a cryptographic verdict
    * rather than a surface assertion.
-   *
-   * They also share one prerequisite, and this check is it: **simple mode is the default**
-   * (`apps/web/src/interface-mode.ts`), and there the menus and the docks offer only
-   * part of what these checks drive.
-   * The way out is the user's own: the settings dialog's mode choice
-   * (`SettingsDialog.tsx`), which the shell stores and hands to every surface, so each one
-   * re-filters. Seeding the storage key instead would
-   * test a state the interface cannot reach; flipping the app's default would hide the
-   * filter from the harness rather than exercise it.
    */
-  await check('prerequisite: the settings leave the simple mode for the advanced one', async () => {
-    // Shell-side evidence, not the switch's own state: the switch would flip its label even
-    // if nothing listened. The dock's structure tabs exist only in advanced mode
-    // (`SIMPLE_MODE_DOCK_TABS`), so their absence proves the documented simple default and
-    // their arrival proves the shell re-filtered.
-    const dock = page.getByRole('tablist', { name: 'Sol panel' }).getByRole('tab');
-    const structureTab = page.getByRole('tab', { name: 'Katmanlar' });
-    if ((await structureTab.count()) > 0) {
-      throw new Error(
-        'the shell already offers the advanced structure tabs — this check assumes the documented simple default',
-      );
-    }
-    const before = await dock.count();
-    if (before === 0) {
-      throw new Error('no left-dock tab strip is rendered — this check reads the mode from it');
-    }
-    await page.getByRole('button', { name: 'Ayarlar', exact: true }).first().click();
-    const settings = page.getByRole('dialog', { name: 'Ayarlar' });
-    await settings.waitFor({ state: 'visible', timeout: 15_000 });
-    if (await settings.getByRole('radio', { name: 'Gelişmiş mod' }).isChecked()) {
-      throw new Error('the settings report advanced mode while the shell still hides the advanced tabs');
-    }
-    await settings.getByRole('radio', { name: 'Gelişmiş mod' }).check();
-    await settings.getByRole('button', { name: 'Kapat', exact: true }).click();
-    await structureTab.first().waitFor({ state: 'visible', timeout: 15_000 });
-    const after = await dock.count();
-    if (after <= before) {
-      throw new Error(`the document dock offers ${after} tab(s) after the switch and ${before} before it`);
-    }
-    return `simple by default (${before} dock tabs, the structure tabs hidden) → advanced (${after} dock tabs)`;
-  });
-
   await check('measure: the ruler writes a /Measure annotation into the exported file', async () => {
     await openFromLibrary('Mesafe|Ölçüm');
     const sheet = await page.locator('.pdfViewer .page').first().boundingBox();
@@ -602,7 +529,7 @@ try {
       .first()
       .innerText()
       .catch(() => '');
-    await exportViaMenu(join(fixtureDir, 'measured.pdf'));
+    await downloadTo(join(fixtureDir, 'measured.pdf'));
     const written = readFixture(mupdf, readFileSync(join(fixtureDir, 'measured.pdf')));
     const measured = written.annotations(0).filter((annotation) => annotation.hasMeasure).length;
     if (measured === 0) throw new Error(`no /Measure annotation in the exported file (readout "${readout}")`);
@@ -690,7 +617,7 @@ try {
   });
 
   await check('batch: a run over one file reports it and produces a download', async () => {
-    await runMenuCommand('Dosya', 'Toplu');
+    await openFromLibrary('Toplu işlem');
     const dialog = page
       .locator('[role="dialog"]')
       .filter({ hasText: /Toplu işlem/ })

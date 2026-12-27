@@ -1,6 +1,6 @@
 /**
- * The viewer pane's find bar reached from the header's search button, and its hand-over to
- * Find and replace.
+ * The document search in the top bar, from its field and from the button a narrow window has, and
+ * its hand-over to Find and replace.
  */
 
 import { expect, test } from './test';
@@ -10,20 +10,22 @@ import { applyForm, exportBytes, openPdf } from './ui-helpers';
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 120_000 });
 
-test('the header search button opens the find bar with its field focused; Replace… carries the query into Find and replace', async ({
+test('the search button of a narrow window opens the search with its field focused; Replace… carries the query into Find and replace', async ({
   page,
 }) => {
   await openPdf(page, 'find.pdf', labelledPdf('Alpha', 1));
+  await page.setViewportSize({ width: 800, height: 900 });
   await page.getByRole('button', { name: 'Find in document', exact: true }).click();
   const bar = page.getByRole('search');
   const box = bar.getByRole('textbox', { name: 'Find in document' });
   await expect(box).toBeFocused();
   await box.fill('Alpha');
   await box.press('Enter');
-  await expect(bar.locator('span').first()).toHaveText('1 of 1 matches');
+  await expect(bar.getByRole('status')).toHaveText('1 / 1');
 
-  // Opened again with a query in it, the field is selected so typing replaces it.
-  await page.getByRole('button', { name: 'Find in document', exact: true }).click();
+  // Asked for again with a query in it, the field is selected so typing replaces it.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.keyboard.press('Control+f');
   await expect(box).toBeFocused();
   expect(
     await box.evaluate((input: HTMLInputElement) =>

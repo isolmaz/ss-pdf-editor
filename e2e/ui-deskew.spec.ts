@@ -1,5 +1,5 @@
 /**
- * Straightening scanned pages, from the Page menu to the bytes. The scan is generated in the
+ * Straightening scanned pages, from the Pages task to the bytes. The scan is generated in the
  * test: three pages that are only a picture (no text layer), the first of text tilted by a
  * known angle, the second level, the third blank. What the specs read is the file the editor
  * exports, measured again with the same search that measured the input.
@@ -8,7 +8,7 @@
 import { renderPage, scanDocument, tiltedText } from '../packages/pdf-core/src/ops/deskew.fixtures';
 import { detectSkew } from '../packages/pdf-core/src/ops/ocr-preprocess';
 import { expect, test } from './test';
-import { closeEmptyReview, exportBytes, menuItem, openDockTab, openPdf, runForm } from './ui-helpers';
+import { chooseTool, closeEmptyReview, exportBytes, openHistory, openPdf, runForm } from './ui-helpers';
 
 const TILT = 4.2;
 
@@ -25,7 +25,7 @@ test('straightens the crooked page of a scan, reports each page, and Undo brings
   const input = await scan();
   await openPdf(page, 'scan.pdf', input);
 
-  await menuItem(page, 'Page', /Straighten pages/);
+  await chooseTool(page, 'Pages', 'Straighten pages');
   const form = page.getByRole('region', { name: 'Straighten pages', exact: true });
   await expect(form).toBeVisible();
 
@@ -50,9 +50,9 @@ test('straightens the crooked page of a scan, reports each page, and Undo brings
     expect(sameRender(await renderPage(straight, pageIndex), await renderPage(input, pageIndex))).toBe(true);
   }
 
-  await openDockTab(page, 'History');
+  const history = await openHistory(page);
   await expect(page.getByText('1 step(s) can be undone · 0 step(s) can be redone')).toBeVisible();
-  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await history.getByRole('button', { name: 'Undo', exact: true }).click();
   const undone = await exportBytes(page, 'undone.pdf');
   expect(sameRender(await renderPage(undone, 0), await renderPage(input, 0))).toBe(true);
   expect(Math.abs(detectSkew(await renderPage(undone, 0)).angle - TILT)).toBeLessThanOrEqual(0.15);
@@ -62,7 +62,7 @@ test('a scan with nothing to straighten says why, page by page, and records no s
   const input = await scanDocument([{ content: tiltedText(0) }, { content: '' }]);
   await openPdf(page, 'level.pdf', input);
 
-  await menuItem(page, 'Page', /Straighten pages/);
+  await chooseTool(page, 'Pages', 'Straighten pages');
   const form = page.getByRole('region', { name: 'Straighten pages', exact: true });
   await expect(form).toBeVisible();
   expect(await runForm(form)).toBe('review');
@@ -74,7 +74,7 @@ test('a scan with nothing to straighten says why, page by page, and records no s
 
   await closeEmptyReview(form);
   // Nothing was applied, so there is nothing to undo.
-  await openDockTab(page, 'History');
+  const history = await openHistory(page);
   await expect(page.getByText('0 step(s) can be undone · 0 step(s) can be redone')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+  await expect(history.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
 });

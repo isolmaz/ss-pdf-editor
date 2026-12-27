@@ -1,127 +1,116 @@
 /**
- * The shell's own controls, as a keyboard or mouse user meets them: the application menu
- * bar (roving tabindex, arrow navigation, activation), the tool library (ranking,
- * groups, the word no tool has, an unavailable tool) and the settings dialog's theme and
- * language choices.
+ * The shell's own controls, as a keyboard or mouse user meets them: the task tabs (roving
+ * tabindex, arrow navigation), the menus of the bars (walking, activation, checked items), the
+ * tool library (ranking, groups, the word no tool has, an unavailable tool) and the settings
+ * dialog's theme choice.
  */
 
-import type { Page } from 'playwright/test';
 import { expect, test } from './test';
-import { openPdf, runCommand } from './ui-helpers';
+import { menuButton, menuItem, openPdf, openTask, rightPanel, runCommand, toolButton } from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-const trigger = (page: Page, name: string) => page.getByRole('menuitem', { name, exact: true });
-
-test('menu bar: arrows move along the bar, open a menu, walk its items and Enter runs the highlighted one', async ({
+test('task tabs: one tab stop, the arrows move along the tabs and around the ends, Home and End jump, and the tool row follows', async ({
   page,
 }) => {
   await openPdf(page);
-  const file = trigger(page, 'File');
-  const edit = trigger(page, 'Edit');
-  const help = trigger(page, 'Help');
+  const tab = (name: string) => page.getByRole('tab', { name, exact: true });
+  const [first, second, last] = [tab('Edit'), tab('Annotate'), tab('Document tools')];
 
-  // One tab stop: the anchor trigger is tabbable, the others are not.
-  await expect(file).toHaveAttribute('tabindex', '0');
-  await expect(edit).toHaveAttribute('tabindex', '-1');
+  await expect(first).toHaveAttribute('tabindex', '0');
+  await expect(second).toHaveAttribute('tabindex', '-1');
 
-  await file.focus();
+  await first.focus();
   await page.keyboard.press('ArrowRight');
-  await expect(edit).toBeFocused();
-  await expect(edit).toHaveAttribute('tabindex', '0');
-  await expect(file).toHaveAttribute('tabindex', '-1');
+  await expect(second).toBeFocused();
+  await expect(second).toHaveAttribute('tabindex', '0');
+  await expect(first).toHaveAttribute('tabindex', '-1');
+  await expect(page.getByRole('toolbar', { name: 'Annotate' })).toBeVisible();
   await page.keyboard.press('End');
-  await expect(help).toBeFocused();
+  await expect(last).toBeFocused();
   await page.keyboard.press('ArrowRight');
-  await expect(file).toBeFocused();
+  await expect(first).toBeFocused();
   await page.keyboard.press('ArrowLeft');
-  await expect(help).toBeFocused();
+  await expect(last).toBeFocused();
+  await expect(page.getByRole('toolbar', { name: 'Document tools' })).toBeVisible();
   await page.keyboard.press('Home');
-  await expect(file).toBeFocused();
-
-  // Space opens the menu with the focus on the menu container and the first item active.
-  await page.keyboard.press(' ');
-  await expect(file).toHaveAttribute('aria-expanded', 'true');
-  const menu = page.getByRole('menu');
-  await expect(menu).toBeFocused();
-  const items = menu.getByRole('menuitem');
-  const active = async () => {
-    const id = await menu.getAttribute('aria-activedescendant');
-    return id === null ? null : ((await page.locator(`[id="${id}"]`).textContent()) ?? '');
-  };
-  expect(await active()).toContain('Open file');
-  await page.keyboard.press('ArrowDown');
-  expect(await active()).toContain('Blank document');
-  await page.keyboard.press('End');
-  expect(await active()).toContain('Close document');
-  await page.keyboard.press('ArrowDown');
-  expect(await active()).toContain('Open file');
-  await page.keyboard.press('ArrowUp');
-  expect(await active()).toContain('Close document');
-  await page.keyboard.press('Home');
-  expect(await active()).toContain('Open file');
-  await expect(items.first()).toBeVisible();
-
-  // Along an open bar the arrows swap the menu showing.
-  await page.keyboard.press('Tab');
-  await expect(file).toHaveAttribute('aria-expanded', 'false');
-  await file.focus();
-  await page.keyboard.press('ArrowDown');
-  await expect(menu).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(menu).toHaveCount(0);
-  await expect(file).toBeFocused();
-
-  // ArrowUp on a trigger opens its menu on the last entry.
-  await page.keyboard.press('ArrowUp');
-  expect(await active()).toContain('Close document');
-  await page.keyboard.press('Escape');
-  await expect(menu).toHaveCount(0);
-
-  // Enter on a trigger opens; Escape on the trigger of an open menu closes it without moving focus.
-  await help.focus();
-  await page.keyboard.press('Enter');
-  await expect(help).toHaveAttribute('aria-expanded', 'true');
-  expect(await active()).toContain('All tools');
-  await page.keyboard.press('ArrowDown');
-  expect(await active()).toContain('Keyboard shortcuts');
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();
-  await expect(menu).toHaveCount(0);
+  await expect(first).toBeFocused();
 });
 
-test('menu bar: hovering another trigger moves the open menu, a press elsewhere closes it and a checked item says so', async ({
+test('menus: the keys open a menu at either end, walk its items around, Escape gives the focus back and Enter runs an item', async ({
   page,
 }) => {
   await openPdf(page);
-  await trigger(page, 'View').click();
-  await expect(trigger(page, 'View')).toHaveAttribute('aria-expanded', 'true');
-  const toggle = page.getByRole('menuitemcheckbox', { name: /Magnifier/ });
-  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  const trigger = menuButton(page, 'Document');
+  const menu = page.getByRole('menu', { name: 'Document' });
+  const first = menu.getByRole('menuitemradio', { name: 'doc.pdf' });
+  const last = menu.getByRole('menuitem', { name: 'Close document' });
 
-  await trigger(page, 'Page').hover();
-  await expect(trigger(page, 'Page')).toHaveAttribute('aria-expanded', 'true');
-  await expect(trigger(page, 'View')).toHaveAttribute('aria-expanded', 'false');
-  await expect(page.getByRole('menuitem', { name: /Page labels/ })).toBeVisible();
+  // Space opens the menu with its first item active: the document on screen, which is checked.
+  await trigger.focus();
+  await page.keyboard.press(' ');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await expect(first).toBeFocused();
+  await expect(first).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('menuitem', { name: 'Close doc.pdf' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('menuitem', { name: /^Open file/ })).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(last).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(first).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(last).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(first).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
 
-  // Hovering an item of the open menu makes it the active one.
-  const labels = page.getByRole('menuitem', { name: /Page labels/ });
-  await labels.hover();
-  const menuId = await page.getByRole('menu').getAttribute('aria-activedescendant');
-  expect(menuId).toBe(await labels.getAttribute('id'));
+  // ArrowDown opens it on the first entry, ArrowUp on the last.
+  await page.keyboard.press('ArrowDown');
+  await expect(first).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(last).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
 
-  // A click on the open trigger closes the menu again.
-  await trigger(page, 'Page').click();
-  await expect(trigger(page, 'Page')).toHaveAttribute('aria-expanded', 'false');
+  await menuButton(page, 'Settings and help').focus();
+  await page.keyboard.press('Enter');
+  const help = page.getByRole('menu', { name: 'Settings and help' });
+  await expect(help.getByRole('menuitem', { name: 'Settings…' })).toBeFocused();
+  await page.keyboard.type('Key');
+  await expect(help.getByRole('menuitem', { name: 'Keyboard shortcuts' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();
+  await expect(help).toHaveCount(0);
+});
 
-  await trigger(page, 'View').click();
-  await page.getByRole('menuitemcheckbox', { name: /Magnifier/ }).click();
-  await trigger(page, 'View').click();
-  await expect(page.getByRole('menuitemcheckbox', { name: /Magnifier/ })).toHaveAttribute(
-    'aria-checked',
-    'true',
-  );
-  // A press on the page, outside the bar, dismisses the menu.
+test('menus: a pointer makes an item active, a click on the button or a press elsewhere closes, and a checked item says so', async ({
+  page,
+}) => {
+  await openPdf(page);
+  const view = menuButton(page, 'View');
+  const magnifier = page.getByRole('menuitemcheckbox', { name: 'Magnifier' });
+  await view.click();
+  await expect(view).toHaveAttribute('aria-expanded', 'true');
+  await expect(magnifier).toHaveAttribute('aria-checked', 'false');
+
+  await magnifier.hover();
+  await expect(magnifier).toBeFocused();
+
+  // A click on the button of an open menu closes it again.
+  await view.click();
+  await expect(view).toHaveAttribute('aria-expanded', 'false');
+
+  await menuItem(page, 'View', 'Magnifier');
+  await view.click();
+  await expect(magnifier).toHaveAttribute('aria-checked', 'true');
+  // A press on the page, outside the menu, dismisses it.
   await page.mouse.click(700, 500);
   await expect(page.getByRole('menu')).toHaveCount(0);
 });
@@ -187,10 +176,7 @@ test('tool library: the arrows walk the groups and change column while nothing i
 
 test('settings: theme and language choices persist and change the page', async ({ page }) => {
   await openPdf(page);
-  await page
-    .getByRole('button', { name: /^(Ayarlar|Settings)$/ })
-    .first()
-    .click();
+  await menuItem(page, 'Settings and help', 'Settings…');
   const dialog = page.getByRole('dialog', { name: 'Settings' });
   const dark = dialog.getByRole('button', { name: 'Dark theme' });
   const light = dialog.getByRole('button', { name: 'Light theme' });
@@ -214,62 +200,51 @@ test('settings: theme and language choices persist and change the page', async (
   await page.emulateMedia({ colorScheme: 'light' });
   await expect(page.locator('html')).toHaveAttribute('data-mode', 'light');
 
-  // The same choice made from the menu bar updates the dialog's pressed state.
+  // The same choice made from the menu is the one the menu and the page show.
   await dialog.getByRole('button', { name: 'Close' }).click();
-  await trigger(page, 'Settings').click();
-  await page.getByRole('menuitemcheckbox', { name: 'Dark theme' }).click();
+  await menuItem(page, 'Settings and help', 'Dark theme');
   await expect(page.locator('html')).toHaveAttribute('data-mode', 'dark');
+  await menuButton(page, 'Settings and help').click();
+  await expect(page.getByRole('menuitemradio', { name: 'Dark theme' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
 });
 
-test('menus: the View zoom entries are told apart, Help prints the library shortcut once, and Page works with no selection', async ({
+test('the zoom controls are told apart, All tools names its shortcut once, and the Pages tools work with no selection', async ({
   page,
 }) => {
   await openPdf(page);
 
-  await trigger(page, 'View').click();
-  const view = page.getByRole('menu');
-  for (const name of ['Zoom in', 'Zoom out', 'Actual size (100%)']) {
-    await expect(view.getByRole('menuitem').filter({ hasText: name })).toHaveCount(1);
+  const bar = page.getByRole('region', { name: 'Status bar' });
+  for (const name of ['Zoom in', 'Zoom out', 'Fit width', 'Fit page']) {
+    await expect(bar.getByRole('button', { name, exact: true })).toHaveCount(1);
   }
+  await bar.getByRole('button', { name: /^Zoom .*%\)$/ }).click();
+  await expect(page.getByRole('button', { name: 'Actual size (100%)', exact: true })).toHaveCount(1);
   await page.keyboard.press('Escape');
 
-  await trigger(page, 'Help').click();
-  const search = page.getByRole('menu').getByRole('menuitem', { name: /^All tools/ });
-  await expect(search).toHaveCount(1);
-  await expect(search).not.toContainText('(Ctrl+K)');
-  await expect(search).toContainText('Ctrl+K');
-  await page.keyboard.press('Escape');
+  const library = page.getByRole('button', { name: 'All tools', exact: true });
+  await expect(library).toHaveAttribute('aria-keyshortcuts', 'Ctrl+K');
+  await library.hover();
+  await expect(page.getByText('All tools (Ctrl+K)', { exact: true })).toHaveCount(1);
 
-  // No page is selected: the Page menu acts on the page on screen.
-  await trigger(page, 'Page').click();
-  await page.getByRole('menuitem', { name: /^Rotate left/ }).click();
+  // No page is selected: the tool acts on the page on screen.
+  await openTask(page, 'Pages');
+  await toolButton(page, 'Rotate left').click();
   await expect(page.locator('[role="status"]').filter({ hasText: '1 page(s) rotated' })).toBeVisible();
 });
 
-test('simple mode: File offers Open and Close, and the library runs a tool the menus leave out', async ({
+test('the document menu offers Open and Close, and the library runs a tool found by a keyword', async ({
   page,
 }) => {
-  await openPdf(page, 'doc.pdf', undefined, { advanced: false });
-
-  await trigger(page, 'File').click();
+  await openPdf(page);
+  await menuButton(page, 'Document').click();
   const items = page.getByRole('menu').getByRole('menuitem');
   await expect(items.filter({ hasText: /^Open/ })).toHaveCount(1);
   await expect(items.last()).toContainText('Close document');
   await page.keyboard.press('Escape');
 
   await runCommand(page, 'ocr');
-  await expect(page.getByRole('region', { name: /Text recognition/ })).toBeVisible({ timeout: 30_000 });
-});
-
-test('simple mode: no measure or redact button on the rail, and no redaction, comparison, accessibility or PDF/A tab', async ({
-  page,
-}) => {
-  await openPdf(page, 'doc.pdf', undefined, { advanced: false });
-  await expect(page.getByRole('button', { name: 'Add text', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Measure', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Permanent redaction' })).toHaveCount(0);
-  await expect(page.getByRole('tab', { name: 'History' })).toBeVisible();
-  for (const name of ['Redaction', 'Redaction audit', 'Comparison', 'Accessibility', 'PDF/A']) {
-    await expect(page.getByRole('tab', { name, exact: true })).toHaveCount(0);
-  }
+  await expect(rightPanel(page, 'Text recognition (OCR)')).toBeVisible({ timeout: 30_000 });
 });

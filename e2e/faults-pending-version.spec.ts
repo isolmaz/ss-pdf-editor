@@ -7,11 +7,19 @@
 
 import { readFileSync } from 'node:fs';
 import type { Page } from 'playwright/test';
-import { marksListed, menu, notice, openApp, recordNotices } from './app-helpers';
+import {
+  documentButton,
+  marksListed,
+  notice,
+  openApp,
+  recordNotices,
+  runTool,
+  showStartScreen,
+} from './app-helpers';
 import { holdNext, injectEngineFaults } from './engine-faults';
 import { expect, test } from './test';
 import { labelledPdf, readProducedPdf, toolFixturePdf } from './tool-fixture';
-import { exportBytes } from './ui-helpers';
+import { chooseTool, exportBytes } from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
 test.describe.configure({ timeout: 180_000 });
@@ -20,20 +28,20 @@ test.describe.configure({ timeout: 180_000 });
 async function twoDocuments(page: Page): Promise<void> {
   await injectEngineFaults(page);
   await openApp(page, 'a.pdf', toolFixturePdf());
-  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await showStartScreen(page);
   await openApp(page, 'b.pdf', labelledPdf('Second', 1), { navigate: false });
-  await expect(page.getByRole('button', { name: 'b.pdf', exact: true })).toBeVisible();
+  await expect(documentButton(page, 'b.pdf')).toBeVisible();
 }
 
 async function switchTo(page: Page, from: string, to: string): Promise<void> {
-  await page.getByRole('button', { name: from, exact: true }).first().click();
-  await page.getByRole('button', { name: to, exact: true }).click();
-  await expect(page.getByRole('button', { name: to, exact: true })).toHaveCount(1);
-  await expect(page.getByRole('button', { name: to, exact: true })).toHaveAttribute('aria-expanded', 'false');
+  await documentButton(page, from).click();
+  await page.getByRole('menuitemradio', { name: to, exact: true }).click();
+  await expect(documentButton(page, to)).toBeVisible();
+  await expect(page.getByRole('menu')).toHaveCount(0);
 }
 
 /**
- * Export the document in front the moment the shell takes it. An export is refused while an
+ * Download the document in front the moment the shell takes it. A download is refused while an
  * operation runs, with a line that is up before the press returns, so a press that comes too
  * early is repeated; the download that follows is the proof that nothing was running any more.
  */
@@ -46,7 +54,7 @@ async function exportWhenFree(page: Page, name: string): Promise<Uint8Array> {
       .getByRole('button', { name: 'Close' })
       .click({ timeout: 500 })
       .catch(() => undefined);
-    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    await page.getByRole('button', { name: 'Download', exact: true }).click();
     // A refusal is the press's own state update: once two frames have been drawn it is on screen
     // if it is coming, so "no refusal" is read after the render and not within a guessed window.
     await page.evaluate(
@@ -70,8 +78,8 @@ test('marks deleted from a document the user leaves while its new version is sti
   expect(marks.length).toBeGreaterThan(0);
 
   await marksListed(page);
-  await menu(page, 'Edit', 'Select all marks');
-  await expect(page.getByRole('status', { name: 'Selection' })).toHaveText(/^[1-9]\d* mark\(s\) selected$/);
+  await chooseTool(page, 'Annotate', 'Select all marks');
+  await expect(page.getByText(/^[1-9]\d* marks selected$/)).toBeVisible();
 
   const noticesSeen = await recordNotices(page);
   const release = await holdNext(page, 'pdfjs', 'GetDocRequest');
@@ -95,8 +103,8 @@ test('marks deleted from a document the user leaves while its new version is sti
 
   // The shell is free again: the same gesture now removes them, links included.
   await marksListed(page);
-  await menu(page, 'Edit', 'Select all marks');
-  await menu(page, 'Edit', /^Delete(?! page)/);
+  await chooseTool(page, 'Annotate', 'Select all marks');
+  await runTool(page, 'Delete selected mark');
   await expect(notice(page, /mark\(s\) removed\./)).toBeVisible();
   const removed = await readProducedPdf(await exportBytes(page, 'removed.pdf'));
   expect(removed.annotations.map((item) => item.subtype)).toEqual(['Widget']);

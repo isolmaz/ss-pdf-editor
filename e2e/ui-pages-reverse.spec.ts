@@ -8,12 +8,10 @@ import type { Page } from 'playwright/test';
 import { notice } from './app-helpers';
 import { expect, test } from './test';
 import { labelledPdf, readProducedPageTexts } from './tool-fixture';
-import { exportBytes, menuItem, openPdf, runCommand } from './ui-helpers';
+import { chooseTool, exportBytes, openPdf, pageOptions, runCommand } from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 180_000 });
-
-const thumbs = (page: Page) => page.getByRole('option');
 
 async function order(page: Page, name: string): Promise<readonly string[]> {
   return (await readProducedPageTexts(await exportBytes(page, name))).map((text) => text.trim());
@@ -21,9 +19,9 @@ async function order(page: Page, name: string): Promise<readonly string[]> {
 
 test('reverses every page from the tool library and undoes it', async ({ page }) => {
   await openPdf(page, 'four.pdf', labelledPdf('Doc', 4));
-  await expect(thumbs(page)).toHaveCount(4);
+  await expect(pageOptions(page)).toHaveCount(4);
   await runCommand(page, 'Reverse order');
-  await expect(notice(page, 'Applied to document: Page order reversed.')).toBeVisible({ timeout: 30_000 });
+  await expect(notice(page, 'Page order reversed.')).toBeVisible({ timeout: 30_000 });
   expect(await order(page, 'reversed.pdf')).toEqual(['Doc 4', 'Doc 3', 'Doc 2', 'Doc 1']);
 
   await page.keyboard.press('Control+z');
@@ -31,14 +29,16 @@ test('reverses every page from the tool library and undoes it', async ({ page })
   expect(await order(page, 'restored.pdf')).toEqual(['Doc 1', 'Doc 2', 'Doc 3', 'Doc 4']);
 });
 
-test('reverses only the selected pages, among the places they hold, from the Page menu', async ({ page }) => {
+test('reverses only the selected pages, among the places they hold, from the Pages task', async ({
+  page,
+}) => {
   await openPdf(page, 'four.pdf', labelledPdf('Doc', 4));
-  await thumbs(page).nth(1).click();
-  await thumbs(page)
+  await pageOptions(page).nth(1).click();
+  await pageOptions(page)
     .nth(3)
     .click({ modifiers: ['Control'] });
-  await menuItem(page, 'Page', 'Reverse order');
-  await expect(notice(page, 'Applied to document: Page order reversed.')).toBeVisible({ timeout: 30_000 });
+  await chooseTool(page, 'Pages', 'Reverse order');
+  await expect(notice(page, 'Page order reversed.')).toBeVisible({ timeout: 30_000 });
   expect(await order(page, 'some.pdf')).toEqual(['Doc 1', 'Doc 4', 'Doc 3', 'Doc 2']);
 });
 

@@ -1,3 +1,4 @@
+import { startScreen } from './app-helpers';
 import { expect, test } from './test';
 
 /** The page before any document: what it does when part of it cannot be fetched. */
@@ -20,8 +21,8 @@ test.describe('the interface language cannot be fetched', () => {
     });
     await page.goto('/editor/');
     // Nothing translated Turkish is in memory, so the interface names its controls by their keys.
-    await expect(page.getByRole('heading', { name: 'home.start.title' })).toBeAttached({ timeout: 30_000 });
-    await expect(page.getByRole('tab', { name: 'home.recentTab' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'start.heading' })).toBeAttached({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { name: 'start.recent', exact: true })).toBeVisible();
     expect(refused).toBeGreaterThan(0);
   });
 });
@@ -55,7 +56,7 @@ test('started offline, the shell fetches its idle chunks when the network comes 
     if (/\/assets\/(LibrarySurface|PrintSurface)-/.test(request.url())) chunks.push(request.url());
   });
   await page.goto('/editor/');
-  await expect(page.getByRole('tab', { name: 'Recent', exact: true })).toBeVisible();
+  await expect(startScreen(page)).toBeVisible();
   // The idle callback's own timeout is 3 s: the warm-up has had its chance and held back.
   await expect
     .poll(() => page.evaluate(() => Reflect.get(window, '__onlineWaits')), { timeout: 15_000 })
@@ -71,7 +72,7 @@ test('started offline, the shell fetches its idle chunks when the network comes 
 
 test('a file dialog closed with no file opens nothing', async ({ page }) => {
   await page.goto('/editor/');
-  await expect(page.getByRole('button', { name: 'Open a PDF or drop it here' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Choose file', exact: true })).toBeVisible();
 
   // The input reports a change with an empty selection (the user cleared it): nothing opens.
   await page
@@ -81,6 +82,7 @@ test('a file dialog closed with no file opens nothing', async ({ page }) => {
       input.dispatchEvent(new Event('change', { bubbles: true }));
     });
   await expect(page.locator('.pdfViewer[data-active-viewer] .page canvas')).toHaveCount(0);
-  await expect(page.getByText('Opening the document…')).toHaveCount(0);
+  await expect(page.getByText(/^Opening /)).toHaveCount(0);
+  await expect(startScreen(page)).toBeVisible();
   await expect(page.locator('[role="status"]').filter({ hasText: /\S/ })).toHaveCount(0);
 });

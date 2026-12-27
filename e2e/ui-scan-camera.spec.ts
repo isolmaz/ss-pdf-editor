@@ -20,8 +20,10 @@ test.describe.configure({ timeout: 120_000 });
 
 const dialogOf = (page: Page) => page.getByRole('dialog', { name: 'Scan with camera' });
 
+/** The scanner from the start screen, with the document still open behind it. */
 async function openScan(page: Page) {
-  await menuItem(page, 'File', 'Scan with camera');
+  await menuItem(page, 'Document', 'Start screen');
+  await page.getByRole('button', { name: 'Scan with camera' }).click();
   const dialog = dialogOf(page);
   await expect(dialog).toBeVisible();
   return dialog;

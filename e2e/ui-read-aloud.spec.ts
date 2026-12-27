@@ -182,9 +182,7 @@ test('turning to another page stops the speech and the next Read speaks that pag
 
   const cancelsBefore = (await speechLog(page)).events.filter((event) => event === 'cancel').length;
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Reading mode' }).first())
-    .toBeHidden()
-    .catch(() => undefined);
+  await expect(page.getByRole('region', { name: 'Reading mode' })).toBeHidden();
   await expect
     .poll(async () => (await speechLog(page)).events.filter((event) => event === 'cancel').length)
     .toBeGreaterThan(cancelsBefore);

@@ -1,7 +1,8 @@
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Locator, Page } from 'playwright/test';
-import { exportBytes, notice, openApp, rotateCurrentPage, runTool } from './app-helpers';
+import { exportBytes, notice, openApp, rotateCurrentPage, runTool, startScreen } from './app-helpers';
+import { openSettings } from './settings';
 import { expect, test } from './test';
 import { readProducedEntry, readProducedPageTexts, scannedPdf, toolFixturePdf } from './tool-fixture';
 import { detailsButton, finishRun } from './ui-helpers';
@@ -18,10 +19,7 @@ async function openOfflineSettings(page: Page): Promise<Locator> {
   await page.waitForFunction(() => navigator.serviceWorker?.controller !== null, undefined, {
     timeout: 120_000,
   });
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: /Settings/ });
-  await expect(settings).toBeVisible();
-  return settings;
+  return await openSettings(page);
 }
 
 /** What the status check says once everything offline editing needs is on the device. */
@@ -66,7 +64,7 @@ const ocrForm = (page: Page): Locator => page.getByRole('region', { name: /Metin
 
 async function openOcrForm(page: Page): Promise<void> {
   await page.keyboard.press('Control+k');
-  const input = page.getByPlaceholder(/^Araç ara|^Find a tool/);
+  const input = page.getByPlaceholder(/^Araç|^Find a tool/);
   await expect(input).toBeVisible({ timeout: 10_000 });
   await input.fill('OCR');
   await expect(page.getByRole('option', { name: /Metin tanıma|Text recognition/ }).first()).toBeVisible({
@@ -132,10 +130,10 @@ test.describe('offline shell', { tag: '@service-worker' }, () => {
     await context.setOffline(true);
     try {
       await page.reload();
-      // The shell's own bytes came out of the cache: the document still paints and the home
+      // The shell's own bytes came out of the cache: the document still paints and the start
       // screen's controls are interactive.
       await expect(page.getByText('SsPdfEditor')).toBeVisible();
-      await expect(page.getByRole('tab', { name: 'Recent', exact: true })).toBeVisible();
+      await expect(startScreen(page)).toBeVisible();
       // And in its own type: the interface's fonts came out of the cache too. The first
       // visit fetched them before the worker controlled the page, so only the worker's
       // install can have cached them.
@@ -174,8 +172,8 @@ test.describe('offline shell', { tag: '@service-worker' }, () => {
     await context.setOffline(true);
     try {
       await page.reload();
-      await expect(page.getByRole('tab', { name: 'Recent', exact: true })).toBeVisible({ timeout: 30_000 });
-      await openApp(page, 'offline.pdf', toolFixturePdf(), { navigate: false, advanced: false });
+      await expect(startScreen(page)).toBeVisible({ timeout: 30_000 });
+      await openApp(page, 'offline.pdf', toolFixturePdf(), { navigate: false });
       await rotateCurrentPage(page);
       const out = await exportBytes(page, 'offline-out.pdf');
       expect(await readProducedEntry(out, 0, 'Rotate')).toBe('90');
@@ -215,7 +213,7 @@ test.describe('offline shell', { tag: '@service-worker' }, () => {
     await context.setOffline(true);
     try {
       await page.reload();
-      await expect(page.getByRole('tab', { name: 'Recent', exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(startScreen(page)).toBeVisible({ timeout: 30_000 });
       await openApp(page, 'scan.pdf', await scannedPdf([SCAN_LINES]), { navigate: false });
       await openOcrForm(page);
       const run = page.getByRole('button', { name: /^Uygula$|^Apply$/ }).first();
@@ -285,7 +283,7 @@ test.describe('offline shell', { tag: '@service-worker' }, () => {
     await context.setOffline(true);
     try {
       await page.reload();
-      await expect(page.getByRole('tab', { name: 'Recent', exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(startScreen(page)).toBeVisible({ timeout: 30_000 });
       await openApp(page, 'archive.pdf', toolFixturePdf(), { navigate: false });
       await runTool(page, 'Save as PDF/A');
       const form = page.getByRole('region', { name: 'Save as PDF/A' });

@@ -5,11 +5,9 @@
 
 import { expect, test } from './test';
 import { labelledPdf } from './tool-fixture';
-import { drag, openPdf, rail } from './ui-helpers';
+import { chooseTool, drag, openPdf } from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 1000 } });
-
-const REDACT_TOOL = 'Permanent redaction';
 
 test('a redaction drag from one page into the next marks nothing and keeps the tool armed', async ({
   page,
@@ -31,7 +29,7 @@ test('a redaction drag from one page into the next marks nothing and keeps the t
   if (first === null || second === null) throw new Error('both pages must be on screen');
   expect(first.y + first.height).toBeGreaterThan(200);
 
-  await rail(page, REDACT_TOOL).click();
+  await chooseTool(page, 'Redact and protect', 'Redact');
   const layer = page.locator('[data-redaction-layer]');
   await expect(layer).toBeVisible();
   await drag(

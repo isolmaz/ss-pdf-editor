@@ -39,6 +39,9 @@ export async function placePicture(
     buffer: encodePng(width, height, () => [200, 30, 30]),
   });
   await expect(page.locator('[data-stamp-placement]')).toBeAttached();
+  // The panel of a mark that was selected goes with its selection, and the page moves into its room.
+  await expect(page.locator('[data-mark-selection]')).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Tool settings', exact: true })).toHaveCount(0);
   const frame = await pageFrame(page, undefined, index);
   const point = toClient(frame, x, y);
   await page.mouse.move(point.x, point.y, { steps: 4 });

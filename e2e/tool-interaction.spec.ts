@@ -16,9 +16,9 @@
  * geometry underneath stayed put — cannot pass.
  */
 
-import { readFileSync } from 'node:fs';
 import type { Locator, Page } from 'playwright/test';
-import { useAdvancedMode, useDarkTheme } from './settings';
+import { marksListed, notice, settled } from './app-helpers';
+import { useDarkTheme } from './settings';
 import { expect, test } from './test';
 import {
   FIXTURE_PAGE,
@@ -32,18 +32,27 @@ import {
   SAVED_MARKS,
   toolFixturePdf,
 } from './tool-fixture';
+import {
+  chooseTool,
+  exportBytes,
+  openComments,
+  openTask,
+  rightPanel,
+  runCommand,
+  toolButton,
+  toolRow,
+} from './ui-helpers';
 
 // Point-driven desktop gestures reach the lower annotation band as well as text.
 // The responsive case explicitly switches to its own phone-sized viewport.
 test.use({ viewport: { width: 1440, height: 1000 } });
 
-/** The rail's own accessible names, from the shipped English catalogue. */
-const RAIL = {
-  select: 'Selection tool',
-  hand: 'Hand tool',
-  // One button for the four text-markup looks; the strip picks the look.
-  highlight: 'Mark up text',
-  ink: 'Freehand drawing',
+/** The names of the tools in the row of the Annotate task, from the shipped English catalogue. */
+const TOOL = {
+  select: 'Select',
+  hand: 'Pan',
+  highlight: 'Highlight',
+  ink: 'Freehand',
   shapes: 'Draw shape',
   note: 'Add note',
 } as const;
@@ -56,16 +65,20 @@ const KIND = {
   shape: 'Shape',
 } as const;
 
-/** The selection row's own words: the readout, and the actions next to it. */
+/** The words of the selected marks in the panel beside the page, and the hint without a selection. */
 const SELECTION = {
-  status: 'Selection',
-  hint: 'Click or drag to select marks.',
-  remove: 'Delete selected',
+  hint: 'Click an item on the page to select it',
+  drawing: 'Selected drawing',
+  /** The file's link, which lies over its highlight. */
+  object: 'Selected object',
+  note: 'Selected note',
+  measurement: 'Selected measurement',
+  two: '2 marks selected',
+  remove: 'Delete',
   rotate: 'Rotate 90°',
-  moveGroup: 'Move selection',
+  nudge: 'Nudge',
   moveUp: 'Move up (5 pt)',
   moveDown: 'Move down (5 pt)',
-  clear: 'Clear selection',
 } as const;
 
 /** What the shell says it did, in its own words. */
@@ -114,10 +127,10 @@ const SAVED_BAND = { from: [230, 736], to: [330, 795] } as const;
  */
 const TURNED_STROKE = { x: 180, y: 700, length: 216 } as const;
 
-/** Case 1's own nudge: the strip's `Move up` is five page points, straight up. */
+/** Case 1's own nudge: the panel's `Move up` is five page points, straight up. */
 const NUDGE_POINTS = 5;
 
-/** The colour and width the strip is set to before the styled stroke is drawn. */
+/** The colour and width the settings hold before the styled stroke is drawn. */
 const STYLED = { color: '#ff0000', thickness: 12 } as const;
 
 /** What the user types into the form field, unsaved, before anything else happens. */
@@ -132,8 +145,8 @@ const PIXEL = 1.5;
 
 /**
  * Open bytes through the shell's own file input and wait for the document to be the
- * active tab: the panel every case reads is reading *those* bytes from that moment on.
- * The home screen's dropzone input is the one on the page before the first document;
+ * active one: the panel every case reads is reading *those* bytes from that moment on.
+ * The start screen's input is the one on the page before the first document;
  * once one is open, the shell's own hidden input carries the same handler.
  */
 async function openDocument(page: Page, name: string, bytes: Uint8Array): Promise<void> {
@@ -142,9 +155,7 @@ async function openDocument(page: Page, name: string, bytes: Uint8Array): Promis
     .first()
     .setInputFiles({ name, mimeType: 'application/pdf', buffer: Buffer.from(bytes) });
   await expect(page).toHaveTitle(name);
-  await expect(page.locator('.pdfViewer[data-active-viewer] .page canvas').first()).toBeVisible({
-    timeout: 30_000,
-  });
+  await settled(page);
 }
 
 /** Open the fixture document and wait for the first page to be painted. */
@@ -155,12 +166,11 @@ async function openFixture(page: Page): Promise<void> {
 
 /**
  * Read the active stack, not the frozen predecessor retained during byte rewrites.
- * The fieldset is locked until the current mark inventory is ready; the select
- * button itself stays available for read-only navigation and is not that signal.
- * Both capability readiness and its own painted canvas must be present.
+ * The settings beside the page are locked while the document is worked on, so locked
+ * settings and a page that is not painted both hold a gesture back.
  */
 async function pageFrame(page: Page): Promise<{ box: { x: number; y: number }; scale: number }> {
-  await expect(toolSettings(page)).not.toHaveAttribute('disabled', /.*/);
+  await settingsUnlocked(page);
   await expect(page.locator('.pdfViewer[data-active-viewer] .page canvas').first()).toBeVisible();
   const box = await page
     .locator('.pdfViewer[data-active-viewer] .page')
@@ -209,8 +219,8 @@ async function dragPage(
   to: readonly [number, number],
   steps = 12,
 ): Promise<void> {
-  await expect(toolSettings(page)).not.toHaveAttribute('disabled', /.*/);
-  // Tool properties can wrap and shrink the visible paper. Bring this gesture's
+  await settingsUnlocked(page);
+  // The page is taller than the window. Bring this gesture's
   // whole vertical band into the scrollport instead of pressing over the status bar.
   await page
     .locator('.pdfViewer[data-active-viewer] .page')
@@ -241,16 +251,19 @@ async function clickPage(page: Page, x: number, y: number): Promise<void> {
   await page.mouse.click(point.x, point.y);
 }
 
-/** A rail button, by the name the rail itself gives it. */
-function rail(page: Page, name: string) {
-  return page.getByRole('button', { name, exact: true });
+/** Arm a tool of the Annotate task; pressing an armed one again would put it away. */
+async function arm(page: Page, name: string): Promise<void> {
+  await openTask(page, 'Annotate');
+  if ((await toolButton(page, name).getAttribute('aria-pressed')) !== 'true')
+    await toolButton(page, name).click();
+  await expect(toolButton(page, name)).toHaveAttribute('aria-pressed', 'true');
+  // Its settings take their place beside the page, and the page moves over for them.
+  await expect(toolSettings(page)).toBeVisible();
 }
 
-/** A right-dock tab, by its own label. */
-async function openDockTab(page: Page, name: string): Promise<void> {
-  const tab = page.getByRole('tab', { name, exact: true });
-  await tab.click();
-  await expect(tab).toHaveAttribute('aria-selected', 'true');
+/** Have the comments beside the page. They share that place with the settings, so a tool is put away. */
+async function showComments(page: Page): Promise<void> {
+  if (!(await rightPanel(page, 'Comments').isVisible())) await openComments(page);
 }
 
 /** The comments panel's rows: the one inventory both the session's and the file's marks land in. */
@@ -268,48 +281,15 @@ function pendingOfKind(page: Page, kind: string) {
   return pendingRows(page).filter({ hasText: kind });
 }
 
-/** A command from a menu, by the menu's and the command's own labels. */
-async function runMenuCommand(page: Page, menu: string, command: string): Promise<void> {
-  await page.getByRole('menubar').getByRole('menuitem', { name: menu, exact: true }).first().click();
-  const item = page
-    .getByRole('menu')
-    .getByRole('menuitem', { name: command, exact: true })
-    .or(page.getByRole('menu').getByRole('menuitemcheckbox', { name: command, exact: true }))
-    .first();
-  await item.waitFor({ state: 'visible', timeout: 10_000 });
-  await item.click();
-  await expect(page.getByRole('menu')).toBeHidden();
-}
-
-/** Whether the open menu marks a command as the active one — the toggle's own state. */
-async function menuCommandChecked(page: Page, menu: string, command: string): Promise<boolean> {
-  await page.getByRole('menubar').getByRole('menuitem', { name: menu, exact: true }).first().click();
-  const item = page.getByRole('menu').getByRole('menuitemcheckbox', { name: command, exact: true }).first();
-  await item.waitFor({ state: 'visible', timeout: 10_000 });
-  const checked = (await item.getAttribute('aria-checked')) === 'true';
-  // Escape is the menu's own key (`MenuBar` closes and hands focus back to its trigger);
-  // nothing in the shell rebinds it.
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('menu')).toBeHidden();
-  return checked;
-}
-
 /**
- * Export through the shell's own Export control and hand back the produced bytes.
- *
- * The toolbar button is the real route (`saveActive` needs an in-place handle this
- * browser session does not have). The download is the bytes; the notice line the shell
- * puts up afterwards is its own statement of what happened, and it is asserted here
- * rather than skipped, so a "download without a word" cannot pass for a working export.
+ * Download the document and hand back the produced bytes. The download is the bytes; the message
+ * the shell puts up afterwards is its own statement of what happened, and it is asserted here
+ * rather than skipped, so a "download without a word" cannot pass for a working one.
  */
 async function exportPdf(page: Page, name: string): Promise<Uint8Array> {
-  const download = page.waitForEvent('download', { timeout: 120_000 });
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
-  const file = await download;
-  const path = test.info().outputPath(name);
-  await file.saveAs(path);
-  await expect(page.locator('[role="status"]').filter({ hasText: 'downloaded as a new file' })).toBeVisible();
-  return new Uint8Array(readFileSync(path));
+  const bytes = await exportBytes(page, name);
+  await expect(notice(page, '.pdf downloaded.')).toBeVisible();
+  return bytes;
 }
 
 /**
@@ -319,29 +299,47 @@ async function exportPdf(page: Page, name: string): Promise<Uint8Array> {
 async function statusPage(page: Page, expected: string): Promise<void> {
   const match = /Page (\d+) of (\d+)/.exec(expected);
   if (match === null) throw new Error(`not a page reading: ${expected}`);
-  const footer = page.getByRole('contentinfo');
+  const footer = page.getByRole('region', { name: 'Status bar' });
   await expect(footer.getByRole('textbox', { name: 'Page number' })).toHaveValue(match[1] ?? '');
   await expect(footer).toContainText(`/ ${match[2]}`);
 }
 
-/** The tool settings fieldset: the strip the armed tool's own controls live in. */
+/** The settings beside the page: of the armed tool, or of the selected marks. */
 function toolSettings(page: Page) {
-  return page.getByRole('group', { name: 'Tool settings' }).first();
+  return page.getByRole('group', { name: 'Tool settings', exact: true });
 }
 
-/** The selection row's readout — the live region that says how many marks are selected. */
-function selectionStatus(page: Page) {
-  return page.getByRole('status', { name: SELECTION.status });
+/** No settings on screen are locked by work on the document. */
+async function settingsUnlocked(page: Page): Promise<void> {
+  await expect(page.locator('fieldset[aria-label="Tool settings"][disabled]')).toHaveCount(0);
 }
 
-/** The four directional nudges, as the one named group the strip puts them in. */
-function moveGroup(page: Page) {
-  return page.getByRole('group', { name: SELECTION.moveGroup });
+/** What the panel says is selected, with everything that can be done with it. */
+function selected(page: Page, title: string) {
+  return toolSettings(page).getByRole('region', { name: title, exact: true });
 }
 
-/** A notice the shell has posted, by the words it is showing. */
-function notice(page: Page, words: string) {
-  return page.locator('[role="status"]').filter({ hasText: words });
+/** An action of the selected marks. */
+function action(page: Page, name: string) {
+  return toolSettings(page).getByRole('button', { name, exact: true });
+}
+
+/** Turning, moving and deleting are all offered for the selection. */
+async function expectActions(page: Page): Promise<void> {
+  await expect(action(page, SELECTION.remove)).toBeVisible();
+  await expect(action(page, SELECTION.rotate)).toBeVisible();
+  await expect(
+    toolSettings(page)
+      .getByRole('group', { name: SELECTION.nudge, exact: true })
+      .getByRole('button', { name: SELECTION.moveUp, exact: true }),
+  ).toBeVisible();
+}
+
+/** Nothing is selected: the tool row says how to select, and no action is on offer. */
+async function expectNothingSelected(page: Page): Promise<void> {
+  await expect(page.locator('[data-mark-selection]')).toHaveCount(0);
+  await expect(page.getByText(SELECTION.hint, { exact: true })).toBeVisible();
+  await expect(toolSettings(page)).toHaveCount(0);
 }
 
 /** The rendered form field of page 1, by the name the file's own widget carries. */
@@ -470,7 +468,7 @@ test.describe('saved annotations and the page they sit on', () => {
     page,
   }) => {
     await openFixture(page);
-    await openDockTab(page, 'Comments');
+    await showComments(page);
 
     // The canvas the page is painted on, stamped before the first gesture. Everything
     // below that does not rewrite the document has to leave this element in place; the
@@ -537,45 +535,39 @@ test.describe('saved annotations and the page they sit on', () => {
     await expect(page.locator('[data-mark-selection]')).toHaveCount(0);
     await expectSameBaseCanvas(page, canvas);
 
-    // A click on a saved mark selects it, the strip says how many are selected, and the
-    // strip offers what can be done with them. The layer arms itself once the file's own
+    // A click on a saved mark selects it, the panel says what is selected, and the
+    // panel offers what can be done with them. The layer arms itself once the file's own
     // inventory is in hand, so the press is retried until the mark answers.
     await expect(async () => {
       await clickPage(page, 200, 773);
       await expect(page.locator('[data-mark-selection="existing"]')).toHaveCount(1);
     }).toPass({ timeout: 15_000 });
-    await expect(selectionStatus(page)).toHaveText('1 mark(s) selected');
-    await expect(page.getByRole('button', { name: SELECTION.remove, exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: SELECTION.rotate, exact: true })).toBeVisible();
-    await expect(moveGroup(page)).toBeVisible();
+    await expect(selected(page, SELECTION.object)).toBeVisible();
+    await expectActions(page);
     await expectSameBaseCanvas(page, canvas);
 
-    // An empty click clears the selection again, and the row goes back to being a readout:
-    // with nothing selected there is nothing to delete, turn or move, and only the hint is left.
+    // An empty click clears the selection again: with nothing selected there is nothing to
+    // delete, turn or move, and only the hint is left.
     await clickPage(page, 20, 830);
-    await expect(page.locator('[data-mark-selection]')).toHaveCount(0);
-    await expect(selectionStatus(page)).toHaveCount(0);
-    await expect(page.getByText(SELECTION.hint, { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: SELECTION.remove, exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: SELECTION.rotate, exact: true })).toHaveCount(0);
+    await expectNothingSelected(page);
 
-    // Arming a creator and setting its style is a strip change, not a document change:
+    // Arming a creator and setting its style is a settings change, not a document change:
     // the typed form value and the page's canvas both stay exactly as they were.
-    await rail(page, RAIL.ink).click();
-    await page.locator('input[type="color"][aria-label="Color"]').fill(STYLED.color);
+    await arm(page, TOOL.ink);
+    await toolSettings(page).getByLabel('Color', { exact: true }).fill(STYLED.color);
     await expect(fieldInput).toHaveValue(EDITED_FORM_VALUE);
     await expectSameBaseCanvas(page, canvas);
-    await rail(page, RAIL.select).click();
+    await toolButton(page, TOOL.select).click();
 
     // --- one turn and one nudge, each its own write to the file ----------------------
     //
     // The turn is 90° about the mark's own centre, so the file's left stroke has to come
     // back out of the document vertical, on the same centre (read back below). The nudge
-    // is one press of the strip's own arrow: five page points, straight up.
+    // is one press of the panel's own arrow: five page points, straight up.
     await clickPage(page, SAVED_MARKS.inkLeft.stroke[0] + 108, SAVED_MARKS.inkLeft.stroke[1]);
     await expect(page.locator('[data-mark-selection="existing"]')).toHaveCount(1);
-    await expect(selectionStatus(page)).toHaveText('1 mark(s) selected');
-    await page.getByRole('button', { name: SELECTION.rotate, exact: true }).click();
+    await expect(selected(page, SELECTION.drawing)).toBeVisible();
+    await action(page, SELECTION.rotate).click();
     await expect(notice(page, NOTICE.transformed)).toBeVisible();
     await expect(fieldInput).toHaveValue(EDITED_FORM_VALUE);
 
@@ -590,7 +582,7 @@ test.describe('saved annotations and the page they sit on', () => {
       expect(selected.x).toBeLessThan(target.x);
       expect(selected.x + selected.width).toBeGreaterThan(target.x);
     }).toPass({ timeout: 15_000 });
-    await moveGroup(page).getByRole('button', { name: SELECTION.moveUp, exact: true }).click();
+    await action(page, SELECTION.moveUp).click();
     await expect(notice(page, NOTICE.transformed)).toBeVisible();
     await expect(fieldInput).toHaveValue(EDITED_FORM_VALUE);
 
@@ -603,9 +595,10 @@ test.describe('saved annotations and the page they sit on', () => {
       await dragPage(page, SAVED_BAND.from, SAVED_BAND.to);
       await expect(page.locator('[data-mark-selection="existing"]')).toHaveCount(2);
     }).toPass({ timeout: 15_000 });
-    await expect(selectionStatus(page)).toHaveText('2 mark(s) selected');
-    await page.getByRole('button', { name: SELECTION.remove, exact: true }).click();
+    await expect(selected(page, SELECTION.two)).toBeVisible();
+    await action(page, SELECTION.remove).click();
     await expect(notice(page, NOTICE.removedTwo)).toBeVisible();
+    await showComments(page);
     await expect(commentRows(page)).toHaveCount(4);
     await expect(commentRows(page).filter({ hasText: SAVED_MARKS.highlight.contents })).toHaveCount(0);
     await expect(page.locator('[data-mark-selection]')).toHaveCount(0);
@@ -663,7 +656,7 @@ test.describe('saved annotations and the page they sit on', () => {
     // The stroke is drawn, not dotted: its style carries no dash pattern.
     expect(turned?.dashPattern ?? []).toHaveLength(0);
 
-    // The nudged stroke: five points up the page, exactly as the strip promised, with the
+    // The nudged stroke: five points up the page, exactly as the panel promised, with the
     // extent it always had.
     const nudged = pageOne.find((annotation) => annotation.contents === SAVED_MARKS.inkRight.contents);
     const nudgedStroke = runBox(nudged?.inkLists[0] ?? []);
@@ -693,7 +686,7 @@ test.describe('saved annotations and the page they sit on', () => {
     // Reopening the produced file shows the same inventory the bytes do: the four marks
     // left, every one of them the file's own, and the deleted pair gone for good.
     await openDocument(page, 'edited-saved-marks.pdf', produced);
-    await openDockTab(page, 'Comments');
+    await showComments(page);
     await expect(commentRows(page)).toHaveCount(4);
     await expect(commentRows(page).filter({ hasText: IN_FILE_BADGE })).toHaveCount(4);
     await expect(commentRows(page).filter({ hasText: SAVED_MARKS.highlight.contents })).toHaveCount(0);
@@ -704,7 +697,7 @@ test.describe('saved annotations and the page they sit on', () => {
 
     // And the reopened document's form field holds the typed value, read through the
     // panel's own field control rather than from the app's memory of it.
-    await openDockTab(page, 'Form fields');
+    await chooseTool(page, 'Fill and sign', 'Fill form');
     const fieldRow = page.locator('ul[aria-label="Form fields"] > li').first();
     await fieldRow.getByRole('button').first().click();
     await expect(page.locator('ul[aria-label="Form fields"] input[type="text"]').first()).toHaveValue(
@@ -722,24 +715,22 @@ test.describe('the marks the tools create', () => {
     page,
   }) => {
     await openFixture(page);
-    await openDockTab(page, 'Comments');
+    // The file's own marks are read first: until then the page answers no mark gesture.
+    await marksListed(page);
 
     // The canvas the whole case is drawn over. Every step that only touches the session's
     // own marks has to leave this element in place — the page does not refresh itself
     // when a mark appears, moves, turns or comes back from an undo.
     const canvas = await stampBaseCanvas(page);
 
-    // The select tool is armed by default and nothing is selected yet: the row is a
-    // readout, and every action it could offer is absent rather than disabled.
-    await expect(selectionStatus(page)).toHaveCount(0);
-    await expect(page.getByText(SELECTION.hint, { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: SELECTION.remove, exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: SELECTION.rotate, exact: true })).toHaveCount(0);
-    await expect(moveGroup(page)).toHaveCount(0);
+    // The select tool is armed by default and nothing is selected yet: the row says how to
+    // select, and every action the selection could offer is absent rather than disabled.
+    await expect(toolButton(page, TOOL.select)).toHaveAttribute('aria-pressed', 'true');
+    await expectNothingSelected(page);
 
     // --- a highlight over the text layer, undone while its own tool is still armed ----
     const line = PAGE_ONE_LINES[2];
-    await rail(page, RAIL.highlight).click();
+    await arm(page, TOOL.highlight);
     const lineBox = await page
       .locator('.textLayer span')
       .filter({ hasText: line.text })
@@ -752,38 +743,42 @@ test.describe('the marks the tools create', () => {
       { x: lineBox.x + lineBox.width - 0.25, y: lineBox.y + lineBox.height / 2 },
       16,
     );
-    // The session owns the mark the moment the gesture ends: the panel lists it as its
-    // own, so the shell's own undo is what a Ctrl+Z has to reach.
-    await expect(pendingOfKind(page, KIND.highlight)).toHaveCount(1);
+    // The session owns the mark the moment the gesture ends, so the shell's own undo is what a
+    // Ctrl+Z has to reach, and the tool stays armed through both ways.
+    const ownMarks = page.locator('.pdfViewer[data-active-viewer] [data-ann]');
+    await expect(ownMarks).toHaveCount(1);
     await expectSameBaseCanvas(page, canvas);
     await page.keyboard.press('Control+z');
-    await expect(pendingOfKind(page, KIND.highlight)).toHaveCount(0);
+    await expect(ownMarks).toHaveCount(0);
     await expectSameBaseCanvas(page, canvas);
     await page.keyboard.press('Control+y');
+    await expect(ownMarks).toHaveCount(1);
+    await expect(toolButton(page, TOOL.highlight)).toHaveAttribute('aria-pressed', 'true');
+    // The comments list it as the session's own.
+    await showComments(page);
     await expect(pendingOfKind(page, KIND.highlight)).toHaveCount(1);
     await expectSameBaseCanvas(page, canvas);
 
-    // --- two strokes, and a third with the strip's own style --------------------------
-    await rail(page, RAIL.ink).click();
+    // --- two strokes, and a third with settings of its own --------------------------
+    await arm(page, TOOL.ink);
+    const strokes = page.locator('[data-ann] polyline');
     await dragPage(page, [BAND.inkLeft[0], BAND.inkLeft[1]], [BAND.inkLeft[2], BAND.inkLeft[3]]);
-    await expect(pendingOfKind(page, KIND.ink)).toHaveCount(1);
+    await expect(strokes).toHaveCount(1);
     await expectSameBaseCanvas(page, canvas);
     await page.keyboard.press('Control+z');
-    await expect(pendingOfKind(page, KIND.ink)).toHaveCount(0);
+    await expect(strokes).toHaveCount(0);
     await page.keyboard.press('Control+y');
-    await expect(pendingOfKind(page, KIND.ink)).toHaveCount(1);
+    await expect(strokes).toHaveCount(1);
     await expectSameBaseCanvas(page, canvas);
     await dragPage(page, [BAND.inkRight[0], BAND.inkRight[1]], [BAND.inkRight[2], BAND.inkRight[3]]);
-    await expect(pendingOfKind(page, KIND.ink)).toHaveCount(2);
+    await expect(strokes).toHaveCount(2);
 
-    // The strip's own controls: colour and thickness before the third stroke, so the mark
-    // the user gets is the mark the strip promised.
+    // The tool's own settings: colour and thickness before the third stroke, so the mark
+    // the user gets is the mark the settings promised.
     await expect(toolSettings(page)).toBeVisible();
-    await page.locator('input[type="color"][aria-label="Color"]').fill(STYLED.color);
-    await page.getByRole('spinbutton', { name: 'Thickness' }).fill(String(STYLED.thickness));
+    await toolSettings(page).getByLabel('Color', { exact: true }).fill(STYLED.color);
+    await toolSettings(page).getByRole('spinbutton', { name: 'Thickness' }).fill(String(STYLED.thickness));
     await dragPage(page, [BAND.inkStyled[0], BAND.inkStyled[1]], [BAND.inkStyled[2], BAND.inkStyled[3]]);
-    await expect(pendingOfKind(page, KIND.ink)).toHaveCount(3);
-    const strokes = page.locator('[data-ann] polyline');
     await expect(strokes).toHaveCount(3);
     const styledStroke = strokes.nth(2);
     expect(await styledStroke.getAttribute('stroke')).toBe(STYLED.color);
@@ -804,19 +799,21 @@ test.describe('the marks the tools create', () => {
     expectClose(drawnStroke.width, 120 * frame.scale, PIXEL, 'the stroke spans the travel it was drawn over');
     expectClose(drawnStroke.height, 40 * frame.scale, PIXEL, 'the stroke spans the travel it was drawn over');
 
-    // --- the strip's actions answer for a mark the session owns -----------------------
-    await rail(page, RAIL.select).click();
+    // The comments list all three as the session's own.
+    await showComments(page);
+    await expect(pendingOfKind(page, KIND.ink)).toHaveCount(3);
+    await expectSameBaseCanvas(page, canvas);
+
+    // --- the panel's actions answer for a mark the session owns -----------------------
+    await toolButton(page, TOOL.select).click();
     await clickPage(
       page,
       (BAND.inkStyled[0] + BAND.inkStyled[2]) / 2,
       (BAND.inkStyled[1] + BAND.inkStyled[3]) / 2,
     );
     await expect(page.locator('[data-mark-selection="annotation"]')).toHaveCount(1);
-    await expect(selectionStatus(page)).toHaveText('1 mark(s) selected');
-    await expect(page.getByRole('button', { name: SELECTION.remove, exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: SELECTION.rotate, exact: true })).toBeVisible();
-    await expect(moveGroup(page).getByRole('button', { name: SELECTION.moveUp, exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: SELECTION.clear, exact: true })).toBeVisible();
+    await expect(selected(page, SELECTION.drawing)).toBeVisible();
+    await expectActions(page);
     await expectSameBaseCanvas(page, canvas);
 
     // A drag on a selected mark carries the whole selection and commits once, on release:
@@ -826,7 +823,7 @@ test.describe('the marks the tools create', () => {
     const grab = { x: beforeMove.x + beforeMove.width / 2, y: beforeMove.y + beforeMove.height / 2 };
     const travel = { x: 40 * frame.scale, y: -20 * frame.scale };
     await drag(page, grab, { x: grab.x + travel.x, y: grab.y + travel.y }, 16);
-    await expect(selectionStatus(page)).toHaveText('1 mark(s) selected');
+    await expect(selected(page, SELECTION.drawing)).toBeVisible();
     const afterMove = await selectionChrome(page, 'annotation');
     expectClose(afterMove.x - beforeMove.x, travel.x, 2, 'the dragged mark followed the pointer in x');
     expectClose(afterMove.y - beforeMove.y, travel.y, 2, 'the dragged mark followed the pointer in y');
@@ -845,8 +842,8 @@ test.describe('the marks the tools create', () => {
     );
     await expectSameBaseCanvas(page, canvas);
 
-    // One press of the strip's own arrow is five page points — points, not pixels.
-    await moveGroup(page).getByRole('button', { name: SELECTION.moveDown, exact: true }).click();
+    // One press of the panel's own arrow is five page points — points, not pixels.
+    await action(page, SELECTION.moveDown).click();
     const afterNudge = await selectionChrome(page, 'annotation');
     expectClose(
       afterNudge.y - afterMove.y,
@@ -859,7 +856,7 @@ test.describe('the marks the tools create', () => {
 
     // A 90° turn about the mark's own centre: what the user sees swaps its width for its
     // height and stays exactly where the mark was.
-    await page.getByRole('button', { name: SELECTION.rotate, exact: true }).click();
+    await action(page, SELECTION.rotate).click();
     const afterTurn = await selectionChrome(page, 'annotation');
     expectClose(
       outlinedSize(afterTurn).width,
@@ -935,8 +932,9 @@ test.describe('the marks the tools create', () => {
 
     // Delete takes the whole selection, and undo brings it back — one row fewer in the
     // inventory meanwhile, and the same page under both.
-    await page.getByRole('button', { name: SELECTION.remove, exact: true }).click();
+    await action(page, SELECTION.remove).click();
     await expect(notice(page, NOTICE.removedOne)).toBeVisible();
+    await showComments(page);
     await expect(pendingOfKind(page, KIND.ink)).toHaveCount(2);
     await expect(page.locator('[data-mark-selection]')).toHaveCount(0);
     await expectSameBaseCanvas(page, canvas);
@@ -945,12 +943,13 @@ test.describe('the marks the tools create', () => {
     await expectSameBaseCanvas(page, canvas);
 
     // --- one active tool, whichever surface arms it ----------------------------------
-    expect(await menuCommandChecked(page, 'Tools', 'Highlight U')).toBe(false);
-    await runMenuCommand(page, 'Tools', 'Highlight U');
-    await expect(rail(page, RAIL.highlight)).toHaveAttribute('aria-pressed', 'true');
+    await expect(toolButton(page, TOOL.highlight)).toHaveAttribute('aria-pressed', 'false');
+    await runCommand(page, TOOL.highlight);
+    await expect(toolButton(page, TOOL.highlight)).toHaveAttribute('aria-pressed', 'true');
+    await expect(toolRow(page).locator('[aria-pressed="true"]')).toHaveCount(1);
 
     // --- a press inside the form field is never swallowed ----------------------------
-    await rail(page, RAIL.select).click();
+    await toolButton(page, TOOL.select).click();
     const fieldCentre = toClient(
       await pageFrame(page),
       (FORM_FIELD.rect[0] + FORM_FIELD.rect[2]) / 2,
@@ -965,36 +964,39 @@ test.describe('the marks the tools create', () => {
     // --- a link inside a mark: select consumes the click, hand still navigates --------
     const linkCentreX = (INTERNAL_LINK.rect[0] + INTERNAL_LINK.rect[2]) / 2;
     const linkCentreY = (INTERNAL_LINK.rect[1] + INTERNAL_LINK.rect[3]) / 2;
-    await rail(page, RAIL.hand).click();
+    await toolButton(page, TOOL.hand).click();
     await clickPage(page, linkCentreX, linkCentreY);
     await statusPage(page, 'Page 2 of 2');
     await page.getByRole('button', { name: 'Previous page', exact: true }).click();
     await statusPage(page, 'Page 1 of 2');
-    await rail(page, RAIL.select).click();
+    await toolButton(page, TOOL.select).click();
     await clickPage(page, linkCentreX, linkCentreY);
     await expect(page.locator('[data-mark-selection="existing"]')).toHaveCount(1);
     await statusPage(page, 'Page 1 of 2');
-    await page.getByRole('button', { name: SELECTION.clear, exact: true }).click();
-    await expect(page.locator('[data-mark-selection]')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expectNothingSelected(page);
 
     // --- the owned note, shape, measurement and pending redaction ---------------------
-    await rail(page, RAIL.note).click();
+    await arm(page, TOOL.note);
     await clickPage(page, BAND.note[0], BAND.note[1]);
+    await showComments(page);
     await expect(pendingOfKind(page, KIND.note)).toHaveCount(1);
-    await pendingOfKind(page, KIND.note).first().getByRole('button', { name: 'Edit comment' }).click();
+    // The tool goes on to the note's text.
     const noteEditor = page.getByLabel('Comment text').first();
+    await expect(noteEditor).toBeFocused();
     await noteEditor.fill('Round trip note');
     await noteEditor.blur();
     await expect(commentRows(page).filter({ hasText: 'Round trip note' })).toHaveCount(1);
 
-    await rail(page, RAIL.shapes).click();
+    await arm(page, TOOL.shapes);
     await dragPage(page, [BAND.shape[0], BAND.shape[1]], [BAND.shape[2], BAND.shape[3]]);
+    await showComments(page);
     await expect(pendingOfKind(page, KIND.shape)).toHaveCount(1);
 
     // One selection, two families: the shape the session has just drawn and the note the
-    // file already carries. The strip's actions answer for the whole selection, wherever
+    // file already carries. The panel's actions answer for the whole selection, wherever
     // each mark came from.
-    await rail(page, RAIL.select).click();
+    await toolButton(page, TOOL.select).click();
     await clickPage(page, (BAND.shape[0] + BAND.shape[2]) / 2, (BAND.shape[1] + BAND.shape[3]) / 2);
     await expect(page.locator('[data-mark-selection="annotation"]')).toHaveCount(1);
     await page.keyboard.down('Shift');
@@ -1006,38 +1008,32 @@ test.describe('the marks the tools create', () => {
     await page.keyboard.up('Shift');
     await expect(page.locator('[data-mark-selection="existing"]')).toHaveCount(1);
     await expect(page.locator('[data-mark-selection="annotation"]')).toHaveCount(1);
-    await expect(selectionStatus(page)).toHaveText('2 mark(s) selected');
-    await expect(page.getByRole('button', { name: SELECTION.remove, exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: SELECTION.rotate, exact: true })).toBeVisible();
-    await expect(moveGroup(page).getByRole('button', { name: SELECTION.moveUp, exact: true })).toBeVisible();
-    await page.getByRole('button', { name: SELECTION.clear, exact: true }).click();
-    await expect(page.locator('[data-mark-selection]')).toHaveCount(0);
+    await expect(selected(page, SELECTION.two)).toBeVisible();
+    await expectActions(page);
+    await page.keyboard.press('Escape');
+    await expectNothingSelected(page);
 
-    // The ruler's commands are the advanced mode's (the simple mode keeps the markup
-    // verbs), so the settings' mode choice is the user's way to them.
-    await useAdvancedMode(page);
-    await runMenuCommand(page, 'Tools', 'Measure distance M');
+    await chooseTool(page, 'Annotate', 'Measure distance');
     await expect(page.getByRole('application', { name: 'Measure', exact: true })).toBeVisible();
     await clickPage(page, BAND.measure[0][0], BAND.measure[0][1]);
     await clickPage(page, BAND.measure[1][0], BAND.measure[1][1]);
     await page.keyboard.press('Enter');
     const measures = page.locator('button[data-measure]');
     await expect(measures).toHaveCount(1);
-    await rail(page, RAIL.select).click();
+    await toolButton(page, TOOL.select).click();
     await clickPage(page, (BAND.measure[0][0] + BAND.measure[1][0]) / 2, BAND.measure[0][1]);
     await expect(page.locator('[data-mark-selection="measure"]')).toHaveCount(1);
-    await expect(selectionStatus(page)).toHaveText('1 mark(s) selected');
+    await expect(selected(page, SELECTION.measurement)).toBeVisible();
     await page.keyboard.press('Delete');
     await expect(measures).toHaveCount(0);
 
     // A pending redaction is drawn on the page whatever tool is armed, and Delete takes
     // the intent — never the page's own content.
-    await openDockTab(page, 'Redaction');
-    await page.getByRole('button', { name: 'Open redaction tool', exact: true }).click();
+    await chooseTool(page, 'Redact and protect', 'Redact');
     await dragPage(page, [BAND.redaction[0], BAND.redaction[3]], [BAND.redaction[2], BAND.redaction[1]]);
     const redactionRects = page.locator('[data-mark-family="redaction"]');
     await expect(redactionRects).toHaveCount(1);
-    await rail(page, RAIL.select).click();
+    await toolButton(page, TOOL.select).click();
     await expect(redactionRects).toHaveCount(1);
     await clickPage(
       page,
@@ -1058,7 +1054,7 @@ test.describe('the marks the tools create', () => {
     // export below reads back the quads it was marked with and the rectangle around them.
     // The line is measured again here: the window went to the second page and back a
     // moment ago, so a box read before that trip is not where the text is now.
-    await rail(page, RAIL.select).click();
+    await toolButton(page, TOOL.select).click();
     const highlightLine = await page
       .locator('.textLayer span')
       .filter({ hasText: line.text })
@@ -1074,7 +1070,7 @@ test.describe('the marks the tools create', () => {
     // Zoom/navigation above legitimately rerasterized the page. The pending turn
     // must retain this canvas, not the canvas from before those explicit view changes.
     const beforeHighlightTurn = await stampBaseCanvas(page);
-    await page.getByRole('button', { name: SELECTION.rotate, exact: true }).click();
+    await action(page, SELECTION.rotate).click();
     const highlightAfter = await selectionChrome(page, 'annotation');
     expectClose(
       outlinedSize(highlightAfter).height,
@@ -1171,15 +1167,17 @@ test.describe('a note written by the note tool', () => {
     page,
   }) => {
     await openFixture(page);
-    await openDockTab(page, 'Comments');
+    await showComments(page);
 
-    await rail(page, RAIL.note).click();
+    await arm(page, TOOL.note);
     await clickPage(page, BAND.note[0], BAND.note[1]);
+    await showComments(page);
     // The file carries a note of its own, so the session's row is the one with the badge.
     const noteRow = pendingOfKind(page, KIND.note).first();
     await expect(noteRow).toHaveCount(1);
-    await noteRow.getByRole('button', { name: 'Edit comment' }).click();
+    // The tool goes on to the note's text.
     const editor = page.getByLabel('Comment text').first();
+    await expect(editor).toBeFocused();
     await editor.fill('Note that must survive the file');
     await editor.blur();
     await expect(commentRows(page).filter({ hasText: 'Note that must survive the file' })).toHaveCount(1);
@@ -1212,18 +1210,19 @@ test.describe('a note written by the note tool', () => {
     // Reopened, the note is a row in the inventory with its body, and its own page's text
     // is untouched.
     await openDocument(page, 'note.pdf', produced);
-    await openDockTab(page, 'Comments');
+    await showComments(page);
     const reopened = commentRows(page).filter({ hasText: 'Note that must survive the file' });
     await expect(reopened).toHaveCount(1);
     await expect(reopened.first()).toContainText(IN_FILE_BADGE);
 
     // It is selectable on the page, and the selection's own Delete takes it — as the
     // file's annotation, not as a session copy.
-    await rail(page, RAIL.select).click();
+    await toolButton(page, TOOL.select).click();
     await clickPage(page, BAND.note[0], BAND.note[1]);
     await expect(page.locator('[data-mark-selection="existing"]')).toHaveCount(1);
-    await expect(selectionStatus(page)).toHaveText('1 mark(s) selected');
+    await expect(selected(page, SELECTION.note)).toBeVisible();
     await page.keyboard.press('Delete');
+    await showComments(page);
     await expect(commentRows(page).filter({ hasText: 'Note that must survive the file' })).toHaveCount(0);
 
     // And the second export proves it left the file, with the page's text still in place.
@@ -1330,38 +1329,36 @@ test.describe('tooltips', () => {
       await expect(tip).toBeHidden();
     };
 
-    // Hover, at the rail's own edge: the chip names the tool the pointer is over.
-    await rail(page, RAIL.note).hover();
-    await assertChip(RAIL.note, 'N');
+    // Hover, at the edge of the tool row: the chip names the tool the pointer is over.
+    await openTask(page, 'Annotate');
+    await toolButton(page, TOOL.note).hover();
+    await assertChip(TOOL.note, 'N');
 
     // Keyboard focus opens it without a pointer at all. Focus arrives from the button
-    // beside it on the keyboard's own route — a scripted `focus()` is not what the
+    // beside it on the keyboard's own route: a scripted `focus()` is not what the
     // browser treats as keyboard navigation, and the tip is the keyboard case.
-    await rail(page, RAIL.hand).focus();
-    await page.keyboard.press('Shift+Tab');
-    await expect(rail(page, RAIL.select)).toBeFocused();
-    await assertChip(RAIL.select, 'V');
+    await toolButton(page, TOOL.hand).focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(toolButton(page, TOOL.select)).toBeFocused();
+    await assertChip(TOOL.select, 'V');
 
     // The page and view controls sit in the status bar at the bottom edge; their tips have to
     // flip or shift rather than run off it.
-    await page.getByRole('button', { name: 'Zoom in (+)', exact: true }).hover();
-    await assertChip('Zoom in (+)');
+    await page.getByRole('button', { name: 'Zoom in', exact: true }).hover();
+    await assertChip('Zoom in', 'Ctrl++');
 
     // Dark mode: the same chip, still opaque and legible.
     await useDarkTheme(page);
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset.mode)).toBe('dark');
-    await rail(page, RAIL.ink).hover();
-    await assertChip(RAIL.ink, 'D');
+    await toolButton(page, TOOL.ink).hover();
+    await assertChip(TOOL.ink, 'D');
 
-    // Phone width: the rail is a scrollable column at the left edge and the tips still
-    // stay inside the viewport.
+    // Phone width: the tool row lies along the bottom edge from side to side, and the tips of
+    // both its ends still stay inside the viewport.
     await page.setViewportSize({ width: 390, height: 780 });
-    await rail(page, RAIL.shapes).hover();
-    await assertChip(RAIL.shapes, 'R');
-    await page
-      .getByRole('group', { name: 'Page and view controls', exact: true })
-      .getByRole('button', { name: 'Page panel', exact: true })
-      .hover();
-    await assertChip('Page panel');
+    await toolButton(page, TOOL.select).hover();
+    await assertChip(TOOL.select, 'V');
+    await toolButton(page, 'Strike out').hover();
+    await assertChip('Strike out');
   });
 });

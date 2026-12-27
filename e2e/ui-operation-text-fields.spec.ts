@@ -5,7 +5,7 @@
 
 import { expect, test } from './test';
 import { labelledPdf, readProducedPdf } from './tool-fixture';
-import { applyForm, exportBytes, openDockTab, openPdf } from './ui-helpers';
+import { applyForm, exportBytes, openLeftView, openPdf } from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 180_000 });
@@ -14,7 +14,7 @@ test('bookmarks typed into the outline editor’s box become the outline of the 
   page,
 }) => {
   await openPdf(page, 'plain.pdf', labelledPdf('Doc', 3));
-  await openDockTab(page, 'Outline');
+  await openLeftView(page, 'Outline');
   await page.getByRole('button', { name: 'Edit outline' }).click();
   const form = page.getByRole('region', { name: 'Edit outline' });
   await expect(form).toBeVisible({ timeout: 30_000 });
@@ -39,7 +39,7 @@ test('a number outside its range, a fraction in a page number, or none, blocks t
   page,
 }) => {
   await openPdf(page, 'plain.pdf', labelledPdf('Doc', 3));
-  await openDockTab(page, 'Outline');
+  await openLeftView(page, 'Outline');
   await page.getByRole('button', { name: 'Edit outline' }).click();
   const form = page.getByRole('region', { name: 'Edit outline' });
   const pageNumber = form.getByRole('spinbutton', { name: 'Destination page' });

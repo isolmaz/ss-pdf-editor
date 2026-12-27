@@ -1,5 +1,5 @@
 /**
- * The review as a file of its own: XFDF and FDF leave from the Comments panel and come back
+ * The review as a file of its own: XFDF and FDF leave from the comments and come back
  * into a fresh copy of the document, with their replies and review states, at the page place
  * they were written; an unreadable file is refused in words.
  */
@@ -7,22 +7,23 @@
 import type { Page } from 'playwright/test';
 import { notice } from './app-helpers';
 import { expect, test } from './test';
-import { clickPage, openDockTab, openPdf, rail } from './ui-helpers';
+import { chooseTool, clickPage, openComments, openPdf, rightPanel } from './ui-helpers';
 import { expectNear } from './ui-layers-helpers';
 import { download, exported } from './ui-marks-helpers';
 
-test.use({ viewport: { width: 1440, height: 900 } });
+test.use({ viewport: { width: 1440, height: 1000 } });
 test.describe.configure({ timeout: 180_000 });
 
 const rows = (page: Page) => page.locator('ul[aria-label="Comments"] > li');
 
 /** A note at a page point, with its comment text. */
 async function addNote(page: Page, comment: string, x: number, y: number) {
-  await rail(page, 'Add note').click();
+  await chooseTool(page, 'Annotate', 'Add note');
+  await expect(rightPanel(page, 'Note')).toBeVisible();
   await clickPage(page, x, y);
-  const row = rows(page).filter({ hasText: 'unsaved' }).filter({ hasText: 'No comment' }).first();
-  await row.getByRole('button', { name: 'Edit comment' }).click();
-  const body = page.getByLabel('Comment text').first();
+  // The placed note opens the comments with the field for its words.
+  const body = rightPanel(page, 'Comments').getByLabel('Comment text');
+  await expect(body).toBeFocused();
   await body.fill(comment);
   await body.blur();
   const done = rows(page).filter({ hasText: comment });
@@ -34,7 +35,6 @@ test('XFDF carries the file’s own comments and the session’s note with its r
   page,
 }) => {
   await openPdf(page, 'review.pdf');
-  await openDockTab(page, 'Comments');
   const row = await addNote(page, 'Check the total', 250, 300);
   await row.getByRole('button', { name: 'Reply', exact: true }).click();
   await page.getByLabel('Your reply').fill('Total confirmed');
@@ -58,8 +58,8 @@ test('XFDF carries the file’s own comments and the session’s note with its r
   ).toBeVisible();
 
   // A fresh copy has none of the session's note until the XFDF is imported.
-  await openPdf(page, 'copy.pdf', undefined, { navigate: false, advanced: false });
-  await openDockTab(page, 'Comments');
+  await openPdf(page, 'copy.pdf', undefined, { navigate: false });
+  await openComments(page);
   await expect(page.getByText('Check the total')).toHaveCount(0);
   await page.locator('input[type="file"][accept*=".xfdf"]').setInputFiles(xfdf.path);
   await expect(notice(page, /comments imported\./)).toBeVisible({ timeout: 30_000 });
@@ -74,7 +74,6 @@ test('FDF imported into a fresh copy puts the note back at its page place, and t
   page,
 }) => {
   await openPdf(page, 'review.pdf');
-  await openDockTab(page, 'Comments');
   await addNote(page, 'Moves with the file', 200, 250);
   const fdf = await download(
     page,
@@ -83,8 +82,8 @@ test('FDF imported into a fresh copy puts the note back at its page place, and t
   );
   expect(fdf.text).toContain('%FDF');
 
-  await openPdf(page, 'copy.pdf', undefined, { navigate: false, advanced: false });
-  await openDockTab(page, 'Comments');
+  await openPdf(page, 'copy.pdf', undefined, { navigate: false });
+  await openComments(page);
   await page.locator('input[type="file"][accept*=".xfdf"]').setInputFiles(fdf.path);
   await expect(notice(page, '1 comments imported.')).toBeVisible({ timeout: 30_000 });
   await expect(rows(page).filter({ hasText: 'Moves with the file' })).toContainText('unsaved');
@@ -103,7 +102,7 @@ test('a file that is neither JSON, FDF nor XFDF is refused with its reason and a
   page,
 }) => {
   await openPdf(page, 'review.pdf');
-  await openDockTab(page, 'Comments');
+  await openComments(page);
   await expect(rows(page)).toHaveCount(5);
   const before = 5;
   const input = page.locator('input[type="file"][accept*=".xfdf"]');

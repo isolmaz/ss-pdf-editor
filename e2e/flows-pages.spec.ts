@@ -1,10 +1,23 @@
 import { readFileSync } from 'node:fs';
 import type { Download, Page } from 'playwright/test';
-import { statusRotate } from './app-helpers';
-import { useAdvancedMode } from './settings';
+import { notDownloaded, notice, rotateButton, settled } from './app-helpers';
 import { expect, test } from './test';
 import { labelledPdf, readProducedEntry, readProducedPageTexts } from './tool-fixture';
-import { applyForm, chooseScope, runHighlightedCommand } from './ui-helpers';
+import {
+  applyForm,
+  CANVAS,
+  chooseScope,
+  chooseTool,
+  exportBytes,
+  leftPanel,
+  menuItem,
+  openHistory,
+  openPdf,
+  openTask,
+  pdfFile,
+  rightPanel,
+  runCommand,
+} from './ui-helpers';
 
 /**
  * Page and file flows end to end: insert, merge, extract, split, the two exports, print,
@@ -17,51 +30,19 @@ import { applyForm, chooseScope, runHighlightedCommand } from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-const CANVAS = '.pdfViewer[data-active-viewer] .page canvas';
-
-const pdfFile = (name: string, bytes: Uint8Array) => ({
-  name,
-  mimeType: 'application/pdf',
-  buffer: Buffer.from(bytes),
-});
-
-async function open(page: Page, name: string, bytes: Uint8Array): Promise<void> {
-  await page.goto('/editor/');
-  await page
-    .locator('input[type="file"][accept*="application/pdf"]')
-    .first()
-    .setInputFiles(pdfFile(name, bytes));
-  await expect(page.locator(CANVAS).first()).toBeVisible({ timeout: 30_000 });
-  // The page shows before the open finishes (the source is still being stored), and the
-  // shell refuses other work until then: a gesture sent earlier is dropped under load.
-  await expect(page.getByText('Opening the document…')).toHaveCount(0, { timeout: 30_000 });
-}
-
-/** Export through the header button and read the downloaded bytes back. */
-async function exported(page: Page, name: string): Promise<Uint8Array> {
-  const download = page.waitForEvent('download', { timeout: 120_000 });
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
-  const path = test.info().outputPath(name);
-  await (await download).saveAs(path);
-  return new Uint8Array(readFileSync(path));
-}
-
-const thumbs = (page: Page) => page.getByRole('option');
-const notice = (page: Page, text: string) => page.locator('[role="status"]').filter({ hasText: text });
+/** The page list beside the page. */
+const thumbs = (page: Page) => leftPanel(page).getByRole('option');
 
 /** Open an operation's form from the tool library. */
 async function openForm(page: Page, command: string, region: string) {
-  await page.keyboard.press('Control+k');
-  await page.getByRole('dialog').getByRole('combobox').fill(command);
-  await runHighlightedCommand(page);
-  const form = page.getByRole('region', { name: region });
+  await runCommand(page, command);
+  const form = rightPanel(page, region);
   await expect(form).toBeVisible({ timeout: 30_000 });
   return form;
 }
 
 test('insert pages: a blank page and a page range of another file land where asked', async ({ page }) => {
-  await open(page, 'base.pdf', labelledPdf('Base', 3));
-  await useAdvancedMode(page);
+  await openPdf(page, 'base.pdf', labelledPdf('Base', 3));
   let form = await openForm(page, 'Insert page', 'Insert pages');
   await form.getByRole('spinbutton', { name: 'Position (after page N)' }).fill('1');
   await applyForm(form);
@@ -75,12 +56,12 @@ test('insert pages: a blank page and a page range of another file land where ask
   await applyForm(form);
   await expect(thumbs(page)).toHaveCount(6);
 
-  const texts = await readProducedPageTexts(await exported(page, 'inserted.pdf'));
+  const texts = await readProducedPageTexts(await exportBytes(page, 'inserted.pdf'));
   expect(texts.map((text) => text.trim())).toEqual(['Donor 3', 'Donor 4', 'Base 1', '', 'Base 2', 'Base 3']);
 });
 
 test('merge: another file added at the start and at the end keeps every page in order', async ({ page }) => {
-  await open(page, 'base.pdf', labelledPdf('Base', 2));
+  await openPdf(page, 'base.pdf', labelledPdf('Base', 2));
   for (const [position, donor] of [
     ['At start of document', labelledPdf('Front', 2)],
     ['At end of document', labelledPdf('Back', 1)],
@@ -91,37 +72,37 @@ test('merge: another file added at the start and at the end keeps every page in 
     await applyForm(form);
   }
   await expect(thumbs(page)).toHaveCount(5);
-  const texts = await readProducedPageTexts(await exported(page, 'merged.pdf'));
+  const texts = await readProducedPageTexts(await exportBytes(page, 'merged.pdf'));
   expect(texts.map((text) => text.trim())).toEqual(['Front 1', 'Front 2', 'Base 1', 'Base 2', 'Back 1']);
 });
 
 test('extract: the selected page opens as its own document and the source keeps all of its pages', async ({
   page,
 }) => {
-  await open(page, 'source.pdf', labelledPdf('Page', 3));
+  await openPdf(page, 'source.pdf', labelledPdf('Page', 3));
   await thumbs(page).nth(1).click();
-  const form = await openForm(page, 'Extract', 'Extract pages');
+  const form = await openForm(page, 'Extract', 'Extract');
   await applyForm(form, 'Open in new tab');
   // Named for the page it holds, not for a part counter; no file holds it yet.
-  await expect(page.getByRole('button', { name: 'source-p2.pdf Unsaved changes', exact: true })).toBeVisible({
+  await expect(page.getByRole('button', { name: 'source-p2.pdf', exact: true })).toBeVisible({
     timeout: 30_000,
   });
+  await expect(notDownloaded(page)).toBeVisible();
   await expect(thumbs(page)).toHaveCount(1);
-  const extracted = await readProducedPageTexts(await exported(page, 'extracted.pdf'));
+  const extracted = await readProducedPageTexts(await exportBytes(page, 'extracted.pdf'));
   expect(extracted.map((text) => text.trim())).toEqual(['Page 2']);
 
   // Its first export is the save of a document no file held.
-  await page.getByRole('button', { name: 'source-p2.pdf', exact: true }).click();
-  await page.getByRole('button', { name: 'source.pdf', exact: true }).click();
+  await menuItem(page, 'Document', 'source.pdf');
   await expect(thumbs(page)).toHaveCount(3);
-  const source = await readProducedPageTexts(await exported(page, 'source-out.pdf'));
+  const source = await readProducedPageTexts(await exportBytes(page, 'source-out.pdf'));
   expect(source.map((text) => text.trim())).toEqual(['Page 1', 'Page 2', 'Page 3']);
 });
 
 test('extract: a custom range typed key by key is the range extracted', async ({ page }) => {
-  await open(page, 'ranged.pdf', labelledPdf('Page', 4));
+  await openPdf(page, 'ranged.pdf', labelledPdf('Page', 4));
   await thumbs(page).nth(1).click();
-  const form = await openForm(page, 'Extract', 'Extract pages');
+  const form = await openForm(page, 'Extract', 'Extract');
   await chooseScope(form, 'Custom range');
   const range = form.getByPlaceholder('e.g. 1-3, 5, 8-10');
   // Switching from the selection does not put the word "selection" in the box.
@@ -130,7 +111,7 @@ test('extract: a custom range typed key by key is the range extracted', async ({
   await expect(range).toHaveValue('2-3');
   await applyForm(form, 'Open in new tab');
   await expect(thumbs(page)).toHaveCount(2, { timeout: 30_000 });
-  const extracted = await readProducedPageTexts(await exported(page, 'ranged-out.pdf'));
+  const extracted = await readProducedPageTexts(await exportBytes(page, 'ranged-out.pdf'));
   expect(extracted.map((text) => text.trim())).toEqual(['Page 2', 'Page 3']);
 });
 
@@ -154,8 +135,7 @@ async function collectDownloads(
 }
 
 test('split: page ranges become separate files with the right pages in the right order', async ({ page }) => {
-  await open(page, 'big.pdf', labelledPdf('Sheet', 4));
-  await useAdvancedMode(page);
+  await openPdf(page, 'big.pdf', labelledPdf('Sheet', 4));
   const form = await openForm(page, 'Split document', 'Split document');
   await form.getByRole('radio', { name: 'By page ranges' }).check();
   await form.getByRole('textbox', { name: 'Page ranges' }).fill('3-4, 1');
@@ -169,9 +149,8 @@ test('split: page ranges become separate files with the right pages in the right
 });
 
 test('export as images: one PNG per page at the requested resolution', async ({ page }) => {
-  await open(page, 'img.pdf', labelledPdf('Pic', 2));
-  await useAdvancedMode(page);
-  const form = await openForm(page, 'Download as images', 'Export pages as images');
+  await openPdf(page, 'img.pdf', labelledPdf('Pic', 2));
+  const form = await openForm(page, 'Download as images', 'Download as images');
   await form.getByRole('spinbutton', { name: 'Resolution (DPI)' }).fill('144');
   const files = await collectDownloads(page, 2, () => applyForm(form, 'Download'));
   expect(files.map((file) => file.name)).toEqual(['img-001.png', 'img-002.png']);
@@ -186,9 +165,8 @@ test('export as images: one PNG per page at the requested resolution', async ({ 
 });
 
 test('export as text: the text file holds every page in order', async ({ page }) => {
-  await open(page, 'words.pdf', labelledPdf('Word', 3));
-  await useAdvancedMode(page);
-  const form = await openForm(page, 'Download as text', 'Export text');
+  await openPdf(page, 'words.pdf', labelledPdf('Word', 3));
+  const form = await openForm(page, 'Download as text', 'Download as text');
   const [file] = await collectDownloads(page, 1, () => applyForm(form, 'Download'));
   expect(file?.name).toBe('words.txt');
   const text = Buffer.from(file?.bytes ?? []).toString('utf8');
@@ -197,36 +175,30 @@ test('export as text: the text file holds every page in order', async ({ page })
   expect(text.indexOf('Word 3')).toBeGreaterThan(text.indexOf('Word 2'));
 });
 
-test('export options: the image format chosen in the export dialog is the one the form starts with', async ({
+test('download menu: the format chosen in the image form is the one the files are written in', async ({
   page,
 }) => {
-  // The chosen format fills the form: choosing JPG opens it on JPG.
-  await open(page, 'choice.pdf', labelledPdf('Pic', 1));
-  await page.getByRole('button', { name: 'Export options' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Export options' });
-  await dialog.getByRole('radio', { name: 'Image format' }).check();
-  await dialog.getByRole('combobox').nth(1).selectOption('jpeg');
-  await dialog.getByRole('button', { name: 'Download images' }).click();
-  const form = page.getByRole('region', { name: 'Export pages as images' });
+  await openPdf(page, 'choice.pdf', labelledPdf('Pic', 1));
+  await menuItem(page, 'Download', 'As images…');
+  const form = rightPanel(page, 'Download as images');
   await expect(form).toBeVisible({ timeout: 30_000 });
+  await form.getByRole('combobox', { name: 'Format' }).click();
+  await page.getByRole('option', { name: 'JPEG', exact: true }).click();
   await form.getByRole('spinbutton', { name: 'Resolution (DPI)' }).fill('72');
   const [file] = await collectDownloads(page, 1, () => applyForm(form, 'Download'));
   expect(file?.name).toBe('choice-001.jpg');
   expect([...(file?.bytes.slice(0, 3) ?? [])]).toEqual([0xff, 0xd8, 0xff]);
 });
 
-test('export options: Markdown chosen in the export dialog is the format the text form starts with', async ({
-  page,
-}) => {
-  await open(page, 'notes.pdf', labelledPdf('Note', 1));
-  await page.getByRole('button', { name: 'Export options' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Export options' });
-  await dialog.getByRole('radio', { name: 'Text format' }).check();
-  await dialog.getByRole('combobox', { name: 'Text format' }).selectOption('markdown');
-  await dialog.getByRole('button', { name: 'Download text file' }).click();
-  const form = page.getByRole('region', { name: 'Export text' });
+test('download menu: Markdown chosen in the text form is what the file is written in', async ({ page }) => {
+  await openPdf(page, 'notes.pdf', labelledPdf('Note', 1));
+  await menuItem(page, 'Download', 'As text…');
+  const form = rightPanel(page, 'Download as text');
   await expect(form).toBeVisible({ timeout: 30_000 });
-  await expect(form.getByRole('radio', { name: 'Markdown' })).toBeChecked();
+  await form.getByRole('radio', { name: 'Markdown' }).check();
+  const [file] = await collectDownloads(page, 1, () => applyForm(form, 'Download'));
+  expect(file?.name).toBe('notes.md');
+  expect(Buffer.from(file?.bytes ?? []).toString('utf8')).toContain('Note 1');
 });
 
 test('print: the chosen range is rendered into the print sheet and handed to the browser', async ({
@@ -242,7 +214,7 @@ test('print: the chosen range is rendered into the print sheet and handed to the
       seen.push({ sheets: images.length, decoded: images.filter((image) => image.naturalWidth > 0).length });
     };
   });
-  await open(page, 'print.pdf', labelledPdf('Leaf', 4));
+  await openPdf(page, 'print.pdf', labelledPdf('Leaf', 4));
   await page.keyboard.press('Control+p');
   const dialog = page.getByRole('dialog', { name: 'Print' });
   await expect(dialog).toBeVisible();
@@ -303,7 +275,9 @@ test('drag and drop: a dropped PDF opens, a dropped non-PDF is refused, and a se
     // Not a PDF and not a format the converter takes (a `.txt` would become a PDF).
     { name: 'notes.bin', type: 'application/octet-stream', bytes: new TextEncoder().encode('hello') },
   ]);
-  await expect(notice(page, 'This is not a PDF file.')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('main').getByRole('alert')).toContainText('This is not a PDF file.', {
+    timeout: 30_000,
+  });
   await expect(page.locator('.pdfViewer')).toHaveCount(0);
 
   await dropFiles(page, [{ name: 'first.pdf', type: 'application/pdf', bytes: labelledPdf('One', 2) }]);
@@ -311,24 +285,23 @@ test('drag and drop: a dropped PDF opens, a dropped non-PDF is refused, and a se
   await expect(thumbs(page)).toHaveCount(2);
   // The page is on screen before the open finishes (the source is still being stored), and
   // the shell refuses a second open until then: wait for the open itself to end.
-  await expect(page.getByText('Opening the document…')).toHaveCount(0, { timeout: 30_000 });
+  await settled(page);
 
   await dropFiles(page, [{ name: 'second.pdf', type: 'application/pdf', bytes: labelledPdf('Two', 3) }]);
   await expect(page.getByRole('button', { name: 'second.pdf', exact: true })).toBeVisible({
     timeout: 30_000,
   });
   await expect(thumbs(page)).toHaveCount(3);
-  const second = await readProducedPageTexts(await exported(page, 'second-out.pdf'));
+  const second = await readProducedPageTexts(await exportBytes(page, 'second-out.pdf'));
   expect(second.map((text) => text.trim())).toEqual(['Two 1', 'Two 2', 'Two 3']);
-  await page.getByRole('button', { name: 'second.pdf', exact: true }).click();
-  await page.getByRole('button', { name: 'first.pdf', exact: true }).click();
+  await menuItem(page, 'Document', 'first.pdf');
   await expect(thumbs(page)).toHaveCount(2);
 });
 
 test('reordering by drag: two selected pages dropped after the last page keep their order', async ({
   page,
 }) => {
-  await open(page, 'order.pdf', labelledPdf('Slot', 3));
+  await openPdf(page, 'order.pdf', labelledPdf('Slot', 3));
   await thumbs(page).nth(0).click();
   await thumbs(page)
     .nth(1)
@@ -341,24 +314,22 @@ test('reordering by drag: two selected pages dropped after the last page keep th
     .nth(0)
     .dragTo(last, { targetPosition: { x: box.width / 2, y: box.height - 4 } });
   await expect(notice(page, '2 page(s) moved')).toBeVisible();
-  const texts = await readProducedPageTexts(await exported(page, 'ordered.pdf'));
+  const texts = await readProducedPageTexts(await exportBytes(page, 'ordered.pdf'));
   expect(texts.map((text) => text.trim())).toEqual(['Slot 3', 'Slot 1', 'Slot 2']);
 });
 
-test("a thumbnail's own rotate and delete buttons act on that thumbnail's page, not the selected one", async ({
-  page,
-}) => {
-  // The buttons select their page and run the action in the same tick, so the action takes the page
-  // with it: rotating page 2 turns page 2, deleting page 3 deletes page 3.
-  await open(page, 'hover.pdf', labelledPdf('Hover', 3));
-  await thumbs(page).nth(1).hover();
-  await thumbs(page).nth(1).getByRole('button', { name: 'Rotate right' }).click();
+test("the page list's rotate and delete buttons act on the page chosen just before", async ({ page }) => {
+  // The press follows the choice at once, so the action takes the page chosen last and not an
+  // earlier selection: rotating page 2 turns page 2, deleting page 3 deletes page 3.
+  await openPdf(page, 'hover.pdf', labelledPdf('Hover', 3));
+  await thumbs(page).nth(1).click();
+  await leftPanel(page).getByRole('button', { name: 'Rotate right' }).click();
   await expect(notice(page, '1 page(s) rotated')).toBeVisible();
-  await thumbs(page).nth(2).hover();
-  await thumbs(page).nth(2).getByRole('button', { name: 'Delete pages' }).click();
+  await thumbs(page).nth(2).click();
+  await leftPanel(page).getByRole('button', { name: 'Delete pages' }).click();
   await expect(thumbs(page)).toHaveCount(2);
 
-  const bytes = await exported(page, 'hover-out.pdf');
+  const bytes = await exportBytes(page, 'hover-out.pdf');
   const texts = await readProducedPageTexts(bytes);
   expect(texts.map((text) => text.trim())).toEqual(['Hover 1', 'Hover 2']);
   expect(await readProducedEntry(bytes, 0, 'Rotate')).toMatch(/^0?$/);
@@ -424,7 +395,7 @@ async function openAnother(page: Page, name: string, bytes: Uint8Array): Promise
     .first()
     .setInputFiles(pdfFile(name, bytes));
   await expect(page.getByRole('button', { name, exact: true })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText('Opening the document…')).toHaveCount(0, { timeout: 30_000 });
+  await settled(page);
 }
 
 test('thumbnails follow the page: a turn of an already-turned page, an insert, and a second file of the same length', async ({
@@ -432,20 +403,20 @@ test('thumbnails follow the page: a turn of an already-turned page, an insert, a
 }) => {
   // Pages the file itself turns are the case that can keep a stale picture: the turn writes a
   // new state before the new document handle arrives, and the painted flag must not outlive it.
-  await open(page, 'turned.pdf', labelledPdf('Turned', 4, { rotations: [0, 90, 180, 270] }));
+  await openPdf(page, 'turned.pdf', labelledPdf('Turned', 4, { rotations: [0, 90, 180, 270] }));
   for (const index of [1, 2]) {
     await thumbs(page).nth(index).click();
-    await statusRotate(page).click();
+    await rotateButton(page).click();
     await expect(notice(page, '1 page(s) rotated')).toBeVisible();
     await expectThumbnailMatchesPage(page, index);
   }
 
-  await useAdvancedMode(page);
   const form = await openForm(page, 'Insert page', 'Insert pages');
   await form.getByRole('spinbutton', { name: 'Position (after page N)' }).fill('2');
   await form.getByRole('spinbutton', { name: 'Page count to insert' }).fill('2');
   await applyForm(form);
   await expect(thumbs(page)).toHaveCount(6);
+  await openTask(page, 'Edit');
   for (const index of [0, 1, 2, 3, 4, 5]) await expectThumbnailMatchesPage(page, index);
 
   // Two freshly opened files are both state "source": a file of the same length must
@@ -455,18 +426,19 @@ test('thumbnails follow the page: a turn of an already-turned page, an insert, a
 });
 
 test('find: the count belongs to the document it was found in', async ({ page }) => {
-  await open(page, 'four.pdf', labelledPdf('Leaf', 4));
+  await openPdf(page, 'four.pdf', labelledPdf('Leaf', 4));
   await page.keyboard.press('Control+f');
   const box = page.getByRole('textbox', { name: 'Find in document' });
+  const count = page.getByRole('search').getByRole('status');
   await box.fill('Leaf');
   await box.press('Enter');
-  await expect(page.getByText('1 of 4 matches')).toBeVisible({ timeout: 30_000 });
+  await expect(count).toHaveText('1 / 4', { timeout: 30_000 });
 
   await openAnother(page, 'two.pdf', labelledPdf('Leaf', 2));
   // The first document's count is not shown over the second one.
-  await expect(page.getByText(/of 4 matches/)).toHaveCount(0);
+  await expect(count.filter({ hasText: /\/ 4$/ })).toHaveCount(0);
   await box.press('Enter');
-  await expect(page.getByText('1 of 2 matches')).toBeVisible({ timeout: 30_000 });
+  await expect(count).toHaveText('1 / 2', { timeout: 30_000 });
 });
 
 /**
@@ -502,8 +474,8 @@ test('a drawn mark shows on its thumbnail where the main view draws it, and Hist
   page,
 }) => {
   // A page the file turns: the thumbnail has to project the mark through the same turn.
-  await open(page, 'marked.pdf', labelledPdf('Marked', 2, { rotations: [90, 0] }));
-  await page.getByRole('button', { name: 'Draw shape', exact: true }).click();
+  await openPdf(page, 'marked.pdf', labelledPdf('Marked', 2, { rotations: [90, 0] }));
+  await chooseTool(page, 'Annotate', 'Draw shape');
   const sheet = page.locator('.pdfViewer[data-active-viewer] .page').first();
   const box = await sheet.boundingBox();
   if (box === null) throw new Error('no page box');
@@ -528,8 +500,7 @@ test('a drawn mark shows on its thumbnail where the main view draws it, and Hist
   await expect(page.locator('[data-thumb="1"] [data-thumbnail-marks]')).toHaveCount(0);
 
   // The step is named for what was drawn, not for the panel every mark is listed in.
-  await page.getByRole('tab', { name: 'History' }).click();
-  const steps = page.getByRole('list', { name: 'History' });
+  const steps = (await openHistory(page)).getByRole('list', { name: 'History' });
   await expect(steps.getByText('Shape', { exact: true })).toBeVisible();
   await expect(steps.getByText('Comments', { exact: true })).toHaveCount(0);
 });

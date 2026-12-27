@@ -8,7 +8,7 @@ import type { Locator, Page } from 'playwright/test';
 import { expect, test } from './test';
 import { toolFixturePdf } from './tool-fixture';
 import { cmsBy, crlBy, fromNow, pem, signedDocument, signingPki, utf8 } from './ui-document-helpers';
-import { openDockTab, openPdf } from './ui-helpers';
+import { chooseTool, openPdf } from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 180_000 });
@@ -22,7 +22,7 @@ async function chooseFiles(page: Page, button: Locator, files: FilePayload): Pro
 }
 
 async function openProperties(page: Page): Promise<Locator> {
-  await openDockTab(page, 'Document information');
+  await chooseTool(page, 'Document tools', 'Document properties');
   const panel = page.getByRole('region', { name: 'Document information' });
   await expect(panel).toBeVisible();
   return panel;

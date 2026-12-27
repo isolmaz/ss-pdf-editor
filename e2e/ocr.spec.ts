@@ -1,9 +1,8 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import type { Page } from 'playwright/test';
-import { useAdvancedMode } from './settings';
 import { expect, test } from './test';
 import { labelledPdf, readProducedPageTexts, scannedPdf } from './tool-fixture';
-import { chooseScope, detailsButton, finishRun } from './ui-helpers';
+import { chooseScope, exportBytes, finishRun, openLastReport } from './ui-helpers';
 
 /**
  * Real OCR, on both kinds of document it has to handle. Both inputs are generated in the
@@ -31,7 +30,7 @@ function writeInput(name: string, bytes: Uint8Array): string {
   return path;
 }
 
-/** Open a fixture through the home screen's file input and wait for the page count. */
+/** Open a fixture through the start screen's file input and wait for the page count. */
 async function openFixture(page: Page, path: string, pages: number): Promise<void> {
   await page.goto('/editor/');
   await page.locator('input[type="file"][accept*="application/pdf"]').first().setInputFiles(path);
@@ -39,12 +38,7 @@ async function openFixture(page: Page, path: string, pages: number): Promise<voi
   await expect(page.getByText(`/ ${pages}`, { exact: true }).first()).toBeVisible({ timeout: 120_000 });
 }
 
-/** OCR is not a simple-mode command; switch through the settings, as a user would. */
-async function useAdvanced(page: Page): Promise<void> {
-  await useAdvancedMode(page);
-}
-
-/** The OCR form: every operation opens in the tools panel, as a region named by its title. */
+/** The OCR form: every operation opens in the right panel, as a region named by its title. */
 function ocrForm(page: Page) {
   return page.getByRole('region', { name: /Metin tanıma|Text recognition/ });
 }
@@ -115,7 +109,6 @@ test.describe('OCR on a scanned document', () => {
           };
         }),
     );
-    await useAdvanced(page);
     await openOcrDialog(page);
     await scopeTo(page, '1');
     await runDialog(page);
@@ -140,12 +133,11 @@ test.describe('OCR on a scanned document', () => {
   test('recognises real pages and reports a word count', async ({ page }) => {
     const pages = SCAN_LINES.length;
     await openFixture(page, writeInput('scan.pdf', await scannedPdf(SCAN_LINES)), pages);
-    await useAdvanced(page);
     await openOcrDialog(page);
     await scopeTo(page, '1-2');
     await runDialog(page);
     await finishRun(page, 240_000);
-    await detailsButton(page).click();
+    await openLastReport(page);
 
     // The report's own note carries the word count: a skip, a stub or a crash report zero,
     // and the engine cannot invent words from a blank render. The count and the page count
@@ -161,7 +153,6 @@ test.describe('OCR on a scanned document', () => {
   test('the produced bytes keep a usable text layer and the viewer survives', async ({ page }) => {
     const pages = SCAN_LINES.length;
     await openFixture(page, writeInput('scan.pdf', await scannedPdf(SCAN_LINES)), pages);
-    await useAdvanced(page);
     await openOcrDialog(page);
     await scopeTo(page, '1-2');
     await runDialog(page);
@@ -174,11 +165,7 @@ test.describe('OCR on a scanned document', () => {
 
     // The bytes are the evidence: the scan had no text at all, so words on pages 1-2 can
     // only be the recognised layer, and page 3 (outside the range) must stay empty.
-    const download = page.waitForEvent('download', { timeout: 240_000 });
-    await page.getByRole('button', { name: 'Export', exact: true }).click();
-    const path = test.info().outputPath('ocr-out.pdf');
-    await (await download).saveAs(path);
-    const texts = await readProducedPageTexts(new Uint8Array(readFileSync(path)), 3);
+    const texts = await readProducedPageTexts(await exportBytes(page, 'ocr-out.pdf'), 3);
     const flat = (text: string | undefined) => (text ?? '').replace(/\s+/g, ' ');
     // The recognised words are the printed ones, in reading order (top line before bottom).
     expect(flat(texts[0])).toMatch(/Invoice 2041.*Total 318\.40.*Payment due Friday/);
@@ -191,7 +178,6 @@ test.describe('OCR on a document that already has text', () => {
   test('the default skip mode refuses to re-OCR pages that carry text', async ({ page }) => {
     const pages = 3;
     await openFixture(page, writeInput('text.pdf', labelledPdf('Page', pages)), pages);
-    await useAdvanced(page);
     await openOcrDialog(page);
     await scopeTo(page, '1-3');
     await runDialog(page);
@@ -200,9 +186,10 @@ test.describe('OCR on a document that already has text', () => {
     // that stops a working text layer from being replaced by a worse one — and it is decided
     // per page, from the page's own text, so it finishes in seconds.
     const form = ocrForm(page);
-    await expect(form.getByRole('alert')).toContainText('All of the chosen pages already have text.', {
+    await expect(form.getByRole('status')).toContainText('Every page already has text', {
       timeout: 30_000,
     });
+    await expect(form.getByRole('status')).toContainText('The document was not changed.');
     await expect(report(page)).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Apply to document' })).toHaveCount(0);
   });

@@ -9,6 +9,7 @@ import { pathToFileURL } from 'node:url';
 import type { Locator, Page } from 'playwright/test';
 import { buildTagged, type TNode, tagged } from '../packages/pdf-core/src/ops/tagged.fixtures';
 import { expect } from './test';
+import { runCommand } from './ui-helpers';
 
 /** The page box of the fixtures below (points). */
 export const TAGS_PAGE = { width: 300, height: 300 } as const;
@@ -132,9 +133,9 @@ export function rowOf(page: Page, role: string, label?: string): Locator {
   return label === undefined ? rows.first() : rows.filter({ hasText: label }).first();
 }
 
-/** Open the Accessibility tab's Tags view and wait for the tree. */
+/** Open the Accessibility panel's Tags view and wait for the tree. */
 export async function openTagsView(page: Page): Promise<void> {
-  await page.getByRole('tab', { name: 'Accessibility', exact: true }).click();
+  await runCommand(page, 'Accessibility');
   await page.locator('[data-a11y-tab="tags"]').click();
   await expect(page.locator('[data-tags-mode]')).toBeVisible({ timeout: 60_000 });
 }

@@ -7,13 +7,20 @@
 import type { Locator, Page } from 'playwright/test';
 import { expect, test } from './test';
 import { labelledPdf, readProducedEntry, readProducedPageTexts } from './tool-fixture';
-import { applyForm, encodePng, exportBytes, inkPng, openPdf, pdfFile, runCommand } from './ui-helpers';
+import {
+  applyForm,
+  encodePng,
+  exportBytes,
+  inkPng,
+  openPdf,
+  pageOptions,
+  pdfFile,
+  runCommand,
+} from './ui-helpers';
 import { browserJpeg } from './ui-image-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 180_000 });
-
-const thumbs = (page: Page) => page.getByRole('option');
 
 async function openForm(page: Page, command: string, region: string): Promise<Locator> {
   await runCommand(page, command);
@@ -58,7 +65,7 @@ test('insert from images: every picture becomes one page after the chosen page, 
   await choose(page, form, 'Image placement', 'Fill (crop overflow)');
   await form.getByRole('spinbutton', { name: 'Position (after page N)' }).fill('1');
   await applyForm(form);
-  await expect(thumbs(page)).toHaveCount(5);
+  await expect(pageOptions(page)).toHaveCount(5);
   const bytes = await exportBytes(page, 'with-pictures.pdf');
   const texts = (await readProducedPageTexts(bytes)).map((text) => text.trim());
   expect(texts).toEqual(['Base 1', '', '', 'Base 2', 'Base 3']);
@@ -83,7 +90,7 @@ test('insert from images with the stretch placement still makes one picture page
   await form.getByText(/^Advanced options/).click();
   await choose(page, form, 'Image placement', 'Stretch (ignore aspect ratio)');
   await applyForm(form);
-  await expect(thumbs(page)).toHaveCount(2);
+  await expect(pageOptions(page)).toHaveCount(2);
   const bytes = await exportBytes(page, 'stretched.pdf');
   expect(await pictures(bytes, 1)).toMatch(/^<<\/\w+ \d+ 0 R>>$/);
 });
@@ -95,7 +102,7 @@ test('insert from another PDF with the range left blank brings in every page of 
   await form.locator('input[type="file"]').setInputFiles(pdfFile('donor.pdf', labelledPdf('Donor', 3)));
   await form.getByRole('spinbutton', { name: 'Position (after page N)' }).fill('2');
   await applyForm(form);
-  await expect(thumbs(page)).toHaveCount(5);
+  await expect(pageOptions(page)).toHaveCount(5);
   const texts = await readProducedPageTexts(await exportBytes(page, 'all-donor.pdf'));
   expect(texts.map((text) => text.trim())).toEqual(['Base 1', 'Base 2', 'Donor 1', 'Donor 2', 'Donor 3']);
 });
@@ -120,7 +127,7 @@ test('insert from images without a file is refused, naming the missing pictures'
 
 test('replace with a picture sized to the page it replaces keeps that page size', async ({ page }) => {
   await openPdf(page, 'small.pdf', labelledPdf('Small', 3, { size: [300, 400] }));
-  await thumbs(page).nth(1).click();
+  await pageOptions(page).nth(1).click();
   const form = await openForm(page, 'Replace pages', 'Replace pages');
   await form.getByRole('radio', { name: 'Image', exact: true }).check();
   await form.locator('input[type="file"]').setInputFiles({
@@ -140,8 +147,8 @@ test('replace with a picture sized to the page it replaces keeps that page size'
 
 test('replacing two pages with one picture is refused and says how many were prepared', async ({ page }) => {
   await openPdf(page, 'trio.pdf', labelledPdf('Trio', 3));
-  await thumbs(page).nth(0).click();
-  await thumbs(page)
+  await pageOptions(page).nth(0).click();
+  await pageOptions(page)
     .nth(1)
     .click({ modifiers: ['Control'] });
   const form = await openForm(page, 'Replace pages', 'Replace pages');

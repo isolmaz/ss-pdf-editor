@@ -1,12 +1,12 @@
 /**
- * File → Add / Import Document and Create PDF from Images: the refusals when nothing is
+ * Add document and Create PDF from images: the refusals when nothing is
  * picked, and the document the picked pictures become.
  */
 
 import type { Locator, Page } from 'playwright/test';
 import { expect, test } from './test';
 import { labelledPdf, readProducedEntry } from './tool-fixture';
-import { applyForm, encodePng, exportBytes, inkPng, openPdf, runCommand } from './ui-helpers';
+import { applyForm, encodePng, exportBytes, inkPng, menuButton, openPdf, runCommand } from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 180_000 });
@@ -63,9 +63,8 @@ test('create from images: two pictures open as a two-page Letter document, one p
   await form.getByText(/^Advanced options/).click();
   await form.getByRole('radio', { name: 'Ignore' }).check();
   await applyForm(form, 'Open in new tab');
-  await expect(page.getByRole('button', { name: 'Images.pdf Unsaved changes', exact: true })).toBeVisible({
-    timeout: 30_000,
-  });
+  await expect(menuButton(page, 'Document')).toHaveText(/^Images\.pdf/, { timeout: 30_000 });
+  await expect(page.getByText('Changes not downloaded yet').filter({ visible: true })).toBeVisible();
   await expect(page.getByRole('option')).toHaveCount(2);
   const bytes = await exportBytes(page, 'from-images.pdf');
   for (const index of [0, 1]) {

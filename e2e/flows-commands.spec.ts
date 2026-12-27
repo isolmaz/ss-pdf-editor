@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import type { Download, Page } from 'playwright/test';
-import { useAdvancedMode } from './settings';
+import { notDownloaded, notice, settled } from './app-helpers';
 import { expect, test } from './test';
 import {
   encryptedToolFixturePdf,
@@ -12,10 +12,23 @@ import {
   readProducedPdf,
   toolFixturePdf,
 } from './tool-fixture';
-import { applyForm, runHighlightedCommand } from './ui-helpers';
+import {
+  applyForm,
+  CANVAS,
+  exportBytes,
+  leftPanel,
+  menuItem,
+  openLeftView,
+  openPdf,
+  openTask,
+  pdfFile,
+  rightPanel,
+  runCommand,
+  toolButton,
+} from './ui-helpers';
 
 /**
- * The menu-bar commands the other specs do not drive: one test per command (or family),
+ * The commands the other specs do not drive: one test per command (or family),
  * each run in the built app with the produced bytes read back by the independent readers
  * of `tool-fixture.ts`. Every dialog is also checked for English labels: `openForm` fails
  * on a Turkish letter anywhere in the form it opens.
@@ -23,36 +36,7 @@ import { applyForm, runHighlightedCommand } from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-const CANVAS = '.pdfViewer[data-active-viewer] .page canvas';
 const TURKISH_LETTER = /[çğıöşüÇĞİÖŞÜ]/;
-
-const pdfFile = (name: string, bytes: Uint8Array) => ({
-  name,
-  mimeType: 'application/pdf',
-  buffer: Buffer.from(bytes),
-});
-
-async function open(page: Page, name = 'doc.pdf', bytes: Uint8Array = toolFixturePdf()): Promise<void> {
-  await page.goto('/editor/');
-  await page
-    .locator('input[type="file"][accept*="application/pdf"]')
-    .first()
-    .setInputFiles(pdfFile(name, bytes));
-  await expect(page.locator(CANVAS).first()).toBeVisible({ timeout: 30_000 });
-  // The page shows before the open finishes (the source is still being stored), and the
-  // shell refuses other work until then: a gesture sent earlier is dropped under load.
-  await expect(page.getByText('Opening the document…')).toHaveCount(0, { timeout: 30_000 });
-  await useAdvancedMode(page);
-}
-
-/** Export through the header button and read the downloaded bytes back. */
-async function exported(page: Page, name: string): Promise<Uint8Array> {
-  const download = page.waitForEvent('download', { timeout: 120_000 });
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
-  const path = test.info().outputPath(name);
-  await (await download).saveAs(path);
-  return new Uint8Array(readFileSync(path));
-}
 
 async function saveDownload(download: Download, name: string): Promise<Uint8Array> {
   const path = test.info().outputPath(name);
@@ -60,15 +44,13 @@ async function saveDownload(download: Download, name: string): Promise<Uint8Arra
   return new Uint8Array(readFileSync(path));
 }
 
-const thumbs = (page: Page) => page.getByRole('option');
-const notice = (page: Page, text: string) => page.locator('[role="status"]').filter({ hasText: text });
+/** The page list beside the page. */
+const thumbs = (page: Page) => leftPanel(page).getByRole('option');
 
 /** Open an operation's form from the tool library; its words must be English. */
 async function openForm(page: Page, command: string, region: string) {
-  await page.keyboard.press('Control+k');
-  await page.getByRole('dialog').getByRole('combobox').fill(command);
-  await runHighlightedCommand(page);
-  // An operation opens in the tools panel; a command that starts a new document (images to
+  await runCommand(page, command);
+  // An operation opens in the right panel; a command that starts a new document (images to
   // PDF) opens as a dialog of its own.
   const form = page.getByRole('region', { name: region }).or(page.getByRole('dialog', { name: region }));
   await expect(form).toBeVisible({ timeout: 30_000 });
@@ -87,7 +69,7 @@ async function choose(page: Page, form: ReturnType<Page['getByRole']>, label: st
 }
 
 test('a number field keeps the decimal the reader types, key by key', async ({ page }) => {
-  await open(page);
+  await openPdf(page);
   const form = await openForm(page, 'Optimize', 'Reduce file size');
   await form.getByRole('radio', { name: 'Convert pages to image (lossy)' }).check();
   const quality = form.getByRole('spinbutton', { name: 'Image quality' });
@@ -111,28 +93,28 @@ test('a number field keeps the decimal the reader types, key by key', async ({ p
 test('optimize: lossless pass strips metadata, the image pass replaces the text layer by pictures', async ({
   page,
 }) => {
-  await open(page);
+  await openPdf(page);
   let form = await openForm(page, 'Optimize', 'Reduce file size');
   await form.getByText('Advanced options').click();
   await form.getByRole('checkbox', { name: /Clear metadata/ }).check();
   expect(await applyForm(form)).toBe('review');
-  const lossless = await readProducedPdf(await exported(page, 'lossless.pdf'));
+  const lossless = await readProducedPdf(await exportBytes(page, 'lossless.pdf'));
   expect(lossless.title).toBeNull();
   expect(lossless.producer).not.toBeNull();
-  expect((await readProducedPageTexts(await exported(page, 'lossless2.pdf')))[0]).toContain('Third line');
+  expect((await readProducedPageTexts(await exportBytes(page, 'lossless2.pdf')))[0]).toContain('Third line');
 
   form = await openForm(page, 'Optimize', 'Reduce file size');
   await form.getByRole('radio', { name: 'Convert pages to image (lossy)' }).check();
   await form.getByRole('spinbutton', { name: /DPI|Resolution/ }).fill('72');
   expect(await applyForm(form)).toBe('review');
-  const raster = await exported(page, 'raster.pdf');
+  const raster = await exportBytes(page, 'raster.pdf');
   expect((await readProducedPdf(raster)).pageCount).toBe(2);
   expect((await readProducedPageTexts(raster)).map((text) => text.trim())).toEqual(['', '']);
 });
 
 test('page boxes and labels: a set CropBox and a Roman label range reach the file', async ({ page }) => {
-  await open(page);
-  let form = await openForm(page, 'Crop and resize', 'Page boxes and size');
+  await openPdf(page);
+  let form = await openForm(page, 'Crop and resize', 'Crop and resize');
   await form.getByRole('radio', { name: 'Set box values' }).check();
   await form.getByRole('spinbutton', { name: 'X (pt)', exact: true }).fill('10');
   await form.getByRole('spinbutton', { name: 'Y (pt)', exact: true }).fill('20');
@@ -145,10 +127,10 @@ test('page boxes and labels: a set CropBox and a Roman label range reach the fil
   await form.getByRole('textbox', { name: 'Prefix' }).fill('App-');
   await applyForm(form);
   // The labels the file now carries are the ones the page list shows.
-  await expect(page.getByRole('option').nth(0)).toContainText('App-i (1)');
-  await expect(page.getByRole('option').nth(1)).toContainText('App-ii (2)');
+  await expect(thumbs(page).nth(0)).toContainText('App-i (1)');
+  await expect(thumbs(page).nth(1)).toContainText('App-ii (2)');
 
-  const bytes = await exported(page, 'boxes.pdf');
+  const bytes = await exportBytes(page, 'boxes.pdf');
   expect(await readProducedEntry(bytes, 0, 'CropBox')).toMatch(/10\s+20\s+310\s+420/);
   expect(await readProducedEntry(bytes, 1, 'CropBox')).toMatch(/10\s+20\s+310\s+420/);
   const labels = await readProducedEntry(bytes, null, 'PageLabels');
@@ -159,7 +141,7 @@ test('page boxes and labels: a set CropBox and a Roman label range reach the fil
 test('new form field and form data: a created field exports, and an imported value reaches the file', async ({
   page,
 }) => {
-  await open(page);
+  await openPdf(page);
   let form = await openForm(page, 'Add form field', 'Add form field');
   await form.getByRole('textbox', { name: 'Field name' }).fill('email');
   await form.getByRole('spinbutton', { name: 'Left (x) (pt)' }).fill('72');
@@ -167,7 +149,7 @@ test('new form field and form data: a created field exports, and an imported val
   await form.getByRole('spinbutton', { name: 'Width (pt)' }).fill('200');
   await form.getByRole('spinbutton', { name: 'Height (pt)' }).fill('24');
   await applyForm(form);
-  const created = (await readProducedPdf(await exported(page, 'field.pdf'))).annotations.find(
+  const created = (await readProducedPdf(await exportBytes(page, 'field.pdf'))).annotations.find(
     (annotation) => annotation.fieldName === 'email',
   );
   expect(created?.subtype).toBe('Widget');
@@ -190,13 +172,13 @@ test('new form field and form data: a created field exports, and an imported val
     buffer: Buffer.from(edited),
   });
   await applyForm(form);
-  expect((await readProducedPdf(await exported(page, 'imported.pdf'))).formValue).toBe('Ada Lovelace');
+  expect((await readProducedPdf(await exportBytes(page, 'imported.pdf'))).formValue).toBe('Ada Lovelace');
 });
 
 test('replace pages: the selected page takes its content from another PDF and from a blank page', async ({
   page,
 }) => {
-  await open(page, 'base.pdf', labelledPdf('Base', 3));
+  await openPdf(page, 'base.pdf', labelledPdf('Base', 3));
   await thumbs(page).nth(1).click();
   let form = await openForm(page, 'Replace pages', 'Replace pages');
   await form.getByRole('radio', { name: 'Another PDF' }).check();
@@ -205,24 +187,18 @@ test('replace pages: the selected page takes its content from another PDF and fr
   await applyForm(form);
   await expect(thumbs(page)).toHaveCount(3);
 
+  await openTask(page, 'Edit');
   await thumbs(page).nth(2).click();
   form = await openForm(page, 'Replace pages', 'Replace pages');
   await applyForm(form);
-  const texts = await readProducedPageTexts(await exported(page, 'replaced.pdf'));
+  const texts = await readProducedPageTexts(await exportBytes(page, 'replaced.pdf'));
   expect(texts.map((text) => text.trim())).toEqual(['Base 1', 'Donor 2', '']);
 });
-
-/** Run a command from the tool library that opens a dock panel instead of a form. */
-async function runCommand(page: Page, command: string): Promise<void> {
-  await page.keyboard.press('Control+k');
-  await page.getByRole('dialog').getByRole('combobox').fill(command);
-  await runHighlightedCommand(page);
-}
 
 test('compare, accessibility and redaction audit: each panel reports on the open document', async ({
   page,
 }) => {
-  await open(page, 'base.pdf', labelledPdf('Base', 3));
+  await openPdf(page, 'base.pdf', labelledPdf('Base', 3));
   await runCommand(page, 'Compare');
   await page
     .locator('input[data-compare-picker]')
@@ -239,7 +215,7 @@ test('compare, accessibility and redaction audit: each panel reports on the open
   await expect(page.getByText(/3 page\(s\) · \d+ issue\(s\)/)).toBeVisible({ timeout: 60_000 });
   await page.getByRole('button', { name: 'Tag document' }).click();
   await expect(notice(page, 'Accessibility tagging applied')).toBeVisible({ timeout: 60_000 });
-  const tagged = await exported(page, 'tagged.pdf');
+  const tagged = await exportBytes(page, 'tagged.pdf');
   expect(await readProducedEntry(tagged, null, 'StructTreeRoot')).not.toBe('');
   expect(await readProducedEntry(tagged, null, 'MarkInfo')).toMatch(/Marked\s+true/);
 
@@ -253,15 +229,15 @@ test('compare, accessibility and redaction audit: each panel reports on the open
 });
 
 test('page numbering: the template is stamped on every page but the skipped first one', async ({ page }) => {
-  await open(page, 'bates.pdf', labelledPdf('Base', 3));
-  const form = await openForm(page, 'header', 'Page numbers and headers/footers');
+  await openPdf(page, 'bates.pdf', labelledPdf('Base', 3));
+  const form = await openForm(page, 'header', 'Page numbers, headers, footers');
   await form.getByRole('textbox', { name: 'Format' }).fill('BATES-{page}/{total}');
   await form.getByRole('checkbox', { name: 'Skip first page' }).check();
   // The count starts at the first stamped page, so the second page is the one that shows 2.
   await form.getByText('Advanced options').click();
   await form.getByRole('spinbutton', { name: 'Starting page number' }).fill('2');
   await applyForm(form);
-  const texts = await readProducedPageTexts(await exported(page, 'bates-out.pdf'));
+  const texts = await readProducedPageTexts(await exportBytes(page, 'bates-out.pdf'));
   expect(texts[0]).not.toContain('BATES');
   expect(texts[1]).toContain('BATES-2/3');
   expect(texts[2]).toContain('BATES-3/3');
@@ -270,8 +246,8 @@ test('page numbering: the template is stamped on every page but the skipped firs
 test('security and remove password: the downloaded copy carries the permissions and an unlocked copy opens', async ({
   page,
 }) => {
-  await open(page);
-  let form = await openForm(page, 'Add password', 'Protect with password');
+  await openPdf(page);
+  let form = await openForm(page, 'Add password', 'Add password');
   await form.getByLabel('Open password').fill('s3cret');
   await form.getByLabel('Owner password').fill('own3r');
   await form.getByRole('checkbox', { name: 'Copying' }).uncheck();
@@ -294,12 +270,12 @@ test('security and remove password: the downloaded copy carries the permissions 
     .setInputFiles(pdfFile('owned.pdf', await encryptedToolFixturePdf('own3r', '')));
   await expect(page.getByRole('button', { name: 'owned.pdf', exact: true })).toBeVisible({ timeout: 30_000 });
   // The library holds the tool back while the document is still opening.
-  await expect(page.getByText('Opening the document…')).toHaveCount(0, { timeout: 30_000 });
+  await settled(page);
   form = await openForm(page, 'Remove password', 'Remove password');
   await form.getByLabel('Password', { exact: true }).fill('own3r-owner');
   expect(await applyForm(form, 'Open in new tab')).toBe('closed');
   await expect(page.getByRole('button', { name: /unprotected/ })).toBeVisible({ timeout: 60_000 });
-  const unlocked = await exported(page, 'unlocked.pdf');
+  const unlocked = await exportBytes(page, 'unlocked.pdf');
   expect(await readProducedEntry(unlocked, 'trailer', 'Encrypt')).toBe('');
   expect((await readProducedPageTexts(unlocked))[0]).toContain('Third line stays untouched');
 });
@@ -361,7 +337,7 @@ function solidPng(): Buffer {
 }
 
 test('replace image: the picture in the file is swapped for the chosen PNG', async ({ page }) => {
-  await open(page, 'picture.pdf', pictureBearingPdf());
+  await openPdf(page, 'picture.pdf', pictureBearingPdf());
   const form = await openForm(page, 'Replace image', 'Replace image');
   await form.getByRole('combobox', { name: 'Image' }).click();
   await page.locator('[data-base-ui-portal]').getByRole('option').first().click();
@@ -371,7 +347,7 @@ test('replace image: the picture in the file is swapped for the chosen PNG', asy
     buffer: solidPng(),
   });
   await applyForm(form);
-  const bytes = await exported(page, 'picture-out.pdf');
+  const bytes = await exportBytes(page, 'picture-out.pdf');
   expect(await readProducedEntry(bytes, 0, 'Resources', 'XObject', 'Im0', 'Width')).toBe('8');
   expect(await readProducedEntry(bytes, 0, 'Resources', 'XObject', 'Im0', 'Height')).toBe('8');
 });
@@ -389,7 +365,7 @@ async function dragOnPage(page: Page, rect: readonly [number, number, number, nu
 }
 
 test('link tool: two dragged rectangles become a web link and a page link in the file', async ({ page }) => {
-  await open(page);
+  await openPdf(page);
   await runCommand(page, 'Add link');
   await dragOnPage(page, [72, 380, 272, 410]);
   let form = page.getByRole('region', { name: 'Add link' });
@@ -405,7 +381,7 @@ test('link tool: two dragged rectangles become a web link and a page link in the
   await form.getByRole('spinbutton', { name: 'Destination page' }).fill('2');
   await applyForm(form);
 
-  const links = (await readProducedPdf(await exported(page, 'links.pdf'))).annotations.filter(
+  const links = (await readProducedPdf(await exportBytes(page, 'links.pdf'))).annotations.filter(
     (annotation) => annotation.subtype === 'Link' && annotation.pageIndex === 0,
   );
   // The fixture's own link plus the two drawn ones.
@@ -423,16 +399,14 @@ test('link tool: two dragged rectangles become a web link and a page link in the
   expect(internal.destPageIndex).toBe(1);
 });
 
-test('edit menu: Select all picks every page, Rename renames the document and its export', async ({
+test('pages and name: Select all picks every page, Rename renames the document and its export', async ({
   page,
 }) => {
-  await open(page, 'first.pdf', labelledPdf('Base', 3));
-  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Select all pages', exact: true }).click();
-  await expect(page.locator('[role="option"][aria-selected="true"]')).toHaveCount(3);
+  await openPdf(page, 'first.pdf', labelledPdf('Base', 3));
+  await runCommand(page, 'Select all pages');
+  await expect(thumbs(page).and(page.locator('[aria-selected="true"]'))).toHaveCount(3);
 
-  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Rename document', exact: true }).click();
+  await menuItem(page, 'Document', 'Rename…');
   const field = page.getByRole('textbox', { name: 'Document name' });
   await expect(field).toBeFocused();
   await field.fill('renamed.pdf');
@@ -441,14 +415,13 @@ test('edit menu: Select all picks every page, Rename renames the document and it
   await expect(notice(page, 'Document renamed: renamed.pdf')).toBeVisible();
 
   // Escape leaves the name alone.
-  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Rename document', exact: true }).click();
+  await menuItem(page, 'Document', 'Rename…');
   await page.getByRole('textbox', { name: 'Document name' }).fill('discarded.pdf');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'renamed.pdf', exact: true })).toBeVisible();
 
   const download = page.waitForEvent('download', { timeout: 120_000 });
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await page.getByRole('button', { name: 'Download', exact: true }).click();
   expect((await download).suggestedFilename()).toBe('renamed.pdf');
 });
 
@@ -479,14 +452,14 @@ function layeredPdf(): Uint8Array {
 }
 
 test('layers: a layer switched off in the panel is written into the file as hidden', async ({ page }) => {
-  await open(page, 'layers.pdf', layeredPdf());
-  await runCommand(page, 'Layers');
+  await openPdf(page, 'layers.pdf', layeredPdf());
+  await openLeftView(page, 'Layers');
   const layers = page.getByRole('group', { name: 'Layers' });
   await expect(layers.getByRole('checkbox')).toHaveCount(2);
   await layers.getByRole('checkbox', { name: 'Beta' }).uncheck();
   await expect(layers.getByRole('checkbox', { name: 'Beta' })).not.toBeChecked();
   await layers.getByRole('button', { name: 'Write layer state to the document' }).click();
-  const bytes = await exported(page, 'layers-out.pdf');
+  const bytes = await exportBytes(page, 'layers-out.pdf');
   // One of the two layers is in the default configuration's OFF list, the other is not.
   expect(await readProducedEntry(bytes, null, 'OCProperties', 'D', 'OFF')).toMatch(/^\[\s*\d+ 0 R\s*\]$/);
   const hidden = await readProducedEntry(bytes, null, 'OCProperties', 'D', 'OFF', 0, 'Name');
@@ -522,7 +495,7 @@ async function readVault(page: Page): Promise<{ drafts: string[]; sources: strin
 test('browser storage: the draft saves itself, the stored copies go on request, and the sensitive session keeps nothing', async ({
   page,
 }) => {
-  await open(page);
+  await openPdf(page);
   await expect.poll(async () => (await readVault(page)).drafts.length, { timeout: 30_000 }).toBe(1);
   expect((await readVault(page)).sources).toHaveLength(1);
 
@@ -542,7 +515,7 @@ test('browser storage: the draft saves itself, the stored copies go on request, 
 test('underline, strikeout and squiggly: each look reaches the file over the text it was dragged across', async ({
   page,
 }) => {
-  await open(page);
+  await openPdf(page);
   // The file's own ink strokes cover the second line, so the marks go on the third and fourth.
   const lines = {
     Underline: PAGE_ONE_LINES[2],
@@ -558,7 +531,7 @@ test('underline, strikeout and squiggly: each look reaches the file over the tex
     await page.mouse.move(box.x + box.width - 0.25, box.y + box.height / 2, { steps: 16 });
     await page.mouse.up();
   }
-  const produced = (await readProducedPdf(await exported(page, 'markup.pdf'))).annotations;
+  const produced = (await readProducedPdf(await exportBytes(page, 'markup.pdf'))).annotations;
   for (const [subtype, line] of [
     ['Underline', lines.Underline],
     ['StrikeOut', lines.Strikeout],
@@ -572,7 +545,7 @@ test('underline, strikeout and squiggly: each look reaches the file over the tex
   }
 });
 
-test('home "Merge PDFs" tile: two chosen files become one new document, in the order chosen', async ({
+test('start screen "Merge PDFs": two chosen files become one new document, in the order chosen', async ({
   page,
 }) => {
   await page.goto('/editor/');
@@ -587,10 +560,11 @@ test('home "Merge PDFs" tile: two chosen files become one new document, in the o
     ]);
   // The first press merges and reports; the result step's own press opens the new tab.
   await applyForm(dialog, 'Open in new tab');
-  await expect(page.getByRole('button', { name: 'Merged.pdf Unsaved changes', exact: true })).toBeVisible({
+  await expect(page.getByRole('button', { name: 'Merged.pdf', exact: true })).toBeVisible({
     timeout: 30_000,
   });
-  const texts = await readProducedPageTexts(await exported(page, 'combined.pdf'));
+  await expect(notDownloaded(page)).toBeVisible();
+  const texts = await readProducedPageTexts(await exportBytes(page, 'combined.pdf'));
   expect(texts.map((text) => text.trim())).toEqual(['First 1', 'First 2', 'Second 1']);
 });
 
@@ -615,60 +589,55 @@ test('a tool of the library whose file cannot be opened does not run on the next
     .first()
     .setInputFiles(pdfFile('later.pdf', toolFixturePdf()));
   await expect(page.locator(CANVAS).first()).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText('Opening the document…')).toHaveCount(0, { timeout: 30_000 });
+  await settled(page);
   // A tool still waiting would run as soon as the open settles, and it holds the shell while
   // it opens its form: a page action is refused until then. Rotating the page is accepted only
-  // once nothing is running, so the "Applied" line is the signal that a waiting tool would have
+  // once nothing is running, so the "rotated" line is the signal that a waiting tool would have
   // come up by now; the press is repeated while the shell still refuses it.
+  await openTask(page, 'Pages');
   await expect(async () => {
-    await page.getByRole('button', { name: 'Rotate right', exact: true }).click();
-    await expect(notice(page, 'Applied')).toBeVisible({ timeout: 2_000 });
+    await toolButton(page, 'Rotate right').click();
+    await expect(notice(page, '1 page(s) rotated.')).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 30_000 });
   await expect(page.getByRole('region', { name: 'Save as PDF/A' })).toHaveCount(0);
   // The control: asked for on purpose, the same form does show in that place.
-  await useAdvancedMode(page);
   await openForm(page, 'Save as PDF/A', 'Save as PDF/A');
 });
 
-test('export options: the compression level chosen in the dialog fills the Optimize form', async ({
+test('download menu: each level of the smaller copy writes what it promises and leaves the document alone', async ({
   page,
 }) => {
-  await open(page);
-  const viaExportDialog = async (level: string) => {
-    // The header button comes first; the Tools panel has a row of the same name.
-    await page.getByRole('button', { name: 'Export options', exact: true }).first().click();
-    const dialog = page.getByRole('dialog', { name: 'Export options' });
-    await dialog.getByRole('radio', { name: 'Compressed PDF' }).check();
-    await dialog.getByRole('combobox').first().selectOption(level);
-    await dialog.getByRole('button', { name: 'Download compressed PDF' }).click();
-    const form = page.getByRole('region', { name: 'Reduce file size' });
+  await openPdf(page);
+  const original = await readProducedPdf(toolFixturePdf());
+  expect(original.title).not.toBeNull();
+  const smallerCopy = async (level: string, name: string) => {
+    await menuItem(page, 'Download', 'Smaller PDF…');
+    const form = rightPanel(page, 'Smaller PDF');
     await expect(form).toBeVisible({ timeout: 30_000 });
-    return form;
+    await form.getByRole('radio', { name: level }).check();
+    const download = page.waitForEvent('download', { timeout: 120_000 });
+    await applyForm(form, 'Download');
+    const bytes = await saveDownload(await download, name);
+    return { texts: await readProducedPageTexts(bytes), title: (await readProducedPdf(bytes)).title };
   };
-  let form = await viaExportDialog('high');
-  await expect(form.getByRole('radio', { name: 'Convert pages to image (lossy)' })).toBeChecked();
-  await form.getByRole('button', { name: 'Cancel', exact: true }).click();
-
-  form = await viaExportDialog('low');
-  await expect(form.getByRole('radio', { name: 'Preserve structure (lossless)' })).toBeChecked();
-  await form.getByText('Advanced options').click();
-  await expect(form.getByRole('checkbox', { name: /Clear metadata/ })).not.toBeChecked();
-  await form.getByRole('button', { name: 'Cancel', exact: true }).click();
-
-  form = await viaExportDialog('medium');
-  await form.getByText('Advanced options').click();
-  await expect(form.getByRole('checkbox', { name: /Clear metadata/ })).toBeChecked();
+  // The strongest level turns pages into pictures.
+  expect((await smallerCopy('Smaller file', 'high.pdf')).texts.map((text) => text.trim())).toEqual(['', '']);
+  // The lossless ones keep the text; only the middle one clears the metadata.
+  const low = await smallerCopy('Higher quality', 'low.pdf');
+  expect(low.texts[0]).toContain('Third line');
+  expect(low.title).toBe(original.title);
+  const medium = await smallerCopy('Balanced', 'medium.pdf');
+  expect(medium.texts[0]).toContain('Third line');
+  expect(medium.title).toBeNull();
+  // The copies are downloads of their own.
+  await expect(notDownloaded(page)).toHaveCount(0);
 });
 
 test('batch: Bates numbers run across a queue of files and every finished file downloads', async ({
   page,
 }) => {
   await page.goto('/editor/');
-  await useAdvancedMode(page);
-  // The home screen has no menu bar: the tool library is the way to the batch dialog.
-  await page.getByRole('button', { name: 'All tools' }).click();
-  await page.getByRole('dialog').getByRole('combobox').fill('Batch processing');
-  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: /^Batch processing/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Batch operations' });
   await expect(dialog).toBeVisible();
   await dialog
@@ -678,7 +647,7 @@ test('batch: Bates numbers run across a queue of files and every finished file d
       pdfFile('alpha.pdf', labelledPdf('Alpha', 2)),
       pdfFile('beta.pdf', labelledPdf('Beta', 1)),
     ]);
-  await dialog.getByRole('checkbox', { name: 'Page numbers and headers/footers' }).check();
+  await dialog.getByRole('checkbox', { name: 'Page numbers, headers, footers' }).check();
   await dialog.getByRole('radio', { name: 'Bates numbering' }).check();
   await dialog.getByRole('textbox', { name: 'Prefix' }).fill('CASE-');
   await dialog.getByRole('spinbutton', { name: 'Digits' }).fill('4');
@@ -712,23 +681,26 @@ test('every operation dialog speaks English in the English interface, defaults i
 }) => {
   // `openForm` fails on a Turkish letter in the form's text or in any field's value, so the
   // watermark's default text must follow the interface language.
-  await open(page);
+  await openPdf(page);
   for (const [command, region] of [
     ['Add watermark', 'Add watermark'],
-    ['Sheet layout', 'Page layout (N-up / booklet)'],
+    ['Sheet layout', 'Sheet layout and booklet'],
     ['PDF from images', 'Create PDF from images'],
     ['Edit outline', 'Edit outline'],
-    ['Fill form', 'Fill form fields'],
+    ['Fill form', 'Fill form'],
     ['Split document', 'Split document'],
     ['Insert pages', 'Insert pages'],
-    ['Download as text', 'Export text'],
-    ['Download as images', 'Export pages as images'],
+    ['Download as text', 'Download as text'],
+    ['Download as images', 'Download as images'],
     ['Document properties', 'Document properties'],
-    ['Sign with certificate', 'Sign document'],
+    ['Sign with certificate', 'Sign with certificate'],
     ['Text recognition', 'Text recognition (OCR)'],
   ] as const) {
     const form = await openForm(page, command, region);
-    await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await form
+      .getByRole('button', { name: /^(Cancel|Close panel)$/ })
+      .first()
+      .click();
     await expect(form).toBeHidden();
   }
   const watermark = await openForm(page, 'Add watermark', 'Add watermark');

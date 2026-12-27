@@ -1,5 +1,5 @@
 /**
- * The form panel (right dock, "Form fields"): the inventory of the document's fields, its
+ * The form panel ("Fill form"): the inventory of the document's fields, its
  * keyboard model, and the inline controls that commit through the shell — what the user
  * sees in the panel and what the exported file holds.
  */
@@ -7,7 +7,7 @@
 import type { Locator, Page } from 'playwright/test';
 import { expect, test } from './test';
 import { FORM_FIELDS, formFixturePdf, formValues } from './ui-form-panel-helpers';
-import { exportBytes, openDockTab, openPdf } from './ui-helpers';
+import { chooseTool, exportBytes, openPdf } from './ui-helpers';
 
 const list = (page: Page): Locator => page.locator('ul[aria-label="Form fields"]');
 const rows = (page: Page): Locator => list(page).locator('> li');
@@ -16,7 +16,7 @@ const rowButton = (page: Page, name: string): Locator => row(page, name).getByRo
 
 async function openForms(page: Page): Promise<void> {
   await openPdf(page, 'form.pdf', formFixturePdf());
-  await openDockTab(page, 'Form fields');
+  await chooseTool(page, 'Fill and sign', 'Fill form');
   await expect(rows(page)).toHaveCount(FORM_FIELDS.length);
 }
 

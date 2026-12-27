@@ -15,7 +15,7 @@ import { expect, test } from './test';
 /**
  * Run a dialog command through the tool library by the label the user reads.
  *
- * The library is the way in with nothing open — the editor's Help menu needs a tab —
+ * The library is the way in with nothing open — the editor's settings and help menu needs a document —
  * so it is also the only surface that can answer the shortcut list without a document.
  * The command is chosen by its own role and name once the results are rendered, rather
  * than pressing `Enter` on whatever the list happened to be highlighting a frame
@@ -29,31 +29,31 @@ async function runLibraryCommand(page: Page, label: string): Promise<void> {
 }
 
 test.describe('editor shell', () => {
-  test('the home screen renders at /editor/', async ({ page }) => {
+  test('the start screen renders at /editor/', async ({ page }) => {
     await page.goto('/editor/');
 
-    // The product title names the window (`App.tsx`) and the home header renders it too.
+    // The product title names the window (`App.tsx`) and its header renders it too.
     await expect(page).toHaveTitle('SsPdfEditor');
     await expect(page.getByText('SsPdfEditor')).toBeVisible();
-    // The home screen's own controls: the recent list, All tools and the shell's Open button.
-    await expect(page.getByRole('tab', { name: 'Recent', exact: true })).toBeVisible();
+    // The start screen's own controls: the recent list, All tools and the button that asks for a file.
+    await expect(page.getByRole('heading', { name: 'Recent files', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'All tools', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Open', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Choose file', exact: true })).toBeVisible();
   });
 
   test('the language switcher changes visible copy between Turkish and English', async ({ page }) => {
     await page.goto('/editor/');
 
-    await expect(page.getByRole('tab', { name: 'Recent', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Recent files', exact: true })).toBeVisible();
 
-    // The language lives in the settings dialog, reached from the home screen's gear.
+    // The language lives in the settings dialog, reached from the start screen's gear.
     await useLanguage(page, 'Türkçe');
-    await expect(page.getByRole('tab', { name: 'Son kullanılanlar', exact: true })).toBeVisible();
-    await expect(page.getByRole('tab', { name: 'Recent', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Son dosyalar', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Recent files', exact: true })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.lang)).toBe('tr');
 
     await useLanguage(page, 'English');
-    await expect(page.getByRole('tab', { name: 'Recent', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Recent files', exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.lang)).toBe('en');
   });
 
@@ -64,7 +64,7 @@ test.describe('editor shell', () => {
     // stores no choice, so the shell boots light: dark later must be the choice's doing.
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset.mode)).not.toBe('dark');
 
-    // The theme lives in the settings dialog, reached from the home screen's gear.
+    // The theme lives in the settings dialog, reached from the start screen's gear.
     await useDarkTheme(page);
 
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset.mode)).toBe('dark');
@@ -78,16 +78,17 @@ test.describe('editor shell', () => {
     await page.goto('/editor/');
 
     // Help is not a document operation, so it has to answer with nothing open, and
-    // "nothing open" is the home surface itself: its own controls are up, no viewer
-    // pane is mounted (`PdfViewerPane`'s `.pdfViewer`), and the status bar reports no
-    // page rather than a page number.
-    await expect(page.getByRole('tab', { name: 'Recent', exact: true })).toBeVisible();
+    // "nothing open" is the start screen itself: its own controls are up, no viewer
+    // pane is mounted (`PdfViewerPane`'s `.pdfViewer`), and there is no status bar with a
+    // page or a zoom.
+    await expect(page.getByRole('heading', { name: 'Recent files', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'All tools', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Open', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Choose file', exact: true })).toBeVisible();
     await expect(page.locator('.pdfViewer')).toHaveCount(0);
     // No document: there is no page and no zoom to read, not even as dashes.
-    await expect(page.getByRole('contentinfo').getByText('—', { exact: true })).toHaveCount(0);
-    await expect(page.getByRole('contentinfo')).not.toContainText(/Page|\d+%/);
+    await expect(page.getByRole('region', { name: 'Status bar' })).toHaveCount(0);
+    await expect(page.getByText('—', { exact: true })).toHaveCount(0);
+    await expect(page.locator('body')).not.toContainText(/Page \d|\d+%/);
 
     await runLibraryCommand(page, 'Keyboard shortcuts');
 
@@ -107,7 +108,7 @@ test.describe('editor shell', () => {
 
     // ...and hands focus back into the shell instead of dropping it on `<body>`: nothing had
     // the focus before the library, so this is the shell's own fallback (`closeShortcuts`), the
-    // home screen's first control.
+    // start screen's first control.
     await expect(page.locator('main button').first()).toBeFocused();
 
     // And a printed chord really is a binding: Ctrl+K, listed above, opens the library.
@@ -118,7 +119,7 @@ test.describe('editor shell', () => {
     // The same help in the other language, through the switcher a user would reach for:
     // the library's row and the dialog's own title follow the interface language.
     await useLanguage(page, 'Türkçe');
-    await expect(page.getByRole('tab', { name: 'Son kullanılanlar', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Son dosyalar', exact: true })).toBeVisible();
 
     await runLibraryCommand(page, 'Klavye kısayolları');
 

@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { Page } from 'playwright/test';
+import type { Locator, Page } from 'playwright/test';
 import { useAuthor } from './settings';
 import { expect, test } from './test';
 import { readProducedPageTexts, readProducedPdf, toolFixturePdf } from './tool-fixture';
@@ -7,16 +7,19 @@ import { cmsBy, fromNow, signedDocument, signingPki } from './ui-document-helper
 import {
   applyForm,
   CANVAS,
+  chooseTool,
   detailsButton,
   dragPage,
   encodePng,
   exportBytes,
+  finishRun,
+  menuButton,
   menuItem,
-  openDockTab,
+  openHistory,
   openPdf,
   pageFrame,
-  rail,
   reviewHeading,
+  rightPanel,
   runCommand,
   sheetPhotoPng,
   toClient,
@@ -46,17 +49,17 @@ async function signedBytes(): Promise<Uint8Array> {
 
 /** A freehand stroke on the open page: an edit the save appends as a revision. */
 async function scribble(page: Page): Promise<void> {
-  await rail(page, 'Freehand drawing').click();
+  await chooseTool(page, 'Annotate', 'Freehand');
   await dragPage(page, [100, 400], [300, 450]);
 }
 
-/** Press Export and report whether a download follows within a short while. */
+/** Press Download and report whether a download follows within a short while. */
 async function exportStarts(page: Page): Promise<boolean> {
   const download = page.waitForEvent('download', { timeout: 2_500 }).then(
     () => true,
     () => false,
   );
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await page.getByRole('button', { name: 'Download', exact: true }).click();
   return download;
 }
 
@@ -67,7 +70,7 @@ test('a save that appends a revision names the signer and Continue keeps the sig
   await openPdf(page, 'signed.pdf', signed);
   await scribble(page);
   const download = page.waitForEvent('download', { timeout: 120_000 });
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await page.getByRole('button', { name: 'Download', exact: true }).click();
   const warning = page.getByRole('dialog', { name: REVISION });
   await expect(warning).toContainText('Panel Signer (Sig1)');
   await expect(warning).toContainText('readers will show "modified after signing"');
@@ -104,7 +107,7 @@ test('Cancel and Escape on the revision warning export nothing; the next export 
   // The refusals left the document as it was: the same export still works once accepted.
   const bytes = await (async () => {
     const download = page.waitForEvent('download', { timeout: 120_000 });
-    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    await page.getByRole('button', { name: 'Download', exact: true }).click();
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
     const path = test.info().outputPath('after-refusal.pdf');
     await (await download).saveAs(path);
@@ -165,111 +168,108 @@ test('Escape closes the blank-document dialog before it has run, and opens nothi
 });
 
 /* ------------------------------------------------------------------ *
- * The export dialog
+ * The other ways out: the download menu and its forms
  * ------------------------------------------------------------------ */
 
-const EXPORT_TITLE = 'Export options';
+const OFFICE = 'Word, Excel or CSV';
 
-async function openExportDialog(page: Page) {
-  await page.getByRole('button', { name: 'Export options', exact: true }).first().click();
-  const dialog = page.getByRole('dialog', { name: EXPORT_TITLE });
-  await expect(dialog).toBeVisible();
-  return dialog;
+async function openOfficeForm(page: Page): Promise<Locator> {
+  await menuItem(page, 'Download', 'As Word, Excel or CSV…');
+  const form = rightPanel(page, OFFICE);
+  await expect(form).toBeVisible({ timeout: 30_000 });
+  return form;
 }
 
-test('the export dialog shows the file and its size, and its close button leaves without exporting', async ({
+test('the download menu and the form behind it leave without downloading, and a download tells the size of the file', async ({
   page,
 }) => {
   await openPdf(page, 'sized.pdf', toolFixturePdf());
-  const dialog = await openExportDialog(page);
-  await expect(dialog.getByRole('radio', { name: /^This PDF \(\d+\.\d KB\)/ })).toBeChecked();
-  await expect(dialog.getByText('sized.pdf', { exact: true })).toBeVisible();
-  await expect(dialog.getByRole('button', { name: 'Download PDF' })).toBeVisible();
-  for (const other of ['Compressed PDF', 'Image format', 'Text format', 'Word, Excel or CSV']) {
-    await expect(dialog.getByRole('radio', { name: other })).not.toBeChecked();
+  const downloads: string[] = [];
+  page.on('download', (file) => downloads.push(file.suggestedFilename()));
+
+  await menuButton(page, 'Download').click();
+  const menu = page.getByRole('menu', { name: 'Download' });
+  for (const entry of ['Smaller PDF…', /^As images…/, /^As text…/, 'As Word, Excel or CSV…']) {
+    await expect(menu.getByRole('menuitem', { name: entry })).toBeEnabled();
   }
-  // Only the chosen option's list is enabled.
-  await expect(dialog.getByRole('combobox').first()).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
 
-  const download = page.waitForEvent('download', { timeout: 1_500 }).then(
-    () => true,
-    () => false,
+  await menuItem(page, 'Download', 'Smaller PDF…');
+  const form = rightPanel(page, 'Smaller PDF');
+  await expect(form.getByRole('radio', { name: /^Balanced/ })).toBeChecked({ timeout: 30_000 });
+  for (const other of [/^Higher quality/, /^Smaller file/, /^Custom settings/]) {
+    await expect(form.getByRole('radio', { name: other })).not.toBeChecked();
+  }
+  // The fields of the custom choice are not there until it is made.
+  await expect(form.getByRole('radio', { name: /lossy|lossless/ })).toHaveCount(0);
+  await form.getByRole('button', { name: 'Close panel' }).click();
+  await expect(form).toBeHidden();
+
+  await exportBytes(page, 'sized.pdf');
+  await detailsButton(page).click();
+  await expect(rightPanel(page, 'Download details')).toContainText(
+    /Size: opened file \d+\.\d KB, written file \d+\.\d KB/,
   );
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-  await expect(dialog).toBeHidden();
-  expect(await download).toBe(false);
+  // The one download is the one asked for: neither the menu nor the closed form made another.
+  expect(downloads).toEqual(['sized.pdf']);
 });
 
-test('the text choice opens the Export Text form', async ({ page }) => {
+test('the text entry opens the form for text', async ({ page }) => {
   await openPdf(page, 'words.pdf', toolFixturePdf());
-  const dialog = await openExportDialog(page);
-  await dialog.getByRole('radio', { name: 'Text format' }).check();
-  await expect(dialog.getByRole('radio', { name: /^This PDF/ })).not.toBeChecked();
-  await dialog.getByRole('button', { name: 'Download text file' }).click();
-  await expect(dialog).toBeHidden();
-  await expect(page.getByRole('region', { name: 'Export text' })).toBeVisible({ timeout: 30_000 });
+  await menuItem(page, 'Download', /^As text…/);
+  await expect(rightPanel(page, 'Download as text')).toBeVisible({ timeout: 30_000 });
 });
 
-test('the Word, Excel or CSV choice starts the office form on the format picked in the dialog', async ({
+test('the office form offers the Word layout while Word is the format, and only then', async ({ page }) => {
+  await openPdf(page, 'tables.pdf', toolFixturePdf());
+  const form = await openOfficeForm(page);
+  await expect(form.getByRole('radio', { name: /Word \(DOCX\)/ })).toBeChecked();
+  const exact = form.getByRole('radio', { name: /exact layout/ });
+  await expect(exact).toBeChecked();
+  await form.getByRole('radio', { name: /Excel \(XLSX\)/ }).check();
+  await expect(exact).toHaveCount(0);
+  await form.getByRole('radio', { name: /^CSV/ }).check();
+  await expect(form.getByRole('radio', { name: /Excel \(XLSX\)/ })).not.toBeChecked();
+  await expect(exact).toHaveCount(0);
+  await form.getByRole('radio', { name: /Word \(DOCX\)/ }).check();
+  await expect(exact).toBeChecked();
+  await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(form).toBeHidden();
+});
+
+test('one Word layout is chosen at a time, and the form opens on the exact layout again', async ({
   page,
 }) => {
-  await openPdf(page, 'tables.pdf', toolFixturePdf());
-  let dialog = await openExportDialog(page);
-  await dialog.getByRole('radio', { name: 'Word, Excel or CSV' }).check();
-  const format = dialog.getByRole('combobox', { name: 'Format', exact: true });
-  await expect(format).toBeEnabled();
-  await expect(format).toHaveValue('docx');
-  // The Word layout is offered while Word is the format, the exact layout first, and only then.
-  const layout = dialog.getByRole('combobox', { name: 'Word layout' });
-  await expect(layout).toHaveValue('layout');
-  await format.click();
-  await format.selectOption('xlsx');
-  await expect(layout).toBeHidden();
-  await dialog.getByRole('button', { name: 'Download as Word, Excel or CSV' }).click();
-  const form = page.getByRole('region', { name: 'Export to Word, Excel or CSV' });
-  await expect(form).toBeVisible({ timeout: 30_000 });
-  await expect(form.getByRole('radio', { name: /Excel \(XLSX\)/ })).toBeChecked();
-  await form.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(form).toBeHidden();
-
-  dialog = await openExportDialog(page);
-  await dialog.getByRole('radio', { name: 'Word, Excel or CSV' }).check();
-  await dialog.getByRole('combobox', { name: 'Format', exact: true }).selectOption('csv');
-  await dialog.getByRole('button', { name: 'Download as Word, Excel or CSV' }).click();
-  const csv = page.getByRole('region', { name: 'Export to Word, Excel or CSV' });
-  await expect(csv.getByRole('radio', { name: /^CSV/ })).toBeChecked({ timeout: 30_000 });
-});
-
-test('the Word layout picked in the dialog is the one checked in the office form', async ({ page }) => {
   await openPdf(page, 'layout.pdf', toolFixturePdf());
-  let dialog = await openExportDialog(page);
-  await dialog.getByRole('radio', { name: 'Word, Excel or CSV' }).check();
-  await dialog.getByRole('combobox', { name: 'Word layout' }).selectOption('page-images');
-  await dialog.getByRole('button', { name: 'Download as Word, Excel or CSV' }).click();
-  const form = page.getByRole('region', { name: 'Export to Word, Excel or CSV' });
-  await expect(form.getByRole('radio', { name: /Word \(DOCX\)/ })).toBeChecked({ timeout: 30_000 });
-  await expect(form.getByRole('radio', { name: /One picture per page/ })).toBeChecked();
-  await expect(form.getByRole('radio', { name: /exact layout/ })).not.toBeChecked();
+  const form = await openOfficeForm(page);
+  const exact = form.getByRole('radio', { name: /exact layout/ });
+  const pictures = form.getByRole('radio', { name: /One picture per page/ });
+  await pictures.check();
+  await expect(pictures).toBeChecked();
+  await expect(exact).not.toBeChecked();
   await form.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(form).toBeHidden();
 
-  // The default is the exact layout.
-  dialog = await openExportDialog(page);
-  await dialog.getByRole('radio', { name: 'Word, Excel or CSV' }).check();
-  await dialog.getByRole('button', { name: 'Download as Word, Excel or CSV' }).click();
-  await expect(form.getByRole('radio', { name: /exact layout/ })).toBeChecked({ timeout: 30_000 });
+  await openOfficeForm(page);
+  await expect(exact).toBeChecked();
+  await expect(pictures).not.toBeChecked();
 });
 
-test('clicking the compression and image lists does not switch the chosen option', async ({ page }) => {
+test('the custom choice of the smaller PDF shows its fields, and using them keeps the choice', async ({
+  page,
+}) => {
   await openPdf(page, 'lists.pdf', toolFixturePdf());
-  const dialog = await openExportDialog(page);
-  await dialog.getByRole('radio', { name: 'Compressed PDF' }).check();
-  await dialog.getByRole('combobox').first().click();
-  await expect(dialog.getByRole('radio', { name: 'Compressed PDF' })).toBeChecked();
-  await dialog.getByRole('radio', { name: 'Image format' }).check();
-  await dialog.getByRole('combobox').nth(1).click();
-  await expect(dialog.getByRole('radio', { name: 'Image format' })).toBeChecked();
-  await expect(dialog.getByRole('button', { name: 'Download images' })).toBeVisible();
+  await menuItem(page, 'Download', 'Smaller PDF…');
+  const form = rightPanel(page, 'Smaller PDF');
+  const custom = form.getByRole('radio', { name: /^Custom settings/ });
+  await custom.check({ timeout: 30_000 });
+  const pictures = form.getByRole('radio', { name: 'Convert pages to image (lossy)' });
+  await expect(pictures).not.toBeChecked();
+  await pictures.check();
+  await expect(pictures).toBeChecked();
+  await expect(custom).toBeChecked();
+  await expect(form.getByRole('button', { name: 'Download', exact: true })).toBeVisible();
 });
 
 /* ------------------------------------------------------------------ *
@@ -286,7 +286,8 @@ test('a replace-kind form has no step marker; the report of what it applied stay
   await expect(form.locator('[aria-current="step"]')).toHaveCount(0);
   await form.getByRole('textbox', { name: 'Text', exact: true }).fill('STEPS');
   await applyForm(form);
-  await detailsButton(page).click();
+  const history = await openHistory(page);
+  await history.getByRole('button', { name: 'Report of the last operation', exact: true }).click();
   const report = page.getByRole('dialog').getByRole('region', { name: 'Operation report' });
   await expect(report.getByText(/^Size: .+ → .+ \(increased\)$/)).toBeVisible();
   await expect(report.getByText('2 page(s)', { exact: true })).toBeVisible();
@@ -321,7 +322,7 @@ test('pdf.js shows the comment of an annotation without the marker as written', 
  * The status bar's signature badge and sensitive-session flag
  * ------------------------------------------------------------------ */
 
-const statusBar = (page: Page) => page.getByRole('contentinfo');
+const statusBar = (page: Page) => page.getByRole('region', { name: 'Status bar' });
 
 test('a signature that no longer verifies is named as such in the status bar', async ({ page }) => {
   const { root, leaf } = await signingPki();
@@ -367,8 +368,8 @@ test('flatten refuses a form pdf.js does not render as XFA and says why, produci
   page,
 }) => {
   await openPdf(page, 'unrendered.pdf', xfaWithoutNeedsRendering());
-  await menuItem(page, 'Tools', 'Convert XFA to normal PDF');
-  const form = page.getByRole('region', { name: 'Flatten XFA form to a normal PDF' });
+  await chooseTool(page, 'Fill and sign', 'Convert XFA to normal PDF');
+  const form = page.getByRole('region', { name: 'Convert XFA to normal PDF' });
   await expect(form).toBeVisible();
   await form.getByRole('button', { name: 'Open in new tab', exact: true }).click();
   await expect(form).toContainText('This is a static XFA form: its pages are already in the PDF.', {
@@ -386,7 +387,7 @@ test('a cancelled corner drag drops the magnifier, and the picture and handles f
   page,
 }) => {
   await openPdf(page);
-  await menuItem(page, 'File', 'Scan with camera');
+  await runCommand(page, 'Scan with camera');
   const dialog = page.getByRole('dialog', { name: 'Scan with camera' });
   await dialog
     .getByTestId('scan-file-input')
@@ -482,8 +483,7 @@ test('the numbered box of the heading follows the page through every quarter tur
 
 async function detectFields(page: Page, name: string, html: string) {
   await openPdf(page, name, await printedPdf(page, html));
-  await page.getByRole('tab', { name: 'Form fields', exact: true }).click();
-  await page.getByRole('button', { name: 'Detect fields', exact: true }).click();
+  await chooseTool(page, 'Fill and sign', 'Detect fields');
   return page.locator('[data-form-detect-summary]');
 }
 
@@ -547,7 +547,9 @@ test('the review of detected fields: select from the page or the list, remove wi
   await expect(summary).toHaveText('6 fields found: 6 labelled, 0 guessed.', { timeout: 60_000 });
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(frames).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Detect fields', exact: true })).toBeVisible();
+  await expect(
+    rightPanel(page, 'Detect fields').getByRole('button', { name: 'Detect fields', exact: true }),
+  ).toBeVisible();
   await expect(page.locator('[data-field-row]')).toHaveCount(0);
 });
 
@@ -618,18 +620,20 @@ test('an image is placed at 96 dpi, shrunk to 60 % of the page when larger, and 
   const shown = await ghost.boundingBox();
   expect(shown?.width).toBeCloseTo(300 * frame.scale, 0);
   expect(shown?.height).toBeCloseTo(150 * frame.scale, 0);
-  // Over the tools rail the pointer is off the pages: the ghost goes.
+  // Over the left panel the pointer is off the pages: the ghost goes.
   await page.mouse.move(5, 300, { steps: 4 });
   await expect(ghost).toHaveCount(0);
-  // A right-button press is not a placement.
-  await page.mouse.click(middle.x, middle.y, { button: 'right' });
+  // A right-button press is not a placement: it opens the menu of the page, below the pointer.
+  await page.mouse.click(middle.x + 60, middle.y + 60, { button: 'right' });
+  await expect(page.getByRole('menu')).toBeVisible();
   await expect(page.locator('[data-stamp-placement]')).toBeAttached();
   await page.mouse.click(middle.x, middle.y);
   await expect(page.locator('[data-stamp-placement]')).toHaveCount(0);
 
   // 2000 x 1000 px would be 1500 x 750 pt: it is shrunk, aspect kept, to 60 % of the page width.
   await armImage(page, 2000, 1000);
-  const corner = toClient(frame, 4, 838);
+  // The panel of the picture just placed took room from the page.
+  const corner = toClient(await pageFrame(page), 4, 838);
   await page.mouse.move(corner.x, corner.y, { steps: 4 });
   await page.mouse.click(corner.x, corner.y);
   await expect(page.locator('[data-stamp-placement]')).toHaveCount(0);
@@ -675,18 +679,18 @@ test('on a page turned a quarter the picture keeps the size it shows on screen',
 });
 
 /* ------------------------------------------------------------------ *
- * The tool settings strip
+ * The tool settings in the right panel
  * ------------------------------------------------------------------ */
 
-const settingsStrip = (page: Page) => page.getByRole('group', { name: 'Tool settings' });
+const toolSettings = (page: Page) => page.getByRole('group', { name: 'Tool settings' });
 
 test('Add Text settings: the size is kept between 6 and 72 pt, an empty field keeps the last size, the colour is taken and there is no author field', async ({
   page,
 }) => {
   await openPdf(page);
-  await rail(page, 'Add text').click();
-  const strip = settingsStrip(page);
-  const size = strip.getByRole('spinbutton', { name: 'Size' });
+  await chooseTool(page, 'Edit', 'Add text');
+  const settings = toolSettings(page);
+  const size = settings.getByRole('spinbutton', { name: 'Size' });
   // A size is taken as typed and kept in range when the field is left.
   await size.fill('500');
   await expect(size).toHaveValue('500');
@@ -703,33 +707,37 @@ test('Add Text settings: the size is kept between 6 and 72 pt, an empty field ke
   await size.blur();
   await expect(size).toHaveValue('18');
 
-  const colour = strip.getByLabel('Color');
+  const colour = settings.getByLabel('Color');
   await colour.fill('#0000ff');
   await expect(colour).toHaveValue('#0000ff');
-  await expect(strip.getByLabel('Author')).toHaveCount(0);
+  await expect(settings.getByLabel('Author')).toHaveCount(0);
 });
 
 test('shape settings: thickness stays between 1 and 20, opacity is read out, and the chosen kind is what is drawn', async ({
   page,
 }) => {
   await openPdf(page);
-  await rail(page, 'Draw shape').click();
-  const strip = settingsStrip(page);
-  const thickness = strip.getByRole('spinbutton', { name: 'Thickness' });
+  await chooseTool(page, 'Annotate', 'Draw shape');
+  const settings = toolSettings(page);
+  const thickness = settings.getByRole('spinbutton', { name: 'Thickness' });
+  // A width is taken as typed and kept in range when the field is left.
   await thickness.fill('99');
+  await thickness.blur();
   await expect(thickness).toHaveValue('20');
   await thickness.fill('0');
+  await thickness.blur();
   await expect(thickness).toHaveValue('1');
   await thickness.fill('7');
   await thickness.fill('');
   await thickness.blur();
   await expect(thickness).toHaveValue('7');
 
-  const opacity = strip.getByRole('slider', { name: 'Opacity' });
+  const opacity = settings.getByRole('slider', { name: 'Opacity' });
   await opacity.fill('0.5');
-  await expect(strip.getByText('50%')).toBeVisible();
-  await strip.getByRole('combobox', { name: 'Shape' }).selectOption('circle');
-  await expect(strip.getByRole('combobox', { name: 'Shape' })).toHaveValue('circle');
+  await expect(settings.getByText('50%')).toBeVisible();
+  const circle = settings.getByRole('group', { name: 'Shape' }).getByRole('button', { name: 'Circle' });
+  await circle.click();
+  await expect(circle).toHaveAttribute('aria-pressed', 'true');
 
   await dragPage(page, [100, 400], [300, 500]);
   const produced = await readProducedPdf(await exportBytes(page, 'circle.pdf'));
@@ -741,61 +749,51 @@ test('each tool keeps its own style, a new shape starts solid, and the styles ar
   page,
 }) => {
   await openPdf(page);
-  const strip = settingsStrip(page);
-  await rail(page, 'Freehand drawing').click();
-  await expect(strip.getByRole('slider', { name: 'Opacity' })).toHaveValue('1');
-  await strip.getByLabel('Color').fill('#00aa00');
-  await rail(page, 'Draw shape').click();
-  await expect(strip.getByRole('slider', { name: 'Opacity' })).toHaveValue('1');
-  await expect(strip.getByLabel('Color')).not.toHaveValue('#00aa00');
-  await rail(page, 'Mark up text').click();
-  await expect(strip.getByLabel('Color')).toHaveValue('#ffd400');
-  await expect(strip.getByRole('slider', { name: 'Opacity' })).toHaveValue('0.4');
+  const settings = toolSettings(page);
+  await chooseTool(page, 'Annotate', 'Freehand');
+  await expect(settings.getByRole('slider', { name: 'Opacity' })).toHaveValue('1');
+  await settings.getByLabel('Color').fill('#00aa00');
+  await chooseTool(page, 'Annotate', 'Draw shape');
+  await expect(settings.getByRole('slider', { name: 'Opacity' })).toHaveValue('1');
+  await expect(settings.getByLabel('Color')).not.toHaveValue('#00aa00');
+  await chooseTool(page, 'Annotate', 'Highlight');
+  await expect(settings.getByRole('button', { name: 'Yellow' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(settings.locator('input[type="color"]')).toHaveValue('#ffd400');
+  await expect(settings.getByRole('slider', { name: 'Opacity' })).toHaveValue('0.4');
 
   await openPdf(page);
-  await rail(page, 'Freehand drawing').click();
-  await expect(strip.getByLabel('Color')).toHaveValue('#00aa00');
+  await chooseTool(page, 'Annotate', 'Freehand');
+  await expect(settings.getByLabel('Color')).toHaveValue('#00aa00');
 });
 
 test('the author is one setting of the Settings dialog, kept after a reload', async ({ page }) => {
   await openPdf(page);
   await useAuthor(page, 'Ada Lovelace');
   await openPdf(page);
-  await page
-    .getByRole('button', { name: /^(Ayarlar|Settings)$/ })
-    .first()
-    .click();
+  await menuItem(page, 'Settings and help', 'Settings…');
   await expect(
     page.getByRole('dialog', { name: /Ayarlar|Settings/ }).getByRole('textbox', { name: /^(Yazar|Author)$/ }),
   ).toHaveValue('Ada Lovelace');
 });
 
-test('redaction settings count the marked areas and Apply redaction removes the covered text from the file', async ({
+test('the redaction panel counts the marked areas and Apply redaction removes the covered text from the file', async ({
   page,
 }) => {
   await openPdf(page);
-  await openDockTab(page, 'Redaction');
-  await page.getByRole('button', { name: 'Open redaction tool', exact: true }).click();
-  const strip = settingsStrip(page);
-  await expect(strip.getByText('0 area(s) marked')).toBeVisible();
-  const apply = strip.getByRole('button', { name: 'Apply redaction' });
+  await chooseTool(page, 'Redact and protect', 'Redact');
+  const panel = rightPanel(page, 'Redact');
+  await expect(panel.getByText('No marks yet. Draw a box on the page.')).toBeVisible();
+  const apply = panel.getByRole('button', { name: 'Apply redaction' });
   await expect(apply).toBeDisabled();
   // Over the fourth text line of the fixture.
   await dragPage(page, [72, 594], [320, 574]);
-  // The gesture leaves the tool; arming it again shows what is pending.
   await expect(page.locator('[data-mark-family="redaction"]')).toHaveCount(1);
-  await page.getByRole('button', { name: 'Open redaction tool', exact: true }).click();
-  await expect(strip.getByText('1 area(s) marked')).toBeVisible();
+  await expect(panel.getByText('1 areas marked')).toBeVisible();
+  await expect(panel.getByRole('listitem')).toContainText('Fourth line');
   await expect(apply).toBeEnabled();
   await apply.click();
-  // Apply opens the redaction form over the pending marks; its two steps remove the text.
-  const form = page.getByRole('region', { name: /Permanent redaction/ });
-  await expect(form).toBeVisible({ timeout: 30_000 });
-  await form.getByRole('button', { name: 'Apply', exact: true }).click();
-  await expect(form.getByRole('alert')).toHaveText(
-    'This operation may permanently delete content. Continue?',
-  );
-  expect(await applyForm(form, 'Continue')).toBe('review');
+  // The panel said what happens: nothing is asked again, and the message offers the way back.
+  expect(await finishRun(page)).toBe('closed');
   const texts = await readProducedPageTexts(await exportBytes(page, 'redacted.pdf'));
   expect(texts[0]).toContain('Third line stays untouched');
   expect(texts[0]).not.toContain('Fourth line for redaction marks');

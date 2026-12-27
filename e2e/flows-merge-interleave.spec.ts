@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs';
 import type { Page } from 'playwright/test';
+import { notDownloaded } from './app-helpers';
 import { expect, test } from './test';
 import { labelledPdf, readProducedPageTexts } from './tool-fixture';
-import { reviewHeading, runForm } from './ui-helpers';
+import { exportBytes, reviewHeading, runForm } from './ui-helpers';
 
 /**
  * Merge PDFs, alternating mode: the front sides and the back sides of a double-sided scan become
@@ -32,11 +32,7 @@ async function openAlternating(page: Page, fronts: Uint8Array, backs: Uint8Array
 }
 
 async function exportedTexts(page: Page): Promise<string[]> {
-  const download = page.waitForEvent('download', { timeout: 120_000 });
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
-  const path = test.info().outputPath('alternated.pdf');
-  await (await download).saveAs(path);
-  const texts = await readProducedPageTexts(new Uint8Array(readFileSync(path)));
+  const texts = await readProducedPageTexts(await exportBytes(page, 'alternated.pdf'));
   return texts.map((text) => text.trim());
 }
 
@@ -49,9 +45,10 @@ test('merge, alternating: a flipped stack of backs lands behind the right fronts
   ).toBeVisible();
   await expect(dialog.getByText('The back sides were taken from the last page to the first.')).toBeVisible();
   await dialog.getByRole('button', { name: 'Open in new tab' }).click();
-  await expect(page.getByRole('button', { name: 'Merged.pdf Unsaved changes', exact: true })).toBeVisible({
+  await expect(page.getByRole('button', { name: 'Merged.pdf', exact: true })).toBeVisible({
     timeout: 30_000,
   });
+  await expect(notDownloaded(page)).toBeVisible();
   expect(await exportedTexts(page)).toEqual(['Front 1', 'Back 3', 'Front 2', 'Back 2', 'Front 3', 'Back 1']);
 });
 
@@ -68,8 +65,9 @@ test('merge, alternating: pages without a partner follow at the end and the repo
     ),
   ).toBeVisible();
   await dialog.getByRole('button', { name: 'Open in new tab' }).click();
-  await expect(page.getByRole('button', { name: 'Merged.pdf Unsaved changes', exact: true })).toBeVisible({
+  await expect(page.getByRole('button', { name: 'Merged.pdf', exact: true })).toBeVisible({
     timeout: 30_000,
   });
+  await expect(notDownloaded(page)).toBeVisible();
   expect(await exportedTexts(page)).toEqual(['Front 1', 'Back 1', 'Front 2', 'Front 3']);
 });

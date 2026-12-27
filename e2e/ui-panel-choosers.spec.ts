@@ -1,6 +1,6 @@
 /**
  * Panel buttons that open the browser's file chooser (a user clicks them; other specs set the
- * hidden inputs directly), and the redaction tab's own list of marks.
+ * hidden inputs directly), and the redaction panel's own list of marks.
  */
 
 import type { Locator, Page } from 'playwright/test';
@@ -8,7 +8,15 @@ import type { Locator, Page } from 'playwright/test';
 import { pdfFile } from './app-helpers';
 import { expect, test } from './test';
 import { labelledPdf, readProducedEntry } from './tool-fixture';
-import { dragPage, exportBytes, openDockTab, openPdf, runCommand } from './ui-helpers';
+import {
+  chooseTool,
+  dragPage,
+  exportBytes,
+  openLeftView,
+  openPdf,
+  rightPanel,
+  runCommand,
+} from './ui-helpers';
 
 type FilePayload = Parameters<Locator['setInputFiles']>[0];
 
@@ -22,11 +30,11 @@ async function chooseFiles(page: Page, button: Locator, files: FilePayload): Pro
   await (await chooser).setFiles(files);
 }
 
-test('the Add file button of the attachments tab opens the chooser and the chosen file is embedded', async ({
+test('the Add file button of the attachments view opens the chooser and the chosen file is embedded', async ({
   page,
 }) => {
   await openPdf(page, 'doc.pdf', labelledPdf('Doc', 1));
-  await openDockTab(page, 'Attachments');
+  await openLeftView(page, 'Attachments');
   await expect(page.getByText('This document has no attachments.')).toBeVisible();
   await chooseFiles(page, page.getByRole('button', { name: 'Add file', exact: true }), {
     name: 'memo.txt',
@@ -42,7 +50,7 @@ test('the Add file button of the attachments tab opens the chooser and the chose
   expect(await readProducedEntry(bytes, null, 'Names', 'EmbeddedFiles', 'Names', 0)).toContain('memo.txt');
 });
 
-test('the Select second document button of the comparison tab opens the chooser and names the chosen file', async ({
+test('the Select second document button of the comparison opens the chooser and names the chosen file', async ({
   page,
 }) => {
   await openPdf(page, 'base.pdf', labelledPdf('Doc', 2));
@@ -57,22 +65,23 @@ test('the Select second document button of the comparison tab opens the chooser 
   await expect(page.getByRole('button', { name: 'Compare text' })).toBeEnabled();
 });
 
-test('a redaction mark is listed in its tab with its page and the remove button of that row deletes it', async ({
+test('a marked area is listed in the redaction panel with its page and the remove button of that row deletes it', async ({
   page,
 }) => {
   await openPdf(page);
-  await openDockTab(page, 'Redaction');
-  await expect(page.getByText('No marks yet. Draw a box on the page.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Clear marks' })).toBeDisabled();
-  await page.getByRole('button', { name: 'Open redaction tool', exact: true }).click();
+  await chooseTool(page, 'Redact and protect', 'Redact');
+  const panel = rightPanel(page, 'Redact');
+  const empty = panel.getByText('No marks yet. Draw a box on the page.');
+  await expect(empty).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Clear all' })).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Apply redaction' })).toBeDisabled();
   await dragPage(page, [72, 594], [320, 574]);
-
-  const list = page.getByRole('list', { name: 'Marks' });
+  const list = panel.getByRole('list', { name: '1 areas marked' });
   await expect(list.getByRole('listitem')).toHaveCount(1);
   await expect(list).toContainText('Page 1');
-  await expect(page.getByText('1 mark(s)')).toBeVisible();
-  await list.getByRole('button', { name: 'Remove mark: Page 1' }).click();
-  await expect(list).toHaveCount(0);
-  await expect(page.getByText('0 mark(s)')).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Clear all' })).toBeEnabled();
+  await list.getByRole('button', { name: /^Remove mark: Page 1/ }).click();
+  await expect(panel.getByRole('list')).toHaveCount(0);
+  await expect(empty).toBeVisible();
   await expect(page.locator('[data-mark-family="redaction"]')).toHaveCount(0);
 });

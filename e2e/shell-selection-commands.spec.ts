@@ -1,11 +1,11 @@
-import { marksListed, menu, notice, openApp } from './app-helpers';
+import { marksListed, notice, openApp, runTool } from './app-helpers';
 import { expect, test } from './test';
 import { labelledPdf, readProducedPdf, toolFixturePdf } from './tool-fixture';
-import { exportBytes } from './ui-helpers';
+import { chooseTool, exportBytes } from './ui-helpers';
 import { dynamicXfaPdf } from './ui-xfa-helpers';
 
 /**
- * Commands that act on a selection, run from the menu bar: what each leaves selected and what
+ * Commands that act on a selection, run from the tool row and the tool library: what each leaves selected and what
  * the file holds afterwards.
  */
 
@@ -15,10 +15,10 @@ test.describe.configure({ timeout: 180_000 });
 test('Clear selection empties the page selection that Select all made', async ({ page }) => {
   await openApp(page, 'three.pdf', labelledPdf('Three', 3));
   const selected = page.locator('[role="option"][aria-selected="true"]');
-  await menu(page, 'Edit', 'Select all pages');
+  await runTool(page, 'Select all pages');
   await expect(selected).toHaveCount(3);
 
-  await menu(page, 'Edit', 'Clear page selection');
+  await runTool(page, 'Clear page selection');
   await expect(selected).toHaveCount(0);
 });
 
@@ -31,8 +31,8 @@ test('Select all marks takes every mark of the page, and Delete then removes the
   expect(marks.length).toBeGreaterThan(0);
 
   await marksListed(page);
-  await menu(page, 'Edit', 'Select all marks');
-  await menu(page, 'Edit', /^Delete(?! page)/);
+  await chooseTool(page, 'Annotate', 'Select all marks');
+  await runTool(page, 'Delete selected mark');
   await expect(notice(page, /mark\(s\) removed\./)).toBeVisible();
 
   const after = await readProducedPdf(await exportBytes(page, 'after.pdf'));
@@ -56,7 +56,7 @@ test('the XFA banner explains what is supported, and its buttons open the flatte
   await expect(more).toHaveAttribute('aria-expanded', 'false');
 
   await banner.getByRole('button', { name: 'Flatten to a normal PDF' }).click();
-  await expect(page.getByRole('region', { name: 'Flatten XFA form to a normal PDF' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Convert XFA to normal PDF' })).toBeVisible();
 
   await banner.getByRole('button', { name: 'XFA data…' }).click();
   await expect(page.getByRole('region', { name: /XFA data/i })).toBeVisible();

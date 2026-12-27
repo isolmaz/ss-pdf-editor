@@ -7,7 +7,7 @@
 import type { Locator, Page } from 'playwright/test';
 import { expect, test } from './test';
 import { labelledPdf, readProducedEntry } from './tool-fixture';
-import { exportBytes, menuItem, openPdf, rail, toClient } from './ui-helpers';
+import { exportBytes, menuItem, openPdf, toClient, toolButton } from './ui-helpers';
 import { clickAt, framed } from './ui-layers-helpers';
 import { EXTERNAL_LINK, exported, linkedFixture } from './ui-marks-helpers';
 
@@ -51,13 +51,13 @@ test('fit width fills the pane, fit page fits the whole page in it, and actual s
     clientHeight: element.clientHeight,
   }));
 
-  await menuItem(page, 'View', 'Fit width');
+  await page.getByRole('button', { name: 'Fit width', exact: true }).click();
   await expect.poll(async () => (await firstPage(page)).width).toBeGreaterThan(clientWidth - 60);
   const wide = await firstPage(page);
   expect(wide.width).toBeLessThanOrEqual(clientWidth);
   expect(wide.height / wide.width).toBeCloseTo(842 / 595, 2);
 
-  await menuItem(page, 'View', 'Fit page');
+  await page.getByRole('button', { name: 'Fit page', exact: true }).click();
   await expect.poll(async () => (await firstPage(page)).height).toBeLessThanOrEqual(clientHeight);
   const whole = await firstPage(page);
   expect(whole.height).toBeGreaterThan(clientHeight - 60);
@@ -74,7 +74,7 @@ test('fit width fills the pane, fit page fits the whole page in it, and actual s
 
 test('turning the page in the view swaps its sides and the exported page is turned too', async ({ page }) => {
   await openPdf(page);
-  await menuItem(page, 'View', 'Fit width');
+  await page.getByRole('button', { name: 'Fit width', exact: true }).click();
   const before = await firstPage(page);
   expect(before.height).toBeGreaterThan(before.width);
 
@@ -101,13 +101,17 @@ test('a write to the file keeps the reader on the same page, scroll and zoom; an
   const field = page.getByRole('textbox', { name: 'Page number' });
   const scrolled = () => pane.evaluate((element) => element.scrollTop);
 
-  // Actual size, then the file's own right-hand stroke selected.
+  // One stop over actual size, which no fit gives, then the file's own right-hand stroke selected.
   await page.keyboard.press('Control+1');
-  await expect.poll(async () => Math.round((await firstPage(page)).width)).toBe(793);
+  await page.keyboard.press('Control+=');
+  await expect
+    .poll(async () => Math.abs((await firstPage(page)).width - ((595 * 96) / 72) * 1.1) < 1.5)
+    .toBe(true);
+  const zoomed = Math.round((await firstPage(page)).width);
   await framed(page);
   await clickAt(page, 420, 700);
   await expect(page.locator('[data-mark-selection="existing"]')).toHaveCount(1);
-  // Scrolled down 300 px: the stroke (at 92 px from the top at this zoom) is out of view, the page is not.
+  // Scrolled down 300 px: the stroke (near the top of the page) is out of view, the page is not.
   await pane.evaluate((element) => {
     element.scrollTop += 300;
   });
@@ -123,22 +127,21 @@ test('a write to the file keeps the reader on the same page, scroll and zoom; an
     .toEqual(['Saved ink left']);
   await expect(field).toHaveValue('1');
   expect(Math.abs((await scrolled()) - before)).toBeLessThan(4);
-  expect(Math.round((await firstPage(page)).width)).toBe(793);
+  expect(Math.round((await firstPage(page)).width)).toBe(zoomed);
 
   // A second document opens at its own top; coming back, the first one starts afresh (page 1,
   // fit width): the pane keeps a place for a rewrite of the same document, not for a tab.
-  await openPdf(page, 'second.pdf', labelledPdf('Other', 3), { navigate: false, advanced: false });
+  await openPdf(page, 'second.pdf', labelledPdf('Other', 3), { navigate: false });
   const switcher = page.getByRole('button', { name: /^second\.pdf/ }).first();
   await expect(switcher).toBeVisible();
   await expect(page.locator(PAGE)).toHaveCount(3);
   await expect.poll(scrolled).toBeLessThan(40);
-  await switcher.click();
-  await page.getByRole('button', { name: 'first.pdf', exact: true }).click();
+  await menuItem(page, 'Document', /^first\.pdf$/);
   await expect(page.getByRole('button', { name: /^first\.pdf/ }).first()).toBeVisible();
   await expect(page.locator(PAGE)).toHaveCount(2);
   await expect(field).toHaveValue('1');
   await expect.poll(scrolled).toBeLessThan(40);
-  expect(Math.round((await firstPage(page)).width)).not.toBe(793);
+  expect(Math.round((await firstPage(page)).width)).not.toBe(zoomed);
 });
 
 test('an external link opens in a new tab and leaves the editor on its document; the selection tool does not follow it', async ({
@@ -169,7 +172,7 @@ test('an external link opens in a new tab and leaves the editor on its document;
   await page.keyboard.press('Escape');
 
   // With the hand tool the link is the click's: a new tab opens on the address.
-  await rail(page, 'Hand tool').click();
+  await toolButton(page, 'Pan').click();
   const opened = page.waitForEvent('popup');
   await page.mouse.click(link.x, link.y);
   const tab = await opened;

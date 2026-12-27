@@ -7,7 +7,7 @@
 import { failNext, firedCount, injectEngineFaults } from './engine-faults';
 import { expect, test } from './test';
 import { labelledPdf, readProducedPageTexts } from './tool-fixture';
-import { applyForm, exportBytes, menuItem, openPdf, reviewHeading } from './ui-helpers';
+import { applyForm, chooseTool, exportBytes, menuItem, openPdf, reviewHeading } from './ui-helpers';
 import { dynamicXfaPdf } from './ui-xfa-helpers';
 
 test.use({ viewport: { width: 1440, height: 1000 }, serviceWorkers: 'block' });
@@ -44,8 +44,8 @@ test('flatten XFA when the browser cannot encode a page picture says so and open
   });
   await openPdf(page, 'xfa.pdf', dynamicXfaPdf());
   await page.evaluate(() => Reflect.set(window, '__noBlobs', true));
-  await menuItem(page, 'Tools', 'Convert XFA to normal PDF');
-  const form = page.getByRole('region', { name: 'Flatten XFA form to a normal PDF' });
+  await chooseTool(page, 'Fill and sign', 'Convert XFA to normal PDF');
+  const form = page.getByRole('region', { name: 'Convert XFA to normal PDF' });
   await expect(form).toBeVisible();
   await form.getByRole('radio').first().check();
   await form.getByRole('button', { name: 'Open in new tab', exact: true }).click();

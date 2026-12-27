@@ -9,13 +9,21 @@
 import { readFileSync } from 'node:fs';
 import type { Locator, Page } from 'playwright/test';
 import { mutate } from '../packages/pdf-core/src/ops/tagged.fixtures';
-import { notice } from './app-helpers';
+import { dismissNotice, notice } from './app-helpers';
 import { failNext, firedCount, injectEngineFaults } from './engine-faults';
 import { expect, test } from './test';
 import { readProducedEntry, readProducedPdf, toolFixturePdf } from './tool-fixture';
 import { utf8, withEmbedded } from './ui-document-helpers';
 import { FORM_FIELDS, formFixturePdf, formValues } from './ui-form-panel-helpers';
-import { exportBytes, openDockTab, openPdf } from './ui-helpers';
+import {
+  chooseTool,
+  detailsButton,
+  exportBytes,
+  openHistory,
+  openLeftView,
+  openPdf,
+  rightPanel,
+} from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
 test.describe.configure({ timeout: 180_000 });
@@ -31,7 +39,7 @@ test('the attachments panel: a file the engine cannot add is refused in words, l
 }) => {
   await injectEngineFaults(page);
   await openPdf(page, 'empty.pdf', toolFixturePdf());
-  await openDockTab(page, 'Attachments');
+  await openLeftView(page, 'Attachments');
   await expect(page.getByText('This document has no attachments.')).toBeVisible();
 
   await failNext(page, 'mupdf', 'PDFDocument.addEmbeddedFile', 'disk full');
@@ -42,7 +50,7 @@ test('the attachments panel: a file the engine cannot add is refused in words, l
   // The wrapper is what ran: the rule fired inside MuPDF, once.
   expect(await firedCount(page, 'mupdf', 'PDFDocument.addEmbeddedFile')).toBe(1);
   await expect(page.getByText('This document has no attachments.')).toBeVisible();
-  await expect(page.getByText('No operation history for this document.')).toBeVisible();
+  await expect((await openHistory(page)).getByText('No operation history for this document.')).toBeVisible();
   expect((await readProducedPdf(await exportBytes(page, 'same.pdf'))).attachmentNames).toEqual([]);
 
   // A file the browser gave no type is embedded as a plain binary.
@@ -61,7 +69,7 @@ test('the attachments panel: a removal the engine cannot save keeps the file lis
 }) => {
   await injectEngineFaults(page);
   await openPdf(page, 'files.pdf', await withEmbedded([{ name: 'a.txt', bytes: utf8('hello') }]));
-  await openDockTab(page, 'Attachments');
+  await openLeftView(page, 'Attachments');
   await expect(rowsOf(page)).toHaveCount(1);
 
   await failNext(page, 'mupdf', 'PDFDocument.saveToBuffer', 'disk full');
@@ -69,7 +77,7 @@ test('the attachments panel: a removal the engine cannot save keeps the file lis
   await expect(notice(page, UNEXPECTED)).toBeVisible();
   expect(await firedCount(page, 'mupdf', 'PDFDocument.saveToBuffer')).toBe(1);
   await expect(rowsOf(page)).toHaveCount(1);
-  await expect(page.getByText('No operation history for this document.')).toBeVisible();
+  await expect((await openHistory(page)).getByText('No operation history for this document.')).toBeVisible();
   const kept = await readProducedPdf(await exportBytes(page, 'kept.pdf'));
   expect(kept.attachmentNames).toEqual(['a.txt']);
 
@@ -78,10 +86,10 @@ test('the attachments panel: a removal the engine cannot save keeps the file lis
   expect((await readProducedPdf(await exportBytes(page, 'gone.pdf'))).attachmentNames).toEqual([]);
 });
 
-/** The document-information panel of the right dock, once its tab is open. */
+/** The attachments of the document properties, once their panel is open. */
 async function openProperties(page: Page): Promise<Locator> {
-  await openDockTab(page, 'Document information');
-  const panel = page.getByRole('region', { name: 'Document information' });
+  await chooseTool(page, 'Document tools', 'Document properties');
+  const panel = rightPanel(page, 'Document properties');
   await expect(panel).toBeVisible();
   return panel.getByRole('region', { name: 'Attachments' });
 }
@@ -184,6 +192,7 @@ test('the properties panel: an attachment pdf.js cannot read back is reported an
   await expect(notice(page, UNEXPECTED)).toBeVisible();
   expect(downloads).toEqual([]);
 
+  await dismissNotice(page, UNEXPECTED);
   const event = page.waitForEvent('download');
   await open.click();
   const file = await event;
@@ -199,7 +208,7 @@ test('a form value the engine cannot write leaves the field and the file as they
 }) => {
   await injectEngineFaults(page);
   await openPdf(page, 'form.pdf', formFixturePdf());
-  await openDockTab(page, 'Form fields');
+  await chooseTool(page, 'Fill and sign', 'Fill form');
   const rows = page.locator('ul[aria-label="Form fields"] > li');
   await expect(rows).toHaveCount(FORM_FIELDS.length);
   const applicant = rows.filter({ hasText: 'applicant' }).first();
@@ -231,7 +240,7 @@ test('a save whose form check the engine cannot answer says so, keeps every valu
 }) => {
   await injectEngineFaults(page);
   await openPdf(page, 'form.pdf', formFixturePdf());
-  await openDockTab(page, 'Form fields');
+  await chooseTool(page, 'Fill and sign', 'Fill form');
   await expect(page.locator('ul[aria-label="Form fields"] > li')).toHaveCount(FORM_FIELDS.length);
 
   // The form reader is the one reader of the save that walks page objects by number.
@@ -239,13 +248,30 @@ test('a save whose form check the engine cannot answer says so, keeps every valu
   const saved = await exportBytes(page, 'checked.pdf');
   expect(await firedCount(page, 'mupdf', 'PDFObject.asIndirect')).toBe(1);
 
-  const report = notice(page, 'Not checked by this build');
-  await expect(report).toContainText(
-    'Verified: page count, page order, page content, text, rotation, crop box, outline, page labels.',
-  );
-  await expect(report).toContainText(
-    'Not checked by this build: form field count (the reader cannot answer this), form field values (the reader cannot answer this)',
-  );
+  await expect(notice(page, 'form.pdf downloaded.')).toBeVisible();
+  await detailsButton(page).click();
+  const report = rightPanel(page, 'Download details');
+  const facts = (group: string): Locator =>
+    report
+      .locator('section')
+      .filter({ has: page.getByRole('heading', { name: group, exact: true }) })
+      .getByRole('listitem');
+  await expect(facts('Compared, the same')).toHaveText([
+    'page count',
+    'page order',
+    'page content',
+    'text',
+    'rotation',
+    'crop box',
+    'outline',
+    'page labels',
+  ]);
+  await expect(facts('Could not be compared')).toHaveText([
+    'form field countthe reader cannot answer this',
+    'form field valuesthe reader cannot answer this',
+    'annotationsthe pending annotation storage overlaps the reference',
+    'signaturessignature validity needs the trust policy, which the save path checks separately',
+  ]);
   const values = await formValues(saved);
   expect(values.applicant).toBe('Ada');
   expect(values.locked).toBe('Fixed text');

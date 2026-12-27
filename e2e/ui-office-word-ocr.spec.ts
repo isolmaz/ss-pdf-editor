@@ -39,7 +39,7 @@ test('a scanned page exports to Word as text boxes read by OCR, with the report 
 }) => {
   await openPdf(page, 'scan.pdf', await scannedPdf([LINES]));
   await runCommand(page, 'Word, Excel or CSV');
-  const form = page.getByRole('region', { name: 'Export to Word, Excel or CSV' });
+  const form = page.getByRole('region', { name: 'Word, Excel or CSV' });
   await expect(form).toBeVisible({ timeout: 30_000 });
   await expect(form.getByRole('radio', { name: /exact layout/ })).toBeChecked();
   // The languages of a scan are asked with the exact layout: Turkish and English by default.

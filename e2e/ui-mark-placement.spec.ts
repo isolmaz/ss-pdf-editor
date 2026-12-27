@@ -8,7 +8,7 @@ import type { Page } from 'playwright/test';
 import { marksListed } from './app-helpers';
 import { expect, test } from './test';
 import { labelledPdf } from './tool-fixture';
-import { applyForm, exportBytes, menuItem, openDockTab, openPdf, rail, runCommand } from './ui-helpers';
+import { applyForm, chooseTool, exportBytes, openPdf, rightPanel, runCommand } from './ui-helpers';
 import { ofSubtype, readAnnotations } from './ui-layers-helpers';
 
 test.use({ viewport: { width: 1440, height: 1000 } });
@@ -52,7 +52,8 @@ for (const rotation of [90, 180, 270]) {
     page,
   }) => {
     await openPdf(page, 'turned.pdf', labelledPdf('Turned', 1, { rotations: [rotation] }));
-    await rail(page, 'Add note').click();
+    await chooseTool(page, 'Annotate', 'Add note');
+    await expect(rightPanel(page, 'Note')).toBeVisible();
     const before = await sheet(page);
     await page.mouse.click(before.x + before.width / 2, before.y + before.height / 2);
     const drawn = await page.locator('[data-ann] > *').boundingBox();
@@ -60,6 +61,7 @@ for (const rotation of [90, 180, 270]) {
     const bytes = await exportBytes(page, `note-${rotation}.pdf`);
 
     await openPdf(page, `note-${rotation}.pdf`, bytes);
+    await marksListed(page);
     const after = await sheet(page);
     const scale = after.width / before.width;
     const expected = {
@@ -71,7 +73,6 @@ for (const rotation of [90, 180, 270]) {
     const icon = page.locator('.annotationLayer .textAnnotation').first();
     await expect(icon).toBeVisible();
     expectSamePlace(await icon.boundingBox(), expected);
-    await marksListed(page);
     await page.mouse.click(expected.x + expected.width / 2, expected.y + expected.height / 2);
     await expect(page.locator('[data-mark-selection="existing"]')).toHaveCount(1);
   });
@@ -123,25 +124,28 @@ test('Enter places a text box in the middle of the visible page with the caret i
 
 test('a shape and a redaction area are marked with two clicks', async ({ page }) => {
   await openPdf(page, 'clicks.pdf', labelledPdf('Clicks', 1));
+  await chooseTool(page, 'Annotate', 'Draw shape');
+  await expect(rightPanel(page, 'Shape')).toBeVisible();
   const box = await sheet(page);
-  await rail(page, 'Draw shape').click();
   await page.mouse.click(box.x + 80, box.y + 120);
   await expect(page.locator('[data-ann]')).toHaveCount(0);
   await page.mouse.click(box.x + 220, box.y + 200);
   await expect(page.locator('[data-ann]')).toHaveCount(1);
 
-  await openDockTab(page, 'Redaction');
-  await page.getByRole('button', { name: 'Open redaction tool', exact: true }).click();
-  await page.mouse.click(box.x + 80, box.y + 260);
-  await page.mouse.click(box.x + 220, box.y + 320);
+  await chooseTool(page, 'Redact and protect', 'Redact');
+  await expect(page.getByText('No marks yet. Draw a box on the page.')).toBeVisible();
+  const now = await sheet(page);
+  await page.mouse.click(now.x + 80, now.y + 260);
+  await page.mouse.click(now.x + 220, now.y + 320);
   await expect(page.locator('[data-mark-family="redaction"]')).toHaveCount(1);
 });
 
 test('a distance finished with a double click is in the exported file', async ({ page }) => {
   await openPdf(page, 'measure.pdf', labelledPdf('Measure', 1));
-  const box = await sheet(page);
-  await menuItem(page, 'Tools', 'Distance');
+  await chooseTool(page, 'Annotate', 'Measure distance');
   await expect(page.getByRole('application', { name: 'Measure', exact: true })).toBeVisible();
+  await expect(rightPanel(page, 'Measure')).toBeVisible();
+  const box = await sheet(page);
   await page.mouse.click(box.x + 80, box.y + 120);
   await page.mouse.dblclick(box.x + 260, box.y + 120);
   await expect(page.locator('button[data-measure]')).toHaveCount(1);

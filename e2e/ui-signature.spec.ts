@@ -4,17 +4,21 @@
  * user clicked. The produced bytes are read back, not the dialog's own state.
  */
 
-import type { Page } from 'playwright/test';
+import type { Locator, Page } from 'playwright/test';
 import { expect, test } from './test';
 import { readProducedPdf } from './tool-fixture';
-import { exportBytes, inkPng, menuItem, openPdf, pageFrame, toClient } from './ui-helpers';
+import { chooseTool, exportBytes, inkPng, openPdf, pageFrame, toClient } from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
 const SAVED_KEY = 'pdf-editor.signatures.v1';
 
+/** One of the three ways to make a signature. */
+const method = (dialog: Locator, name: 'Draw' | 'Type' | 'From a picture'): Locator =>
+  dialog.getByRole('group', { name: 'Method' }).getByRole('button', { name, exact: true });
+
 async function openSignatureDialog(page: Page) {
-  await menuItem(page, 'Tools', 'Add signature');
+  await chooseTool(page, 'Fill and sign', 'Add signature');
   const dialog = page.getByRole('dialog', { name: 'Add signature' });
   await expect(dialog).toBeVisible();
   return dialog;
@@ -63,7 +67,6 @@ test('draw: the pad needs ink, undo and clear take it back, and the placed strok
   const dialog = await openSignatureDialog(page);
   const place = dialog.getByRole('button', { name: 'Place', exact: true });
   await expect(place).toBeDisabled();
-  await expect(dialog.getByText('Draw, type or choose a signature first.')).toBeVisible();
   const undo = dialog.getByRole('button', { name: 'Undo the last stroke' });
   const clear = dialog.getByRole('button', { name: 'Clear', exact: true });
   await expect(undo).toBeDisabled();
@@ -101,7 +104,7 @@ test('draw: the pad needs ink, undo and clear take it back, and the placed strok
   await expect(page.locator('[data-stamp-placement]')).toHaveCount(0);
   expect(await stamps(page, 'none.pdf')).toEqual([]);
 
-  // Armed again from the dialog, a click outside the pages (the tools rail) places nothing,
+  // Armed again from the dialog, a click outside the pages (the top bar) places nothing,
   // and a click on the page puts the picture there.
   const second = await openSignatureDialog(page);
   await expect(second.getByRole('button', { name: 'Place', exact: true })).toBeDisabled();
@@ -125,14 +128,14 @@ test('type: the name is painted in the chosen style and ink, initials are 60 pt 
 }) => {
   await openPdf(page);
   let dialog = await openSignatureDialog(page);
-  await dialog.getByRole('tab', { name: 'Type', exact: true }).click();
+  await method(dialog, 'Type').click();
   const place = dialog.getByRole('button', { name: 'Place', exact: true });
   await expect(place).toBeDisabled();
   await dialog.getByLabel('Full name').fill('Ada Lovelace');
   await dialog.getByLabel('Style').selectOption('vibes');
   await expect(dialog.getByLabel('Style')).toHaveValue('vibes');
-  await dialog.getByRole('radio', { name: 'Blue' }).check();
-  await dialog.getByRole('radio', { name: 'Initials' }).check();
+  await dialog.getByRole('button', { name: 'Blue', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Initials', exact: true }).click();
   // The preview canvas holds ink in the blue of the choice.
   const blue = await page.getByRole('img', { name: 'Preview' }).evaluate((canvas) => {
     const context = (canvas as HTMLCanvasElement).getContext('2d');
@@ -152,7 +155,7 @@ test('type: the name is painted in the chosen style and ink, initials are 60 pt 
   expect(blue).toBeGreaterThan(200);
   await dialog.getByRole('checkbox', { name: /Remember on this device/ }).check();
   await place.click();
-  await placeAt(page, 200, 300);
+  await placeAt(page, 200, 450);
   await expect(page.getByText(/Initials added to the page/).first()).toBeVisible();
 
   const remembered = await page.evaluate(
@@ -189,7 +192,7 @@ test('picture: a photographed signature loses its paper, an unreadable file is n
 }) => {
   await openPdf(page);
   const dialog = await openSignatureDialog(page);
-  await dialog.getByRole('tab', { name: 'From a picture' }).click();
+  await method(dialog, 'From a picture').click();
   const place = dialog.getByRole('button', { name: 'Place', exact: true });
   await expect(place).toBeDisabled();
   const file = dialog.locator('input[type="file"]');
@@ -211,7 +214,7 @@ test('picture: a photographed signature loses its paper, an unreadable file is n
   await dialog.getByRole('slider').fill('95');
   await expect.poll(async () => preview.getAttribute('src')).not.toBe(before);
   // The ink is recoloured: navy.
-  await dialog.getByRole('radio', { name: 'Navy' }).check();
+  await dialog.getByRole('button', { name: 'Navy', exact: true }).click();
   await expect(place).toBeEnabled();
   await place.click();
   await placeAt(page, 300, 600);

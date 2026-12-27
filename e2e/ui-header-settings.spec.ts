@@ -1,13 +1,13 @@
 /**
- * The editor header at every width, the settings dialog's language and theme controls (the
- * choice applies to the page and survives a reload) and the tool library's search and
- * mouse activation.
+ * The top bar, the task tabs and the tool row at every width, the settings dialog's language and
+ * theme controls (the choice applies to the page and survives a reload) and the tool library's
+ * search and mouse activation.
  */
 
-import type { Page } from 'playwright/test';
-import { useDarkTheme, useLanguage } from './settings';
+import type { Locator, Page } from 'playwright/test';
+import { openSettings, useDarkTheme, useLanguage } from './settings';
 import { expect, test } from './test';
-import { openPdf } from './ui-helpers';
+import { openPdf, toolButton, toolRow } from './ui-helpers';
 
 const attr = (page: Page, name: string) =>
   page.evaluate((key) => document.documentElement.getAttribute(key), name);
@@ -19,17 +19,17 @@ test('the language chosen in Settings applies to the page and is still there aft
   await useLanguage(page, 'Türkçe');
   expect(await attr(page, 'lang')).toBe('tr');
   expect(await page.evaluate(() => localStorage.getItem('pdf-editor.locale'))).toBe('tr');
-  await expect(page.getByRole('button', { name: 'Ayarlar' }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ayarlar', exact: true })).toBeVisible();
 
   await page.reload();
   expect(await attr(page, 'lang')).toBe('tr');
-  await expect(page.getByRole('button', { name: 'Ayarlar' }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ayarlar', exact: true })).toBeVisible();
 
   await useLanguage(page, 'English');
   expect(await attr(page, 'lang')).toBe('en');
   await page.reload();
   expect(await attr(page, 'lang')).toBe('en');
-  await expect(page.getByRole('button', { name: 'Settings' }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeVisible();
 });
 
 test('the dark theme chosen in Settings applies to the page and is still there after a reload', async ({
@@ -43,8 +43,7 @@ test('the dark theme chosen in Settings applies to the page and is still there a
   await page.reload();
   expect(await attr(page, 'data-mode')).toBe('dark');
 
-  await page.getByRole('button', { name: 'Settings' }).first().click();
-  const dialog = page.getByRole('dialog', { name: 'Settings' });
+  const dialog = await openSettings(page);
   await expect(dialog.getByRole('button', { name: 'Dark theme' })).toHaveAttribute('aria-pressed', 'true');
   await dialog.getByRole('button', { name: 'Light theme' }).click();
   expect(await attr(page, 'data-mode')).toBe('light');
@@ -55,16 +54,11 @@ test('the dark theme chosen in Settings applies to the page and is still there a
   await expect(dialog.getByRole('button', { name: 'System theme' })).toHaveAttribute('aria-pressed', 'true');
 });
 
-/** The editor header at `width`: nothing scrolls sideways, the file actions are on screen, the name keeps room. */
+/** The top bar at `width`: nothing scrolls sideways, its buttons are on screen, the document's name keeps room. */
 async function expectHeaderFits(
   page: Page,
   width: number,
-  names: {
-    readonly open: string;
-    readonly exportName: string;
-    readonly options: string;
-    readonly settings: string;
-  },
+  names: { readonly every: readonly string[]; readonly wide: readonly string[] },
 ): Promise<void> {
   await page.setViewportSize({ width, height: 800 });
   const header = page.locator('header');
@@ -74,22 +68,27 @@ async function expectHeaderFits(
     })
     .toBe(true);
   expect(await header.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
-  for (const name of [names.open, names.exportName, names.options, names.settings]) {
-    const box = await header.getByRole('button', { name, exact: true }).boundingBox();
-    expect(box, `${name} is not rendered at ${width} px`).not.toBeNull();
+  // On a phone the document menu and the Download menu hold what the wide bar has buttons for.
+  for (const name of width < 600 ? names.every : [...names.every, ...names.wide]) {
+    const button = header.getByRole('button', { name, exact: true });
+    await expect(button, `${name} at ${width} px`).toBeVisible();
+    const box = await button.boundingBox();
     expect((box?.x ?? -1) >= 0 && (box?.x ?? 0) + (box?.width ?? 0) <= width, `${name} at ${width} px`).toBe(
       true,
     );
   }
-  const switcher = await header.getByRole('button', { name: /^a-long-document-name/ }).boundingBox();
-  expect(switcher?.width ?? 0, `the document name at ${width} px`).toBeGreaterThanOrEqual(64);
+  const documentName = await header.getByRole('button', { name: /^a-long-document-name/ }).boundingBox();
+  expect(documentName?.width ?? 0, `the document name at ${width} px`).toBeGreaterThanOrEqual(64);
 }
 
-test('the editor header fits every width from a phone to a wide screen and keeps the file actions on screen', async ({
+test('the top bar fits every width from a phone to a wide screen and keeps the file actions on screen', async ({
   page,
 }) => {
   await openPdf(page, 'a-long-document-name-that-has-to-be-cut-short.pdf');
-  const english = { open: 'Open', exportName: 'Export', options: 'Export options', settings: 'Settings' };
+  const english = {
+    every: ['Undo', 'Redo', 'Download'],
+    wide: ['Start screen', 'Settings and help', 'More download and save options'],
+  };
   for (const width of [320, 375, 768, 900, 1024, 1280, 1366, 1439, 1440, 1536]) {
     await expectHeaderFits(page, width, english);
   }
@@ -97,139 +96,174 @@ test('the editor header fits every width from a phone to a wide screen and keeps
   await page.setViewportSize({ width: 1440, height: 900 });
   await useLanguage(page, 'Türkçe');
   const turkish = {
-    open: 'Aç',
-    exportName: 'Dışa aktar',
-    options: 'Dışa aktarma seçenekleri',
-    settings: 'Ayarlar',
+    every: ['Geri al', 'Yinele', 'İndir'],
+    wide: ['Başlangıç ekranı', 'Ayarlar ve yardım', 'Diğer indirme ve kaydetme seçenekleri'],
   };
   for (const width of [320, 768, 1024, 1280, 1366, 1439, 1440, 1536]) {
     await expectHeaderFits(page, width, turkish);
   }
 });
 
-test('the task buttons name themselves from 1280 px and the file actions from 1440 px', async ({ page }) => {
+test('the task tabs carry their full names from 768 px and short ones below', async ({ page }) => {
   await openPdf(page);
-  const header = page.locator('header');
-  const tasks = header.getByRole('navigation', { name: 'Tasks' });
-  const labels = ['Tools', 'Read', 'Edit', 'Convert', 'Sign'];
-  for (const [width, tasksNamed, filesNamed] of [
-    [1279, false, false],
-    [1280, true, false],
-    [1439, true, false],
-    [1440, true, true],
+  const tabs = page.getByRole('tablist', { name: 'Tasks' }).getByRole('tab');
+  const full = ['Edit', 'Annotate', 'Pages', 'Fill and sign', 'Redact and protect', 'Document tools'];
+  const short = ['Edit', 'Annotate', 'Pages', 'Sign', 'Privacy', 'Doc'];
+  for (const [width, names] of [
+    [320, short],
+    [767, short],
+    [768, full],
+    [1440, full],
   ] as const) {
     await page.setViewportSize({ width, height: 800 });
-    for (const label of labels) {
-      await expect(tasks.getByText(label, { exact: true }), `${label} at ${width} px`).toBeVisible({
-        visible: tasksNamed,
-      });
-    }
-    for (const label of ['Open', 'Export']) {
-      await expect(header.getByText(label, { exact: true }), `${label} at ${width} px`).toBeVisible({
-        visible: filesNamed,
-      });
+    await expect(tabs, `${width} px`).toHaveCount(names.length);
+    for (const [index, name] of names.entries()) {
+      await expect(tabs.nth(index)).toHaveAccessibleName(name);
+      await expect(
+        tabs.nth(index).getByText(name, { exact: true }).filter({ visible: true }),
+        `${name} at ${width} px`,
+      ).toHaveCount(1);
     }
   }
 });
 
-test('the status bar keeps the limit profile and the memory meter out of sight while they do not matter', async ({
+test('the status bar says nothing of the limit profile and the memory, which the settings show', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await openPdf(page);
-  const bar = page.getByRole('contentinfo');
-  await expect(bar.getByText('The document never leaves your device.')).toBeVisible();
+  await page.goto('/editor/');
+  await expect(page.getByText('Your files never leave your device')).toBeVisible();
+  await openPdf(page, 'doc.pdf', undefined, { navigate: false });
+  const bar = page.getByRole('region', { name: 'Status bar', exact: true });
+  await expect(bar.getByRole('textbox', { name: 'Page number' })).toBeVisible();
   await expect(bar.getByText('Desktop limits')).toHaveCount(0);
-  await expect(bar.locator('[title^="Memory:"]')).toHaveCount(0);
+  await expect(bar.getByText('Memory')).toHaveCount(0);
+  await expect(bar.locator('[title^="Memory"]')).toHaveCount(0);
+  const dialog = await openSettings(page);
+  await expect(dialog.getByText('Desktop limits', { exact: true })).toBeVisible();
 });
 
-test('on a phone the tool rail is a toolbar under the document that scrolls sideways, and every tool is reachable', async ({
+/** The boxes of the buttons `buttons` finds. */
+const boxesOf = (buttons: Locator) =>
+  buttons.evaluateAll((elements) =>
+    elements.map((element) => {
+      const { x, width, height } = element.getBoundingClientRect();
+      return { name: element.getAttribute('aria-label') ?? element.textContent, x, width, height };
+    }),
+  );
+
+test('on a phone the tools and the tasks are at the bottom, under the document, and every tool is in the sheet', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 375, height: 700 });
   await openPdf(page);
-  const rail = page.getByRole('navigation', { name: 'ALL TOOLS' });
-  const bar = page.getByRole('contentinfo');
-  const railBox = await rail.boundingBox();
-  const barBox = await bar.boundingBox();
-  const headerBox = await page.locator('header').boundingBox();
-  expect(railBox?.x).toBe(0);
-  expect(railBox?.width).toBe(375);
-  expect(railBox?.y ?? 0).toBeGreaterThan((headerBox?.y ?? 0) + (headerBox?.height ?? 0) + 100);
-  expect((railBox?.y ?? 0) + (railBox?.height ?? 0)).toBeCloseTo(barBox?.y ?? 0, 0);
-  expect(await rail.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+  const row = await toolRow(page).boundingBox();
+  const tab = await page.getByRole('tab', { name: 'Edit', exact: true }).boundingBox();
+  const header = await page.locator('header').boundingBox();
+  expect(row?.x).toBe(0);
+  expect(row?.width).toBe(375);
+  expect(row?.y ?? 0).toBeGreaterThan((header?.y ?? 0) + (header?.height ?? 0) + 100);
+  expect(tab?.y ?? 0).toBeGreaterThanOrEqual((row?.y ?? 0) + (row?.height ?? 0));
+  expect((tab?.y ?? 0) + (tab?.height ?? 0)).toBeCloseTo(700, 0);
+  expect(await toolRow(page).evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
-  // The document has the whole width, and the last tool is one scroll away.
+  // The document has the whole width, and a tool the row has no room for is one press away.
   const pageBox = await page.locator('.pdfViewer[data-active-viewer] .page').first().boundingBox();
   expect(pageBox?.width ?? 0).toBeGreaterThan(375 * 0.85);
-  const redact = rail.getByRole('button', { name: /^Permanent redaction/ });
-  await redact.scrollIntoViewIfNeeded();
-  await redact.click();
-  await expect(redact).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('tab', { name: 'Annotate', exact: true }).click();
+  await expect(toolButton(page, 'Squiggly')).toHaveCount(0);
+  await toolRow(page)
+    .getByRole('button', { name: /^\+\d+ tools$/ })
+    .click();
+  const tools = page.getByRole('menu').getByRole('menuitem');
+  for (const name of [
+    'Highlight',
+    'Underline',
+    'Strike out',
+    'Add note',
+    'Freehand',
+    'Draw shape',
+    'Comments',
+    'Squiggly',
+    'Select all marks',
+    'Measure distance',
+    'Measure perimeter',
+    'Measure area',
+    'Pan',
+  ]) {
+    await expect(tools.and(page.getByRole('menuitem', { name, exact: true }))).toBeInViewport({ ratio: 1 });
+  }
+  await page.getByRole('menuitem', { name: 'Squiggly', exact: true }).click();
+  await expect(toolButton(page, 'Squiggly')).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('from 640 px the tool rail is a column beside the document, with buttons a mouse can hit', async ({
-  page,
-}) => {
+test('from 600 px the tool row is above the document, with buttons a mouse can hit', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openPdf(page);
-  const rail = page.getByRole('navigation', { name: 'ALL TOOLS' });
-  const box = await rail.boundingBox();
-  expect(box?.width).toBe(48);
-  expect(box?.height ?? 0).toBeGreaterThan(300);
-  const select = await rail.getByRole('button', { name: 'Selection tool' }).boundingBox();
-  expect([select?.width, select?.height]).toEqual([36, 36]);
+  const row = await toolRow(page).boundingBox();
+  const tab = await page.getByRole('tab', { name: 'Edit', exact: true }).boundingBox();
+  expect(row?.height).toBe(38);
+  expect(row?.width).toBe(1280);
+  expect(row?.y ?? 0).toBeGreaterThanOrEqual((tab?.y ?? 0) + (tab?.height ?? 0));
+  const sheet = await page.locator('.pdfViewer[data-active-viewer] .page').first().boundingBox();
+  expect(sheet?.y ?? 0).toBeGreaterThanOrEqual((row?.y ?? 0) + (row?.height ?? 0));
+  expect((await toolButton(page, 'Select').boundingBox())?.height).toBe(30);
+
+  await page.setViewportSize({ width: 600, height: 800 });
+  expect((await toolRow(page).boundingBox())?.y ?? 800).toBeLessThan(100);
 });
 
 test.describe('on a touch screen', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 375, height: 812 } });
 
-  test('the rail and the status bar buttons are at least 40 px, and the bar scrolls instead of cutting controls off', async ({
+  test('every button of the top bar, the tabs, the tool row and the view sheet is at least 44 px and inside the window', async ({
     page,
   }) => {
     await openPdf(page);
-    for (const buttons of [
-      page.getByRole('navigation', { name: 'ALL TOOLS' }).getByRole('button'),
-      page.getByRole('contentinfo').getByRole('button'),
-    ]) {
-      const boxes = await buttons.evaluateAll((elements) =>
-        elements.map((element) => {
-          const { width, height } = element.getBoundingClientRect();
-          return { name: element.getAttribute('aria-label'), width, height };
-        }),
-      );
-      expect(boxes.length).toBeGreaterThan(5);
-      expect(boxes.filter((box) => box.width < 40 || box.height < 40)).toEqual([]);
-    }
+    const expectReachable = async (buttons: Locator, least: number) => {
+      const boxes = await boxesOf(buttons);
+      expect(boxes.length).toBeGreaterThanOrEqual(least);
+      expect(
+        boxes.filter((box) => box.width < 44 || box.height < 44 || box.x < 0 || box.x + box.width > 375),
+      ).toEqual([]);
+    };
+    await expectReachable(page.locator('header').getByRole('button'), 5);
+    await expectReachable(page.getByRole('tab'), 6);
+    await expectReachable(page.getByRole('button', { name: 'All', exact: true }), 1);
+    await expectReachable(toolRow(page).getByRole('button'), 5);
+    const pageButton = page.getByRole('button', { name: 'Page 1 of 2. View options' });
+    await expectReachable(pageButton, 1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    const bar = page.getByRole('contentinfo');
-    expect(await bar.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
-    expect((await bar.boundingBox())?.height).toBe(44);
+    await pageButton.click();
+    const view = page.getByRole('dialog', { name: 'View' });
+    await expect(view).toBeVisible();
+    await expectReachable(view.getByRole('button'), 12);
   });
 
-  test('the home screen asks to open a PDF, lists the start cards compactly and shows the recent list without scrolling', async ({
+  test('the start screen asks to choose a PDF, lists the other ways compactly and shows the recent list without scrolling', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 375, height: 667 });
     await page.goto('/editor/');
-    const zone = page.getByRole('button', { name: /^Open a PDF/ });
-    await expect(zone.getByText('Open a PDF', { exact: true })).toBeVisible();
-    await expect(zone.getByText('Open a PDF or drop it here')).toBeHidden();
-    for (const card of ['Blank document', 'Merge PDFs']) {
-      const box = await page.getByRole('button', { name: new RegExp(`^${card}`) }).boundingBox();
+    await expect(page.getByText('Choose the PDF you want to edit', { exact: true })).toBeVisible();
+    await expect(page.getByText('Drop the PDF you want to edit here')).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Choose file', exact: true })).toBeVisible();
+    for (const way of ['Blank document', 'Merge PDFs']) {
+      const box = await page.getByRole('button', { name: new RegExp(`^${way}`) }).boundingBox();
+      expect(box, way).not.toBeNull();
       expect(box?.height ?? 0).toBeLessThanOrEqual(60);
     }
-    const recent = await page.getByRole('tab', { name: 'Recent' }).boundingBox();
+    const recent = await page.getByRole('heading', { name: 'Recent files' }).boundingBox();
+    expect(recent, 'the recent list').not.toBeNull();
     expect((recent?.y ?? 0) + (recent?.height ?? 0)).toBeLessThanOrEqual(667 - 44);
   });
 });
 
-test('with a mouse the drop zone also says the file can be dropped', async ({ page }) => {
+test('with a mouse the start screen says the file can be dropped', async ({ page }) => {
   await page.goto('/editor/');
-  const zone = page.getByRole('button', { name: /^Open a PDF/ });
-  await expect(zone.getByText('Open a PDF or drop it here')).toBeVisible();
-  await expect(zone.getByText('Open a PDF', { exact: true })).toBeHidden();
+  await expect(page.getByText('Drop the PDF you want to edit here')).toBeVisible();
+  await expect(page.getByText('Choose the PDF you want to edit', { exact: true })).toBeHidden();
 });
 
 const library = (page: Page) => page.getByRole('dialog').filter({ has: page.getByRole('combobox') });
@@ -269,8 +303,18 @@ test('clicking a tool runs it once and leaves the order of the library as it was
   expect(await names()).toEqual(order);
 });
 
-test('the simple mode finds a tool its menus leave out', async ({ page }) => {
-  await openPdf(page, 'doc.pdf', undefined, { advanced: false });
+test('a tool of another task is found and usable, and choosing it brings its task on screen', async ({
+  page,
+}) => {
+  await openPdf(page);
+  await expect(toolButton(page, 'Redaction check')).toHaveCount(0);
   await search(page, 'Redaction check');
-  await expect(library(page).getByRole('option', { name: 'Redaction check' })).toBeEnabled();
+  const row = library(page).getByRole('option', { name: 'Redaction check' });
+  await expect(row).toBeEnabled();
+  await row.click();
+  await expect(page.getByRole('tab', { name: 'Redact and protect', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(toolButton(page, 'Redaction check')).toHaveAttribute('aria-pressed', 'true');
 });

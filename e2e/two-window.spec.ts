@@ -1,6 +1,7 @@
 import type { Page } from 'playwright/test';
 import { CANVAS, notice, openApp, readDraftManifests, recordNotices, rotateCurrentPage } from './app-helpers';
 import { fixturePdf } from './fixture-pdf';
+import { openSettings } from './settings';
 import { expect, test } from './test';
 import { labelledPdf } from './tool-fixture';
 
@@ -50,7 +51,7 @@ function variantPdf(): Uint8Array {
   return Uint8Array.from(Buffer.from(source.replace('0.1 0.2 0.9 rg', '0.9 0.2 0.1 rg'), 'latin1'));
 }
 
-/** Open the fixture through the home screen's file input and wait for the canvas. */
+/** Open the fixture through the start screen's file input and wait for the canvas. */
 async function openFixture(page: Page, name: string, bytes: Uint8Array = fixturePdf()): Promise<void> {
   await page.goto('/editor/');
   await page
@@ -230,8 +231,8 @@ test.describe('two windows on one vault', { tag: '@two-window' }, () => {
     await second.close();
     await liveWindows(first, 1);
 
-    await first.getByRole('button', { name: 'Settings', exact: true }).click();
-    await first.getByRole('switch', { name: 'Sensitive session' }).click();
+    const settings = await openSettings(first);
+    await settings.getByRole('switch', { name: 'Sensitive session' }).click();
     await expect
       .poll(async () => await readVault(first), { timeout: 30_000 })
       .toEqual({ drafts: ['broken.json'], sources: [] });
@@ -264,7 +265,7 @@ test.describe('two windows on one vault', { tag: '@two-window' }, () => {
     context,
   }) => {
     const first = await context.newPage();
-    await openApp(first, 'owned.pdf', labelledPdf('Owned', 2), { advanced: false });
+    await openApp(first, 'owned.pdf', labelledPdf('Owned', 2));
     await rotateCurrentPage(first);
     // The debounced save has written the manifest that records the rotation.
     await expect
@@ -308,7 +309,7 @@ test.describe('two windows on one vault', { tag: '@two-window' }, () => {
     // The second window restored nothing — no notice, no tab of that document — and wrote
     // nothing over the first one's manifest.
     await expect(notice(second, 'draft(s) restored')).toHaveCount(0);
-    await expect(second.getByRole('button', { name: 'Back to document (owned.pdf)' })).toHaveCount(0);
+    await expect(second.getByRole('button', { name: 'Back to document', exact: true })).toHaveCount(0);
     expect(await manifestText(second)).toBe(before);
 
     // Once the first window is gone, the next start restores it.
@@ -326,7 +327,7 @@ test.describe('two windows on one vault', { tag: '@two-window' }, () => {
       .toContain('draft(s) restored');
     // The restored document is on screen, not behind the start screen.
     await expect(third.locator(CANVAS).first()).toBeVisible();
-    await expect(third.getByRole('button', { name: 'Back to document (owned.pdf)' })).toHaveCount(0);
+    await expect(third.getByRole('button', { name: 'Back to document', exact: true })).toHaveCount(0);
     await third.close();
   });
 });

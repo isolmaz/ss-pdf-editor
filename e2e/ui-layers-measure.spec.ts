@@ -1,6 +1,6 @@
 /**
- * The measurement tool as a user meets it: the settings strip (mode, scale, unit, grid,
- * snapping, style, readout, stop), the click chain with its live reading, the keyboard
+ * The measurement tool as a user meets it: its settings (mode, scale, unit, grid,
+ * snapping, style, readout), the click chain with its live reading, the keyboard
  * (Backspace, Escape, Enter), the grid drawn over the page, and the annotations the
  * export carries — read back with MuPDF, in page points.
  */
@@ -8,7 +8,7 @@
 import type { Locator, Page } from 'playwright/test';
 import { useAuthor } from './settings';
 import { expect, test } from './test';
-import { exportBytes, menuItem, openPdf } from './ui-helpers';
+import { chooseTool, exportBytes, openPdf, toolButton } from './ui-helpers';
 import {
   clickAt,
   expectNear,
@@ -35,7 +35,7 @@ function english(value: number, decimals: number): string {
 }
 
 function readout(page: Page): Locator {
-  return page.locator(`${STRIP} output`);
+  return page.locator(`${STRIP} output[aria-label="Tool settings"]`);
 }
 
 function strip(page: Page): Locator {
@@ -43,7 +43,7 @@ function strip(page: Page): Locator {
 }
 
 async function armMeasure(page: Page, mode: 'Distance' | 'Perimeter' | 'Area'): Promise<void> {
-  await menuItem(page, 'Tools', mode);
+  await chooseTool(page, 'Annotate', `Measure ${mode.toLowerCase()}`);
   await expect(page.getByRole('application', { name: 'Measure', exact: true })).toBeVisible();
   await expect(strip(page).getByRole('button', { name: mode, exact: true })).toHaveAttribute(
     'aria-pressed',
@@ -134,13 +134,13 @@ test('the strip edits scale, unit, grid, snapping and style; the exported line c
   await expect(scale).toHaveAttribute('aria-invalid', 'false');
   await scale.fill('1:abc');
   await expect(scale).toHaveAttribute('aria-invalid', 'true');
-  await expect(bar.locator('span[role="status"]')).toHaveText(
+  await expect(bar.locator('p[role="status"]')).toHaveText(
     'Could not parse scale ratio; previous scale remains active.',
   );
   // The equation form names its own unit, and that unit wins.
   await scale.fill('1 cm = 5 m');
   await expect(scale).toHaveAttribute('aria-invalid', 'false');
-  await expect(bar.locator('span[role="status"]')).toHaveCount(0);
+  await expect(bar.locator('p[role="status"]')).toHaveCount(0);
   const unit = bar.getByRole('combobox', { name: 'Unit', exact: true });
   await expect(unit).toHaveValue('m');
 
@@ -204,7 +204,7 @@ test('a grid denser than a few pixels is not drawn', async ({ page }) => {
   await expect(grid).toBeVisible();
   expect(((await grid.getAttribute('d')) ?? '').match(/M/g)).toHaveLength(60 + 85);
   // Leaving the tool takes the grid off the page with it.
-  await bar.getByRole('button', { name: 'Close', exact: true }).click();
+  await toolButton(page, 'Select').click();
   await expect(page.locator('svg path[stroke-opacity="0.18"]')).toHaveCount(0);
 });
 
@@ -314,7 +314,7 @@ test('a chain belongs to one page; a click on another page does not extend it', 
   expect(lines[1]?.line[3]).toBeCloseTo(700, 0);
 });
 
-test('the strip switches mode, drops a half-clicked chain on stop, and the marks stay on the page', async ({
+test('the settings switch mode, a tool put away drops a half-clicked chain, and the marks stay on the page', async ({
   page,
 }) => {
   await openPdf(page);
@@ -338,15 +338,15 @@ test('the strip switches mode, drops a half-clicked chain on stop, and the marks
   await moveTo(page, 200, 420);
   await expect(readout(page)).not.toHaveText(HINT);
 
-  // Pressing the armed mode again ends the tool: the half chain is gone, the mark stays.
-  await strip(page).getByRole('button', { name: 'Perimeter', exact: true }).click();
+  // Pressing the armed tool again ends it: the half chain is gone, the mark stays.
+  await toolButton(page, 'Measure perimeter').click();
   await expect(page.getByRole('application', { name: 'Measure', exact: true })).toHaveCount(0);
   await expect(page.locator('button[data-measure]')).toHaveCount(1);
   await armMeasure(page, 'Perimeter');
   await expect(readout(page)).toHaveText(HINT);
 
-  // The strip's own Close ends the tool the same way.
-  await strip(page).getByRole('button', { name: 'Close', exact: true }).click();
+  // Choosing Select ends the tool the same way.
+  await toolButton(page, 'Select').click();
   await expect(page.getByRole('application', { name: 'Measure', exact: true })).toHaveCount(0);
   await expect(page.locator('button[data-measure]')).toHaveCount(1);
 });

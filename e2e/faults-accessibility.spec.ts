@@ -9,7 +9,7 @@ import { notice } from './app-helpers';
 import { failNext, firedCount, injectEngineFaults } from './engine-faults';
 import { expect, test } from './test';
 import { readProducedEntry, toolFixturePdf } from './tool-fixture';
-import { exportBytes, openPdf } from './ui-helpers';
+import { chooseTool, exportBytes, openPdf } from './ui-helpers';
 import { openTagsView, rowOf, taggedFixture, treeRows } from './ui-tags-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
@@ -22,7 +22,7 @@ const tab = (page: Page, view: 'report' | 'ua' | 'tags'): Locator =>
   page.locator(`[data-a11y-tab="${view}"]`);
 
 async function openAccessibility(page: Page, view: 'report' | 'ua' | 'tags'): Promise<void> {
-  await page.getByRole('tab', { name: 'Accessibility', exact: true }).click();
+  await chooseTool(page, 'Document tools', 'Accessibility');
   await tab(page, view).click();
   await expect(tab(page, view)).toHaveAttribute('aria-selected', 'true');
 }
@@ -98,7 +98,7 @@ test('the tags view: a tree the engine cannot read says so and opens when the vi
 }) => {
   await injectEngineFaults(page);
   await openPdf(page, 'tagged.pdf', await taggedFixture());
-  await page.getByRole('tab', { name: 'Accessibility', exact: true }).click();
+  await chooseTool(page, 'Document tools', 'Accessibility');
   await failNext(page, 'mupdf', OPEN, 'the wasm module trapped');
   await tab(page, 'tags').click();
   await expect(notice(page, UNEXPECTED)).toBeVisible();
@@ -124,7 +124,7 @@ test('the tags view: a page whose layout the engine cannot read still lists its 
   // Page two's layout reads fine: its one box appears, page one's never does, and every row is listed.
   await expect(page.locator('[data-order-box][data-order-page="1"]')).toHaveCount(1);
   await expect(page.locator('[data-order-box][data-order-page="0"]')).toHaveCount(0);
-  await page.getByLabel('Show').selectOption('all');
+  await page.getByLabel('Show', { exact: true }).selectOption('all');
   const pageTwo = rowOf(page, 'P', 'Page two text');
   await expect(pageTwo).toBeVisible();
   await pageTwo.click();

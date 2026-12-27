@@ -1,26 +1,24 @@
 /**
  * The redaction marking layer: a drag over the page becomes a pending area in page
- * points, a click or a right-button press is not a mark, and the tool leaves after a mark.
+ * points, a click or a right-button press is not a mark, and the tool stays for the next one.
  */
 
 import { expect, test } from './test';
-import { drag, openPdf, pageFrame, rail, toClient } from './ui-helpers';
+import { chooseTool, drag, openPdf, pageFrame, toClient } from './ui-helpers';
 import { expectNear } from './ui-layers-helpers';
 
 test.use({ viewport: { width: 1440, height: 1000 } });
 
-const REDACT_TOOL = 'Permanent redaction';
-
-test('a drag marks a pending area where it was drawn and the tool is left; a click or a right-button drag marks nothing', async ({
+test('a drag marks a pending area where it was drawn and the tool stays armed; a click or a right-button drag marks nothing', async ({
   page,
 }) => {
   await openPdf(page);
-  const frame = await pageFrame(page);
   const layer = page.locator('[data-redaction-layer]');
   const areas = page.locator('[data-mark-family="redaction"]');
 
-  await rail(page, REDACT_TOOL).click();
+  await chooseTool(page, 'Redact and protect', 'Redact');
   await expect(layer).toBeVisible();
+  const frame = await pageFrame(page);
 
   // A click is not a rectangle, and neither is a drag with the right button.
   const centre = toClient(frame, 300, 300);
@@ -46,17 +44,16 @@ test('a drag marks a pending area where it was drawn and the tool is left; a cli
   expect(drawing?.height).toBeCloseTo(to.y - from.y, 0);
   await page.mouse.up();
 
-  // One mark in page points, and the one-shot tool is gone.
+  // One mark in page points, and the tool is armed for the next.
   await expect(areas).toHaveCount(1);
-  await expect(layer).toHaveCount(0);
+  await expect(layer).toBeVisible();
   const shown = await areas.first().boundingBox();
   expectNear(shown?.x, from.x, 2);
   expectNear(shown?.y, from.y, 2);
   expectNear(shown?.width, to.x - from.x, 2);
   expectNear(shown?.height, to.y - from.y, 2);
 
-  // Armed again, a drag that ends off every page is not a mark.
-  await rail(page, REDACT_TOOL).click();
+  // A drag that ends off every page is not a mark.
   await drag(page, toClient(frame, 300, 300), { x: 5, y: 300 });
   await expect(areas).toHaveCount(1);
 });

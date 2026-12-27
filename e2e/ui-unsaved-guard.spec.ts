@@ -1,7 +1,8 @@
 import type { Page } from 'playwright/test';
-import { notice, openApp, pdfFile, rotateCurrentPage, runTool, settled } from './app-helpers';
+import { CANVAS, notice, openApp, pdfFile, rotateCurrentPage, runTool } from './app-helpers';
 import { expect, test } from './test';
 import { encryptedToolFixturePdf } from './tool-fixture';
+import { menuItem } from './ui-helpers';
 
 /**
  * What a document's session decides about the vault and about the window: a file that only an
@@ -73,10 +74,12 @@ test('a document opened with its password is a sensitive session: nothing of it 
   const prompt = page.getByRole('dialog', { name: 'Password required — locked.pdf' });
   await prompt.getByLabel('Document open password').fill('parola');
   await prompt.getByRole('button', { name: 'Open', exact: true }).click();
-  await settled(page);
+  // Not `settled`: a document only its password opens has nothing to download, so that waits for ever.
+  await expect(page.locator(CANVAS).first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/^Opening /)).toHaveCount(0, { timeout: 30_000 });
 
   // Settings shows the session as sensitive, and the vault holds nothing of it.
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await menuItem(page, 'Settings and help', 'Settings…');
   await expect(
     page.getByRole('dialog', { name: /Settings/ }).getByRole('switch', { name: 'Sensitive session' }),
   ).toBeChecked();
@@ -97,9 +100,10 @@ test('a window with unsaved changes no draft protects asks before the browser cl
   expect(question.type()).toBe('beforeunload');
   await question.dismiss();
 
-  // Declined: the window is still there, with the document it held (its tab says it is unsaved).
+  // Declined: the window is still there, with the document it held (the top bar says it is not downloaded).
   expect(page.isClosed()).toBe(false);
-  await expect(page.getByRole('button', { name: 'secret.pdf Unsaved changes', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'secret.pdf', exact: true })).toBeVisible();
+  await expect(page.getByText('Changes not downloaded yet').filter({ visible: true })).toHaveCount(1);
 });
 
 test('a window whose changes a draft holds closes without a question', async ({ page }) => {

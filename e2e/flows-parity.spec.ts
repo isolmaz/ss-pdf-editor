@@ -1,31 +1,31 @@
 import { readFileSync } from 'node:fs';
-import type { Download, Page } from 'playwright/test';
-import { useAdvancedMode, useLanguage } from './settings';
+import type { Download, Locator, Page } from 'playwright/test';
+import { notDownloaded } from './app-helpers';
+import { useLanguage } from './settings';
 import { expect, test } from './test';
 import { authoredToolFixturePdf, readProducedEntry, readProducedPdf, toolFixturePdf } from './tool-fixture';
-import { applyForm, reviewHeading } from './ui-helpers';
+import {
+  applyForm,
+  chooseTool,
+  exportBytes,
+  leftPanel,
+  openComments,
+  openLastReport,
+  openPdf,
+  reviewHeading,
+  rightPanel,
+  runCommand,
+} from './ui-helpers';
 
 /**
  * Flows driven in the built app: the tool library's empty
  * state, comment threads and XFDF, form-field detection, sanitising, PDF/A, the PDF/UA and
- * tags views, the home screen, a missing-input error, and the language and direction
+ * tags views, the start screen, a missing-input error, and the language and direction
  * switches. Fixtures are made in the test (Chromium's own `page.pdf()` for flat and
  * tagged documents) and every test fails on a console error or an uncaught exception.
  */
 
 test.use({ viewport: { width: 1440, height: 900 } });
-
-const CANVAS = '.pdfViewer[data-active-viewer] .page canvas';
-
-async function open(page: Page, name: string, bytes: Uint8Array): Promise<void> {
-  await page.goto('/editor/');
-  await page
-    .locator('input[type="file"][accept*="application/pdf"]')
-    .first()
-    .setInputFiles({ name, mimeType: 'application/pdf', buffer: Buffer.from(bytes) });
-  await expect(page.locator(CANVAS).first()).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText('Opening the document…')).toHaveCount(0, { timeout: 30_000 });
-}
 
 /** The library's search field (the only combobox on the page while it is open). */
 const libraryField = (page: Page) => page.getByRole('combobox');
@@ -33,7 +33,7 @@ const libraryField = (page: Page) => page.getByRole('combobox');
 test('library: a word that names no tool runs nothing on Enter, and goes to the document search from its button', async ({
   page,
 }) => {
-  await open(page, 'library.pdf', toolFixturePdf());
+  await openPdf(page, 'library.pdf', toolFixturePdf());
   await page.keyboard.press('Control+k');
   await libraryField(page).fill('zzzqqq');
   const none = page.getByText('There is no tool called “zzzqqq”.');
@@ -59,12 +59,11 @@ async function saveDownload(download: Download, name: string): Promise<string> {
 test('comments: a note with a reply and a status leaves as XFDF and comes back as the same thread', async ({
   page,
 }) => {
-  await open(page, 'review.pdf', toolFixturePdf());
-  await useAdvancedMode(page);
-  await page.getByRole('tab', { name: 'Comments', exact: true }).click();
+  await openPdf(page, 'review.pdf', toolFixturePdf());
+  await openComments(page);
 
   // An empty spot on the page (the fixture's marks sit in other bands).
-  await page.getByRole('button', { name: 'Add note', exact: true }).click();
+  await chooseTool(page, 'Annotate', 'Add note');
   const sheet = await page.locator('.pdfViewer[data-active-viewer] .page').first().boundingBox();
   if (sheet === null) throw new Error('no page box');
   await page.mouse.click(sheet.x + 300, sheet.y + 400);
@@ -72,8 +71,9 @@ test('comments: a note with a reply and a status leaves as XFDF and comes back a
   const rows = page.locator('ul[aria-label="Comments"] > li');
   const row = rows.filter({ hasText: 'unsaved' }).first();
   await expect(row).toBeVisible();
-  await row.getByRole('button', { name: 'Edit comment' }).click();
+  // The tool goes on to the note's text.
   const body = page.getByLabel('Comment text').first();
+  await expect(body).toBeFocused();
   await body.fill('Check this figure');
   await body.blur();
   await expect(row).toContainText('Check this figure');
@@ -108,8 +108,8 @@ test('comments: a note with a reply and a status leaves as XFDF and comes back a
   expect(xfdf).toContain('Accepted');
 
   // A fresh copy of the document knows nothing of the thread until the file is imported.
-  await open(page, 'review-copy.pdf', toolFixturePdf());
-  await page.getByRole('tab', { name: 'Comments', exact: true }).click();
+  await openPdf(page, 'review-copy.pdf', toolFixturePdf());
+  await openComments(page);
   await expect(page.getByText('Check this figure')).toHaveCount(0);
   await page.locator('input[type="file"][accept*=".xfdf"]').setInputFiles(xfdfPath);
   const imported = rows.filter({ hasText: 'Check this figure' }).first();
@@ -157,12 +157,11 @@ ${['Full name', 'Street address', 'City', 'Phone number']
 test('detect form fields: candidates appear, one is removed, the rest become fields, and Ctrl+Z takes them all back', async ({
   page,
 }) => {
-  await open(page, 'flat-form.pdf', await printedPdf(page, FLAT_FORM));
-  await useAdvancedMode(page);
-  await page.getByRole('tab', { name: 'Form fields', exact: true }).click();
+  await openPdf(page, 'flat-form.pdf', await printedPdf(page, FLAT_FORM));
+  await chooseTool(page, 'Fill and sign', 'Fill form');
   await expect(page.getByText('No form fields in this document.')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Detect fields', exact: true }).click();
+  await chooseTool(page, 'Fill and sign', 'Detect fields');
   const summary = page.locator('[data-form-detect-summary]');
   // Four blanks and two tick squares, each beside its caption.
   await expect(summary).toHaveText('6 fields found: 6 labelled, 0 guessed.', { timeout: 60_000 });
@@ -193,44 +192,33 @@ test('detect form fields: candidates appear, one is removed, the rest become fie
   await expect(page.getByText('No form fields in this document.')).toBeVisible();
 });
 
-/** Open an operation's form from the tool library (advanced mode is on). */
+/** Open an operation's form from the tool library. */
 async function openForm(page: Page, command: string, region: string) {
-  await page.keyboard.press('Control+k');
-  await libraryField(page).fill(command);
-  await page.keyboard.press('Enter');
-  const form = page.getByRole('region', { name: region });
+  await runCommand(page, command);
+  const form = rightPanel(page, region);
   await expect(form).toBeVisible({ timeout: 30_000 });
   return form;
-}
-
-/** Export through the header button and read the downloaded bytes back. */
-async function exported(page: Page, name: string): Promise<Uint8Array> {
-  const download = page.waitForEvent('download', { timeout: 120_000 });
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
-  return new Uint8Array(readFileSync(await saveDownload(await download, name)));
 }
 
 test('sanitize: the preview report comes first, and applying it takes the author out of the file', async ({
   page,
 }) => {
-  await open(page, 'authored.pdf', await authoredToolFixturePdf('Ada Lovelace', 'Private subject'));
-  await useAdvancedMode(page);
+  await openPdf(page, 'authored.pdf', await authoredToolFixturePdf('Ada Lovelace', 'Private subject'));
   // The app shows no document author anywhere, so the file is read back by MuPDF: first
   // as it stands (the author is really there), then after the sanitize.
-  const before = await exported(page, 'before.pdf');
+  const before = await exportBytes(page, 'before.pdf');
   expect(await readProducedEntry(before, 'trailer', 'Info', 'Author')).toContain('Ada Lovelace');
 
-  const form = await openForm(page, 'Clean document', 'Sanitize document');
+  const form = await openForm(page, 'Clean document', 'Clean document');
   await expect(form.getByRole('checkbox', { name: 'Document metadata' })).toBeChecked();
   expect(await applyForm(form)).toBe('closed');
-  // The notice that says it was applied keeps the report one press away.
-  await page.getByRole('button', { name: 'Details', exact: true }).click();
-  const report = page.getByRole('dialog', { name: 'Sanitize document' });
+  // The change history keeps the report of what was applied.
+  const report = await openLastReport(page);
   await expect(report).toContainText(/Metadata: \d+ items found, \d+ removed\./);
   await report.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(report).toBeHidden();
 
-  const after = await exported(page, 'after.pdf');
+  const after = await exportBytes(page, 'after.pdf');
   expect(await readProducedEntry(after, 'trailer', 'Info', 'Author')).toBe('');
   expect(await readProducedEntry(after, 'trailer', 'Info', 'Subject')).toBe('');
   expect(Buffer.from(after).includes('Ada Lovelace')).toBe(false);
@@ -240,8 +228,7 @@ test('sanitize: the preview report comes first, and applying it takes the author
 test('PDF/A: saving as PDF/A-2b opens a new tab whose own check says PDF/A-2b with no violations', async ({
   page,
 }) => {
-  await open(page, 'archive.pdf', toolFixturePdf());
-  await useAdvancedMode(page);
+  await openPdf(page, 'archive.pdf', toolFixturePdf());
   const form = await openForm(page, 'Save as PDF/A', 'Save as PDF/A');
   await expect(form.getByRole('radio', { name: 'PDF/A-2b (recommended)' })).toBeChecked();
   // The first press converts and reports; the second opens the result.
@@ -251,14 +238,13 @@ test('PDF/A: saving as PDF/A-2b opens a new tab whose own check says PDF/A-2b wi
   await form.getByRole('button', { name: 'Open in new tab', exact: true }).click();
 
   // The result opens beside the source, which is left as it was.
-  await expect(
-    page.getByRole('button', { name: 'archive-pdfa-2b.pdf Unsaved changes', exact: true }),
-  ).toBeVisible({
+  await expect(page.getByRole('button', { name: 'archive-pdfa-2b.pdf', exact: true })).toBeVisible({
     timeout: 60_000,
   });
+  await expect(notDownloaded(page)).toBeVisible();
   // The converter's own sentence, not the generic "opened in a new tab".
   await expect(page.getByText('The PDF/A file is ready: archive-pdfa-2b.pdf')).toBeVisible();
-  await page.getByRole('tab', { name: 'PDF/A', exact: true }).click();
+  await chooseTool(page, 'Document tools', 'PDF/A check');
   await page.getByRole('button', { name: 'Check', exact: true }).click();
   await expect(
     page.getByText('The file says it is PDF/A-2b and breaks none of the rules checked.'),
@@ -281,9 +267,8 @@ const TAGGED_DOCUMENT = `<!doctype html><html lang="en"><head><title>Tagged arti
 test('accessibility: the PDF/UA view lists its rules with states, and the Tags view shows the tree of a tagged page', async ({
   page,
 }) => {
-  await open(page, 'tagged.pdf', await printedPdf(page, TAGGED_DOCUMENT, { tagged: true }));
-  await useAdvancedMode(page);
-  await page.getByRole('tab', { name: 'Accessibility', exact: true }).click();
+  await openPdf(page, 'tagged.pdf', await printedPdf(page, TAGGED_DOCUMENT, { tagged: true }));
+  await chooseTool(page, 'Document tools', 'Accessibility');
 
   await page.locator('[data-a11y-tab="ua"]').click();
   const rules = page.locator('[data-ua-rule]');
@@ -310,49 +295,40 @@ test('accessibility: the PDF/UA view lists its rules with states, and the Tags v
   for (const role of ['H1', 'P', 'L', 'LI', 'Table', 'TR', 'TH', 'TD']) expect(roles).toContain(role);
 });
 
-test('home: the start screen lays its tiles out in full rows, and the status bar states the privacy claim', async ({
+test('start screen: the other ways to start stand in one even column beside the recent files, and the privacy claim is stated', async ({
   page,
 }) => {
   await page.goto('/editor/');
-  const grid = page.locator('main .grid').first();
-  await expect(grid).toBeVisible();
-  const boxes = await grid.locator(':scope > *').evaluateAll((tiles) =>
-    tiles.map((tile) => {
-      const box = tile.getBoundingClientRect();
-      return { top: Math.round(box.top), left: Math.round(box.left), right: Math.round(box.right) };
+  const ways = page.getByRole('region', { name: 'Start another way' }).getByRole('button');
+  await expect(ways).toHaveText([
+    /^Blank document/,
+    /^Convert to PDF/,
+    /^PDF from images/,
+    /^Scan with camera/,
+    /^Merge PDFs/,
+    /^Batch processing/,
+  ]);
+  const boxes = await ways.evaluateAll((rows) =>
+    rows.map((row) => {
+      const box = row.getBoundingClientRect();
+      return { left: Math.round(box.left), right: Math.round(box.right), top: box.top, bottom: box.bottom };
     }),
   );
-  // The drop zone and six start cards. The drop zone is two columns wide, so at 1440 px the seven
-  // tiles make two full rows of four columns: three tiles, then four. A lone tile on a last row
-  // (what a seven-tile grid of equal tiles left behind) is a failure.
-  expect(boxes).toHaveLength(7);
-  const rows = new Map<number, { count: number; left: number; right: number }>();
-  for (const box of boxes) {
-    const row = rows.get(box.top) ?? { count: 0, left: box.left, right: box.right };
-    rows.set(box.top, {
-      count: row.count + 1,
-      left: Math.min(row.left, box.left),
-      right: Math.max(row.right, box.right),
-    });
-  }
-  const filled = [...rows.values()];
-  expect(filled.map((row) => row.count)).toEqual([3, 4]);
-  expect(new Set(filled.map((row) => row.left)).size).toBe(1);
-  expect(new Set(filled.map((row) => row.right)).size).toBe(1);
+  expect(new Set(boxes.map((box) => box.left)).size).toBe(1);
+  expect(new Set(boxes.map((box) => box.right)).size).toBe(1);
+  for (const [index, box] of boxes.slice(1).entries())
+    expect(box.top).toBeGreaterThanOrEqual(boxes[index]?.bottom ?? Number.NaN);
+  const recent = await page.getByRole('region', { name: 'Recent files' }).boundingBox();
+  expect((recent?.x ?? Number.NaN) + (recent?.width ?? 0)).toBeLessThanOrEqual(boxes[0]?.left ?? 0);
 
-  await expect(page.getByRole('contentinfo')).toContainText('The document never leaves your device.');
+  await expect(page.getByText('Your files never leave your device')).toBeVisible();
 });
 
 test('insert pages from a scan with nothing scanned says the input is missing, not "select pages"', async ({
   page,
 }) => {
-  await open(page, 'insert.pdf', toolFixturePdf());
-  await useAdvancedMode(page);
-  await page.keyboard.press('Control+k');
-  await libraryField(page).fill('Insert pages');
-  await page.keyboard.press('Enter');
-  const form = page.getByRole('region', { name: 'Insert pages' });
-  await expect(form).toBeVisible({ timeout: 30_000 });
+  await openPdf(page, 'insert.pdf', toolFixturePdf());
+  const form = await openForm(page, 'Insert pages', 'Insert pages');
   await form.getByRole('radio', { name: 'Scan with camera', exact: true }).check();
   await form.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(form.getByText('This operation has nothing to work with yet.')).toBeVisible({
@@ -361,33 +337,33 @@ test('insert pages from a scan with nothing scanned says the input is missing, n
   await expect(page.getByText('Select pages first.')).toHaveCount(0);
 });
 
-test('language: Turkish and back changes <html lang>, and a right-to-left page mirrors the docks', async ({
+test('language: Turkish and back changes <html lang>, and a right-to-left page mirrors the panels', async ({
   page,
 }) => {
-  await open(page, 'lang.pdf', toolFixturePdf());
-  await useAdvancedMode(page);
+  await openPdf(page, 'lang.pdf', toolFixturePdf());
   const lang = () => page.evaluate(() => document.documentElement.lang);
   const dir = () => page.evaluate(() => document.documentElement.dir);
   expect(await lang()).toBe('en');
 
   await useLanguage(page, 'Türkçe');
   await expect.poll(lang).toBe('tr');
-  await expect(page.getByRole('contentinfo')).toContainText('Belge cihazınızdan ayrılmaz.');
+  await expect(page.getByRole('tab', { name: 'Düzenle', exact: true })).toBeVisible();
   await useLanguage(page, 'English');
   await expect.poll(lang).toBe('en');
-  await expect(page.getByRole('contentinfo')).toContainText('The document never leaves your device.');
+  await expect(page.getByRole('tab', { name: 'Edit', exact: true })).toBeVisible();
 
-  // Left-to-right: the page rail (left dock) sits left of the comments rail (right dock).
-  const centre = async (name: string) => {
-    const box = await page.getByRole('tab', { name, exact: true }).boundingBox();
-    if (box === null) throw new Error(`no ${name} tab`);
+  // Left-to-right: the page list sits left of the comments.
+  const comments = await openComments(page);
+  const centre = async (panel: Locator) => {
+    const box = await panel.boundingBox();
+    if (box === null) throw new Error('a panel is not on screen');
     return box.x + box.width / 2;
   };
   expect(await dir()).toBe('ltr');
-  expect(await centre('Pages')).toBeLessThan(await centre('Comments'));
+  expect(await centre(leftPanel(page))).toBeLessThan(await centre(comments));
 
   await page.evaluate(() => {
     document.documentElement.dir = 'rtl';
   });
-  await expect.poll(async () => (await centre('Pages')) > (await centre('Comments'))).toBe(true);
+  await expect.poll(async () => (await centre(leftPanel(page))) > (await centre(comments))).toBe(true);
 });

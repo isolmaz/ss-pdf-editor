@@ -5,7 +5,7 @@
 
 import { expect, test } from './test';
 import { labelledPdf, readProducedPdf } from './tool-fixture';
-import { encodePng, exportBytes, menuItem, openPdf } from './ui-helpers';
+import { chooseTool, encodePng, exportBytes, openPdf } from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 120_000 });
@@ -15,12 +15,13 @@ for (const rotation of [90, 270]) {
     page,
   }) => {
     await openPdf(page, 'turned.pdf', labelledPdf('Turned', 1, { rotations: [rotation] }));
-    await menuItem(page, 'Tools', 'Add image');
+    await chooseTool(page, 'Edit', 'Add image');
     await page.locator('input[type="file"][accept*="image/png"]').setInputFiles({
       name: 'wide.png',
       mimeType: 'image/png',
       buffer: encodePng(80, 40, (x) => (x < 40 ? [200, 30, 30] : [30, 30, 200])),
     });
+    await expect(page.locator('[data-stamp-placement]')).toBeAttached();
     const sheet = await page.locator('.pdfViewer[data-active-viewer] .page').first().boundingBox();
     if (sheet === null) throw new Error('no page box');
     const centre = { x: sheet.x + sheet.width / 2, y: sheet.y + sheet.height / 2 };

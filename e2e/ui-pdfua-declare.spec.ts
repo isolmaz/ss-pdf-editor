@@ -5,7 +5,7 @@
 
 import type { Page } from 'playwright/test';
 import { expect, test } from './test';
-import { exportBytes, openPdf } from './ui-helpers';
+import { chooseTool, exportBytes, openPdf } from './ui-helpers';
 import { almostConformingPdf } from './ui-panel-fixtures';
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -13,7 +13,7 @@ test.describe.configure({ timeout: 180_000 });
 
 async function openUa(page: Page, bytes: Uint8Array): Promise<void> {
   await openPdf(page, 'conforming.pdf', bytes);
-  await page.getByRole('tab', { name: 'Accessibility', exact: true }).click();
+  await chooseTool(page, 'Document tools', 'Accessibility');
   await page.locator('[data-a11y-tab="ua"]').click();
   await expect(page.locator('[data-ua-rule]').first()).toBeVisible({ timeout: 60_000 });
 }

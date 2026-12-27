@@ -6,7 +6,7 @@
 import type { Locator, Page } from 'playwright/test';
 import { expect, test } from './test';
 import { FORM_FIELD, readProducedPdf } from './tool-fixture';
-import { exportBytes, menuItem, openPdf, pageFrame, toClient } from './ui-helpers';
+import { exportBytes, openPdf, pageFrame, toClient } from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -39,7 +39,7 @@ test('fit width and fit page follow the window when it is resized; a fixed zoom 
   };
 
   // Fit width: the page keeps filling the pane as the window narrows and widens again.
-  await menuItem(page, 'View', 'Fit width');
+  await page.getByRole('button', { name: 'Fit width', exact: true }).click();
   await expect.poll(fitsWidth).toBe(true);
   const wide = await paneSize();
   await page.setViewportSize({ width: 1000, height: 900 });
@@ -57,7 +57,7 @@ test('fit width and fit page follow the window when it is resized; a fixed zoom 
     const [size, around] = [await pageSize(page), await paneSize()];
     return size.height > around.height - 60 && size.height <= around.height;
   };
-  await menuItem(page, 'View', 'Fit page');
+  await page.getByRole('button', { name: 'Fit page', exact: true }).click();
   await expect.poll(fitsPage).toBe(true);
   const tall = await paneSize();
   await page.setViewportSize({ width: 1100, height: 700 });

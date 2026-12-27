@@ -55,7 +55,7 @@ test('Escape does not close the dialog while the pages are being prepared; Cance
 test('emptying the margin field leaves a margin of 0 in it', async ({ page }) => {
   await openPdf(page, 'print.pdf', labelledPdf('Print', 2));
   const panel = await openPrint(page);
-  const margin = panel.getByRole('spinbutton', { name: 'Margins (mm)' });
+  const margin = panel.getByRole('spinbutton', { name: 'Margin (mm)' });
   await margin.fill('12');
   await expect(margin).toHaveValue('12');
   await margin.fill('');
