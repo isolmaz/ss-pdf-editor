@@ -7,7 +7,7 @@
  * the shell wires.
  */
 
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import { SessionStore } from 'pdf-model';
@@ -35,7 +35,7 @@ type ViewProps = {
   onPageAction: (action: string) => void;
 };
 
-const view = vi.hoisted(() => ({ latest: null as unknown }));
+const view = vi.hoisted(() => ({ latest: null as unknown, broken: false }));
 vi.mock('pdf-ui/organize', async (original) => {
   const { createElement } = await import('react');
   const button = (label: string, onClick: () => void) =>
@@ -43,6 +43,7 @@ vi.mock('pdf-ui/organize', async (original) => {
   return {
     ...(await original<typeof import('pdf-ui/organize')>()),
     OrganizeView: (props: ViewProps) => {
+      if (view.broken) throw new Error('offline');
       view.latest = props;
       return createElement(
         'section',
@@ -141,6 +142,41 @@ describe('OrganizeSurface visibility', () => {
     adoptHandle(tab.id, handle);
     act(() => bumpHandleVersion());
     expect(await screen.findByLabelText('organize grid')).toBeTruthy();
+  });
+});
+
+describe('OrganizeSurface that cannot be loaded', () => {
+  beforeEach(() => {
+    view.broken = true;
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    view.broken = false;
+    vi.restoreAllMocks();
+  });
+
+  it('says so in the place of the pages, and shows them once a new try works', async () => {
+    openTab();
+    setTask('pages');
+    renderSurface();
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByRole('heading', { name: t('organize.failed') })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: t('organize.retry') }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    view.broken = false;
+    await userEvent.click(screen.getByRole('button', { name: t('organize.retry') }));
+    expect(await screen.findByLabelText('organize grid')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('has a way back to the document', async () => {
+    openTab();
+    setTask('annotate');
+    setTask('pages');
+    renderSurface();
+    await userEvent.click(await screen.findByRole('button', { name: t('organize.back') }));
+    expect(shellStore.get().task).toBe('annotate');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 

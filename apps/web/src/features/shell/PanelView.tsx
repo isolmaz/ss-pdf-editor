@@ -10,7 +10,7 @@ import { markTargetKey } from 'pdf-ui/tools';
 import { Button, HistoryPanel, useLocale } from 'pdf-ui/ui';
 import { lazy, Suspense } from 'react';
 import { useAnnotationMarks } from '../annotations/annotation-marks';
-import type { AnnotationActions } from '../annotations/use-annotation-actions';
+import type { AnnotationDataActions } from '../annotations/use-annotation-actions';
 import type { AttachmentActions } from '../attachments/attachments';
 import { CommentsDock } from '../comments/CommentsDock';
 import type { CommentReview } from '../comments/review';
@@ -41,7 +41,7 @@ const ComparePanel = lazy(async () => {
 
 export type PanelViewActions = Pick<ShellActions, 'openDialog' | 'stepHistoryNow' | 'startFormDetect'> & {
   readonly removeTargets: MarkActions['removeTargets'];
-  readonly annotationData: Pick<AnnotationActions, 'exportAnnotationData' | 'importAnnotationData'>;
+  readonly annotationData: AnnotationDataActions;
   readonly commentReview: CommentReview;
   readonly attachments: AttachmentActions;
   readonly results: Pick<ResultsActions, 'applyAccessibility'>;

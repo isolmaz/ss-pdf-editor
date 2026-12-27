@@ -1222,7 +1222,10 @@ describe('what the shell needs of the pages pdf.js draws', () => {
   it('gives the text elements of a page up once the viewer has dropped it', async () => {
     await mount();
     const viewer = lastViewer();
-    const pages = [1, 2].map(() => ({ _textHighlighter: { setTextMapping: vi.fn() } }));
+    const pages = [1, 2].map(() => ({
+      div: document.createElement('div'),
+      _textHighlighter: { setTextMapping: vi.fn() },
+    }));
     const [first, second] = pages.map((page) => page._textHighlighter.setTextMapping);
     viewer.kept.add(pages[0]);
     emit(lastBus(), 'textlayerrendered', { source: pages[0] });
@@ -1234,6 +1237,31 @@ describe('what the shell needs of the pages pdf.js draws', () => {
     emit(lastBus(), 'textlayerrendered', { source: pages[1] });
     expect(first).toHaveBeenCalledExactlyOnceWith([], []);
     expect(second).not.toHaveBeenCalled();
+  });
+});
+
+describe('the pages for the keyboard', () => {
+  it('are one tab stop, not one for each page that is drawn', async () => {
+    const { container } = await mount();
+    expect(container.tabIndex).toBe(0);
+    const div = document.createElement('div');
+    div.innerHTML = '<div class="textLayer" tabindex="0"></div>';
+    emit(lastBus(), 'textlayerrendered', {
+      source: { div, _textHighlighter: { setTextMapping: vi.fn() } },
+    });
+    expect((div.firstElementChild as HTMLElement).tabIndex).toBe(-1);
+  });
+
+  it('have a way out before the first thing on a page', async () => {
+    const onLeave = vi.fn();
+    const pane = await mount(makeDocument(), { onLeave });
+    const leave = screen.getByRole('button', { name: 'Skip to tools' });
+    expect(pane.container.contains(leave)).toBe(true);
+    expect(leave.compareDocumentPosition(pane.slots[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(leave);
+    expect(onLeave).toHaveBeenCalledOnce();
+    pane.rerender({ onLeave: undefined });
+    expect(screen.queryByRole('button', { name: 'Skip to tools' })).toBeNull();
   });
 });
 

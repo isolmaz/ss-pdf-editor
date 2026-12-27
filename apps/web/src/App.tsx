@@ -15,7 +15,11 @@ import {
   useAnnotationAuthor,
 } from './features/annotations/annotations-store';
 import { afterOpenText } from './features/annotations/open-text';
-import { useAnnotationActions, useSettleNativeEditors } from './features/annotations/use-annotation-actions';
+import {
+  useAnnotationActions,
+  useAnnotationData,
+  useSettleNativeEditors,
+} from './features/annotations/use-annotation-actions';
 import { createAttachmentActions } from './features/attachments/attachments';
 import { useCommentReview } from './features/comments/review';
 import { useCore } from './features/core/core-store';
@@ -209,22 +213,10 @@ export function App({ store }: AppProps) {
   } = useOpenActions({ session: store, t, tier, setCurrentPage });
   const fileDrop = useFileDrop(openFilesFromSurface);
 
-  /** The annotation handlers: the review as a file, the engine's editor takeover, native editors and the orphan sweep. */
+  /** The annotation handlers: the engine's editor takeover, native editors and the orphan sweep. */
   const annotationActions = useAnnotationActions({ session: store, t, viewer: viewerRef });
   const { takeEngineAnnotations, settleNativeEditors, sweepOrphanAnnotations } = annotationActions;
   useSettleNativeEditors(markMode, annotationActions);
-  const annotationData = useMemo(
-    () => ({
-      ...annotationActions,
-      exportAnnotationData: afterOpenText(
-        { session: store, t },
-        annotationActions.exportAnnotationData,
-        Promise.resolve(),
-      ),
-    }),
-    [annotationActions, store, t],
-  );
-
   const prepareOutput = useCallback(
     (tabId: string, controller: AbortController, executedSteps: SaveStepDescription[] = []) =>
       prepareDocumentOutput({ session: store, t }, tabId, controller, executedSteps),
@@ -339,6 +331,18 @@ export function App({ store }: AppProps) {
     t,
     checkpointEngineValues,
   });
+  const reviewFile = useAnnotationData({ session: store, t, viewer: viewerRef, writeFileAnnotation });
+  const annotationData = useMemo(
+    () => ({
+      ...reviewFile,
+      exportAnnotationData: afterOpenText(
+        { session: store, t },
+        reviewFile.exportAnnotationData,
+        Promise.resolve(),
+      ),
+    }),
+    [reviewFile, store, t],
+  );
   const commentReview = useCommentReview({
     session: store,
     t,

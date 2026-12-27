@@ -61,6 +61,7 @@ import {
   measureMark,
   parseScale,
   scaleForRatio,
+  squareCorners,
 } from 'pdf-core/ops/measure';
 import type { MessageKey, Translator } from 'pdf-shared';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -574,9 +575,14 @@ function MarkShape({
   readonly frame: PageFrame | null;
 }) {
   if (frame === null) return null;
-  const screen = mark.points.map((point) => toScreen(frame, point));
+  // An area of two points is the rectangle they span, as it is measured and written.
+  const outline =
+    mark.mode === 'area' && mark.points.length === 2
+      ? squareCorners(...(mark.points as readonly [MeasurePoint, MeasurePoint]))
+      : mark.points;
+  const screen = outline.map((point) => toScreen(frame, point));
   // `measureMarkQuiet` throws for fewer than two points, so a mark that is drawn has a last one.
-  const end = screen[screen.length - 1] as { readonly x: number; readonly y: number };
+  const end = toScreen(frame, mark.points[mark.points.length - 1] as MeasurePoint);
   const value = formatMeasurement(
     // The readout on the page is the mark's own; the geometry is recomputed from
     // the same points the writer will use, so a page made dirty by another edit

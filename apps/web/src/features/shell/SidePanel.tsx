@@ -8,7 +8,7 @@ import type { SessionStore } from 'pdf-model';
 import type { DeviceTier, MessageKey, Translator } from 'pdf-shared';
 import { PanelBody, PanelSurface } from 'pdf-ui/panel-surface';
 import type { OperationRunContext, OpRunResult } from 'pdf-ui/ui';
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useCore } from '../core/core-store';
 import { showProblem, showResult } from '../core/toast-store';
@@ -112,6 +112,15 @@ function identityOf(subject: PanelSubject | null): string | null {
   return subject.kind === 'tool' ? subject.tool : subject.kind;
 }
 
+/**
+ * The place in the panel for an element that outlasts it. The element is moved only when its place is
+ * another one: a node that is appended again, even where it already is, loses the focus inside it.
+ */
+function HostSlot({ host }: { readonly host: HTMLElement }) {
+  const takeIn = useCallback((slot: HTMLDivElement | null) => slot?.append(host), [host]);
+  return <div ref={takeIn} className="contents" />;
+}
+
 /** While it is mounted the left panel gives way where only one fits. */
 function BesidePage() {
   useEffect(() => rightPanelShown(), []);
@@ -144,7 +153,7 @@ export function SidePanel({ session, tier, t, dialogContext, actions }: SidePane
     host.className = 'contents';
     return host;
   });
-  const factsSlot = <div ref={(slot) => slot?.append(factsHost)} className="contents" />;
+  const factsSlot = <HostSlot host={factsHost} />;
 
   useEffect(() => {
     if (isSpent(command, subject)) closeRightPanel();
@@ -254,7 +263,7 @@ export function SidePanel({ session, tier, t, dialogContext, actions }: SidePane
         {/* A panel that cannot load (offline, a replaced chunk) is a sentence in its place. */}
         <PanelBoundary t={t}>
           {subject.kind === 'operation' ? (
-            <div ref={(slot) => slot?.append(formHost)} className="contents" />
+            <HostSlot host={formHost} />
           ) : subject.kind === 'view' ? (
             subject.command === 'tools.redact' ? (
               view(subject.command)

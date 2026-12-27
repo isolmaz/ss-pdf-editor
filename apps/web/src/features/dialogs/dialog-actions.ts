@@ -31,6 +31,7 @@ import {
   redactionNeedles,
 } from '../../operations';
 import { heldByPendingRedactions, type SaveStepDescription, stepWarnings } from '../../save-plan';
+import { openTextNotice, openTextOf } from '../annotations/open-text-boxes';
 import {
   beginOperation,
   coreStore,
@@ -311,11 +312,18 @@ export function createDialogRuns(deps: DialogRunDeps) {
     const first = result.files[0];
     if (first === undefined) {
       showResult(emptyNotice(result));
-      operationDialogDone();
+      operationDialogDone({ tabId: input.tabId, id: spec.id });
       return;
     }
     if (isBusy() || operationRunning()) {
       refuseBusy(t);
+      return;
+    }
+    const kind = result.deliver ?? spec.resultKind;
+    // The result was made without the words of an open text box, and their page may be gone in it:
+    // it waits in its review, which the form shows when nothing took the result.
+    if (kind === 'replace' && openTextOf(tab.id) !== null) {
+      showProblem(openTextNotice(tab.id, true, t));
       return;
     }
     const controller = beginOperation();
@@ -328,7 +336,6 @@ export function createDialogRuns(deps: DialogRunDeps) {
      * invisible Base UI backdrop over the shell, which swallows the next click anywhere in the app.
      */
     try {
-      const kind = result.deliver ?? spec.resultKind;
       if (kind === 'download') {
         downloadFiles(result.files);
         deliveredNotice(
@@ -338,7 +345,7 @@ export function createDialogRuns(deps: DialogRunDeps) {
           t(spec.titleKey),
           result.report,
         );
-        operationDialogDone();
+        operationDialogDone({ tabId: input.tabId, id: spec.id });
         return;
       }
       if (kind === 'new-tab') {
@@ -353,7 +360,7 @@ export function createDialogRuns(deps: DialogRunDeps) {
           t(spec.titleKey),
           result.report,
         );
-        operationDialogDone();
+        operationDialogDone({ tabId: input.tabId, id: spec.id });
         return;
       }
       const next = await applyProducedBytes(
@@ -388,7 +395,7 @@ export function createDialogRuns(deps: DialogRunDeps) {
         deps.session,
         tab.id,
       );
-      operationDialogDone();
+      operationDialogDone({ tabId: input.tabId, id: spec.id });
       return;
     } catch (error) {
       if (controller.signal.aborted) return;

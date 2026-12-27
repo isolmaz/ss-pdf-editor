@@ -159,6 +159,31 @@ describe('OperationForm settings step', () => {
     expect((field() as HTMLInputElement).value).toBe('mine');
   });
 
+  it('leaves the advanced options open while a value in them is corrected', async () => {
+    const { spec } = job({
+      fields: [
+        {
+          kind: 'number',
+          id: 'margin',
+          labelKey: 'op.scope',
+          defaultValue: 5,
+          min: 0,
+          max: 50,
+          advanced: true,
+        },
+      ] as OperationDialogSpec['fields'],
+    });
+    show(spec);
+    const section = document.querySelector('details') as HTMLDetailsElement;
+    await userEvent.click(section.querySelector('summary') as HTMLElement);
+    const margin = screen.getByRole('spinbutton', { name: 'Page range' });
+    await userEvent.clear(margin);
+    expect(section.open).toBe(true);
+    await userEvent.type(margin, '12');
+    expect(section.open).toBe(true);
+    expect((margin as HTMLInputElement).value).toBe('12');
+  });
+
   it('opens a selection scope on the current page when nothing is selected, and on the selection otherwise', async () => {
     const probe = job({
       fields: [{ kind: 'pageScope', id: 'scope', labelKey: 'op.scope', default: 'selection' }],

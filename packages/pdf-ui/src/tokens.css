@@ -165,8 +165,18 @@
 :focus-visible.ring:not([tabindex="-1"]) {
   --tw-ring-shadow: 0 0 0 1px var(--tw-ring-color);
 }
-.focus-inset {
+.focus-inset,
+[data-page-scroller] {
   --pdf-focus-offset: -2px;
+}
+/* A page can cover the edge of the place it scrolls in, so the outline is drawn over it. */
+:has(> [data-page-scroller]:focus-visible)::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+  pointer-events: none;
+  outline: 2px solid var(--color-pdf-accent);
+  outline-offset: -2px;
 }
 
 /* A field made of several parts wears the outline of the input inside it. */
@@ -190,6 +200,11 @@ button:disabled {
 :is([role="checkbox"], [role="radio"]) {
   --color-kumo-contrast: var(--color-pdf-accent);
   --text-color-kumo-inverse: var(--color-pdf-on-accent);
+}
+
+/* Off, the edge is what shows the switch: its track is close to the ground under it. */
+[role="switch"][aria-checked="false"] {
+  --tw-ring-color: var(--color-pdf-control-line);
 }
 
 /* The edge of a floating surface is a separator, not a control. */

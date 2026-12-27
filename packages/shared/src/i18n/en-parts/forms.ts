@@ -10,6 +10,7 @@ export const formsPart = {
   'form.field.checked': 'Checked',
   'form.field.unchecked': 'Unchecked',
   'form.field.empty': '(empty)',
+  'form.field.unwritten': 'Not in the document yet. Press Enter to write it.',
   'form.kind.text': 'Text',
   'form.kind.checkbox': 'Checkbox',
   'form.kind.dropdown': 'Dropdown',

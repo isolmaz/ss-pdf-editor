@@ -57,6 +57,32 @@ it('finds a tool by its name in the other language', async () => {
   await waitFor(() => expect(option('Sola döndür')).toBeTruthy());
 });
 
+it.each([
+  ['stamp', 'Görsel ekle'],
+  ['damga', 'Görsel ekle'],
+  ['kaşe', 'Görsel ekle'],
+  ['hyperlink', 'Bağlantı ekle'],
+  ['köprü', 'Bağlantı ekle'],
+  ['wavy', 'Dalgalı çizgi'],
+  ['dalgalı', 'Dalgalı çizgi'],
+  ['pen', 'Serbest çizim'],
+  ['kalem', 'Serbest çizim'],
+  ['calculate', 'Formu doldur'],
+  ['hesapla', 'Formu doldur'],
+  ['lock fields', 'Formu doldur'],
+  ['alanları kilitle', 'Formu doldur'],
+  ['fill form fields', 'Formu doldur'],
+  ['form alanlarını doldur', 'Formu doldur'],
+  ['import comments', 'Yorumlar'],
+  ['yorumları içe aktar', 'Yorumlar'],
+  ['export comments', 'Yorumlar'],
+  ['yorumları dışa aktar', 'Yorumlar'],
+])('finds by the word “%s” the tool “%s”', async (word, name) => {
+  show();
+  await userEvent.type(field(), word);
+  expect(option(name)).toBeTruthy();
+});
+
 it('says where a tool of the "More" panel is, and lists by search what has no row of its own', async () => {
   show();
   expect(screen.queryByRole('option', { name: 'Sayfaya sığdır' })).toBeNull();

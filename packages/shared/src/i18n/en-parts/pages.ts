@@ -40,6 +40,11 @@ export const pagesPart = {
   'organize.page': 'Page {page}',
   'organize.help':
     'Select pages, then drag them or press Alt or Ctrl with an arrow key to move them. Delete removes them, Enter opens a page.',
+  'organize.keys.select': 'Space selects this page, then Alt + an arrow key moves it.',
+  'organize.keys.move': 'Alt + an arrow key moves the selected pages.',
+  'organize.failed': 'The page organiser could not be opened',
+  'organize.retry': 'Try again',
+  'organize.back': 'Back to the document',
   'organize.size': 'Thumbnail size',
   'organize.selectMode': 'Select several',
   'organize.movedTo': 'Moved to position {position}.',

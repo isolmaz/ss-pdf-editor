@@ -427,6 +427,7 @@ describe('FormPanel: values the document does not have yet', () => {
     const { onFill, user } = show(kept.props());
     expect(input('Name').value).toBe('Ada');
     expect(document.activeElement).not.toBe(input('Name'));
+    expect(screen.getByText('Not in the document yet. Press Enter to write it.')).toBeTruthy();
     await user.type(input('Name'), '!{Enter}');
     expect(onFill).toHaveBeenCalledExactlyOnceWith('Name', 'Ada!');
     expect(kept.all()).toEqual({});
@@ -440,7 +441,10 @@ describe('FormPanel: values the document does not have yet', () => {
     await user.type(input('Name'), 'Ada{Enter}');
     expect((await screen.findByRole('textbox', { name: 'Name' })).getAttribute('value')).toBe('Ada');
     expect(kept.all()).toEqual({ Name: 'Ada' });
+    const says = screen.getByText('Not in the document yet. Press Enter to write it.');
+    expect(input('Name').getAttribute('aria-describedby')).toBe(says.id);
     await user.type(input('Name'), '{Enter}');
+    expect(screen.queryByText('Not in the document yet. Press Enter to write it.')).toBeNull();
     expect(onFill).toHaveBeenLastCalledWith('Name', 'Ada');
     await vi.waitFor(() => expect(kept.all()).toEqual({}));
     expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();

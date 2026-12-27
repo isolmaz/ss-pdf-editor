@@ -459,10 +459,10 @@ describe('FieldList values typed', () => {
     expect(onChange).toHaveBeenLastCalledWith('col', '#00ff00');
   });
 
-  it('a read-only field shows the dictionary sentence and cannot be edited', () => {
+  it('a read-only field is text under its name, which wraps, and no box to type in', () => {
     show([{ kind: 'readOnlyText', id: 'ro', labelKey: 'op.scope', valueKey: 'op.close' }]);
-    const box = screen.getByRole('textbox', { name: 'Page range' }) as HTMLInputElement;
-    expect([box.value, box.readOnly]).toEqual(['Close', true]);
+    expect(screen.getByRole('group', { name: 'Page range' }).textContent).toBe('Page rangeClose');
+    expect(screen.queryByRole('textbox')).toBeNull();
   });
 });
 

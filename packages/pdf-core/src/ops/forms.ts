@@ -678,7 +678,10 @@ function textAppearance(field: FieldNode, frame: WidgetFrame, style: Style, valu
   return operators.join('\n');
 }
 
-/** An option list: every option, the selected ones on a highlight. */
+/**
+ * An option list, the selected options on a highlight. A list longer than its box starts where the
+ * selected ones are in sight.
+ */
 function listAppearance(
   field: FieldNode,
   frame: WidgetFrame,
@@ -693,7 +696,12 @@ function listAppearance(
   operators.push(
     `${num(pad)} ${num(pad)} ${num(frame.width - 2 * pad)} ${num(frame.height - 2 * pad)} re W n`,
   );
-  optionPairs(field).forEach((pair, index) => {
+  const pairs = optionPairs(field);
+  const chosen = pairs.flatMap((pair, index) => (selected.includes(pair.exported) ? [index] : []));
+  const rows = Math.max(1, Math.floor((frame.height - 2 * pad) / pitch));
+  const last = chosen.at(-1) ?? 0;
+  const first = Math.min(Math.max(0, last - rows + 1), chosen[0] ?? 0);
+  pairs.slice(first).forEach((pair, index) => {
     const top = frame.height - pad - index * pitch;
     if (selected.includes(pair.exported)) {
       operators.push(
@@ -903,17 +911,21 @@ async function drawButtons(doc: PDFDocument, fonts: FormFace, field: FieldNode):
 
 /**
  * Draw the visible fields whose appearance does not show their value, and count them: the text
- * and choice fields that have a value and no appearance, or, with `all`, every one of them and
- * the buttons without an appearance. `notes` names the characters that now show as boxes, for
- * the caller's report.
+ * and choice fields that have a value and no appearance, the list boxes with a widget `unreadable`
+ * picks, or, with `all`, every one of them and the buttons without an appearance. `notes` names the
+ * characters that now show as boxes, for the caller's report.
  */
 export async function redrawFields(
   opened: WritableDocument,
   all: boolean,
+  unreadable: (list: PDFObject) => boolean,
 ): Promise<{ readonly drawn: number; readonly notes: readonly OperationNote[] }> {
   const fonts = new FormFace(opened);
-  const undrawn = (widget: PDFObject) =>
-    all || (widget.get('AP').isNull() && !widget.getInheritable('V').isNull());
+  const outdated = (widget: PDFObject, kind: FormFieldKind) =>
+    all ||
+    (widget.get('AP').isNull()
+      ? !widget.getInheritable('V').isNull()
+      : kind === 'optionlist' && unreadable(widget));
   let drawn = 0;
   for (const field of collectFields(opened.doc)) {
     const kind = kindOf(field);
@@ -921,7 +933,7 @@ export async function redrawFields(
       if (all) drawn += await drawButtons(opened.doc, fonts, field);
     } else if (
       (kind === 'text' || kind === 'dropdown' || kind === 'optionlist') &&
-      field.widgets.some(({ dict, entry }) => !isHiddenWidget(dict) && undrawn(entry))
+      field.widgets.some(({ dict, entry }) => !isHiddenWidget(dict) && outdated(entry, kind))
     ) {
       await updateAppearances(opened.doc, fonts, field);
       drawn += 1;

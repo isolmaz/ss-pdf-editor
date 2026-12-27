@@ -10,6 +10,7 @@ import { SessionStore, type SessionTab } from 'pdf-model';
 import { ToolError, type Translator } from 'pdf-shared';
 import type { OperationDialogSpec, OpRunResult } from 'pdf-ui/ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { keepOpenText } from '../annotations/open-text-boxes';
 import { cancelOperation, coreStore, initialCoreState, operationRunning, setBusy } from '../core/core-store';
 import { adoptHandle, dropHandle, handleFor } from '../core/handles';
 import { toastText } from '../core/toast.fixtures';
@@ -25,6 +26,7 @@ import { initialShellState, openRightPanel, shellStore } from '../shell/shell-st
 import { createDialogOpeners, createDialogRuns } from './dialog-actions';
 import {
   dialogsStore,
+  dismissOperationDialog,
   fieldTyped,
   initialDialogsState,
   operationDialogOpened,
@@ -591,6 +593,34 @@ describe('dialogResult', () => {
     expect(mocks.applyProducedBytes).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['refused', { chars: '→', below: 9 }, 'ann.freetext.unfinished'],
+    ['still typed', null, 'ann.freetext.waiting {"page":2}'],
+  ])(
+    'leaves a replace result in its review while %s text is in an open box',
+    async (_what, refused, said) => {
+      openFrozen();
+      keepOpenText(tab.id, { text: '→', pageIndex: 1, x: 1, y: 1, width: 220, refused });
+      await runs().dialogResult(result());
+      expect(mocks.applyProducedBytes).not.toHaveBeenCalled();
+      expect(dialogsStore.get().dialogSpec).not.toBeNull();
+      expect(notice()).toBe(said);
+      expect(busy()).toBe(false);
+
+      keepOpenText(tab.id, null);
+      await runs().dialogResult(result());
+      expect(mocks.applyProducedBytes).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('delivers a file of its own whatever is in an open text box', async () => {
+    openFrozen(spec({ resultKind: 'download' }));
+    keepOpenText(tab.id, { text: '→', pageIndex: 1, x: 1, y: 1, width: 220, refused: null });
+    await runs().dialogResult(result());
+    expect(dialogsStore.get().dialogSpec).toBeNull();
+    keepOpenText(tab.id, null);
+  });
+
   it('writes a replace result onto the working document and closes the dialog', async () => {
     openFrozen();
     await runs().dialogResult(result());
@@ -629,6 +659,18 @@ describe('dialogResult', () => {
     await runs().dialogResult(result());
     expect(dialogsStore.get().dialogSpec).toBeNull();
     expect(typed()).toEqual({});
+  });
+
+  it('forgets the applied values though the new version has closed the form before the end of the run', async () => {
+    mocks.applyProducedBytes.mockImplementation(async () => {
+      dismissOperationDialog();
+      return produced;
+    });
+    openFrozen();
+    fieldTyped('quality', 60);
+    await runs().dialogResult(result());
+    expect(handleFor(tab.id)).toBe(produced);
+    expect(dialogsStore.get().typed.get(tab.id)).toEqual({});
   });
 
   it('says what the dialog asked it to say, as a change, when it is a replace result', async () => {

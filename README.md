@@ -78,8 +78,9 @@ the bytes on the disk are not overwritten.
 - **XFA** scripts never run.
 - **Password-protected documents** open read-only. An unlocked copy can be edited.
 - **Repair** cannot bring back content that is missing from the file.
-- **Offline:** the start page works after the first visit. Prepare the tools, OCR and PDF/A in
-  **Settings → Offline use**, or use them once online.
+- **Offline:** after the first visit the editor downloads by itself what opening, editing, printing and saving
+  need, about 7 MB; stay online until it is done. File conversion, OCR and PDF/A need **Prepare** under
+  **Settings → Offline packages**. With the browser's data saver on, everything does.
 
 ## Setup
 

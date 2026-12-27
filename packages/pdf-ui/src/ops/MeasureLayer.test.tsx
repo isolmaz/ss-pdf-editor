@@ -138,6 +138,27 @@ describe('the marks the session holds', () => {
     expect(within(mark).getByText('1.00 in²')).toBeTruthy();
   });
 
+  it('draws an area of two corners as the rectangle between them, with its value at the last corner', () => {
+    const { view } = show({
+      mode: null,
+      marks: [
+        markOf({
+          mode: 'area',
+          points: [
+            { x: 72, y: 0 },
+            { x: 0, y: 72 },
+          ],
+        }),
+      ],
+    });
+    const mark = within(view.container).getByRole('button', { name: 'Area' });
+    expect((mark.querySelector('polygon') as SVGPolygonElement).getAttribute('points')).toBe(
+      '100,50 136,50 136,86 100,86',
+    );
+    const value = within(mark).getByText('1.00 in²');
+    expect([value.style.left, value.style.top]).toEqual(['100px', '72px']);
+  });
+
   it('keeps a polyline one pixel wide when the mark has no thickness, and names a perimeter', () => {
     const { view } = show({ mode: null, marks: [markOf({ mode: 'perimeter', thickness: undefined })] });
     const mark = within(view.container).getByRole('button', { name: 'Perimeter' });

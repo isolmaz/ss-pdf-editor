@@ -8,7 +8,8 @@
  *
  * A shortcut runs while the caret is still in the box, so a command that must have the words commits
  * them first (`afterOpenText`): save, download, print and snapshot, the comments as a file, closing,
- * an operation dialog (signing is one), page actions, undo and redo. What only reads or changes the
+ * an operation dialog (signing is one), page actions, undo and redo. The result of a dialog waits in
+ * its review while there are words in a box: their page may be gone in it (`dialog-actions.ts`). What only reads or changes the
  * document beside the page (its layers, attachments, form fields and file annotations) runs without
  * them, and the box stays.
  */
@@ -18,17 +19,22 @@ import type { Translator } from 'pdf-shared';
 import type { OpenText } from 'pdf-ui/ui';
 import { createRef } from 'react';
 import { showProblem } from '../core/toast-store';
-import { openTextOf } from './open-text-boxes';
+import { openTextNotice, openTextOf } from './open-text-boxes';
 
 /** The box of the annotation layer on screen (`ViewerArea`). */
 export const openText = createRef<OpenText>();
 
-/** Put the words being typed on the page; whether none are left beside it. */
-function settled(session: SessionStore): boolean {
-  if (openText.current !== null) return openText.current.commit();
-  // The pages are not on screen (yet), and neither is the box.
+/**
+ * Put the words being typed on the page. Those it cannot take now stay in their box, and what keeps
+ * the caller from going on is the answer; `null`: no words are left beside the page.
+ */
+function leftBeside(session: SessionStore, t: Translator): string | null {
   const { active } = session;
-  return active === null || openTextOf(active.id) === null;
+  if (active === null) return null;
+  const layer = openText.current;
+  // Without a layer the pages are not on screen (yet), and neither is the box.
+  const left = layer === null ? openTextOf(active.id) !== null : !layer.commit();
+  return left ? openTextNotice(active.id, layer !== null, t) : null;
 }
 
 /**
@@ -41,8 +47,9 @@ export function afterOpenText<Args extends readonly unknown[], Result>(
   refused: Result,
 ): (...args: Args) => Result {
   return (...args) => {
-    if (settled(session)) return run(...args);
-    showProblem(t('ann.freetext.unfinished'));
+    const left = leftBeside(session, t);
+    if (left === null) return run(...args);
+    showProblem(left);
     return refused;
   };
 }

@@ -668,6 +668,23 @@ describe('OrganizeView reordering', () => {
   });
 });
 
+describe('OrganizeView keys on screen', () => {
+  it('says how a page is moved while one has the keyboard, for what is selected now', async () => {
+    const { user, again } = show();
+    const hint = () => document.querySelector('[data-organize-keys]')?.textContent ?? null;
+    act(() => card(1).focus());
+    expect(hint()).toBe('Space selects this page, then Alt + an arrow key moves it.');
+    await user.keyboard(' ');
+    expect(hint()).toBe('Alt + an arrow key moves the selected pages.');
+    // Nothing can be moved in a document that cannot be edited.
+    again({ editing: false });
+    expect(hint()).toBeNull();
+    again({ editing: true });
+    act(() => button('Select all').focus());
+    expect(hint()).toBeNull();
+  });
+});
+
 describe('OrganizeView focus while a change is made', () => {
   it('puts the focus back on a field that kept its element', () => {
     const view = show({ initial: [1] });
@@ -686,6 +703,19 @@ describe('OrganizeView focus while a change is made', () => {
     card(7).focus();
     view.again({ document: fakeDocument(6).handle });
     expect(document.activeElement).toBe(card(6));
+  });
+
+  it('does not take the focus when it left for a control outside the view', () => {
+    const view = show({ initial: [1] });
+    const outside = document.body.appendChild(document.createElement('button'));
+    button('Select all').focus();
+    outside.focus();
+    // That control turns off while its work runs, which drops the focus.
+    outside.blur();
+    view.again({ editing: false });
+    view.again({ editing: true });
+    expect(document.activeElement).toBe(document.body);
+    outside.remove();
   });
 
   it('leaves the focus alone when it is still somewhere in the view', () => {

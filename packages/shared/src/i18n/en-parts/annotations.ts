@@ -74,4 +74,6 @@ export const annotationsPart = {
   'ann.freetext.editor': 'Text to add to the page',
   'ann.freetext.unfinished':
     'The text you are typing is not on the page yet. The message under its box says why. Correct the text or press Esc, then try again.',
+  'ann.freetext.waiting':
+    'A text box on page {page} holds text that is not on the page yet. Finish the text or press Esc in the box, then try again.',
 } as const;

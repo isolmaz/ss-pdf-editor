@@ -70,6 +70,43 @@ test('XFDF carries the file’s own comments and the session’s note with its r
   await expect(imported.first().getByLabel('Review status')).toHaveValue('Rejected');
 });
 
+test('a reply and a status on the file’s own comment come back onto that comment, not onto a second one', async ({
+  page,
+}) => {
+  const comment = 'Saved highlight over line one';
+  await openPdf(page, 'review.pdf');
+  await openComments(page);
+  const row = rows(page).filter({ hasText: comment });
+  await row.getByRole('button', { name: 'Reply', exact: true }).click();
+  await page.getByLabel('Your reply').fill('Seen');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(row.getByRole('list', { name: '1 replies' })).toContainText('Seen', { timeout: 30_000 });
+  await row.getByLabel('Review status').selectOption('Accepted');
+  await expect(row.getByLabel('Review status')).toHaveValue('Accepted', { timeout: 30_000 });
+  const xfdf = await download(
+    page,
+    page.getByRole('button', { name: 'Export comments as XFDF' }),
+    'answered.xfdf',
+  );
+
+  await openPdf(page, 'copy.pdf', undefined, { navigate: false });
+  await openComments(page);
+  await expect(row).toHaveCount(1);
+  await expect(row.getByLabel('Review status')).not.toHaveValue('Accepted');
+  const before = await rows(page).count();
+  await page.locator('input[type="file"][accept*=".xfdf"]').setInputFiles(xfdf.path);
+  await expect(notice(page, /2 replies and review states were attached to their comments\./)).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(row).toHaveCount(1);
+  await expect(row.getByRole('list', { name: '1 replies' })).toContainText('Seen');
+  await expect(row.getByLabel('Review status')).toHaveValue('Accepted');
+  await expect(rows(page)).toHaveCount(before);
+
+  const saved = await exported(page, 'copy-out.pdf', 'Highlight');
+  expect(saved.filter((annotation) => annotation.contents === comment)).toHaveLength(1);
+});
+
 test('FDF imported into a fresh copy puts the note back at its page place, and the saved file holds it there', async ({
   page,
 }) => {

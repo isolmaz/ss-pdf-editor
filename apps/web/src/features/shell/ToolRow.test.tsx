@@ -9,6 +9,7 @@ import { recordingHost } from '../../command-host.fixtures';
 import { buildCommands, type CommandHost } from '../../commands';
 import { TASKS, type TaskId } from '../../task-table';
 import { coreStore, initialCoreState, selectTool } from '../core/core-store';
+import { closeReading, toggleReading } from '../reading/reading-store';
 import { initialShellState, openRightPanel, setTask, shellStore } from './shell-store';
 import { ToolRow } from './ToolRow';
 
@@ -149,6 +150,15 @@ describe('the active tool', () => {
     const commands = buildCommands(recordingHost({ activeTool: 'ink' }).host);
     rerender(<ToolRow t={t} commands={commands} runTool={runTool} />);
     expect(hint()).toBe('Drag on the page to draw · Esc returns to selection');
+  });
+
+  it('asks for nothing on the page while reading mode covers it', () => {
+    const { container } = mount('annotate');
+    const hint = () => container.querySelector('p')?.textContent;
+    act(toggleReading);
+    expect(hint()).toBeFalsy();
+    act(closeReading);
+    expect(hint()).toBe('Click an item on the page to select it');
   });
 });
 

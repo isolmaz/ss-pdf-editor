@@ -111,9 +111,24 @@ export function dismissOperationDialog(): void {
   dialogsStore.set({ dialogInput: null, dialogSpec: null });
 }
 
-/** The operation dialog was answered: its result was taken, or the user refused it. */
-export function operationDialogDone(): void {
-  forgetTyped();
+/** An operation form of an open document. */
+interface FormPlace {
+  readonly tabId: string;
+  /** The operation. */
+  readonly id: string;
+}
+
+function openForm(): FormPlace | null {
+  const { dialogInput, dialogSpec } = dialogsStore.get();
+  return dialogInput === null || dialogSpec === null ? null : { tabId: dialogInput.tabId, id: dialogSpec.id };
+}
+
+/**
+ * The operation dialog was answered: its result was taken, or the user refused it. A result that
+ * became the document's new version has closed the form by then, so who delivers one names the form.
+ */
+export function operationDialogDone(form?: FormPlace): void {
+  forgetTyped(form);
   dismissOperationDialog();
 }
 
@@ -155,11 +170,11 @@ export function usePanelTyped(
 }
 
 /** The user refuses the open operation form: it opens on its own values the next time. */
-export function forgetTyped(): void {
-  const { dialogInput, dialogSpec, typed } = dialogsStore.get();
-  if (dialogInput === null || dialogSpec === null) return;
-  const { [dialogSpec.id]: values, ...others } = typed.get(dialogInput.tabId) ?? {};
-  if (values !== undefined) dialogsStore.set({ typed: new Map(typed).set(dialogInput.tabId, others) });
+export function forgetTyped(form: FormPlace | null = openForm()): void {
+  if (form === null) return;
+  const { typed } = dialogsStore.get();
+  const { [form.id]: values, ...others } = typed.get(form.tabId) ?? {};
+  if (values !== undefined) dialogsStore.set({ typed: new Map(typed).set(form.tabId, others) });
 }
 
 /** Documents were closed: only the forms of the tabs `open` keep their values. */

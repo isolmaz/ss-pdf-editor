@@ -270,8 +270,19 @@ Drafts and document copies live in the origin's private file system, which all w
   are revalidated.
 - The cache name covers the pinned files and the build. An old cache is deleted only when no open window can
   still need it.
+- After the first load the worker stores by itself what editing needs: the editor's own files, pdf.js, MuPDF
+  and the document fonts. The page asks for it at every start once the browser is idle, so a copy that was
+  interrupted is completed at the next start. It does not ask when the browser is set to save data.
+- That copy gives way. It fetches one file at a time at low priority, waits while a page is loading something,
+  and stops when an update is found, because a worker that still has work holds the update back. An update
+  that waits stores its own copy before it takes over.
+- A cache holds one release. The worker copies nothing while the server offers another release, and does not
+  store a newer start page over its own.
+- File conversion, text recognition and PDF/A wait for **Prepare** in the settings.
 - "Ready" means that every file of a capability is in this build's cache. The lists are in
-  `apps/web/src/offline-packages.json`; the build adds the editor's own files.
+  `apps/web/src/offline-packages.json`. The build adds the editor's own files: `tools/offline-chunks.mjs`
+  follows the build's own graph from the modules listed under `onRequest`, and only what nothing else loads
+  waits for Prepare.
 - The page sends the worker names of capabilities, never addresses.
 
 ## Build and hosting

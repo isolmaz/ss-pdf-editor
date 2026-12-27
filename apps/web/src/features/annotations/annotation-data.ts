@@ -7,16 +7,22 @@
  */
 
 import type { AnnotationDataResult } from 'pdf-core/ops/annotation-data';
-import type { AnnotationMark } from 'pdf-core/ops/annotations';
+import type { ReviewRecordRequest } from 'pdf-core/ops/annotation-review';
+import { commentThreads } from 'pdf-core/ops/annotation-threads';
+import type { AnnotationMark, ExistingAnnotation } from 'pdf-core/ops/annotations';
 import { workingPageCount } from 'pdf-model';
 import { downloadFiles, pendingOverlays } from '../../operations';
 import { handleFor } from '../core/handles';
 import { showChange, showFailure, showProblem, showResult } from '../core/toast-store';
+import type { WriteFileAnnotation } from '../marks/host';
 import { writeAnnotations } from './annotation-marks';
 import { knownExistingAnnotations } from './annotations-store';
 import type { AnnotationHost } from './host';
 
 type DataHost = Pick<AnnotationHost, 'session' | 't' | 'viewer'>;
+
+/** An import also answers comments the file carries, which are written into it. */
+export type ImportHost = DataHost & { readonly writeFileAnnotation: WriteFileAnnotation };
 
 /** The media type each export format is delivered as. */
 const MEDIA_TYPES = {
@@ -117,11 +123,11 @@ async function writeReview(host: DataHost, format: AnnotationDataFormat): Promis
 const SAME_PLACE = 1;
 
 /**
- * Whether `mark` says nothing `known` does not: the same comment, by the same author, in the same
- * place, with no answer the known one lacks. The names files give their comments cannot decide
- * this: this app writes the object number there, and another file's comment may have the same one.
+ * Whether two marks are the same comment: by the same author, with the same words, in the same
+ * place. The names files give their comments cannot decide this: this app writes the object number
+ * there, and another file's comment may have the same one.
  */
-function saysNothingNew(mark: AnnotationMark, known: AnnotationMark): boolean {
+function sameComment(mark: AnnotationMark, known: AnnotationMark): boolean {
   const corners = (item: AnnotationMark) => [...(item.rect ?? []), ...item.quads.flat()];
   const there = corners(known);
   return (
@@ -130,32 +136,100 @@ function saysNothingNew(mark: AnnotationMark, known: AnnotationMark): boolean {
     mark.pageIndex === known.pageIndex &&
     mark.contents === known.contents &&
     mark.author === known.author &&
-    corners(mark).every((value, index) => Math.abs(value - Number(there[index])) <= SAME_PLACE) &&
-    (mark.replies ?? []).every((reply) =>
-      known.replies?.some((item) => item.contents === reply.contents && item.author === reply.author),
-    ) &&
-    (mark.review === undefined || mark.review.state === known.review?.state)
+    corners(mark).every((value, index) => Math.abs(value - Number(there[index])) <= SAME_PLACE)
   );
 }
 
-/** `marks` without the comments the open file already carries, each of which excuses one mark. */
-async function withoutKnown(
-  marks: readonly AnnotationMark[],
+/** The replies and the review state `mark` has and `known`, the file's comment `parentId`, lacks. */
+function missingAnswers(
+  mark: AnnotationMark,
+  known: AnnotationMark,
+  parentId: string,
+): readonly ReviewRecordRequest[] {
+  const record = (author: string, createdAt: string) => ({
+    pageIndex: mark.pageIndex,
+    parentId,
+    id: crypto.randomUUID(),
+    author,
+    createdAt,
+  });
+  const replies = (mark.replies ?? [])
+    .filter(
+      (reply) =>
+        known.replies?.some((item) => item.contents === reply.contents && item.author === reply.author) !==
+        true,
+    )
+    .map((reply) => ({
+      ...record(reply.author, reply.createdAt),
+      kind: 'reply' as const,
+      contents: reply.contents,
+    }));
+  const { review } = mark;
+  // A state older than the one the comment has is its past, not an answer to add.
+  const stated =
+    review !== undefined &&
+    review.state !== (known.review?.state ?? 'None') &&
+    !(Date.parse(review.at) < Date.parse(known.review?.at ?? ''));
+  return stated
+    ? [...replies, { ...record(review.author, review.at), kind: 'state' as const, state: review.state }]
+    : replies;
+}
+
+/**
+ * `read` against the comments the open file already carries, each of which stands for one mark:
+ * the marks that are not among them, and the answers that belong on the ones that are.
+ */
+async function againstFile(
+  read: AnnotationDataResult,
   viewer: DataHost['viewer'],
-): Promise<readonly AnnotationMark[]> {
+): Promise<{
+  readonly marks: readonly AnnotationMark[];
+  readonly answers: readonly ReviewRecordRequest[];
+}> {
   const { parseXfdf, serializeXfdf } = await import('pdf-core/ops/annotation-xfdf');
-  // The file's comments through the same writer and reader, so both sides are described alike.
-  const own = serializeXfdf({
-    marks: [],
-    existing: knownExistingAnnotations() ?? [],
-    pageTop: pageTopIn(viewer),
-  });
-  const known = [...(await parseXfdf(own.bytes)).marks];
-  return marks.filter((mark) => {
-    const at = known.findIndex((item) => saysNothingNew(mark, item));
-    if (at !== -1) known.splice(at, 1);
-    return at === -1;
-  });
+  const pageTop = pageTopIn(viewer);
+  // Every side goes through the same writer and reader, so both are described alike.
+  const described = async (
+    review: Partial<Pick<Parameters<typeof serializeXfdf>[0], 'marks' | 'existing'>>,
+  ): Promise<AnnotationMark | undefined> => {
+    const { bytes, count } = serializeXfdf({ marks: [], existing: [], pageTop, ...review });
+    return count === 0 ? undefined : (await parseXfdf(bytes)).marks[0];
+  };
+
+  const existing = knownExistingAnnotations() ?? [];
+  const byId = new Map(existing.map((annotation) => [annotation.id, annotation]));
+  const { threads, records } = commentThreads(existing);
+  const pages = new Set(read.marks.map((mark) => mark.pageIndex));
+  const comments: { readonly id: string; readonly mark: AnnotationMark }[] = [];
+  for (const annotation of existing) {
+    if (records.has(annotation.id) || !pages.has(annotation.pageIndex)) continue;
+    const thread = (threads.get(annotation.id)?.records ?? []).map(
+      (id) => byId.get(id) as ExistingAnnotation,
+    );
+    const mark = await described({ existing: [annotation, ...thread] });
+    if (mark !== undefined) comments.push({ id: annotation.id, mark });
+  }
+
+  const marks: AnnotationMark[] = [];
+  const answers: ReviewRecordRequest[] = [];
+  for (const mark of read.marks) {
+    const said = read.space === 'app' ? await described({ marks: [mark] }) : mark;
+    // Of two comments that say the same, the one with most of the mark's answers is the mark's.
+    const [match] = comments
+      .flatMap((comment, index) =>
+        said !== undefined && sameComment(said, comment.mark)
+          ? [{ index, missing: missingAnswers(said, comment.mark, comment.id) }]
+          : [],
+      )
+      .sort((a, b) => a.missing.length - b.missing.length);
+    if (match === undefined) {
+      marks.push(mark);
+      continue;
+    }
+    comments.splice(match.index, 1);
+    answers.push(...match.missing);
+  }
+  return { marks, answers };
 }
 
 /**
@@ -167,9 +241,10 @@ async function withoutKnown(
  *
  * The comments belong to the tab that is active when the import starts: they go nowhere when the
  * user is on another one by the time the file is read. A comment the PDF itself already carries
- * is not added again.
+ * is not added again: the answers it lacks are written to it, as one journal step, and the new
+ * marks follow once they are in, so an import that fails leaves nothing behind.
  */
-export async function importAnnotationData(host: DataHost, file: File): Promise<void> {
+export async function importAnnotationData(host: ImportHost, file: File): Promise<void> {
   const { session, t } = host;
   const target = session.active;
   try {
@@ -186,9 +261,7 @@ export async function importAnnotationData(host: DataHost, file: File): Promise<
     // session would fail every save after it: it is counted as skipped here. With no tab there
     // is no document to hold the marks and nothing to check them against.
     const onPages = target === null ? read : data.keepMarksOnPages(read, workingPageCount(target));
-    // Only a file from another tool, or the whole review, can hold the PDF's own comments; both are
-    // in PDF space. This app's JSON holds the session's marks alone.
-    const marks = onPages.space === 'app' ? onPages.marks : await withoutKnown(onPages.marks, host.viewer);
+    const { marks, answers } = await againstFile(onPages, host.viewer);
     const parsed = { ...onPages, marks };
     if (session.active?.id !== target?.id) {
       showProblem(t('ann.data.otherDocument'));
@@ -211,7 +284,8 @@ export async function importAnnotationData(host: DataHost, file: File): Promise<
             return [data.toAppSpace(mark, geometry.y + geometry.height)];
           });
     const result = { ...parsed, marks: placed, skipped: parsed.skipped + unplaced };
-    if (result.marks.length > 0) {
+    const addMarks = () => {
+      if (result.marks.length === 0) return;
       writeAnnotations(session, (current) => {
         const used = new Set(current.map((mark) => mark.id));
         const imported = result.marks.map((mark) => {
@@ -226,17 +300,31 @@ export async function importAnnotationData(host: DataHost, file: File): Promise<
         });
         return [...current, ...imported];
       });
-    }
-    const answers = result.marks.reduce(
+    };
+    const answered = result.marks.reduce(
       (sum, mark) => sum + (mark.replies?.length ?? 0) + (mark.review === undefined ? 0 : 1),
-      0,
+      answers.length,
     );
     const text = [
       t('ann.data.imported', { count: result.marks.length }),
-      ...(answers === 0 ? [] : [t('ann.data.repliesImported', { count: answers })]),
+      ...(answered === 0 ? [] : [t('ann.data.repliesImported', { count: answered })]),
       ...(alreadyThere === 0 ? [] : [t('ann.data.alreadyThere', { count: alreadyThere })]),
       ...(result.skipped === 0 ? [] : [t('ann.data.importSkipped', { count: result.skipped })]),
     ].join(' ');
+    if (answers.length > 0) {
+      host.writeFileAnnotation(
+        { key: 'ann.data.import' },
+        async (base, signal) => {
+          const { writeCommentReview } = await import('pdf-core/ops/annotation-review');
+          return writeCommentReview(base, answers, { signal });
+        },
+        text,
+        undefined,
+        addMarks,
+      );
+      return;
+    }
+    addMarks();
     if (result.marks.length > 0) showChange(text, session);
     else showResult(text);
   } catch (error) {

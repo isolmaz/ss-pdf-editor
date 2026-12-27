@@ -577,6 +577,20 @@ describe('SidePanel: an operation', () => {
     expect(dialogsStore.get()).toMatchObject({ dialogSpec: null, dialogInput: null });
   });
 
+  it.each([
+    ['split', 'page.split'],
+    ['properties', 'tools.properties'],
+  ] as const)('keeps the focus in the field of %s while it is typed in', async (id, command) => {
+    openEditable();
+    openForm(id);
+    renderPanel(command, CONTEXT);
+    const field = (await screen.findByRole('textbox', { name: 'Page' })) as HTMLInputElement;
+    await userEvent.click(field);
+    await userEvent.keyboard('12');
+    expect(document.activeElement).toBe(field);
+    expect(field.value).toBe('12');
+  });
+
   describe('what was typed in a form', () => {
     /** Type in the form, leave it by `leave`, open it again and say what it holds. */
     async function reopenedAfter(leave: () => unknown): Promise<string> {

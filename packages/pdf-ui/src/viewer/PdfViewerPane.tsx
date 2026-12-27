@@ -135,6 +135,8 @@ export interface PdfViewerPaneProps {
   readonly document: PdfDocumentHandle;
   readonly t: Translator;
   readonly handTool?: boolean;
+  /** Takes the keyboard out of the pages, past the links and fields on them, to the tools. */
+  readonly onLeave?: (() => void) | undefined;
   /** The document cannot be saved (protected, or too large to edit here): its fields take no input. */
   readonly formsLocked?: boolean;
   /**
@@ -340,6 +342,7 @@ export function PdfViewerPane({
   documentKey,
   t,
   handTool = false,
+  onLeave,
   formsLocked = false,
   onReady,
   onDocumentReleased,
@@ -876,6 +879,8 @@ export function PdfViewerPane({
       /** The pages whose text layer pdf.js's highlighter knows. */
       const highlighted = new Set<PDFPageView>();
       const onTextDrawn = ({ source }: { source: PDFPageView }) => {
+        // pdf.js makes every page it draws a tab stop; the pages are one, and scroll with the arrow keys.
+        source.div.querySelector('.textLayer')?.setAttribute('tabindex', '-1');
         highlighted.add(source);
         const drawn = viewer.getCachedPageViews();
         for (const page of highlighted) {
@@ -1174,14 +1179,27 @@ export function PdfViewerPane({
       {/* biome-ignore lint/a11y/noStaticElementInteractions: pan drag gesture container */}
       <div
         ref={containerRef}
-        // Scripts move the focus here; the pages then scroll with the arrow keys.
-        tabIndex={-1}
+        // The one tab stop of the pages: they scroll with the arrow keys from here.
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: a region that scrolls has to be reachable
+        tabIndex={0}
         data-page-scroller=""
         onMouseDown={handlePanMouseDown}
         className={`absolute inset-0 isolate overflow-auto bg-pdf-surround outline-none has-[[data-touch-draw]]:touch-none ${
           handTool ? (isPanning ? 'cursor-grabbing select-none' : 'cursor-grab select-none') : ''
         }`}
       >
+        {onLeave === undefined ? null : (
+          // It takes no room and stays in view, so the pages keep their place when it has the focus.
+          <div className="sticky start-0 top-0 z-40 size-0">
+            <button
+              type="button"
+              onClick={onLeave}
+              className="absolute start-2 top-2 flex h-pdf-control items-center rounded-pdf-control border border-pdf-control-line bg-kumo-elevated px-3 text-sm font-medium whitespace-nowrap text-kumo-default shadow-pdf-overlay not-focus:pointer-events-none not-focus:opacity-0"
+            >
+              {t('shell.skipToTools')}
+            </button>
+          </div>
+        )}
         <div ref={viewerRef} className="pdfViewer" />
         {/* The second slot: a rewritten document builds its stack here (see `LiveStack`)
             so the one on screen keeps its painted pages until the replacement draws. An

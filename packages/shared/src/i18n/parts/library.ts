@@ -27,6 +27,7 @@ export const libraryPart = {
   'shell.taskTools': '{task}: {count} araç',
   'shell.escToSelect': 'Esc ile seçime dönün',
   'shell.skipToDocument': 'Belgeye geç',
+  'shell.skipToTools': 'Araçlara geç',
   'place.start': 'Başlangıç',
   'place.topBar': 'Üst çubuk',
   'place.toolRow': 'Araç satırı',

@@ -204,6 +204,8 @@ export function OrganizeView({
   );
   const [moveTo, setMoveTo] = useState('');
   const [announcement, setAnnouncement] = useState('');
+  /** A page was reached with the keyboard: the keys that move it are on screen. */
+  const [keyed, setKeyed] = useState(false);
 
   const size = THUMBNAIL_SIZES[step] as number;
   const pageCount = document.pageCount;
@@ -233,6 +235,7 @@ export function OrganizeView({
   // A change that is being made turns the "move to" field off, and one that removes pages takes their
   // cards away: either way the focus falls to the document, and the arrows start from nowhere. Once
   // the view can be edited again the focus goes back to where it was, or to the card now in its place.
+  // A focus that left for a control outside the view is not the view's to give back.
   const lastFocus = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const last = lastFocus.current;
@@ -436,6 +439,10 @@ export function OrganizeView({
       onFocus={(event) => {
         lastFocus.current = event.target as HTMLElement;
       }}
+      onBlur={(event) => {
+        const next = event.relatedTarget;
+        if (next !== null && !event.currentTarget.contains(next)) lastFocus.current = null;
+      }}
     >
       <p aria-live="polite" className="sr-only">
         {announcement}
@@ -514,7 +521,7 @@ export function OrganizeView({
         aria-multiselectable="true"
         aria-label={t('tools.group.pages')}
         aria-describedby={helpId}
-        className="focus-inset grid min-h-0 flex-1 touch-manipulation content-start gap-4 overflow-y-auto px-4 pt-2.5 pb-4"
+        className="focus-inset grid min-h-0 flex-1 touch-manipulation scroll-pb-12 content-start gap-4 overflow-y-auto px-4 pt-2.5 pb-12"
         style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${size + CARD_CHROME}px, 1fr))` }}
         onClick={onClick}
         onDoubleClick={(event) => {
@@ -522,7 +529,11 @@ export function OrganizeView({
           if (page !== null) onOpenPage(page);
         }}
         onKeyDown={onKeyDown}
-        onFocus={(event) => setFocusPage(cardPage(event.target) as number)}
+        onFocus={(event) => {
+          setFocusPage(cardPage(event.target) as number);
+          setKeyed(event.target.matches(':focus-visible'));
+        }}
+        onBlur={() => setKeyed(false)}
         onDragStart={onDragStart}
         onDragOver={onDragOver}
         onDragLeave={(event) => {
@@ -554,6 +565,16 @@ export function OrganizeView({
           />
         ))}
       </div>
+      {/* The sentence above says it to a screen reader. The grid keeps this height free at its end. */}
+      {keyed && editing ? (
+        <p
+          aria-hidden="true"
+          data-organize-keys=""
+          className="pointer-events-none absolute inset-x-0 bottom-0 border-t border-kumo-line bg-kumo-base px-4 py-2 text-sm text-kumo-default"
+        >
+          {t(none ? 'organize.keys.select' : 'organize.keys.move')}
+        </p>
+      ) : null}
     </section>
   );
 }

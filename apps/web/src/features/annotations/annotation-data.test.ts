@@ -7,7 +7,7 @@
 
 import type { AnnotationMark } from 'pdf-core';
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
-import { serializeAnnotationsJson } from 'pdf-core/ops/annotation-data';
+import { serializeAnnotationsFdf, serializeAnnotationsJson } from 'pdf-core/ops/annotation-data';
 import { SessionStore } from 'pdf-model';
 import { createTranslator, ToolError } from 'pdf-shared';
 import type { ViewerApi } from 'pdf-ui/viewer';
@@ -16,7 +16,8 @@ import { pendingOverlays } from '../../operations';
 import { coreStore, initialCoreState } from '../core/core-store';
 import { adoptHandle, dropHandle } from '../core/handles';
 import { toastText } from '../core/toast.fixtures';
-import { clearToasts } from '../core/toast-store';
+import { clearToasts, showResult } from '../core/toast-store';
+import type { WriteFileAnnotation } from '../marks/host';
 import { exportAnnotationData, importAnnotationData } from './annotation-data';
 import { writeAnnotations } from './annotation-marks';
 import { annotationsStore, existingAnnotationsRead, initialAnnotationsState } from './annotations-store';
@@ -49,7 +50,32 @@ function viewerWith(unmeasured: readonly number[] = []): { readonly current: Vie
     } as unknown as ViewerApi,
   };
 }
-const host = (viewer: { readonly current: ViewerApi | null } = { current: null }) => ({ session, t, viewer });
+const host = (viewer: { readonly current: ViewerApi | null } = { current: null }) => ({
+  session,
+  t,
+  viewer,
+  writeFileAnnotation,
+});
+
+const review = vi.hoisted(() => ({ writeCommentReview: vi.fn() }));
+vi.mock('pdf-core/ops/annotation-review', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('pdf-core/ops/annotation-review')>()),
+  writeCommentReview: review.writeCommentReview,
+}));
+
+/** The shell's write into the file: it runs the write, and says so once the change is in. */
+const writeFileAnnotation = vi.fn<WriteFileAnnotation>((_label, write, done, _page, written) => {
+  void write(new Uint8Array([1]), new AbortController().signal).then(
+    () => {
+      written?.();
+      showResult(done);
+    },
+    () => undefined,
+  );
+  return true;
+});
+/** The replies and states an import wrote to the file's own comments. */
+const answersWritten = () => review.writeCommentReview.mock.calls.flatMap(([, records]) => records);
 
 const downloads: { name: string; blob: Blob }[] = [];
 
@@ -61,6 +87,8 @@ beforeEach(() => {
   session.openDocument({ name: 'report.pdf', bytes: new Uint8Array([1]), sha256: 'hash', pageCount: 3 });
   session.setDirty(session.active?.id ?? '', false);
   downloads.length = 0;
+  writeFileAnnotation.mockClear();
+  review.writeCommentReview.mockReset().mockResolvedValue({});
   URL.createObjectURL = (blob: Blob) => {
     downloads.push({ name: '', blob });
     return 'blob:review';
@@ -344,19 +372,142 @@ describe('importing a review', () => {
       expect(marksOf()).toHaveLength(1);
     });
 
-    it('adds a comment that came back with an answer the document does not have', async () => {
-      const file = await exported([note, reply]);
-      existingAnnotationsRead([note] as never);
+    it('writes the answers the document does not have to the comment it has, and adds no second one', async () => {
+      const file = await exported([note, reply, accepted, box]);
+      existingAnnotationsRead([box, note] as never);
       await importAnnotationData(host(viewerWith()), file);
-      expect(marksOf()).toHaveLength(1);
-      expect(marksOf()[0]?.replies?.map((item) => item.contents)).toEqual(['Agreed']);
+      await vi.waitFor(() => expect(answersWritten()).toHaveLength(2));
+      expect(answersWritten()).toEqual([
+        expect.objectContaining({
+          kind: 'reply',
+          parentId: '7R',
+          pageIndex: 0,
+          author: 'Ada',
+          contents: 'Agreed',
+        }),
+        expect.objectContaining({
+          kind: 'state',
+          parentId: '7R',
+          pageIndex: 0,
+          author: 'Ada',
+          state: 'Accepted',
+        }),
+      ]);
+      expect(new Set(answersWritten().map((record) => record.id)).size).toBe(2);
+      expect(marksOf()).toEqual([]);
+      await vi.waitFor(() =>
+        expect(notice()).toBe(
+          [
+            t('ann.data.imported', { count: 0 }),
+            t('ann.data.repliesImported', { count: 2 }),
+            t('ann.data.alreadyThere', { count: 2 }),
+          ].join(' '),
+        ),
+      );
     });
 
-    it('adds a comment that came back with a review state the document does not have', async () => {
-      const file = await exported([note, accepted]);
-      existingAnnotationsRead([note] as never);
+    it('writes only the answer that is missing from a thread', async () => {
+      const second = { ...reply, id: '13R', contents: 'Done' };
+      const file = await exported([note, reply, accepted, second]);
+      existingAnnotationsRead([note, reply, accepted] as never);
       await importAnnotationData(host(viewerWith()), file);
-      expect(marksOf()[0]?.review?.state).toBe('Accepted');
+      await vi.waitFor(() => expect(answersWritten()).toHaveLength(1));
+      expect(answersWritten()[0]).toMatchObject({ kind: 'reply', parentId: '7R', contents: 'Done' });
+    });
+
+    it('leaves a review state alone that is older than the one the comment has', async () => {
+      const file = await exported([note, { ...accepted, modified: 'D:20260101000000Z' }]);
+      existingAnnotationsRead([
+        note,
+        { ...accepted, state: 'Rejected', modified: 'D:20260301000000Z' },
+      ] as never);
+      await importAnnotationData(host(viewerWith()), file);
+      expect(writeFileAnnotation).not.toHaveBeenCalled();
+      expect(marksOf()).toEqual([]);
+    });
+
+    it('writes a review state that is newer than the one the comment has', async () => {
+      const file = await exported([note, { ...accepted, modified: 'D:20260301000000Z' }]);
+      existingAnnotationsRead([
+        note,
+        { ...accepted, state: 'Rejected', modified: 'D:20260101000000Z' },
+      ] as never);
+      await importAnnotationData(host(viewerWith()), file);
+      await vi.waitFor(() => expect(answersWritten()).toHaveLength(1));
+      expect(answersWritten()[0]).toMatchObject({ state: 'Accepted', createdAt: '2026-03-01T00:00:00.000Z' });
+    });
+
+    it('gives an answer to the one of two like comments that already has the rest of the thread', async () => {
+      const twin = { ...note, id: '20R' };
+      const answered = { ...reply, id: '21R', inReplyTo: '20R' };
+      const file = await exported([twin, answered, { ...answered, id: '22R', contents: 'Done' }]);
+      existingAnnotationsRead([note, twin, answered] as never);
+      await importAnnotationData(host(viewerWith()), file);
+      await vi.waitFor(() => expect(answersWritten()).toHaveLength(1));
+      expect(answersWritten()[0]).toMatchObject({ parentId: '20R', contents: 'Done' });
+    });
+
+    it('adds the comments the document lacks once the answers are in the file, and none when the write fails', async () => {
+      const file = await exported([note, reply, marker]);
+      existingAnnotationsRead([note] as never);
+      review.writeCommentReview.mockRejectedValueOnce(new Error('refused'));
+      await importAnnotationData(host(viewerWith()), file);
+      await vi.waitFor(() => expect(answersWritten()).toHaveLength(1));
+      await Promise.resolve();
+      expect(marksOf()).toEqual([]);
+
+      await importAnnotationData(host(viewerWith()), file);
+      await vi.waitFor(() => expect(marksOf().map((item) => item.kind)).toEqual(['highlight']));
+    });
+
+    describe.each([
+      [
+        'FDF',
+        (marks: readonly AnnotationMark[]) =>
+          serializeAnnotationsFdf({ marks, pageTop: () => 800, fileName: 'report.pdf' }).bytes,
+      ],
+      ['JSON', (marks: readonly AnnotationMark[]) => serializeAnnotationsJson(marks, 3)],
+    ])('as %s', (_, written) => {
+      /** The saved note as the session held it before the save. */
+      const held = (extra: Partial<AnnotationMark> = {}) =>
+        mark('held', {
+          contents: 'Saved note',
+          author: 'Bob',
+          quads: [],
+          rect: [10, 80, 30, 100],
+          ...extra,
+        });
+
+      it('adds nothing the document already has', async () => {
+        const link = { ...note, id: '3R', subtype: 'Link', contents: '' };
+        existingAnnotationsRead([link, note] as never);
+        await importAnnotationData(host(viewerWith()), fileOf(written([held()])));
+        expect(marksOf()).toEqual([]);
+        expect(writeFileAnnotation).not.toHaveBeenCalled();
+        expect(notice()).toBe(
+          `${t('ann.data.imported', { count: 0 })} ${t('ann.data.alreadyThere', { count: 1 })}`,
+        );
+      });
+
+      it('writes a new answer to the comment the document has', async () => {
+        existingAnnotationsRead([note] as never);
+        const at = '2026-02-01T00:00:00.000Z';
+        const file = fileOf(
+          written([
+            held({
+              replies: [{ id: 'r', author: 'Ada', contents: 'Agreed', createdAt: at }],
+              review: { state: 'Accepted', author: 'Ada', at },
+            }),
+          ]),
+        );
+        await importAnnotationData(host(viewerWith()), file);
+        await vi.waitFor(() => expect(answersWritten()).toHaveLength(2));
+        expect(answersWritten()).toEqual([
+          expect.objectContaining({ kind: 'reply', parentId: '7R', contents: 'Agreed', createdAt: at }),
+          expect.objectContaining({ kind: 'state', parentId: '7R', state: 'Accepted', createdAt: at }),
+        ]);
+        expect(marksOf()).toEqual([]);
+      });
     });
 
     it('adds a second comment that says the same in the same place as many times as the file has more', async () => {

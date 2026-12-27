@@ -1466,7 +1466,7 @@ describe('a drag that starts on a link', () => {
     const { link } = linkOverWords();
     const { onCreate } = show({ tool: 'underline' });
     dragLink(link, at(120, 700), at(250, 700), at(400, 700));
-    expect((onCreate.mock.calls[0]?.[0] as AnnotationMark | undefined)?.quads[0]?.[2]).toBeCloseTo(250, 3);
+    expect(onCreate.mock.calls[0]?.[0].quads[0]?.[2]).toBeCloseTo(250, 3);
   });
 
   it('draws the marker freehand over a link that covers no words', () => {
@@ -1474,7 +1474,7 @@ describe('a drag that starts on a link', () => {
     const { onCreate } = show({ tool: 'highlight' });
     dragLink(link, at(120, 700), at(150, 700), at(170, 700));
     expect(onCreate).toHaveBeenCalledTimes(1);
-    expect((onCreate.mock.calls[0]?.[0] as AnnotationMark | undefined)?.strokes).toHaveLength(1);
+    expect(onCreate.mock.calls[0]?.[0].strokes).toHaveLength(1);
   });
 
   it('leaves a plain click on the link to the link', () => {
@@ -1495,6 +1495,11 @@ describe('a drag that starts on a link', () => {
     expect(dragLink(link, at(120, 700))).toBe(true);
     rerender({ tool: 'underline', suspended: true });
     expect(dragLink(link, at(120, 700))).toBe(true);
+  });
+
+  it('leaves the drag of anything but a link to the browser', () => {
+    show({ tool: 'underline' });
+    expect(dragLink(page, at(120, 700))).toBe(true);
   });
 });
 
@@ -1601,6 +1606,20 @@ describe('typed text', () => {
     await user().keyboard('typed{Escape}');
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(onCreate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Ctrl+Enter', '{Control>}{Enter}{/Control}', 1],
+    ['Escape', '{Escape}', 0],
+  ])('leaves the focus on the pages after %s', async (_name, keys, created) => {
+    host.setAttribute('data-page-scroller', '');
+    host.tabIndex = 0;
+    const { onCreate } = show({ tool: 'freetext' });
+    await click(at(100, 100));
+    await user().keyboard(`typed${keys}`);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(onCreate).toHaveBeenCalledTimes(created);
+    expect(document.activeElement).toBe(host);
   });
 
   it('creates no mark from an empty or blank box', async () => {
@@ -1850,6 +1869,9 @@ describe('typed text the font cannot write', () => {
   }
 
   it('stays in its box, which names the characters and has the caret, until it is corrected', async () => {
+    // Pages that can take the focus do not take it from refused text.
+    host.setAttribute('data-page-scroller', '');
+    host.tabIndex = 0;
     const { onCreate } = await type('10 → 20 ✓');
     await user().keyboard('{Control>}{Enter}{/Control}');
     expect(onCreate).not.toHaveBeenCalled();
@@ -2024,6 +2046,55 @@ describe('a text box whose layer goes and comes back', () => {
     expect(first.read()?.text).toBe('typed on');
     expect(second.read()).toBe(waiting);
     expect(onCreate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['refused text and gives it the caret', '10 → 20{Control>}{Enter}{/Control}', '10 → 20', []],
+    ['accepted text, which it puts on the page', 'plain words', undefined, ['plain words']],
+  ])('opens no empty box over %s with Enter', async (_what, typed, left, created) => {
+    const { onCreate } = await typedAndBack(typed, { tool: 'freetext' });
+    await user().keyboard('{Enter}');
+    const field = screen.queryByRole<HTMLTextAreaElement>('textbox');
+    expect(field?.value).toBe(left);
+    if (field !== null) expect(document.activeElement).toBe(field);
+    expect(onCreate.mock.calls.map(([mark]) => mark.contents)).toEqual(created);
+  });
+
+  it('says that words are left while an operation holds the document, and that none are in an empty box', async () => {
+    const openText = createRef<OpenText>();
+    const { onCreate, rerender } = show({ tool: 'freetext', openText });
+    await click(at(100, 100));
+    rerender({ tool: 'freetext', openText, suspended: true });
+    expect(openText.current?.commit()).toBe(true);
+    rerender({ tool: 'freetext', openText });
+    await user().keyboard('words');
+    rerender({ tool: 'freetext', openText, suspended: true });
+    expect(openText.current?.commit()).toBe(false);
+    expect(editor().value).toBe('words');
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+
+  it('shows a box whose page is gone on the nearest one, inside it, where it is corrected', async () => {
+    const openTextKeeper = keeper();
+    openTextKeeper.keep({
+      text: '10 → 20',
+      pageIndex: 7,
+      x: 900,
+      y: 2,
+      width: 220,
+      refused: { chars: '→', below: 20 },
+    });
+    const openText = createRef<OpenText>();
+    const { onCreate } = show({ openTextKeeper, openText });
+    // The last page there is, 40 pt from the edges the box was beyond.
+    const { left, top } = editor().style;
+    const corner = markPageFrameOf(fakeViewer(), 1)?.toScreen({ x: 560, y: 40 });
+    expect([left, top]).toEqual([`${corner?.x}px`, `${corner?.y}px`]);
+    act(() => expect(openText.current?.commit()).toBe(false));
+    fireEvent.change(editor(), { target: { value: '10 to 20' } });
+    expect(openTextKeeper.read()?.pageIndex).toBe(1);
+    act(() => expect(openText.current?.commit()).toBe(true));
+    expect(onCreate.mock.calls.map(([mark]) => [mark.pageIndex, mark.contents])).toEqual([[1, '10 to 20']]);
   });
 
   it.each([

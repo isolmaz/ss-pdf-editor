@@ -106,4 +106,6 @@ export const annotationsPart = {
   'ann.freetext.editor': 'Sayfaya eklenecek metin',
   'ann.freetext.unfinished':
     'Yazdığınız metin henüz sayfada değil. Nedeni kutunun altında yazıyor. Metni düzeltin ya da Esc tuşuna basın, sonra yeniden deneyin.',
+  'ann.freetext.waiting':
+    '{page}. sayfadaki metin kutusunda henüz sayfaya eklenmemiş metin var. Metni tamamlayın ya da kutuda Esc tuşuna basın, sonra yeniden deneyin.',
 } as const;

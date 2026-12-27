@@ -19,7 +19,7 @@ import {
 import { expect, test } from './test';
 import { labelledPdf } from './tool-fixture';
 import { layerTreePdf } from './ui-form-panel-helpers';
-import { openLeftView } from './ui-helpers';
+import { openLeftView, reviewHeading } from './ui-helpers';
 import { clickAt, ofSubtype, readAnnotations } from './ui-layers-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -255,6 +255,49 @@ test('refused text stays on its page when a side panel rewrites the document', a
     timeout: 60_000,
   });
   await backInItsBox(page);
+});
+
+test('the result of a form waits in its review while refused text is in a box', async ({ page }) => {
+  await openApp(page, 'Alpha.pdf', labelledPdf('Alpha', 1));
+  // Starting a tool closes the form, and starting the form from the tools puts the tool away. The
+  // shortcut opens the form with the tool still on.
+  await typeRefused(page);
+  await editor(page).press('Escape');
+  await expect(page.locator('[data-page-scroller]')).toBeFocused();
+  await page.keyboard.press('Control+h');
+  const form = page.getByRole('region', { name: 'Find and replace', exact: true });
+  await form.getByRole('textbox', { name: 'Find', exact: true }).fill('Alpha');
+  await form.getByRole('textbox', { name: 'Replace with' }).fill('Omega');
+  await write(page, '10 → 20', 450);
+  await page.keyboard.press('Control+Enter');
+  await expect(refusal(page)).toBeVisible();
+  await form.getByRole('button', { name: 'Replace all', exact: true }).click();
+  await expect(reviewHeading(form)).toBeVisible({ timeout: 60_000 });
+  await form.getByRole('button', { name: 'Apply to document', exact: true }).click();
+  await expect(notice(page, /The text you are typing is not on the page yet/)).toBeVisible();
+  await expect(reviewHeading(form)).toBeVisible();
+  await expect(refusal(page)).toBeVisible();
+  const words = page.locator('.pdfViewer[data-active-viewer] .textLayer');
+  await expect(words).toContainText('Alpha 1');
+
+  await editor(page).press('Escape');
+  await form.getByRole('button', { name: 'Apply to document', exact: true }).click();
+  await expect(form).toBeHidden({ timeout: 60_000 });
+  await expect(words).toContainText('Omega 1', { timeout: 60_000 });
+  await expect(editor(page)).toHaveCount(0);
+});
+
+test('Enter gives the caret to a text box that is back, and opens no empty one over it', async ({ page }) => {
+  await openApp(page, 'First.pdf', labelledPdf('First', 1));
+  await typeRefused(page);
+  await showStartScreen(page);
+  await page.getByRole('button', { name: 'Back to document', exact: true }).click();
+  await inFront(page, 'First.pdf');
+  await backInItsBox(page);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('Enter');
+  await expect(editor(page)).toBeFocused();
+  await expect(editor(page)).toHaveValue('10 → 20');
 });
 
 /** Drop a PDF on the shell. */

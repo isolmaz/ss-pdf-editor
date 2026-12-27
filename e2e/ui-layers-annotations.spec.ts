@@ -21,13 +21,14 @@ test('typed text is committed by Ctrl+Enter or by a press elsewhere; Escape and 
   await openPdf(page);
   const editor = page.getByRole('textbox', { name: 'Text to add to the page', exact: true });
 
-  // Ctrl+Enter commits, and the tool is armed for the next box.
+  // Ctrl+Enter commits, the keyboard goes on from the pages, and the tool is armed for the next box.
   await chooseTool(page, 'Edit', FREETEXT_TOOL);
   await clickAt(page, 100, 450);
   await expect(editor).toBeFocused();
   await page.keyboard.type('Hello layers');
   await page.keyboard.press('Control+Enter');
   await expect(editor).toHaveCount(0);
+  await expect(page.locator('[data-page-scroller]')).toBeFocused();
   await expect(page.locator('[data-ann]')).toHaveCount(1);
   await expect(toolButton(page, FREETEXT_TOOL)).toHaveAttribute('aria-pressed', 'true');
 

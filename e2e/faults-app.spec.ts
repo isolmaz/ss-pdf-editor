@@ -203,7 +203,7 @@ test('the properties panel: an attachment pdf.js cannot read back is reported an
   await expect(notice(page, 'Save attachment a.txt')).toBeVisible();
 });
 
-test('a form value the engine cannot write leaves the field and the file as they were, and the next edit lands', async ({
+test('a form value the engine cannot write stays in its field, which says that the file does not have it, and Enter writes it', async ({
   page,
 }) => {
   await injectEngineFaults(page);
@@ -225,12 +225,10 @@ test('a form value the engine cannot write leaves the field and the file as they
   const untouched = await formValues(await exportBytes(page, 'untouched.pdf'));
   expect(untouched.applicant).toBe('Ada');
 
-  // The field is still editable and the same edit now goes through.
-  await applicant.getByRole('button').first().click();
-  const again = applicant.locator('input[type="text"]');
-  await expect(again).toHaveValue('Ada');
-  await again.fill('Grace Hopper');
-  await again.press('Enter');
+  // What was typed is still there, and is not passed off as the document's.
+  await expect(input).toHaveValue('Grace Hopper');
+  await expect(applicant).toContainText('Not in the document yet. Press Enter to write it.');
+  await input.press('Enter');
   await expect(notice(page, 'Applied to document: Form fields')).toBeVisible();
   expect((await formValues(await exportBytes(page, 'filled.pdf'))).applicant).toBe('Grace Hopper');
 });

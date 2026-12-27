@@ -359,11 +359,16 @@ describe('Download', () => {
     saveStore.set({ saveLock: true });
     show();
     const download = button('İndir') as HTMLButtonElement;
-    expect([download.disabled, download.title, download.getAttribute('aria-busy')]).toEqual([
-      true,
-      t('cmd.reason.notReady' as never),
-      'true',
-    ]);
+    expect([
+      download.getAttribute('aria-disabled'),
+      download.title,
+      download.getAttribute('aria-busy'),
+    ]).toEqual(['true', t('cmd.reason.notReady' as never), 'true']);
+    // It keeps the focus of the press that started the download, and does nothing until that is done.
+    download.focus();
+    expect(document.activeElement).toBe(download);
+    download.click();
+    expect(ran).toEqual([]);
   });
 
   it('is one button on the phone, whose menu starts with the PDF', async () => {

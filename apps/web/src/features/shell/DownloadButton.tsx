@@ -139,11 +139,12 @@ export function DownloadButton({ t, commands, hasFile, actions }: DownloadButton
     <div className="flex shrink-0 gap-px">
       <button
         type="button"
-        disabled={download.disabled}
+        // `disabled` would take the focus from the reader whose press started the download.
+        aria-disabled={download.disabled === true}
         aria-busy={writing}
         title={off.disabledReason ?? withShortcut(t('tool.file.export.label'), download.shortcut)}
-        onClick={download.run}
-        className={`${PRIMARY} rounded-s-pdf-control px-3`}
+        onClick={download.disabled === true ? undefined : download.run}
+        className={`${PRIMARY} rounded-s-pdf-control px-3 aria-disabled:cursor-default aria-disabled:opacity-45 aria-disabled:hover:bg-pdf-accent`}
       >
         {face}
       </button>

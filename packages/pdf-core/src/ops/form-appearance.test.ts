@@ -4,13 +4,15 @@
  * itself, a drawing with other letters than the value, and a signed form written anew.
  */
 
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { PDFDocument } from 'mupdf';
+import { ColorSpace, Device, type Font, Matrix, PDFDocument, type PDFPage } from 'mupdf';
 import { OPS } from 'pdfjs-dist';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openWithPdfjs } from '../engines/pdfjs-handle';
 import { drawSavedValues } from './form-appearance';
+import { createFormFields, type FieldCreation, fillFormFields } from './forms';
 
 const TURKISH = 'Şule Çağlayan ığdır İ';
 
@@ -83,18 +85,87 @@ function form({ needAppearances = false, direct = false, password = false }: For
   return bytes;
 }
 
-/** The bytes pdf.js saves after `value` is typed into `ad`. */
-async function saveTyped(source: Uint8Array, value: string): Promise<Uint8Array> {
+/** The bytes pdf.js saves after the user gave the fields `values` on the page. */
+async function saveValues(
+  source: Uint8Array,
+  values: Readonly<Record<string, string | readonly string[]>>,
+): Promise<Uint8Array> {
   const handle = await openWithPdfjs(source);
   try {
     const page = await handle.raw.getPage(1);
     const widgets = (await page.getAnnotations()) as readonly { id: string; fieldName?: string }[];
-    const widget = widgets.find((entry) => entry.fieldName === 'ad');
-    handle.raw.annotationStorage.setValue(widget?.id ?? '', { value });
+    for (const [name, value] of Object.entries(values)) {
+      const widget = widgets.find((entry) => entry.fieldName === name);
+      handle.raw.annotationStorage.setValue(widget?.id ?? '', { value });
+    }
     return await handle.saveDocument();
   } finally {
     await handle.destroy();
   }
+}
+
+/** The bytes pdf.js saves after `value` is typed into `ad`. */
+const saveTyped = (source: Uint8Array, value: string) => saveValues(source, { ad: value });
+
+const run = { signal: new AbortController().signal };
+
+/** A page with the fields of "Add form field". */
+async function created(...fields: readonly Omit<FieldCreation, 'pageIndex'>[]): Promise<Uint8Array> {
+  const doc = new PDFDocument();
+  doc.insertPage(0, doc.addPage([0, 0, 420, 400], 0, {}, ''));
+  const blank = new Uint8Array(doc.saveToBuffer('').asUint8Array());
+  doc.destroy();
+  const all = fields.map((field) => ({ ...field, pageIndex: 0 }));
+  return (await createFormFields(blank, all, run)).bytes;
+}
+
+const LETTERS = new Set(' ABCÇDEFGĞHIİJKLMNOÖPQRSŞTUÜVWXYZabcçdefgğhıijklmnoöpqrsştuüvwxyz0123456789');
+
+/**
+ * What the page paints for each field: a hash of the pixels, and the letters whose shapes are drawn inside
+ * its box. A shape is looked up in the font itself, so a wrong or missing one is `?` whatever the
+ * file says it stands for.
+ */
+function painted(bytes: Uint8Array): Record<string, { readonly text: string; readonly pixels: string }> {
+  const doc = PDFDocument.openDocument(bytes.slice(), 'application/pdf').asPDF();
+  if (doc === null) throw new Error('not a PDF');
+  const shapes = new Map<string, Map<number, string>>();
+  const letterOf = (font: Font, glyph: number): string => {
+    const known = shapes.get(font.getName()) ?? new Map<number, string>();
+    if (known.size === 0) {
+      for (const letter of LETTERS) known.set(font.encodeCharacter(letter.codePointAt(0) ?? 0), letter);
+      shapes.set(font.getName(), known);
+    }
+    return glyph === 0 ? '?' : (known.get(glyph) ?? '?');
+  };
+  const fields: Record<string, { text: string; pixels: string }> = {};
+  for (const widget of (doc.loadPage(0) as PDFPage).getWidgets()) {
+    const [left, top, right, bottom] = widget.getBounds();
+    const lines = new Map<number, string>();
+    const device = new Device({
+      fillText: (text, ctm) =>
+        text.walk({
+          showGlyph: (font, trm, glyph) => {
+            const [, , , , x, y] = Matrix.concat(trm, ctm);
+            if (x < left || x > right || y < top || y > bottom) return;
+            const line = Math.round(y);
+            lines.set(line, (lines.get(line) ?? '') + letterOf(font, glyph));
+          },
+        }),
+    });
+    widget.run(device, Matrix.identity);
+    device.close();
+    const pixmap = widget.toPixmap(Matrix.scale(2, 2), ColorSpace.DeviceGray, false);
+    fields[widget.getName()] = {
+      text: [...lines]
+        .sort(([a], [b]) => a - b)
+        .map(([, line]) => line)
+        .join('|'),
+      pixels: createHash('sha256').update(pixmap.getPixels()).digest('hex'),
+    };
+  }
+  doc.destroy();
+  return fields;
 }
 
 /** The letters each engine paints for the page and its fields, and whether readers must draw themselves. */
@@ -184,6 +255,110 @@ function buttonsOf(bytes: Uint8Array): Record<string, unknown>[] {
   doc.destroy();
   return buttons;
 }
+
+describe('a value given to a field on the page', () => {
+  const list = { name: 'liste', kind: 'optionlist', rect: [20, 100, 160, 90] } as const;
+  const options = ['Small', 'Medium', 'Iğdır', 'Şişli', 'Gölköy', 'Üçköprü'];
+
+  it.each(['Small Medium', 'Iğdır Şişli İÖÜÇ öüç'])(
+    'is painted with its own letters in every kind of text and choice field: %s',
+    async (value) => {
+      const source = await created(
+        { name: 'metin', kind: 'text', rect: [20, 340, 300, 24] },
+        { name: 'satirlar', kind: 'text', multiline: true, rect: [20, 270, 300, 60] },
+        { name: 'kutular', kind: 'text', comb: 24, rect: [20, 235, 380, 24] },
+        { name: 'acilir', kind: 'dropdown', options: ['a', value], rect: [20, 200, 300, 24] },
+        { ...list, options: ['Large', value] },
+      );
+      const typed = await saveValues(source, {
+        metin: value,
+        satirlar: `${value}\nğ`,
+        kutular: value,
+        acilir: value,
+        liste: value,
+      });
+      const { bytes } = await drawSavedValues(typed, source);
+      const shown = Object.entries(painted(bytes)).map(([name, { text }]) => [name, text]);
+      expect(Object.fromEntries(shown)).toEqual({
+        metin: value,
+        satirlar: `${value}|ğ`,
+        kutular: value,
+        acilir: value,
+        liste: `Large|${value}`,
+      });
+    },
+  );
+
+  it('makes a list box look as it does after the same choice in the form panel', async () => {
+    const source = await created({ ...list, options: options.slice(0, 4) });
+    const { bytes } = await drawSavedValues(await saveValues(source, { liste: 'Iğdır' }), source);
+    const panel = await fillFormFields(source, [{ name: 'liste', value: 'Iğdır' }], run);
+    expect(painted(bytes)).toEqual(painted(panel.bytes));
+    expect(painted(bytes).liste?.text).toBe('Small|Medium|Iğdır|Şişli');
+  });
+
+  it('shows the chosen option of a list longer than its box', async () => {
+    const source = await created({ ...list, rect: [20, 100, 160, 50], options });
+    for (const [choice, text] of [
+      ['Small', 'Small|Medium|Iğdır'],
+      ['Şişli', 'Medium|Iğdır|Şişli'],
+      ['Üçköprü', 'Şişli|Gölköy|Üçköprü'],
+    ] as const) {
+      const { bytes } = await drawSavedValues(await saveValues(source, { liste: choice }), source);
+      expect(painted(bytes).liste?.text, choice).toBe(text);
+    }
+  });
+
+  it('starts a list at the first of several chosen options that do not fit together', async () => {
+    const source = await created({ ...list, rect: [20, 100, 160, 50], options });
+    const typed = await saveValues(source, { liste: ['Medium', 'Üçköprü'] });
+    const { bytes } = await drawSavedValues(typed, source);
+    expect(painted(bytes).liste?.text).toBe('Medium|Iğdır|Şişli');
+  });
+
+  it('draws a list box of another program with its Turkish options', async () => {
+    const doc = PDFDocument.openDocument(form(), 'application/pdf').asPDF() as PDFDocument;
+    const box = doc.addObject({
+      Type: 'Annot',
+      Subtype: 'Widget',
+      FT: 'Ch',
+      F: 4,
+      P: doc.findPage(0),
+      T: doc.newString('liste'),
+      DA: doc.newString('/Helv 12 Tf 0 g'),
+      Opt: options.slice(0, 4).map((option) => doc.newString(option)),
+      Rect: [20, 110, 180, 190],
+    });
+    doc.findPage(0).get('Annots').push(box);
+    doc.getTrailer().get('Root', 'AcroForm', 'Fields').push(box);
+    const source = new Uint8Array(doc.saveToBuffer('').asUint8Array());
+    doc.destroy();
+    const { bytes } = await drawSavedValues(await saveValues(source, { liste: 'Small' }), source);
+    expect(painted(bytes).liste?.text).toBe('Small|Medium|Iğdır|Şişli');
+  });
+
+  it('leaves a list box that is written inside the list of fields as its file draws it', async () => {
+    const doc = PDFDocument.openDocument(form(), 'application/pdf').asPDF() as PDFDocument;
+    const look = doc.addStream('', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 9, 9] });
+    doc
+      .getTrailer()
+      .get('Root', 'AcroForm', 'Fields')
+      .push({ Subtype: 'Widget', FT: 'Ch', T: doc.newString('liste'), Rect: [0, 0, 9, 9], AP: { N: look } });
+    const source = new Uint8Array(doc.saveToBuffer('').asUint8Array());
+    doc.destroy();
+    const typed = await saveTyped(source, 'Ada');
+    expect((await drawSavedValues(typed, source)).bytes).toBe(typed);
+  });
+
+  it('leaves a list box nobody touched as its file draws it', async () => {
+    const source = await created(
+      { ...list, options: options.slice(0, 3), defaultValue: 'Small' },
+      { name: 'metin', kind: 'text', rect: [20, 340, 300, 24] },
+    );
+    const typed = await saveValues(source, { metin: 'Ada' });
+    expect((await drawSavedValues(typed, source)).bytes).toBe(typed);
+  });
+});
 
 describe('buttons without a drawing', () => {
   it('are drawn with their state when the form leaves the drawing to the reader', async () => {

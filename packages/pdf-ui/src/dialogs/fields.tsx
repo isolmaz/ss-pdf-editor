@@ -369,6 +369,8 @@ export function FieldList({
       setScanFailure({ field, message: failureLine(cause, t) });
     }
   };
+  /** An error opens the section too, and correcting it must not fold it over the field being typed in. */
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   /** The row of a files list being dragged, and the row it is over: the one drag the page has. */
   const [reorder, setReorder] = useState<{
     readonly field: string;
@@ -923,15 +925,12 @@ export function FieldList({
 
       case 'readOnlyText':
         return (
-          <Input
-            key={field.id}
-            size="sm"
-            readOnly
-            label={label}
-            description={hint}
-            error={error}
-            value={t(field.valueKey)}
-          />
+          // biome-ignore lint/a11y/useSemanticElements: one sentence under its name, not a set of fields
+          <div key={field.id} role="group" aria-label={label} className="flex flex-col gap-1">
+            <p className="font-medium text-kumo-default">{label}</p>
+            <p className="text-kumo-subtle">{t(field.valueKey)}</p>
+            {hint === undefined ? null : <p className="text-xs text-kumo-subtle">{hint}</p>}
+          </div>
         );
     }
   };
@@ -986,7 +985,8 @@ export function FieldList({
       )}
       {advanced.length === 0 ? null : (
         <details
-          open={advancedError || undefined}
+          open={advancedOpen || advancedError}
+          onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
           className="group rounded-md border border-kumo-line bg-kumo-base"
         >
           <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2 text-xs font-medium text-kumo-default select-none hover:bg-kumo-tint">

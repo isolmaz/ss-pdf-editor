@@ -44,7 +44,7 @@ import {
 } from '../selection/selection-store';
 import { TextToolSurface } from '../selection/TextToolSurface';
 import { StampPlacementHost } from '../stamps/StampSurface';
-import { focusCanvas } from './canvas-focus';
+import { focusCanvas, focusTools } from './canvas-focus';
 import { describeLink } from './LinkActions';
 import { showSelectedMarks } from './right-panel';
 import { LayerBoundary } from './SurfaceBoundaries';
@@ -138,6 +138,7 @@ export function ViewerArea({ session, tier, t, actions }: ViewerAreaProps) {
       onModifiedChange={actions.onModifiedChange}
       onLayoutChange={layoutChanged}
       onFindReport={findReported}
+      onLeave={focusTools}
       // The mark layers live inside the viewer's scroll content, so the browser
       // scrolls them with the pages; outside it they would be re-placed only on the next render
       // and slide over the text while the reader scrolls.

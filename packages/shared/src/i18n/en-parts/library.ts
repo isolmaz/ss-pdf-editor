@@ -23,6 +23,7 @@ export const libraryPart = {
   'shell.taskTools': '{task}: {count} tools',
   'shell.escToSelect': 'Esc returns to selection',
   'shell.skipToDocument': 'Skip to document',
+  'shell.skipToTools': 'Skip to tools',
   'place.start': 'Start',
   'place.topBar': 'Top bar',
   'place.toolRow': 'Tool row',

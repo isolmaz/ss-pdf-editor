@@ -44,6 +44,11 @@ export const pagesPart = {
   'organize.page': '{page}. sayfa',
   'organize.help':
     'Sayfaları seçin; sürükleyin ya da Alt ya da Ctrl ile bir ok tuşuna basarak taşıyın. Delete siler, Enter sayfayı açar.',
+  'organize.keys.select': 'Boşluk tuşu bu sayfayı seçer, sonra Alt + ok tuşu taşır.',
+  'organize.keys.move': 'Alt + ok tuşu seçili sayfaları taşır.',
+  'organize.failed': 'Sayfa düzenleyici açılamadı',
+  'organize.retry': 'Yeniden dene',
+  'organize.back': 'Belgeye dön',
   'organize.size': 'Küçük resim boyutu',
   'organize.selectMode': 'Birden çok seç',
   'organize.movedTo': '{position}. konuma taşındı.',

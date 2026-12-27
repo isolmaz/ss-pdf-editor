@@ -65,8 +65,8 @@ export function FormPanel({
   const [focusIndex, setFocusIndex] = useState(0);
   const listRef = useRef<HTMLUListElement | null>(null);
   const changedFields = useRef(new Set(Object.keys(drafts)));
-  /** Fields that opened by themselves with kept words: they do not take the focus. */
-  const reopened = useRef(new Set(Object.keys(drafts)));
+  /** Fields that hold words the document was not given, or did not take. They say so, and do not take the focus. */
+  const [unwritten, setUnwritten] = useState<ReadonlySet<string>>(() => new Set(Object.keys(drafts)));
 
   // A draft that matches the document's value is kept across `fields` changes. Every
   // draft *starts* matching — the seed below takes the document's own value — so
@@ -92,10 +92,16 @@ export function FormPanel({
     );
   }, [fields, selectedName]);
 
+  const written = useCallback(
+    (name: string) => setUnwritten((current) => new Set([...current].filter((other) => other !== name))),
+    [],
+  );
+
   const commit = useCallback(
     (name: string, value: string | boolean) => {
       // Clear synchronously: submitting can also blur the input in the same turn.
       const changed = typeof value === 'boolean' || changedFields.current.delete(name);
+      written(name);
       setDrafts((current) => {
         const next = { ...current };
         delete next[name];
@@ -111,12 +117,12 @@ export function FormPanel({
         () => {
           if (typeof value === 'boolean' || changedFields.current.has(name)) return;
           changedFields.current.add(name);
-          reopened.current.add(name);
+          setUnwritten((current) => new Set(current).add(name));
           setDrafts((current) => ({ ...current, [name]: value }));
         },
       );
     },
-    [onFill, onTyped],
+    [onFill, onTyped, written],
   );
 
   const onListKeyDown = useCallback(
@@ -233,13 +239,15 @@ export function FormPanel({
                       <input
                         id={`form-${field.name}`}
                         // biome-ignore lint/a11y/noAutofocus: the field was just activated by the user.
-                        autoFocus={!reopened.current.has(field.name)}
+                        autoFocus={!unwritten.has(field.name)}
+                        aria-describedby={
+                          unwritten.has(field.name) ? `form-unwritten-${field.name}` : undefined
+                        }
                         type="text"
                         value={draft}
                         list={field.options === null ? undefined : `form-options-${field.name}`}
                         onChange={(event) => {
                           changedFields.current.add(field.name);
-                          reopened.current.delete(field.name);
                           setDrafts((current) => ({ ...current, [field.name]: event.target.value }));
                           onTyped?.(field.name, event.target.value);
                         }}
@@ -248,7 +256,7 @@ export function FormPanel({
                           if (event.key === 'Escape') {
                             event.stopPropagation();
                             changedFields.current.delete(field.name);
-                            reopened.current.delete(field.name);
+                            written(field.name);
                             onTyped?.(field.name, undefined);
                             setDrafts((current) => {
                               const next = { ...current };
@@ -259,6 +267,11 @@ export function FormPanel({
                         }}
                         className="mt-0.5 w-full rounded-sm border border-kumo-line bg-kumo-base px-1 py-0.5 text-xs text-kumo-default outline-none focus:ring-1 focus:ring-kumo-focus"
                       />
+                      {unwritten.has(field.name) ? (
+                        <p id={`form-unwritten-${field.name}`} className="mt-0.5 text-xs text-kumo-danger">
+                          {t('form.field.unwritten')}
+                        </p>
+                      ) : null}
                       {field.options === null ? null : (
                         <datalist id={`form-options-${field.name}`}>
                           {field.options.map((option) => (

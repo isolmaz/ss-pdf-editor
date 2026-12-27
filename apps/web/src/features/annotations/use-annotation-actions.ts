@@ -3,15 +3,18 @@
 import type { AnnotationMark, ExistingAnnotation } from 'pdf-core';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import { useEffect, useLayoutEffect, useMemo } from 'react';
-import { type AnnotationDataFormat, exportAnnotationData, importAnnotationData } from './annotation-data';
+import {
+  type AnnotationDataFormat,
+  exportAnnotationData,
+  type ImportHost,
+  importAnnotationData,
+} from './annotation-data';
 import { existingAnnotationsRead } from './annotations-store';
 import { takeEngineAnnotations } from './engine-takeover';
 import type { AnnotationHost } from './host';
 import { settleNativeEditors, sweepOrphanAnnotations } from './orphans';
 
 export interface AnnotationActions {
-  readonly exportAnnotationData: (format: AnnotationDataFormat) => Promise<void>;
-  readonly importAnnotationData: (file: File) => Promise<void>;
   /** Take over what the engine's editor produced for `api` (the viewer's current document by default). */
   readonly takeEngineAnnotations: (api?: ViewerApi | null) => readonly AnnotationMark[];
   /** Commit native editors; whether the engine still holds entries that must be materialised. */
@@ -30,13 +33,29 @@ export function useAnnotationActions(host: AnnotationHost): AnnotationActions {
   return useMemo(() => {
     const bound: AnnotationHost = { session, t, viewer };
     return {
-      exportAnnotationData: (format) => exportAnnotationData(bound, format),
-      importAnnotationData: (file) => importAnnotationData(bound, file),
       takeEngineAnnotations: (api) => takeEngineAnnotations(bound, api),
       settleNativeEditors: () => settleNativeEditors(bound),
       sweepOrphanAnnotations: () => sweepOrphanAnnotations(bound),
     };
   }, [session, t, viewer]);
+}
+
+/** The comments as a file of their own. */
+export interface AnnotationDataActions {
+  readonly exportAnnotationData: (format: AnnotationDataFormat) => Promise<void>;
+  readonly importAnnotationData: (file: File) => Promise<void>;
+}
+
+/** The two handlers of the comments' file, rebuilt only when what they run on changes. */
+export function useAnnotationData(host: ImportHost): AnnotationDataActions {
+  const { session, t, viewer, writeFileAnnotation } = host;
+  return useMemo(() => {
+    const bound: ImportHost = { session, t, viewer, writeFileAnnotation };
+    return {
+      exportAnnotationData: (format) => exportAnnotationData(bound, format),
+      importAnnotationData: (file) => importAnnotationData(bound, file),
+    };
+  }, [session, t, viewer, writeFileAnnotation]);
 }
 
 /**

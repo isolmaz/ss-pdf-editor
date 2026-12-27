@@ -15,6 +15,7 @@ import { TOOL_ICONS } from '../../tool-icons';
 import { withShortcut } from '../../useShortcuts';
 import { useCore } from '../core/core-store';
 import { COMPACT_QUERY, NARROW_QUERY, PHONE_QUERY, useMediaQuery } from '../core/use-media-query';
+import { useReading } from '../reading/reading-store';
 import { putToolAway, useShell } from './shell-store';
 import { TOOL_ROW_ID } from './TaskRow';
 import { type RowSpace, shownTools } from './tool-row-fit';
@@ -98,6 +99,7 @@ export function ToolRow({ t, commands, runTool }: ToolRowProps) {
   const taskId = useShell((state) => state.task);
   const openPanel = useShell((state) => state.rightPanel.command);
   const canvasTool = useCore((state) => state.canvasTool);
+  const reading = useReading((state) => state.reading);
   const compact = useMediaQuery(COMPACT_QUERY);
   const narrow = useMediaQuery(NARROW_QUERY);
   const phone = useMediaQuery(PHONE_QUERY);
@@ -211,7 +213,8 @@ export function ToolRow({ t, commands, runTool }: ToolRowProps) {
   const moreLabel = compact ? t('shell.moreCount', { count: all.length - shown.length }) : t('shell.more');
   const awaited = active === null ? task.hintKey : active.hintKey;
   const hint = [
-    ...(awaited === undefined || canvasTool === 'hand' ? [] : [t(awaited)]),
+    // Reading mode covers the pages the hint is about.
+    ...(awaited === undefined || canvasTool === 'hand' || reading ? [] : [t(awaited)]),
     ...(canvasTool === 'select' ? [] : [t('shell.escToSelect')]),
   ].join(' · ');
 

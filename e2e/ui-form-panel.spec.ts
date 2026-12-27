@@ -6,8 +6,9 @@
 
 import type { Locator, Page } from 'playwright/test';
 import { expect, test } from './test';
+import { inkWithin } from './tool-fixture';
 import { FORM_FIELDS, formFixturePdf, formValues } from './ui-form-panel-helpers';
-import { chooseTool, exportBytes, openPdf } from './ui-helpers';
+import { applyForm, chooseTool, exportBytes, openPdf } from './ui-helpers';
 
 const list = (page: Page): Locator => page.locator('ul[aria-label="Form fields"]');
 const rows = (page: Page): Locator => list(page).locator('> li');
@@ -109,6 +110,36 @@ test('leaving the control commits the edit, Escape drops it, and an untouched co
   const values = await formValues(await exportBytes(page, 'blurred.pdf'));
   expect(values.applicant).toBe('Blurred value');
   expect(values.country).toBe('France');
+});
+
+test('an option chosen in a list box on the page leaves every option readable in the file', async ({
+  page,
+}) => {
+  await openPdf(page);
+  await chooseTool(page, 'Fill and sign', 'Add form field');
+  const form = page.getByRole('region', { name: 'Add form field' });
+  await form.getByRole('radio', { name: 'List box' }).check();
+  await form.getByRole('textbox', { name: 'Field name' }).fill('size');
+  await form.getByRole('textbox', { name: 'Options' }).fill('Small, Medium, Iğdır');
+  await form.getByRole('spinbutton', { name: 'Left (x) (pt)' }).fill('72');
+  await form.getByRole('spinbutton', { name: 'Bottom (y) (pt)' }).fill('300');
+  await form.getByRole('spinbutton', { name: 'Height (pt)' }).fill('80');
+  await applyForm(form);
+  const created = await exportBytes(page, 'created.pdf');
+
+  await page.locator('.annotationLayer select[name="size"]').selectOption('Medium');
+  const chosen = await exportBytes(page, 'chosen.pdf');
+  expect((await formValues(chosen)).size).toBe('Medium');
+  // The rows of the options that are not chosen look as they did before the choice.
+  for (const [option, bottom] of [
+    ['Small', 363],
+    ['Iğdır', 334],
+  ] as const) {
+    const row = [76, bottom, 130, bottom + 14] as const;
+    const before = await inkWithin(created, 0, row);
+    expect(before, option).toBeGreaterThan(0.05);
+    expect(await inkWithin(chosen, 0, row), option).toBe(before);
+  }
 });
 
 test('a dropdown offers its options and a chosen one is written', async ({ page }) => {

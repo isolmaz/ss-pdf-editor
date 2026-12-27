@@ -933,6 +933,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       disabled: noEdit,
       disabledReason: editReason,
       checked: host.activeTool === 'squiggly',
+      keywords: ['wavy', 'wave', 'dalgali'],
       run: tool('squiggly'),
     },
     {
@@ -943,6 +944,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       disabled: noEdit,
       disabledReason: editReason,
       checked: host.activeTool === 'ink',
+      keywords: ['pen', 'pencil', 'draw', 'kalem', 'ciz'],
       run: tool('ink'),
     },
     {
@@ -1053,7 +1055,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       disabled: noEdit,
       disabledReason: editReason,
       checked: host.stamp === 'image',
-      keywords: ['image', 'picture', 'logo', 'gorsel', 'resim', 'fotograf', 'ekle'],
+      keywords: ['image', 'picture', 'logo', 'stamp', 'gorsel', 'resim', 'fotograf', 'ekle', 'damga', 'kase'],
       run: host.addImage,
     },
     {
@@ -1064,7 +1066,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       disabled: noEdit,
       disabledReason: editReason,
       checked: host.activeTool === 'link',
-      keywords: ['link', 'url', 'baglanti'],
+      keywords: ['link', 'hyperlink', 'url', 'baglanti', 'kopru'],
       // A link is a drag, not a mark; arming works exactly like the mark tools, which
       // is why the annotation layer owns both gestures.
       run: tool('link'),
@@ -1075,6 +1077,16 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'tools',
       disabled: noEdit,
       disabledReason: editReason,
+      keywords: [
+        'fill form fields',
+        'lock fields',
+        'calculate',
+        'calculation',
+        'form alanlarini doldur',
+        'alanlari kilitle',
+        'hesapla',
+        'hesaplama',
+      ],
       run: () => host.openPanel('tools.form-fields'),
     },
     {
@@ -1144,7 +1156,20 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'tools',
       disabled: noDocument,
       disabledReason: documentReason,
-      keywords: ['comment', 'reply', 'xfdf', 'fdf', 'json', 'yorum', 'yanit', 'isaret'],
+      keywords: [
+        'comment',
+        'reply',
+        'import comments',
+        'export comments',
+        'xfdf',
+        'fdf',
+        'json',
+        'yorum',
+        'yanit',
+        'isaret',
+        'yorumlari ice aktar',
+        'yorumlari disa aktar',
+      ],
       run: () => host.openPanel('panel.comments'),
     },
     {

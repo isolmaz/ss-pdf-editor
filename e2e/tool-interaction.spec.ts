@@ -512,8 +512,8 @@ test.describe('saved annotations and the page they sit on', () => {
 
     // Text selection outside marks is still the text layer's, with the select tool armed
     // by default: a drag across the third line selects its words. The release lands
-    // *inside* the run — a quarter of a pixel short of its right edge — because that is
-    // where Chromium's own text selection ends the run.
+    // on the last letter: at the edge of the run, rounding to a whole pixel can put it past the
+    // text, where Chromium keeps the selection of the move before.
     const line = PAGE_ONE_LINES[2];
     const lineBox = await page
       .locator('.textLayer span')
@@ -524,7 +524,7 @@ test.describe('saved annotations and the page they sit on', () => {
     await drag(
       page,
       { x: lineBox.x + 2, y: lineBox.y + lineBox.height / 2 },
-      { x: lineBox.x + lineBox.width - 0.25, y: lineBox.y + lineBox.height / 2 },
+      { x: lineBox.x + lineBox.width - 2, y: lineBox.y + lineBox.height / 2 },
     );
     await expect
       .poll(() => page.evaluate(() => window.getSelection()?.toString() ?? ''))
@@ -740,7 +740,7 @@ test.describe('the marks the tools create', () => {
     await drag(
       page,
       { x: lineBox.x + 2, y: lineBox.y + lineBox.height / 2 },
-      { x: lineBox.x + lineBox.width - 0.25, y: lineBox.y + lineBox.height / 2 },
+      { x: lineBox.x + lineBox.width - 2, y: lineBox.y + lineBox.height / 2 },
       16,
     );
     // The session owns the mark the moment the gesture ends, so the shell's own undo is what a
