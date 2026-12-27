@@ -34,6 +34,7 @@ export const enginesPart = {
   'op.note.redact.copies.labels': 'Silinen sözcükler {count} sayfa etiketinde de geçiyor.',
   'op.note.redact.copies.articles': 'Silinen sözcükler {count} makale bilgisinde de geçiyor.',
   'op.note.redact.copies.properties': 'Silinen sözcükler {count} belge özelliğinde de geçiyor.',
+  'op.note.redact.copies.tags': 'Silinen sözcükler {count} erişilebilirlik etiketinin metninde de geçiyor.',
   'op.note.redact.copies.comments':
     'Silinen sözcükler işaretlerin dışındaki {count} yorum ya da form alanı değerinde de geçiyor.',
   'op.note.redact.emptyMarks':

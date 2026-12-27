@@ -395,3 +395,88 @@ describe('redactDocument: images painted through a pattern or a soft mask', () =
     expect(await inProduced(outcome.bytes, (doc) => doc.countPages())).toBe(1);
   });
 });
+
+describe('redactDocument: forms that draw with the resources around them', () => {
+  /** A form that names no resources: it draws with those of the page or form that draws it. */
+  const bareForm = (doc: PDFDocument, content: string): PDFObject => {
+    const form = groupForm(doc, content, {});
+    form.delete('Resources');
+    return form;
+  };
+  const INNER = [
+    '/Thick gs 0 0.4 0 RG 0 45 m 200 45 l S',
+    drawImage('Im', 0, 0),
+    'BT /F1 8 Tf 24 40 Td (GONE) Tj 0 60 Td (KEPT) Tj ET',
+  ].join(' ');
+
+  // Where the mark, x 120–150 and user y 130–160, lies on the page as the reader sees it.
+  const TURNS = [
+    { rotate: 0, seen: [120, 340, 150, 370] },
+    { rotate: 90, seen: [130, 120, 160, 150] },
+    { rotate: 180, seen: [250, 130, 280, 160] },
+    { rotate: 270, seen: [340, 250, 370, 280] },
+  ] as const;
+  const NESTINGS: Record<string, (doc: PDFDocument, picture: PDFObject, thick: PDFObject) => PDFObject> = {
+    'two forms without any': (doc) => bareForm(doc, '/Inner Do'),
+    'one inside a form that has its own': (doc, picture, thick) =>
+      groupForm(doc, '/Inner Do', {
+        XObject: { Im: picture, Inner: bareForm(doc, INNER) },
+        ExtGState: { Thick: thick },
+        Font: { F1: doc.addObject({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica' }) },
+      }),
+  };
+  const cases = Object.keys(NESTINGS).flatMap((nesting) => TURNS.map((turn) => ({ nesting, ...turn })));
+
+  it.each(cases)(
+    'are erased under the mark and whole outside it: $nesting, page turned by $rotate',
+    async (entry) => {
+      const { nesting, rotate, seen } = entry;
+      const page = { lines: [['Public line', 50, 400]] as const, rotate };
+      const source = await build([page, page], (doc) => {
+        const picture = imageObject(doc);
+        const thick = doc.addObject({ Type: 'ExtGState', LW: 6 });
+        const outer = (NESTINGS[nesting] as (typeof NESTINGS)[string])(doc, picture, thick);
+        const inner = bareForm(doc, INNER);
+        for (const index of [0, 1]) {
+          drawOnPage(
+            doc,
+            'q 1 0 0 1 100 100 cm /Outer Do Q',
+            { XObject: { Im: picture, Inner: inner, Outer: outer }, ExtGState: { Thick: thick } },
+            index,
+          );
+        }
+      });
+      const words = async (bytes: Uint8Array) =>
+        (await pageTexts(bytes)).map((text) => text.split(' ').sort());
+      expect((await words(source))[0]).toEqual(['GONE', 'KEPT', 'Public', 'line']);
+
+      const outcome = await redactDocument(source, { ...ERASE, marks: [PICTURE_MARK] }, run);
+
+      expect(await words(outcome.bytes)).toEqual([
+        ['KEPT', 'Public', 'line'],
+        ['GONE', 'KEPT', 'Public', 'line'],
+      ]);
+      expect(changedPixels((await drawnImages(outcome.bytes))[0]?.pixels ?? [])).toEqual(MARKED_PIXELS);
+      expect(await changes(source, outcome.bytes, seen, { margin: 4 })).toEqual({ outside: 0, inkUnder: 0 });
+      expect(await changes(source, outcome.bytes, [0, 0, 0, 0], { pageIndex: 1 })).toEqual({
+        outside: 0,
+        inkUnder: 0,
+      });
+      expect(notesOf(outcome)).toContain('op.note.redact.verified');
+    },
+  );
+
+  it('draw the soft mask they are the group of', async () => {
+    const source = await build([TWO_LINES], (doc) => {
+      const state = softMaskState(doc, bareForm(doc, drawImage('Im', 0, 0)));
+      drawOnPage(doc, 'q 1 0 0 1 100 100 cm /GS1 gs 0 0 1 rg 0 0 80 80 re f Q', {
+        ExtGState: { GS1: state, Gone: doc.newIndirect(9999), Junk: 3 },
+        XObject: { Im: imageObject(doc) },
+      });
+    });
+    const outcome = await redactDocument(source, { ...ERASE, marks: [PICTURE_MARK] }, run);
+    expect(await storesPhoto(outcome.bytes)).toBe(false);
+    expect(changedPixels((await drawnImages(outcome.bytes))[0]?.pixels ?? [])).toEqual(MARKED_PIXELS);
+    expect(await changes(source, outcome.bytes, PICTURE_MARK.rect)).toEqual({ outside: 0, inkUnder: 0 });
+  });
+});

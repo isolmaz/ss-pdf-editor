@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * The home screen: the file input, and the recent list read from `localStorage` with its search,
+ * The home screen: the drop zone, and the recent list read from `localStorage` with its search,
  * sort, star, remove and clear controls.
  */
 
@@ -9,6 +9,8 @@ import userEvent from '@testing-library/user-event';
 import { createTranslator } from 'pdf-shared';
 import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { OpenFileInput } from '../features/open/OpenSurfaces';
+import { pickWithInput } from '../features/open/open-actions';
 import { persistenceStore, resetPersistence } from '../features/persistence/persistence-store';
 import { manifest, memoryStorage } from '../features/persistence/vault.fixtures';
 import { loadRecentDocuments, type RecentDocumentItem, saveRecentDocuments } from '../recent';
@@ -42,7 +44,7 @@ function screenFor(overrides: Partial<ComponentProps<typeof HomeScreen>> = {}) {
   return (
     <HomeScreen
       t={t}
-      onOpenFiles={vi.fn()}
+      onPickFiles={vi.fn()}
       onSelectRecent={vi.fn()}
       onStart={vi.fn()}
       openIds={new Set()}
@@ -67,30 +69,42 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe('HomeScreen file input', () => {
-  it('hands the chosen files over, and nothing when the browser reports no file list', () => {
-    const onOpenFiles = vi.fn();
-    const { container } = render(screenFor({ onOpenFiles }));
-    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+describe('HomeScreen drop zone', () => {
+  it('opens the file picked from it after a document has taken the place of the home screen', async () => {
+    const onFiles = vi.fn();
+    const shell = (home: boolean) => (
+      <>
+        {home ? screenFor({ onPickFiles: () => pickWithInput({ multiple: true }) }) : null}
+        <OpenFileInput onFiles={onFiles} />
+      </>
+    );
+    const { rerender } = render(shell(true));
+    // The browser hands the picked files to the input whose click opened its file dialog.
+    let picking: HTMLInputElement | null = null;
+    const opened = (event: Event) => {
+      if (event.target instanceof HTMLInputElement) picking = event.target;
+    };
+    window.addEventListener('click', opened);
+    await userEvent.click(screen.getByText(t('home.drop.title')));
+    window.removeEventListener('click', opened);
+
+    rerender(shell(false));
     const file = new File(['%PDF-'], 'a.pdf', { type: 'application/pdf' });
+    fireEvent.change(picking as unknown as HTMLInputElement, { target: { files: [file] } });
 
-    fireEvent.change(input, { target: { files: [file] } });
-    expect(onOpenFiles).toHaveBeenCalledExactlyOnceWith([file]);
-
-    fireEvent.change(input, { target: { files: null } });
-    expect(onOpenFiles).toHaveBeenCalledTimes(1);
+    expect(onFiles).toHaveBeenCalledExactlyOnceWith([file]);
   });
 });
 
 describe('HomeScreen entry points', () => {
   it('opens a file through the drop zone alone: no second open card, no library button of its own', () => {
-    const { container } = render(screenFor());
-    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    render(screenFor());
+    // The one control named after opening a PDF.
+    const zone = screen.getByRole('button', { name: /open a pdf/i });
 
-    expect(input.labels?.[0]?.textContent).toContain(t('home.drop.title'));
+    expect(zone.textContent).toContain(t('home.drop.title'));
     // CSS shows the shorter wording where nothing can be dragged (a coarse pointer).
-    expect(input.labels?.[0]?.textContent).toContain(t('home.drop.titleTouch'));
-    expect(screen.queryByRole('button', { name: /open a pdf/i })).toBeNull();
+    expect(zone.textContent).toContain(t('home.drop.titleTouch'));
     expect(screen.queryByRole('button', { name: /all tools|ctrl\+k/i })).toBeNull();
   });
 });

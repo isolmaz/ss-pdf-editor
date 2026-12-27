@@ -172,9 +172,9 @@ test('the home screen has one way to pick a file besides the header and one butt
   page,
 }) => {
   await page.goto('/editor/');
-  // The drop zone's input is the one control named after opening a PDF; the "Open a PDF" card is gone.
+  // The drop zone is the one control named after opening a PDF.
   await expect(page.getByRole('button', { name: /Open a PDF/ })).toHaveCount(1);
-  await expect(page.locator('label', { hasText: 'Open a PDF or drop it here' })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Open a PDF or drop it here' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'All tools' })).toHaveCount(1);
   await expect(page.getByText('Ctrl+K', { exact: true })).toBeVisible();
 });

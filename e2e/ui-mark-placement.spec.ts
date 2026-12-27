@@ -5,6 +5,7 @@
  */
 
 import type { Page } from 'playwright/test';
+import { marksListed } from './app-helpers';
 import { expect, test } from './test';
 import { labelledPdf } from './tool-fixture';
 import { applyForm, exportBytes, menuItem, openDockTab, openPdf, rail, runCommand } from './ui-helpers';
@@ -70,6 +71,7 @@ for (const rotation of [90, 180, 270]) {
     const icon = page.locator('.annotationLayer .textAnnotation').first();
     await expect(icon).toBeVisible();
     expectSamePlace(await icon.boundingBox(), expected);
+    await marksListed(page);
     await page.mouse.click(expected.x + expected.width / 2, expected.y + expected.height / 2);
     await expect(page.locator('[data-mark-selection="existing"]')).toHaveCount(1);
   });

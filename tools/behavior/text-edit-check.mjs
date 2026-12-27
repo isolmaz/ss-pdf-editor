@@ -272,7 +272,7 @@ async function runMenuCommand(menu, pattern) {
 }
 
 async function openFixture(path) {
-  await page.setInputFiles('input[type="file"]', path);
+  await page.setInputFiles('input[type="file"][accept*="application/pdf"]', path);
   await page.waitForSelector('.pdfViewer .page', { timeout: 60_000 });
   await page.waitForFunction(
     (expected) => (document.querySelector('footer')?.textContent ?? '').includes(`/ ${expected}`),
@@ -345,7 +345,10 @@ try {
 
   await check('shell renders under the production policy', async () => {
     await page.goto(`${origin}/editor/`, { waitUntil: 'load' });
-    await page.waitForSelector('input[type="file"]', { state: 'attached', timeout: 30_000 });
+    await page.waitForSelector('input[type="file"][accept*="application/pdf"]', {
+      state: 'attached',
+      timeout: 30_000,
+    });
     await page.waitForSelector('footer', { timeout: 30_000 });
     const isolated = await page.evaluate(() => globalThis.crossOriginIsolated === true);
     if (!isolated) throw new Error('crossOriginIsolated is false: COOP/COEP are not in force');

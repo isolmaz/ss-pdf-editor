@@ -61,6 +61,16 @@ export async function settled(page: Page): Promise<void> {
 }
 
 /**
+ * Wait until the marks the file carries are listed: a click on one selects it, and "Select all
+ * marks" selects anything, only then. The strip of the select tool is unavailable until they are.
+ */
+export async function marksListed(page: Page): Promise<void> {
+  const strip = page.getByRole('group', { name: 'Tool settings', exact: true });
+  await expect(strip).toBeVisible();
+  await expect(strip).not.toHaveAttribute('disabled');
+}
+
+/**
  * Open the file staged for the open picker with Ctrl+O and wait for it to show. The press is
  * repeated until the picker has taken the handle: one that lands before the shell has
  * attached its shortcuts does nothing, and a repeat after the take is a cancelled picker.
@@ -185,10 +195,11 @@ export async function rewriteFile(page: Page, name: string, bytes: Uint8Array): 
 }
 
 /**
- * Page function: the bytes of the origin-private file `name` under `path`, or of every file in
- * that directory when no name is given. The application replaces a file with createWritable(),
- * and the browser rejects a read of a snapshot that was swapped out meanwhile with a
- * NotReadableError, so each attempt asks for the file again.
+ * Page function: the bytes of the origin-private file `name` under `path`, or of every `.json` file
+ * in that directory when no name is given. The application replaces a file with createWritable().
+ * While it writes, the directory also lists the browser's own swap file beside it (`.crswap`), which
+ * is no manifest and is gone a moment later. A read that meets the swap is rejected, with
+ * NotReadableError or NotFoundError, so each attempt asks for the file again.
  */
 async function readStored({ path, name }: { path: string[]; name?: string }): Promise<number[][]> {
   let dir = await navigator.storage.getDirectory();
@@ -198,7 +209,7 @@ async function readStored({ path, name }: { path: string[]; name?: string }): Pr
     for await (const [, entry] of (
       dir as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }
     ).entries()) {
-      if (entry.kind === 'file') handles.push(entry as FileSystemFileHandle);
+      if (entry.name.endsWith('.json')) handles.push(entry as FileSystemFileHandle);
     }
   } else handles.push(await dir.getFileHandle(name));
   const contents: number[][] = [];
@@ -208,8 +219,9 @@ async function readStored({ path, name }: { path: string[]; name?: string }): Pr
         contents.push([...new Uint8Array(await (await handle.getFile()).arrayBuffer())]);
         break;
       } catch (error) {
-        if (!(error instanceof DOMException) || error.name !== 'NotReadableError' || attempt === 40)
-          throw error;
+        const swapped =
+          error instanceof DOMException && ['NotReadableError', 'NotFoundError'].includes(error.name);
+        if (!swapped || attempt === 40) throw error;
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
     }

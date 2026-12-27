@@ -182,8 +182,10 @@ Drafts and document copies live in the origin's private file system, which all w
 - The output is a full rewrite with a single revision. An incremental save would keep the erased content.
 - The output is opened again and the marked areas are searched. Text left there, or text in a tiling pattern
   or soft mask, stops the operation.
-- Erased words that also stand in bookmarks, properties or other comments are counted and reported, not
-  removed.
+- MuPDF drops what a form without its own `/Resources` draws. Such a form is replaced by a copy that names
+  the resources around it before the marks are applied.
+- Erased words that also stand in bookmarks, properties, other comments or the accessibility tags of
+  unmarked pages are counted and reported, not removed.
 - The separate audit reads the file without decompressing it. It cannot prove that compressed content is
   clean, and says so.
 

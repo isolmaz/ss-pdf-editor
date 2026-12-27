@@ -61,7 +61,7 @@ export default defineConfig({
       // The worker's own install and update are measured in seconds on an idle machine and
       // in tens of seconds beside four workers rendering and recognising pages: those tests
       // run on their own, after this project.
-      grepInvert: /@service-worker/,
+      grepInvert: /@service-worker|@two-window/,
       use: chromiumUse,
     },
     {
@@ -70,6 +70,15 @@ export default defineConfig({
       // Runs once the rest has passed. A targeted run of these tests alone takes `--no-deps`,
       // or the whole chromium project runs first.
       dependencies: ['chromium'],
+      use: chromiumUse,
+    },
+    {
+      name: 'two-window',
+      // Chromium runs a closed window's process at background priority, and the window keeps its
+      // locks until that process gets a CPU: well under a second on an idle machine, more than a
+      // minute on a saturated one. These tests wait for the locks, so they run after both projects.
+      grep: /@two-window/,
+      dependencies: ['service-worker'],
       use: chromiumUse,
     },
   ],

@@ -195,8 +195,12 @@ export function App({ store }: AppProps) {
   );
   const startFormDetect = useCallback(() => startFormDetectFor(formsHost), [formsHost]);
 
-  const { openFile, openProducedTab, openFromSurface, openFilesFromSurface, openViaPicker, selectRecent } =
-    useOpenActions({ session: store, t, tier, setCurrentPage });
+  const { openFile, openProducedTab, openFilesFromSurface, openViaPicker, selectRecent } = useOpenActions({
+    session: store,
+    t,
+    tier,
+    setCurrentPage,
+  });
 
   /** The annotation handlers: the review as a file, the engine's editor takeover, native editors and the orphan sweep. */
   const annotationActions = useAnnotationActions({ session: store, t, viewer: viewerRef });
@@ -417,7 +421,7 @@ export function App({ store }: AppProps) {
         tier={tier}
         t={t}
         dialogContext={dialogContext}
-        home={{ openFilesFromSurface, openStart, selectRecent }}
+        home={{ openStart, selectRecent }}
         dock={{ runPageAction, openDialog, writeLayers, attachments: attachmentActions }}
         viewer={{
           openDialog,
@@ -475,7 +479,7 @@ export function App({ store }: AppProps) {
         onPageAction={runPageAction}
       />
       <ExportDialogHost t={t} tab={activeTab} onExport={exportChoice} />
-      <OpenFileInput onFile={(file) => void openFromSurface(file)} />
+      <OpenFileInput onFiles={(files) => void openFilesFromSurface(files)} />
     </div>
   );
 }

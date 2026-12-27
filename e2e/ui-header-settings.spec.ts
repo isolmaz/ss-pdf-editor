@@ -213,7 +213,7 @@ test.describe('on a touch screen', () => {
   }) => {
     await page.setViewportSize({ width: 375, height: 667 });
     await page.goto('/editor/');
-    const zone = page.locator('label', { hasText: 'Open a PDF' });
+    const zone = page.getByRole('button', { name: /^Open a PDF/ });
     await expect(zone.getByText('Open a PDF', { exact: true })).toBeVisible();
     await expect(zone.getByText('Open a PDF or drop it here')).toBeHidden();
     for (const card of ['Blank document', 'Merge PDFs']) {
@@ -227,7 +227,7 @@ test.describe('on a touch screen', () => {
 
 test('with a mouse the drop zone also says the file can be dropped', async ({ page }) => {
   await page.goto('/editor/');
-  const zone = page.locator('label', { hasText: 'Open a PDF' });
+  const zone = page.getByRole('button', { name: /^Open a PDF/ });
   await expect(zone.getByText('Open a PDF or drop it here')).toBeVisible();
   await expect(zone.getByText('Open a PDF', { exact: true })).toBeHidden();
 });

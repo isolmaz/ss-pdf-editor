@@ -522,27 +522,38 @@ export const COPY_PLACES = [
   'articles',
   'properties',
   'comments',
+  'tags',
 ] as const;
 
 export type CopyPlace = (typeof COPY_PLACES)[number];
 
 /**
  * How many texts outside the page content still contain one of the erased `words`: bookmark titles,
- * the names of link targets, page-label prefixes, article properties, document properties, and the
- * comments and form fields on the pages. Redaction erases what lies under a mark; these are the
- * user's to change, so they are counted by place for the report.
+ * the names of link targets, page-label prefixes, article properties, document properties, the
+ * comments and form fields on the pages, and the structure elements whose title, tag text or
+ * attributes repeat one (those of the marked pages are scrubbed before). Redaction erases what lies
+ * under a mark; these are the user's to change, so they are counted by place for the report.
  */
 export function copiesOf(doc: PDFDocument, words: ReadonlySet<string>): Readonly<Record<CopyPlace, number>> {
-  const counts = { bookmarks: 0, destinations: 0, labels: 0, articles: 0, properties: 0, comments: 0 };
+  const counts = {
+    bookmarks: 0,
+    destinations: 0,
+    labels: 0,
+    articles: 0,
+    properties: 0,
+    comments: 0,
+    tags: 0,
+  };
   const erased = [...words];
   if (erased.length === 0) return counts;
   const lookAt = (place: CopyPlace, text: string): void => {
     if (erased.some((word) => text.includes(word))) counts[place] += 1;
   };
-  const look = (place: CopyPlace, value: PDFObject): void => {
+  const textOf = (value: PDFObject): string => {
     const text = deref(value);
-    if (text?.isString() === true) lookAt(place, text.asString());
+    return text?.isString() === true ? text.asString() : '';
   };
+  const look = (place: CopyPlace, value: PDFObject): void => lookAt(place, textOf(value));
   const lookIn = (place: CopyPlace, dictionary: PDFObject | null): void => {
     dictionary?.forEach((value) => {
       look(place, value);
@@ -574,6 +585,28 @@ export function copiesOf(doc: PDFDocument, words: ReadonlySet<string>): Readonly
   lookIn('properties', dictionaryUnder(doc.getTrailer(), 'Info'));
   const pages = Array.from({ length: doc.countPages() }, (_, index) => doc.findPage(index));
   for (const annotation of annotationsOf(pages)) lookIn('comments', annotation);
+
+  const tree = dictionaryUnder(root, 'StructTreeRoot');
+  const elements =
+    tree === null ? [] : reachable(entriesOf(tree.get('K')), (node) => entriesOf(node.get('K')));
+  for (const { node } of elements) {
+    const texts = ['T', ...TEXT_KEYS].map((key) => textOf(node.get(key)));
+    for (const attributes of entriesOf(node.get('A'))) {
+      if (deref(attributes)?.isDictionary() !== true) continue;
+      attributes.forEach((value) => {
+        texts.push(textOf(value));
+      });
+      // User properties: a list of dictionaries with a name, a value and its spelling.
+      for (const property of entriesOf(attributes.get('P'))) {
+        if (deref(property)?.isDictionary() !== true) continue;
+        property.forEach((value) => {
+          texts.push(textOf(value));
+        });
+      }
+    }
+    // One element is one place to change; the line break keeps two texts from forming a word.
+    lookAt('tags', texts.join('\n'));
+  }
   return counts;
 }
 

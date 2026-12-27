@@ -101,7 +101,8 @@ test('a tool library whose chunk is gone says so, the start screen still opens f
   // Online, a chunk that cannot be fetched is a page that outlived its release.
   await expect(notice(page, 'the app has probably been updated')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'The editor stopped' })).toHaveCount(0);
-  await expect(page.locator('input[type="file"][accept*="application/pdf"]').first()).toBeEnabled();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Open a PDF or drop it here' })).toBeEnabled();
 
   await page.unroute(chunk);
   await page.reload();

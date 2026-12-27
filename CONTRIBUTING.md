@@ -75,7 +75,8 @@ Two more workflows run only while they are enabled in the repository's Actions s
   error or uncaught exception. A test that provokes one names it with
   `test.use({ allowedErrors: [/…/] })`.
 - Tests that install, update or reload through the service worker carry the `@service-worker` tag and run
-  after the others. Use `--no-deps` to run one alone.
+  after the others. Tests that wait for closed windows carry `@two-window` and run last: a busy machine
+  keeps the locks of a closed window for up to a minute. Use `--no-deps` to run one alone.
 - Guards against a failing engine or a hostile file are tested by injecting the fault:
   `*.faults.test.ts` beside the operation, `e2e/engine-faults.ts` in the browser.
 - Delete code that nothing can reach. Coverage-ignore comments are not used.

@@ -60,10 +60,18 @@ export interface OpenDeps {
 }
 
 /**
- * The hidden `<input type="file">` the plain-input path clicks when the browser has no File
- * System Access picker. `OpenFileInput` attaches it.
+ * The hidden `<input type="file">` behind the home screen's drop zone, and behind Open when the
+ * browser has no File System Access picker. `OpenFileInput` attaches it.
  */
 export const fileInput: { current: HTMLInputElement | null } = { current: null };
+
+/** Ask for files with the hidden input: one, or as many as the user picks. */
+export function pickWithInput({ multiple }: { readonly multiple: boolean }): void {
+  const input = fileInput.current;
+  if (input === null) return;
+  input.multiple = multiple;
+  input.click();
+}
 
 /**
  * Open a document with the engine and fingerprint its bytes, side by side — the two only
@@ -470,7 +478,7 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
    */
   async function openViaPicker(): Promise<void> {
     if (typeof showOpenFilePicker !== 'function') {
-      fileInput.current?.click();
+      pickWithInput({ multiple: false });
       return;
     }
     let picked: FileSystemFileHandle | undefined;

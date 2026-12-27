@@ -7,7 +7,7 @@
 
 import { readFileSync } from 'node:fs';
 import type { Page } from 'playwright/test';
-import { menu, notice, openApp, recordNotices } from './app-helpers';
+import { marksListed, menu, notice, openApp, recordNotices } from './app-helpers';
 import { holdNext, injectEngineFaults } from './engine-faults';
 import { expect, test } from './test';
 import { labelledPdf, readProducedPdf, toolFixturePdf } from './tool-fixture';
@@ -69,13 +69,9 @@ test('marks deleted from a document the user leaves while its new version is sti
   const marks = before.annotations.filter((item) => ['Highlight', 'Ink', 'FreeText'].includes(item.subtype));
   expect(marks.length).toBeGreaterThan(0);
 
-  // Wait until the file's marks are listed, as the command only answers then.
-  await expect(async () => {
-    await menu(page, 'Edit', 'Select all marks');
-    await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
-    await expect(page.getByRole('menuitem', { name: /^Delete(?! page)/ })).toBeEnabled({ timeout: 1_500 });
-    await page.keyboard.press('Escape');
-  }).toPass({ timeout: 60_000 });
+  await marksListed(page);
+  await menu(page, 'Edit', 'Select all marks');
+  await expect(page.getByRole('status', { name: 'Selection' })).toHaveText(/^[1-9]\d* mark\(s\) selected$/);
 
   const noticesSeen = await recordNotices(page);
   const release = await holdNext(page, 'pdfjs', 'GetDocRequest');
@@ -98,11 +94,10 @@ test('marks deleted from a document the user leaves while its new version is sti
   expect(said.some((line) => line.includes('cancelled because you switched to another document'))).toBe(true);
 
   // The shell is free again: the same gesture now removes them, links included.
-  await expect(async () => {
-    await menu(page, 'Edit', 'Select all marks');
-    await menu(page, 'Edit', /^Delete(?! page)/);
-    await expect(notice(page, /mark\(s\) removed\./)).toBeVisible({ timeout: 3_000 });
-  }).toPass({ timeout: 60_000 });
+  await marksListed(page);
+  await menu(page, 'Edit', 'Select all marks');
+  await menu(page, 'Edit', /^Delete(?! page)/);
+  await expect(notice(page, /mark\(s\) removed\./)).toBeVisible();
   const removed = await readProducedPdf(await exportBytes(page, 'removed.pdf'));
   expect(removed.annotations.map((item) => item.subtype)).toEqual(['Widget']);
 });

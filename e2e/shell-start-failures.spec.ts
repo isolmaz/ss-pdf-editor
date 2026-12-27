@@ -71,7 +71,7 @@ test('started offline, the shell fetches its idle chunks when the network comes 
 
 test('a file dialog closed with no file opens nothing', async ({ page }) => {
   await page.goto('/editor/');
-  await expect(page.locator('label', { hasText: 'Open a PDF or drop it here' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open a PDF or drop it here' })).toBeVisible();
 
   // The input reports a change with an empty selection (the user cleared it): nothing opens.
   await page
