@@ -279,6 +279,19 @@ describe('PagesPanel list', () => {
     expect(option(11).tabIndex).toBe(0);
   });
 
+  it('puts the tab stop on the page being read again after a visit to another page', () => {
+    const doc = fakeDocument(3);
+    const spies: Spies = { onSelectionChange: vi.fn(), onGoToPage: vi.fn(), onPageAction: vi.fn() };
+    const at = (page: number) => <Host spies={spies} initial={[]} document={doc.handle} currentPage={page} />;
+    const { rerender } = render(at(0));
+    fireEvent.focus(option(3));
+    expect(option(3).tabIndex).toBe(0);
+    rerender(at(1));
+    expect(option(2).tabIndex).toBe(0);
+    rerender(at(0));
+    expect([1, 2, 3].map((page) => option(page).tabIndex)).toEqual([0, -1, -1]);
+  });
+
   it('drops a selected page that no longer exists', () => {
     const { onSelectionChange } = show({ initial: [1, 9, 7] });
     expect(onSelectionChange).toHaveBeenCalledExactlyOnceWith([1]);
