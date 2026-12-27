@@ -178,6 +178,8 @@ test('Home and End on a task tab or in a menu stay there and leave the viewer on
   await expect(page.getByLabel('Page number')).toHaveValue('1');
 
   await leftPanelTitle(page).click();
+  // The menu is drawn and takes the focus after the click returns; a key before that goes elsewhere.
+  await expect(page.getByRole('menu')).toBeFocused();
   await page.keyboard.press('End');
   await expect(page.getByRole('menuitemradio', { name: 'Signatures' })).toBeFocused();
   await page.keyboard.press('Escape');
