@@ -16,18 +16,14 @@ import {
   pageActionLabel,
   pendingOverlays,
 } from '../../operations';
-import {
-  beginOperation,
-  endOperation,
-  isBusy,
-  operationRunning,
-  refuseBusy,
-  setBusy,
-} from '../core/core-store';
-import { documentContext, refuseEdit } from '../core/document';
+import { isBusy, operationRunning, refuseBusy } from '../core/core-store';
+import { refuseEdit } from '../core/document';
 import { handleFor, swapHandle } from '../core/handles';
+import { stepPanel } from '../core/panel-steps';
 import { showChange, showFailure, showProblem, showResult } from '../core/toast-store';
-import { clearPageSelection } from '../open/open-store';
+import { writeDocument } from '../core/write-document';
+import { clearPageSelection, selectPages } from '../open/open-store';
+import { settleText } from '../selection/settle-text';
 import { historyNotice, historyPress, operationGate, pageSelection, stillCurrent } from './history-plan';
 
 /** What a page action needs from the shell. */
@@ -67,15 +63,14 @@ export function runPageAction(host: ActionHost, action: PageAction): void {
   const tab = session.active;
   const handle = tab === null ? null : (handleFor(tab.id) ?? null);
   if (tab === null || handle === null || refuseEdit(session, t)) return;
-  setBusy(true);
+  // Read now: what is typed on a page is written first, and by then another selection may stand.
   const named = 'pages' in action ? action.pages : undefined;
   const selection = pageSelection(named, host.selectedPages.current, host.currentPage.current);
-  const controller = beginOperation();
-  host.setProgress({ phase: 'pages', labelKey: 'op.step.pages', total: 1, done: 0 });
-  void (async () => {
+  void writeDocument(host, async ({ context, signal }) => {
+    host.setProgress({ phase: 'pages', labelKey: 'op.step.pages', total: 1, done: 0 });
     try {
-      const applied = await applyPageAction(documentContext(session, t, tab, handle), selection, action, {
-        signal: controller.signal,
+      const applied = await applyPageAction(context, selection, action, {
+        signal,
         onProgress: host.setProgress,
       });
       if (applied !== null) {
@@ -85,22 +80,22 @@ export function runPageAction(host: ActionHost, action: PageAction): void {
         const label = pageActionLabel(action, selection.length);
         const said = [t(label.key, label.params), ...applied.lost.map((entry) => t(entry.key, entry.params))];
         showChange(said.join(' '), session, tab.id);
-        // The selection is of positions: other pages stand in those of the deleted ones.
-        if (action.kind === 'delete') clearPageSelection();
+        // The selection is of positions: it goes along with moved pages, and other pages stand in
+        // the places of deleted ones.
+        if (session.active?.id === tab.id) {
+          if (action.kind === 'delete') clearPageSelection();
+          else if (action.kind === 'move')
+            selectPages(selection.map((_page, offset) => action.toIndex + offset));
+        }
       } else {
         // A page action that did nothing says so: an inert control and a refused action must
         // not look the same.
         showResult(t('op.result.noChangePages'));
       }
-    } catch (error) {
-      showFailure(error, t);
     } finally {
-      if (endOperation(controller)) {
-        host.setProgress(null);
-        setBusy(false);
-      }
+      host.setProgress(null);
     }
-  })();
+  });
 }
 
 /**
@@ -124,29 +119,26 @@ export async function stepHistory(host: StepHost, direction: 'undo' | 'redo'): P
     refuseBusy(t);
     return;
   }
-  const controller = beginOperation();
-  setBusy(true);
-  try {
-    const result = await applyHistoryStep(documentContext(session, t, tab, handle), direction, {
-      signal: controller.signal,
-    });
-    if (result === null) {
-      if (session.active?.id === tab.id) showProblem(t('op.undo.unavailable'));
-      return;
+  await writeDocument(host, async ({ tab, handle, context, signal }) => {
+    try {
+      const result = await applyHistoryStep(context, direction, { signal });
+      if (result === null) {
+        if (session.active?.id === tab.id) showProblem(t('op.undo.unavailable'));
+        return;
+      }
+      if (result.handle !== handle) {
+        const values = pendingOverlays(session.active).engineValues;
+        host.holdEngineValues(tab.id, values);
+        swapHandle(t, tab.id, result.handle);
+        host.setCurrentPage((page) => Math.min(page, result.handle.pageCount - 1));
+      }
+      showResult(historyNotice(direction, result.entry, t));
+    } catch (error) {
+      // Not made again when a mark came in meanwhile: that mark would be the step that is undone.
+      if (session.active?.id !== tab.id || signal.aborted) return;
+      showFailure(error, t);
     }
-    if (result.handle !== handle) {
-      const values = pendingOverlays(session.active).engineValues;
-      host.holdEngineValues(tab.id, values);
-      swapHandle(t, tab.id, result.handle);
-      host.setCurrentPage((page) => Math.min(page, result.handle.pageCount - 1));
-    }
-    showResult(historyNotice(direction, result.entry, t));
-  } catch (error) {
-    if (session.active?.id !== tab.id || controller.signal.aborted) return;
-    showFailure(error, t);
-  } finally {
-    if (endOperation(controller)) setBusy(false);
-  }
+  });
 }
 
 /** The steps pressed and not yet finished: each runs when the one before it has. */
@@ -175,6 +167,8 @@ let historyPending = 0;
  * one before has finished.
  */
 export function stepHistoryNow(host: PressHost, direction: 'undo' | 'redo'): boolean {
+  // The edits of an open panel belong to this version of the document and are lost with it.
+  if (stepPanel(direction)) return true;
   const { session, t } = host;
   const tab = session.active;
   const handle = tab === null ? null : (handleFor(tab.id) ?? null);
@@ -192,6 +186,8 @@ export function stepHistoryNow(host: PressHost, direction: 'undo' | 'redo'): boo
   }
   if (host.settleNativeEditors()) void host.sweepOrphanAnnotations();
   const run = async (): Promise<void> => {
+    // The step follows what is typed on the page, which is a step of its own first.
+    if (session.active?.id !== tab.id || !(await settleText(host))) return;
     // A step queued behind another starts from the version that one produced, so the handle is
     // read when this step begins, not when the key was pressed.
     const start = handleFor(tab.id);

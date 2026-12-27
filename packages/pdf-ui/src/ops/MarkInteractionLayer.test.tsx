@@ -594,6 +594,98 @@ describe('abandoning a gesture', () => {
   });
 });
 
+describe('Escape', () => {
+  const pressEscape = () => fireEvent.keyDown(document.body, { key: 'Escape' });
+
+  it('puts a drag back where it started and leaves the selection to a second press', async () => {
+    const { root, onMove, onSelectionChange } = show({ selectedKeys: [A] });
+    await press(at(150, 150));
+    await moveTo(at(350, 350));
+    expect(previews(root)).toHaveLength(1);
+    // `false`: the key is taken, so the shell takes no step of its own.
+    expect(pressEscape()).toBe(false);
+    expect(previews(root)).toHaveLength(0);
+    await moveTo(at(400, 400));
+    await release(at(400, 400));
+    expect(onMove).not.toHaveBeenCalled();
+    expect(onSelectionChange).not.toHaveBeenCalled();
+    expect(pressEscape()).toBe(true);
+  });
+
+  it('drops a marquee without a selection', async () => {
+    const { root, onSelectionChange } = show();
+    await press(at(50, 50));
+    await moveTo(at(450, 450));
+    expect(marquee(root).style.display).toBe('block');
+    expect(pressEscape()).toBe(false);
+    expect(marquee(root).style.display).toBe('none');
+    await release(at(450, 450));
+    expect(onSelectionChange).not.toHaveBeenCalled();
+  });
+
+  it('gives a corner drag up, with its outline, and keeps the handles', async () => {
+    const { root, onResize } = show({ selectedKeys: [picture.key] });
+    const grip = handle(root, 'se');
+    await user().pointer([
+      { keys: '[MouseLeft>]', target: grip, coords: { clientX: 250, clientY: 400 } },
+      { target: grip, coords: { clientX: 350, clientY: 450 } },
+    ]);
+    expect(root.querySelector('span.border-dashed')).not.toBeNull();
+    expect(pressEscape()).toBe(false);
+    expect(root.querySelector('span.border-dashed')).toBeNull();
+    await user().pointer({ keys: '[/MouseLeft]', target: grip, coords: { clientX: 350, clientY: 450 } });
+    expect(onResize).not.toHaveBeenCalled();
+    expect(handle(root, 'se')).not.toBeNull();
+  });
+
+  it('leaves every other key alone during a drag', async () => {
+    const { onMove } = show({ selectedKeys: [A] });
+    await press(at(150, 150));
+    await moveTo(at(350, 350));
+    expect(fireEvent.keyDown(document.body, { key: 'Shift' })).toBe(true);
+    await release(at(350, 350));
+    expect(onMove).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a finger', () => {
+  /** Whether the browser may scroll the page for this finger move. */
+  const scrolls = (fingers = 1) => {
+    const move = new Event('touchmove', { bubbles: true, cancelable: true });
+    Object.defineProperty(move, 'touches', { value: Array(fingers).fill({}) });
+    return fireEvent(page, move);
+  };
+
+  it('drags a mark that is selected, and scrolls the page from anywhere else', async () => {
+    show({ selectedKeys: [A] });
+    expect(scrolls()).toBe(true);
+    await press(at(150, 150));
+    expect(scrolls()).toBe(false);
+    // A second finger zooms.
+    expect(scrolls(2)).toBe(true);
+    await release(at(150, 150));
+    expect(scrolls()).toBe(true);
+    await press(at(50, 50));
+    expect(scrolls()).toBe(true);
+  });
+
+  it('scrolls over a mark that was not selected before it came down', async () => {
+    show({ selectedKeys: [B] });
+    await press(at(150, 150));
+    expect(scrolls()).toBe(true);
+  });
+
+  it.each([
+    ['nothing is selected', { selectedKeys: [] }],
+    ['the document is busy', { selectedKeys: [A], disabled: true }],
+    ['marks cannot be moved', { selectedKeys: [A], onMove: undefined }],
+  ])('scrolls while %s', async (_, overrides) => {
+    show(overrides as Partial<MarkInteractionLayerProps>);
+    await press(at(150, 150));
+    expect(scrolls()).toBe(true);
+  });
+});
+
 describe('the marquee', () => {
   it('draws a band between the press and the pointer, in content pixels, and hides it at the release', async () => {
     const { root } = show();
@@ -1025,6 +1117,52 @@ describe('resizing a picture', () => {
     under = grip;
     await user().pointer({ keys: '[MouseLeft>]', target: grip, coords: { clientX: 250, clientY: 400 } });
     expect(onSelectionChange).not.toHaveBeenCalled();
+  });
+
+  describe('from the keyboard, while the file is written', () => {
+    const arrow = (corner: HTMLElement) => fireEvent.keyDown(corner, { key: 'ArrowRight' });
+
+    it('keeps the focused handle, which takes the arrows without a second resize', () => {
+      const { root, view, props, onResize } = picked();
+      const grip = handle(root, 'se');
+      act(() => grip.focus());
+      arrow(grip);
+      expect(onResize).toHaveBeenCalledTimes(1);
+      view.rerender(<MarkInteractionLayer {...props} disabled />);
+      expect(document.activeElement).toBe(grip);
+      expect(grip.getAttribute('aria-disabled')).toBe('true');
+      expect(arrow(grip)).toBe(false);
+      fireEvent.pointerDown(grip, { button: 0, pointerId: 1, clientX: 250, clientY: 400 });
+      fireEvent.pointerMove(grip, { pointerId: 1, clientX: 350, clientY: 450 });
+      expect(root.querySelector('span.border-dashed')).toBeNull();
+      expect(onResize).toHaveBeenCalledTimes(1);
+      view.rerender(<MarkInteractionLayer {...props} />);
+      expect(document.activeElement).toBe(grip);
+      arrow(grip);
+      expect(onResize).toHaveBeenCalledTimes(2);
+    });
+
+    it('gives the focus back to the same corner when the mark had to leave the list', () => {
+      const { root, view, props } = picked();
+      act(() => handle(root, 'sw').focus());
+      view.rerender(<MarkInteractionLayer {...props} disabled targets={[]} />);
+      expect(handle(root, 'sw')).toBeNull();
+      view.rerender(<MarkInteractionLayer {...props} />);
+      expect(document.activeElement).toBe(handle(root, 'sw'));
+    });
+
+    it('leaves the focus where the user has put it meanwhile', () => {
+      const { root, view, props } = picked();
+      const field = document.body.appendChild(document.createElement('input'));
+      act(() => handle(root, 'sw').focus());
+      view.rerender(<MarkInteractionLayer {...props} disabled targets={[]} />);
+      field.focus();
+      view.rerender(<MarkInteractionLayer {...props} />);
+      expect(document.activeElement).toBe(field);
+      view.rerender(<MarkInteractionLayer {...props} disabled />);
+      expect(handle(root, 'sw')).toBeNull();
+      field.remove();
+    });
   });
 
   it('does not clear the outline of a resize in flight when it renders', async () => {

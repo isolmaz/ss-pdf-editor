@@ -171,7 +171,7 @@ describe('ShortcutsDialogHost', () => {
     render(<ShortcutsDialogHost t={t} onClose={vi.fn()} />);
     expect(screen.queryByRole('dialog')).toBeNull();
 
-    act(() => shortcutsOpened(null));
+    act(() => shortcutsOpened());
     expect(await screen.findByRole('dialog', { name: 'Shortcuts' })).toBeTruthy();
     expect(screen.getByText(`${SHELL_SHORTCUT_GROUPS.length} groups`)).toBeTruthy();
   });
@@ -180,7 +180,7 @@ describe('ShortcutsDialogHost', () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     render(<ShortcutsDialogHost t={t} onClose={onClose} />);
-    act(() => shortcutsOpened(null));
+    act(() => shortcutsOpened());
 
     await user.click(await screen.findByRole('button', { name: 'Close shortcuts' }));
     expect(onClose).toHaveBeenCalledTimes(1);

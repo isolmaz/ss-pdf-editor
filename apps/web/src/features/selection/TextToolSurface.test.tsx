@@ -7,7 +7,7 @@
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { SessionStore } from 'pdf-model';
+import { SessionStore, type SessionTab, workingBytesKey } from 'pdf-model';
 import { createTranslator } from 'pdf-shared';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,7 +15,7 @@ import { coreStore, initialCoreState, selectTool } from '../core/core-store';
 import { initialToastState, toastStore } from '../core/toast-store';
 import { TextToolSurface } from './TextToolSurface';
 import { applyTextEdit } from './text-edit-actions';
-import { paragraph } from './text-edit-fixtures';
+import { openEdit, paragraph } from './text-edit-fixtures';
 import { draftChanged, initialTextToolState, textToolBytesFrozen, textToolStore } from './text-tool-store';
 
 vi.mock('./text-edit-actions', async (importOriginal) => ({
@@ -103,7 +103,7 @@ afterEach(cleanup);
 function arm() {
   act(() => {
     selectTool('text');
-    textToolBytesFrozen(bytes);
+    textToolBytesFrozen(bytes, 'source');
   });
 }
 
@@ -136,7 +136,7 @@ describe('TextToolSurface', () => {
     arm();
     await userEvent.click(await button('paragraph'));
     const tab = session.active;
-    expect(edit()).toMatchObject({ tabId: tab?.id, workingId: tab?.working.id, caret: 3 });
+    expect(edit()).toMatchObject({ tabId: tab?.id, version: workingBytesKey(tab as SessionTab), caret: 3 });
     expect(edit()?.target).toEqual({ ...paragraph, pageIndex: 1 });
     expect(coreStore.get().canvasTool).toBe('text');
     expect(seen.layer.mock.lastCall?.[0].editing).toBe('b1');
@@ -165,6 +165,17 @@ describe('TextToolSurface', () => {
     expect(applyTextEdit).not.toHaveBeenCalled();
     await userEvent.click(screen.getByText('page'));
     expect(applyTextEdit).toHaveBeenCalledExactlyOnceWith({ session, t });
+  });
+
+  it('opens no other paragraph while text of the document waits for its own', async () => {
+    render(<Surface />);
+    arm();
+    const tab = session.active as SessionTab;
+    const typed = openEdit(tab, 'New words');
+    act(() => textToolStore.set({ waiting: { [tab.id]: typed } }));
+    await userEvent.click(await button('paragraph'));
+    expect(edit()).toBeNull();
+    expect(textToolStore.get().waiting[tab.id]).toBe(typed);
   });
 
   it('does not lose typed text to the paragraph the applying click falls on', async () => {

@@ -290,6 +290,37 @@ describe('TextLayer', () => {
     expect(document.activeElement).toBe(blockWith('Plain'));
   });
 
+  it('gives the focus back to the paragraph in the same place once a rewritten page is drawn', async () => {
+    const { view, props } = show(await textPage());
+    await waitFor(() => expect(blocks()).toHaveLength(3));
+    blockWith('Shipped').focus();
+    // The viewer swaps the document: for a moment it has no place for the page, then the page is read.
+    view.rerender(<TextLayer {...props} viewer={viewerFor(0, false)} />);
+    expect(blocks()).toHaveLength(0);
+    expect(document.activeElement).toBe(document.body);
+    view.rerender(<TextLayer {...props} />);
+    expect(document.activeElement).toBe(blockWith('Shipped'));
+    view.rerender(<TextLayer {...props} bytes={await textPage('Changed')} />);
+    await waitFor(() => expect(blockWith('Changed')).toBeDefined());
+    expect(document.activeElement).toBe(blockWith('Shipped'));
+  });
+
+  it('takes no focus back once the user has moved it on', async () => {
+    const { view, props } = show(await textPage());
+    await waitFor(() => expect(blocks()).toHaveLength(3));
+    blockWith('Shipped').focus();
+    blockWith('Shipped').blur();
+    view.rerender(<TextLayer {...props} viewer={viewerFor(0, false)} />);
+    view.rerender(<TextLayer {...props} />);
+    expect(document.activeElement).toBe(document.body);
+
+    blockWith('Shipped').focus();
+    view.rerender(<TextLayer {...props} pageIndex={1} viewer={viewerFor(0, false)} />);
+    view.rerender(<TextLayer {...props} />);
+    await waitFor(() => expect(blocks()).toHaveLength(3));
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it('keeps the page’s own focus: pressing a box does not take it', async () => {
     show(await textPage());
     await waitFor(() => expect(blocks()).toHaveLength(3));

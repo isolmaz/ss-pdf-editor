@@ -9,6 +9,8 @@ import { createStore, type Equality, useStore } from '../store';
 export interface ContextMenuAnchor {
   readonly x: number;
   readonly y: number;
+  /** The page the menu was opened on, `null` beside the pages. */
+  readonly pageIndex: number | null;
   readonly hasSelection: boolean;
   readonly selectedText?: string;
 }

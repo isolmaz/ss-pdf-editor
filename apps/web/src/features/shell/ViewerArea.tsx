@@ -146,7 +146,13 @@ export function ViewerArea({ session, tier, t, actions }: ViewerAreaProps) {
         viewer === null || activeTab === null ? null : (
           <>
             {/* A protected tab is read-only: no area can be marked on it. */}
-            <RedactionMarkLayer t={t} viewer={viewer} session={session} enabled={!locked && !viewingOnly} />
+            <RedactionMarkLayer
+              t={t}
+              viewer={viewer}
+              session={session}
+              enabled={!locked && !viewingOnly}
+              suspended={!canEdit}
+            />
             {/* Measurements remain visible after switching to selection. Only creation
                   and the settings strip follow the armed tool, not the marks themselves. */}
             <LayerBoundary t={t}>

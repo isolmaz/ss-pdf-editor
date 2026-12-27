@@ -9,19 +9,30 @@
 import { readFileSync } from 'node:fs';
 import type { Locator, Page } from 'playwright/test';
 import { mutate } from '../packages/pdf-core/src/ops/tagged.fixtures';
-import { dismissNotice, notice } from './app-helpers';
+import {
+  dismissNotice,
+  documentButton,
+  installPickers,
+  notice,
+  runTool,
+  settled,
+  showStartScreen,
+  stageFile,
+} from './app-helpers';
 import { failNext, firedCount, injectEngineFaults } from './engine-faults';
 import { expect, test } from './test';
 import { readProducedEntry, readProducedPdf, toolFixturePdf } from './tool-fixture';
 import { utf8, withEmbedded } from './ui-document-helpers';
 import { FORM_FIELDS, formFixturePdf, formValues } from './ui-form-panel-helpers';
 import {
+  CANVAS,
   chooseTool,
   detailsButton,
   exportBytes,
   openHistory,
   openLeftView,
   openPdf,
+  pdfFile,
   rightPanel,
 } from './ui-helpers';
 
@@ -274,4 +285,30 @@ test('a save whose form check the engine cannot answer says so, keeps every valu
   expect(values.applicant).toBe('Ada');
   expect(values.locked).toBe('Fixed text');
   expect(values.country).toBe('France');
+});
+
+test('a download picked before the file was says that the file could not be read, and is not made of the next file', async ({
+  page,
+}) => {
+  const downloads: string[] = [];
+  page.on('download', (download) => downloads.push(download.suggestedFilename()));
+  await injectEngineFaults(page);
+  await installPickers(page);
+  await page.goto('/editor/');
+  await expect(page.getByRole('button', { name: 'All tools' })).toBeVisible();
+  await stageFile(page, 'open', 'broken.pdf', formFixturePdf());
+  await failNext(page, 'mupdf', 'PDFObject.asIndirect', 'form reader broke');
+  await runTool(page, 'Download as PDF');
+  await expect(page.locator(CANVAS).first()).toBeVisible({ timeout: 30_000 });
+  await expect(notice(page, 'Document details could not be read.')).toBeVisible();
+  expect(await firedCount(page, 'mupdf', 'PDFObject.asIndirect')).toBe(1);
+
+  await showStartScreen(page);
+  await page
+    .locator('input[type="file"][accept*="application/pdf"]')
+    .first()
+    .setInputFiles(pdfFile('next.pdf', formFixturePdf()));
+  await expect(documentButton(page, 'next.pdf')).toBeVisible({ timeout: 30_000 });
+  await settled(page);
+  expect(downloads).toEqual([]);
 });

@@ -924,7 +924,7 @@ describe('openFilesFromSurface', () => {
       expect(notice()).toBeNull();
     });
 
-    it('leaves the problem over a document as it is, and joins the note to the ones behind it', async () => {
+    it('says the joined note over a document, with the problem coming back after it', async () => {
       await actions().openFile(pdfFile('front.pdf'));
       outside.openWithPdfjs
         .mockRejectedValueOnce(protectedFile())
@@ -934,10 +934,8 @@ describe('openFilesFromSurface', () => {
       await answer('secret');
 
       const { toast, waiting } = toastStore.get();
-      expect(toast).toMatchObject({ kind: 'problem', text: BROKEN });
-      expect(waiting.map(({ text }) => text)).toEqual([
-        'long.pdf: limit.warn.pages locked.pdf: limit.warn.pages',
-      ]);
+      expect(toast?.text).toBe('long.pdf: limit.warn.pages locked.pdf: limit.warn.pages');
+      expect(waiting).toMatchObject([{ kind: 'problem', text: BROKEN }]);
     });
 
     it('does not say a closed note again when the password brings nothing to add', async () => {
@@ -980,8 +978,10 @@ describe('openFilesFromSurface', () => {
       await answer('secret');
 
       const { toast, waiting } = toastStore.get();
-      expect(toast?.text).toBe(`${BROKEN} start.failed {"name":"dropped.pdf"}. ${PAGE_LIMIT}`);
-      expect(waiting.map(({ text }) => text)).toEqual(['locked.pdf: limit.warn.pages']);
+      expect(toast?.text).toBe('locked.pdf: limit.warn.pages');
+      expect(waiting.map(({ text }) => text)).toEqual([
+        `${BROKEN} start.failed {"name":"dropped.pdf"}. ${PAGE_LIMIT}`,
+      ]);
     });
 
     it('keeps the note of a file dropped meanwhile apart from the one the password opens', async () => {

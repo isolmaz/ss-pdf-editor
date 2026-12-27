@@ -1,6 +1,7 @@
 /**
  * Escape, one step back per press: an open menu, dialog or sheet, then a drag or an unfinished line,
- * then text editing, then the document search, then the tool with its panel, then the selection.
+ * then text editing, then the document search, then the tool with its panel, then the
+ * selected marks, then the selected pages.
  *
  * The first two are the business of what is open, and whoever answers the key says so with
  * `preventDefault`. The shell answers only a key that nobody took.
@@ -30,13 +31,13 @@ export function stepBack(host: TextEditHost): boolean {
     if (document.activeElement?.closest('[role="toolbar"]') === null) focusCanvas();
     return true;
   }
-  if (shellStore.get().task === 'pages') {
-    if (openStore.get().selectedPages.length === 0) return false;
-    clearPageSelection();
+  // The page organiser covers the marks: there the key is about the pages alone.
+  if (shellStore.get().task !== 'pages' && selectedMarkKeys().length > 0) {
+    clearMarkSelection();
     return true;
   }
-  if (selectedMarkKeys().length === 0) return false;
-  clearMarkSelection();
+  if (openStore.get().selectedPages.length === 0) return false;
+  clearPageSelection();
   return true;
 }
 

@@ -193,6 +193,24 @@ describe('ShellBody home screen', () => {
     expect(screen.queryByLabelText('viewer area')).toBeNull();
   });
 
+  it('takes the focus when the editor leaves with the control that had it, and no other', () => {
+    document.body.append(document.createElement('main'));
+    const main = document.querySelector('main') as HTMLElement;
+    openTab();
+    const view = renderBody();
+    main.append(view.container);
+    // The editor's own control is gone with it: the focus is on the page body.
+    act(() => showStartScreen());
+    expect(document.activeElement?.textContent).toBe('pick files');
+    act(() => hideStartScreen());
+    const outside = document.body.appendChild(document.createElement('input'));
+    outside.focus();
+    act(() => showStartScreen());
+    expect(document.activeElement).toBe(outside);
+    outside.remove();
+    main.remove();
+  });
+
   it('tells the home screen an operation is running', () => {
     renderBody();
     act(() => setBusy(true));

@@ -112,7 +112,7 @@ function boxOf(points: readonly Point[]): Rect {
   return box;
 }
 
-const corners = ([x0, y0, x1, y1]: Rect): Point[] => [
+export const cornersOf = ([x0, y0, x1, y1]: Rect): Point[] => [
   [x0, y0],
   [x1, y0],
   [x1, y1],
@@ -125,7 +125,7 @@ function mapped(matrix: Matrix, x: number, y: number): Point {
 }
 
 const mappedBox = (matrix: Matrix, box: Rect): Rect =>
-  boxOf(corners(box).map(([x, y]) => mapped(matrix, x, y)));
+  boxOf(cornersOf(box).map(([x, y]) => mapped(matrix, x, y)));
 
 export function inverted([a, b, c, d, e, f]: Matrix): Matrix | null {
   const det = a * d - b * c;
@@ -142,7 +142,7 @@ export function matrixOf(owner: PDFObject): Matrix {
 /** The corners of the `/BBox` of a form placed by `place`, in user space; none for a form without one. */
 function boxPoints(form: PDFObject, place: Matrix): Point[] {
   const box = readNumbers(form.get('BBox'));
-  return box.length === 4 ? corners(box as unknown as Rect).map(([x, y]) => mapped(place, x, y)) : [];
+  return box.length === 4 ? cornersOf(box as unknown as Rect).map(([x, y]) => mapped(place, x, y)) : [];
 }
 
 /** The box around them, or `null`. */
@@ -203,7 +203,7 @@ function linesOf(instructions: readonly Instruction[], ctm: Matrix, hull: boolea
       case 're': {
         const [x, y, w, h] = values as [number, number, number, number];
         lines.push({
-          points: corners([x, y, x + w, y + h]).map(([px, py]) => mapped(ctm, px, py)),
+          points: cornersOf([x, y, x + w, y + h]).map(([px, py]) => mapped(ctm, px, py)),
           closed: true,
         });
         start = at(0);
@@ -267,7 +267,7 @@ function polygonOutside(points: readonly Point[], [x0, y0, x1, y1]: Rect): Point
 }
 
 /** Whether a polygon covers any of `mark`. */
-function polygonUnder(points: readonly Point[], [x0, y0, x1, y1]: Rect): boolean {
+export function polygonUnder(points: readonly Point[], [x0, y0, x1, y1]: Rect): boolean {
   const inside = halfOf(halfOf(halfOf(halfOf(points, 0, x0, -1), 0, x1, 1), 1, y0, -1), 1, y1, 1);
   const box = boxOf(inside);
   return box[2] - box[0] > EDGE && box[3] - box[1] > EDGE;
@@ -440,7 +440,7 @@ function showsElsewhere(
   const steps = [pattern.get('XStep').asNumber(), pattern.get('YStep').asNumber()] as const;
   if (back === null || cell.length !== 4 || steps[0] === 0 || steps[1] === 0) return false;
   const outlines = areas.map((area) => area());
-  const [x0, y0, x1, y1] = boxOf(corners(cell as unknown as Rect));
+  const [x0, y0, x1, y1] = boxOf(cornersOf(cell as unknown as Rect));
   const shape = mappedBox(back, boxOf((outlines[0] as readonly Line[]).flatMap((line) => line.points)));
   /** The offsets along one axis at which a cell fits in the shape's box. */
   const offsets = (from: number, to: number, step: number): number[] => {
@@ -637,7 +637,7 @@ export function eraseArt(
       const name = nameIn(instruction) as string;
       result.touched = true;
       if (isMesh(resource('Shading', name))) result.pictureLeft = true;
-      const around = pathText(outside([{ points: corners(state.clip), closed: true }]), 'W n');
+      const around = pathText(outside([{ points: cornersOf(state.clip), closed: true }]), 'W n');
       replace(instruction, instruction, around === '' ? '' : `q ${around}${nameToken(name)} sh Q`);
     };
 
@@ -717,7 +717,7 @@ export function eraseArt(
   // The engine leaves a page exactly one content stream, its own.
   const contents = page.get('Contents');
   const erased = eraseStream(streamBytes(contents), page, IDENTITY, visible, [
-    () => [{ points: corners(visible), closed: true }],
+    () => [{ points: cornersOf(visible), closed: true }],
   ]);
   if (erased !== null) contents.writeStream(erased);
   return result;

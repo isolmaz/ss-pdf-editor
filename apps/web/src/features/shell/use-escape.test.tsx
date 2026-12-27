@@ -138,6 +138,19 @@ describe('Escape', () => {
     expect(press()).toBe(false);
   });
 
+  it('beside the page, puts the tool away first, then clears the marks and last the selected pages', () => {
+    selectPages([0, 1]);
+    selectMarks(['a']);
+    selectTool('ink');
+    press();
+    expect(state()).toMatchObject({ tool: 'select', marks: 1, pages: 2 });
+    press();
+    expect(state()).toMatchObject({ marks: 0, pages: 2 });
+    expect(press()).toBe(true);
+    expect(state()).toMatchObject({ pages: 0 });
+    expect(press()).toBe(false);
+  });
+
   it('leaves the key to an open menu, dialog or sheet', () => {
     selectTool('ink');
     for (const markup of ['<div role="menu"></div>', '<div role="dialog" aria-modal="true"></div>']) {

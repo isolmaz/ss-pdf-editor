@@ -10,9 +10,9 @@ import { createStore, type Equality, useStore } from '../store';
 
 /** A paragraph open for typing. */
 export interface TextEdit {
-  /** The document and the version of it the paragraph was read from. */
   readonly tabId: string;
-  readonly workingId: string;
+  /** The bytes of the document the paragraph was read from (`workingBytesKey`). A mark or a form value leaves them as they are. */
+  readonly version: string;
   readonly target: TextEditTarget;
   readonly draft: TextDraft;
   /** Where in the text the caret starts. */
@@ -28,8 +28,8 @@ export interface TextToolState {
   /** Why the paragraph the user pointed at cannot be edited. */
   readonly refusal: MessageKey | null;
   /**
-   * What was being typed in documents that are behind another one, by document: it is on its way into
-   * its document, or waits there because the document could not take it.
+   * What was typed and is in no field now, by document: it is on its way into a document that is behind
+   * another one, or waits because its document could not take it or has no such paragraph any more.
    */
   readonly waiting: TextEditsByTab;
   /** What was left without being applied, by document, until the next edit of that document. */
@@ -40,11 +40,21 @@ export interface TextToolState {
    * and the model must describe the document as it is when the user points at a paragraph.
    */
   readonly bytes: Uint8Array | null;
+  /** What `bytes` were made from (`workingBytesKey`): the paragraphs outlined on the page are of this version. */
+  readonly bytesVersion: string | null;
 }
 
 /** The state a fresh page starts in: no paragraph open, no bytes frozen. */
 export function initialTextToolState(): TextToolState {
-  return { edit: null, applying: false, refusal: null, waiting: {}, discarded: {}, bytes: null };
+  return {
+    edit: null,
+    applying: false,
+    refusal: null,
+    waiting: {},
+    discarded: {},
+    bytes: null,
+    bytesVersion: null,
+  };
 }
 
 export const textToolStore = createStore<TextToolState>(initialTextToolState());
@@ -71,6 +81,12 @@ export function isChanged({ target, draft }: TextEdit): boolean {
   );
 }
 
+/** Whether closing document `tabId` would lose text typed in a paragraph. */
+export function holdsTypedText(tabId: string): boolean {
+  const { edit, waiting } = textToolStore.get();
+  return waiting[tabId] !== undefined || (edit?.tabId === tabId && isChanged(edit));
+}
+
 /** The user pointed at a paragraph: it is open for typing. */
 export function paragraphOpened(edit: TextEdit): void {
   textToolStore.set({ edit, refusal: null });
@@ -87,6 +103,13 @@ export function draftChanged(change: Partial<TextDraft>): void {
   );
 }
 
+/** The paragraph of `from` is where `to` says in the document as it is now; what is typed goes on. */
+export function paragraphMoved(from: TextEdit, to: TextEdit): void {
+  textToolStore.set(({ edit }) =>
+    edit?.target === from.target ? { edit: { ...edit, version: to.version, target: to.target } } : {},
+  );
+}
+
 /** Leave the paragraph, and the reason another one could not be edited. */
 export function paragraphClosed(): void {
   textToolStore.set({ edit: null, refusal: null });
@@ -95,7 +118,7 @@ export function paragraphClosed(): void {
 const without = (edits: TextEditsByTab, tabId: string): TextEditsByTab =>
   Object.fromEntries(Object.entries(edits).filter(([id]) => id !== tabId));
 
-/** The document of `edit` is behind another one: the text waits for it. */
+/** The field of `edit` closes and its text waits for its document. */
 export function editWaits(edit: TextEdit): void {
   textToolStore.set(({ waiting }) => ({
     edit: null,
@@ -117,6 +140,6 @@ export function discardedForgotten(tabId: string): void {
 }
 
 /** The working bytes the tool was armed on, or `null` once it is not armed or they could not be read. */
-export function textToolBytesFrozen(bytes: Uint8Array | null): void {
-  textToolStore.set({ bytes });
+export function textToolBytesFrozen(bytes: Uint8Array | null, bytesVersion: string | null = null): void {
+  textToolStore.set({ bytes, bytesVersion });
 }

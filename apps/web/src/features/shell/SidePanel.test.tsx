@@ -12,6 +12,7 @@ import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import { SessionStore } from 'pdf-model';
 import { createTranslator } from 'pdf-shared';
 import { type MarkTarget, markTargetKey } from 'pdf-ui/tools';
+import { dialogById, type OperationDialogSpec } from 'pdf-ui/ui';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { pendingOverlays } from '../../operations';
@@ -27,6 +28,7 @@ import {
   operationDialogDone,
   operationDialogOpened,
 } from '../dialogs/dialogs-store';
+import { COMPRESSED_COPY } from '../export/compressed-copy';
 import { formsStore, initialFormsState } from '../forms/forms-store';
 import {
   annotationMark,
@@ -568,6 +570,30 @@ describe('SidePanel: an operation', () => {
     expect(screen.queryByRole('region')).toBeNull();
   });
 
+  it('gives the smaller copy a form of its own, also over the open form of the operation', async () => {
+    const own = (await dialogById('compress')) as OperationDialogSpec;
+    const run = vi.fn(async () => RESULT);
+    const input = { tabId, workingId: 'w', name: 'a.pdf', pageCount: 3, bytes: new Uint8Array([1]) };
+    const tab = openEditable();
+    operationDialogOpened({ ...input, tabId: tab.id }, own);
+    renderPanel('tools.optimize', CONTEXT);
+    await userEvent.click(await screen.findByRole('radio', { name: t('optimize.mode.rasterize') }));
+    act(() => {
+      openRightPanel('download.compressed');
+      operationDialogOpened({ ...input, tabId: tab.id }, COMPRESSED_COPY.of({ ...own, run } as never));
+    });
+    const level = await screen.findByRole('radio', { name: new RegExp(`^${t('export.levelMedium')}`) });
+    expect(level.getAttribute('aria-checked') ?? String((level as HTMLInputElement).checked)).toBe('true');
+    await userEvent.click(screen.getByRole('button', { name: t('op.result.download') }));
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    expect(run).toHaveBeenCalledWith(
+      expect.objectContaining({ level: 'medium', mode: 'structure', stripMetadata: true }),
+      expect.anything(),
+    );
+    // Neither form holds what was set in the other.
+    expect(dialogsStore.get().typed.get(tab.id)?.['compress-copy']).toBeUndefined();
+  });
+
   it('leaves the form when its panel is closed', async () => {
     openEditable();
     openForm();
@@ -900,14 +926,15 @@ describe('SidePanel: compare tab', () => {
 
 describe('SidePanel: accessibility tab', () => {
   it('gives the panel the page, the language and the editing state, and the shell’s writers', async () => {
-    openEditable();
+    const tab = openEditable();
     saveStore.set({ currentPage: 5 });
     renderPanel('tools.accessibility');
     const panel = screen.getByLabelText('accessibility panel');
     expect(panel.dataset.page).toBe('5');
     expect(panel.dataset.language).toBe('en');
     expect(panel.dataset.canEdit).toBe('true');
-    expect(seen('accessibility').onWritten).toBe(actions.results.applyAccessibility);
+    call('accessibility', 'onWritten', 'outcome');
+    expect(actions.results.applyAccessibility).toHaveBeenCalledExactlyOnceWith('outcome', tab.working.id);
     expect(seen('accessibility').read).toBe(actions.currentBytes);
     await userEvent.click(screen.getByRole('button', { name: 'a11y go' }));
     expect(viewer.goToPage).toHaveBeenCalledWith(8);

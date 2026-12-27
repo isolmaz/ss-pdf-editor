@@ -4,9 +4,27 @@
  */
 
 import { notice } from './app-helpers';
+import { holdNext, injectEngineFaults } from './engine-faults';
 import { expect, test } from './test';
-import { readProducedPdf, toolFixturePdf } from './tool-fixture';
-import { chooseTool, drag, exportBytes, openPdf, pageFrame, rightPanel, toClient } from './ui-helpers';
+import {
+  FIXTURE_PAGE,
+  labelledPdf,
+  readProducedPageTexts,
+  readProducedPdf,
+  toolFixturePdf,
+} from './tool-fixture';
+import {
+  chooseTool,
+  drag,
+  exportBytes,
+  leftPanel,
+  openPdf,
+  pageFrame,
+  pageOptions,
+  rightPanel,
+  toClient,
+} from './ui-helpers';
+import { pdfWithImages } from './ui-image-helpers';
 import { expectNear } from './ui-layers-helpers';
 
 test.use({ viewport: { width: 1440, height: 1000 } });
@@ -82,4 +100,69 @@ test('Apply in the strip of a narrow window does what was chosen in the panel, a
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
   expect((await readProducedPdf(await exportBytes(page, 'redacted.pdf'))).title).toBeNull();
+});
+
+test('a mark is listed with the words it covers after the page before it is deleted', async ({ page }) => {
+  await openPdf(page, 'secret.pdf', labelledPdf('Secret', 2));
+  await chooseTool(page, 'Redact and protect', 'Redact');
+  await pageOptions(page).nth(1).click();
+  const second = await pageFrame(page, FIXTURE_PAGE, 1);
+  await drag(page, toClient(second, 60, 730), toClient(second, 200, 690));
+  const row = rightPanel(page, 'Redact').getByRole('listitem');
+  await expect(row).toHaveText('Page 2, “Secret 2”');
+
+  // Page 1 is on the screen, so its words can be read while the pages change.
+  await pageOptions(page).nth(0).click();
+  await pageFrame(page);
+  await leftPanel(page).getByRole('button', { name: 'Delete pages' }).click();
+  await expect(notice(page, /page\(s\) deleted/)).toBeVisible();
+  await expect(row).toHaveText('Page 1, “Secret 2”');
+
+  await rightPanel(page, 'Redact').getByRole('button', { name: 'Apply redaction' }).click();
+  await expect(notice(page, /1 area\(s\) removed/)).toBeVisible({ timeout: 60_000 });
+  const texts = await readProducedPageTexts(await exportBytes(page, 'left.pdf'));
+  expect(texts.map((text) => text.trim())).toEqual(['']);
+});
+
+test('a drag while marked areas are being erased marks nothing, and the erasure is applied', async ({
+  page,
+}) => {
+  await injectEngineFaults(page);
+  await openPdf(page, 'secret.pdf', labelledPdf('Secret', 1));
+  await chooseTool(page, 'Redact and protect', 'Redact');
+  const areas = page.locator('[data-mark-family="redaction"]');
+  const frame = await pageFrame(page);
+  await drag(page, toClient(frame, 60, 730), toClient(frame, 200, 690));
+  await expect(areas).toHaveCount(1);
+
+  const release = await holdNext(page, 'pdfjs', 'GetDocRequest');
+  await rightPanel(page, 'Redact').getByRole('button', { name: 'Apply redaction' }).click();
+  await release.reached();
+  await drag(page, toClient(frame, 60, 600), toClient(frame, 200, 560));
+  await page.keyboard.press('Enter');
+  await expect(areas).toHaveCount(1);
+  await release();
+  await expect(notice(page, /1 area\(s\) removed/)).toBeVisible({ timeout: 60_000 });
+  await expect(areas).toHaveCount(0);
+
+  // The document is free again, and takes the next mark.
+  const after = await pageFrame(page);
+  await drag(page, toClient(after, 60, 600), toClient(after, 200, 560));
+  await expect(areas).toHaveCount(1);
+});
+
+test('a picture of one colour that is not to be touched is said to be still there', async ({ page }) => {
+  const red = new Uint8Array(20 * 20 * 3).map((_, index) => (index % 3 === 0 ? 220 : 0));
+  const entries = '/ColorSpace /DeviceRGB /BitsPerComponent 8';
+  await openPdf(page, 'red.pdf', pdfWithImages([{ name: 'Red', width: 20, height: 20, entries, data: red }]));
+  await chooseTool(page, 'Redact and protect', 'Redact');
+  const panel = rightPanel(page, 'Redact');
+  await panel.getByRole('combobox').selectOption('none');
+  const frame = await pageFrame(page);
+  await drag(page, toClient(frame, 60, 680), toClient(frame, 120, 630));
+  await expect(panel.getByRole('listitem')).toHaveCount(1);
+  await panel.getByRole('button', { name: 'Apply redaction' }).click();
+  await expect(notice(page, /the images under the marks were left as they are/)).toBeVisible({
+    timeout: 60_000,
+  });
 });

@@ -11,7 +11,6 @@ import type * as Operations from '../../operations';
 import { pendingOverlays } from '../../operations';
 import { orphanSweepStarted } from '../annotations/annotations-store';
 import {
-  beginOperation,
   cancelOperation,
   coreStore,
   endOperation,
@@ -22,6 +21,7 @@ import {
 import { adoptHandle, dropHandle, handleFor } from '../core/handles';
 import { toastText } from '../core/toast.fixtures';
 import { clearToasts } from '../core/toast-store';
+import { holdDocument } from '../core/write.fixtures';
 import { lockTab } from '../open/open-store';
 import {
   annotationMark,
@@ -128,14 +128,12 @@ describe('removing marks that are only pending', () => {
 /** The sweep as it runs: it holds the document until `finish`, which first does what it wrote. */
 function runningSweep() {
   const sweep = deferred();
-  const controller = beginOperation();
-  setBusy(true);
+  const controller = holdDocument();
   orphanSweepStarted(sweep.promise);
   return {
     finish: (wrote: () => void = () => undefined) => {
       wrote();
       endOperation(controller);
-      setBusy(false);
       sweep.resolve();
     },
   };
@@ -383,15 +381,16 @@ describe('removing marks the file already carries', () => {
     expect(notice()).toBe(t('op.runDropped'));
   });
 
-  it('applies nothing, and says so, when the marks changed while the writer ran', async () => {
-    mocks.removeMarkTargets.mockImplementation(async () => {
+  it('is made again with the marks as they are when they changed while the writer ran', async () => {
+    mocks.applyProducedBytes.mockImplementationOnce(async () => {
       writeMarks(world.session, world.tab.id, { annotations: [], measures: [], redactions: [] });
-      return outcome;
+      throw new ToolError('document-changed', { engine: 'model' });
     });
     removeTargets(world.host, [existingTarget('e1').key]);
     await vi.waitFor(() => expect(isBusy()).toBe(false));
-    expect(mocks.applyProducedBytes).not.toHaveBeenCalled();
-    expect(notice()).toBe(t('op.runDropped'));
+    expect(mocks.removeMarkTargets).toHaveBeenCalledTimes(2);
+    expect(mocks.removeMarkTargets.mock.calls[1]?.[4]).toMatchObject({ redactions: [] });
+    expect(notice()).toBe(t('ann.removed', { count: 1 }));
   });
 
   it('says what went wrong when the writer fails with a known error', async () => {

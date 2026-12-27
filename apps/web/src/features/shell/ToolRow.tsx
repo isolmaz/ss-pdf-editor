@@ -16,8 +16,8 @@ import { withShortcut } from '../../useShortcuts';
 import { useCore } from '../core/core-store';
 import { COMPACT_QUERY, NARROW_QUERY, PHONE_QUERY, useMediaQuery } from '../core/use-media-query';
 import { useReading } from '../reading/reading-store';
+import { TOOL_ROW_ID } from './canvas-focus';
 import { putToolAway, useShell } from './shell-store';
-import { TOOL_ROW_ID } from './TaskRow';
 import { type RowSpace, shownTools } from './tool-row-fit';
 
 const SELECT = 'tools.select';
@@ -36,8 +36,10 @@ interface RowTool {
   readonly icon: Icon;
   readonly shortcut: string | undefined;
   readonly unavailable: string | undefined;
-  /** Its tool is armed, or its panel is open. */
+  /** Its tool is armed, or its panel is open. An action is never active: a press always runs it. */
   readonly active: boolean;
+  /** Whether the setting an action switches is on. */
+  readonly checked?: boolean | undefined;
 }
 
 /**
@@ -130,7 +132,8 @@ export function ToolRow({ t, commands, runTool }: ToolRowProps) {
         shortcut: command.shortcut,
         unavailable:
           command.disabled === true ? t(command.disabledReason ?? 'cmd.reason.notReady') : undefined,
-        active: kind === 'panel' ? openPanel === id : command.checked === true,
+        active: kind === 'panel' ? openPanel === id : kind === 'page' && command.checked === true,
+        checked: kind === 'action' ? command.checked : undefined,
       };
     };
     return {
@@ -260,6 +263,7 @@ export function ToolRow({ t, commands, runTool }: ToolRowProps) {
                   description={tool.description}
                   shortcut={tool.shortcut}
                   active={tool.active}
+                  checked={tool.checked}
                   unavailable={tool.unavailable}
                   onSelect={() => press(tool)}
                 />

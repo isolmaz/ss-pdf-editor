@@ -41,6 +41,8 @@ export interface RedactionLayerProps {
   readonly layout: number;
   /** The page a box marked from the keyboard goes on (0-based). */
   readonly currentPage: number;
+  /** The document takes no marks for now (an operation holds it): the layer stays, and draws nothing. */
+  readonly suspended: boolean;
   /**
    * A finished rectangle, in unrotated page points with a top-left origin, and the words the page
    * shows under it. The tool stays armed: several areas are marked before they are applied.
@@ -65,7 +67,10 @@ interface DragState {
   moved: boolean;
 }
 
-/** The text the page shows inside a box of client pixels, read glyph by glyph off its text layer. */
+/**
+ * The text the page shows inside a box of client pixels, read glyph by glyph off its text layer. Only
+ * the viewer in use counts: the pages of the previous version stay above it until the new ones are drawn.
+ */
 function wordsUnder(box: {
   readonly left: number;
   readonly top: number;
@@ -79,7 +84,7 @@ function wordsUnder(box: {
   };
   const runs: string[] = [];
   const range = document.createRange();
-  for (const span of document.querySelectorAll('.textLayer span')) {
+  for (const span of document.querySelectorAll('[data-active-viewer] .textLayer span')) {
     const text = span.firstChild;
     const bounds = span.getBoundingClientRect();
     if (
@@ -150,7 +155,7 @@ function redactionMark(pageIndex: number, from: MarkPoint, to: MarkPoint): Redac
   };
 }
 
-export function RedactionLayer({ t, viewer, layout, currentPage, onMark }: RedactionLayerProps) {
+export function RedactionLayer({ t, viewer, layout, currentPage, suspended, onMark }: RedactionLayerProps) {
   const layerRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -177,7 +182,7 @@ export function RedactionLayer({ t, viewer, layout, currentPage, onMark }: Redac
   const onPointerDown = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
       const waiting = dragRef.current;
-      if (event.button !== 0 || waiting?.held === true) return;
+      if (suspended || event.button !== 0 || waiting?.held === true) return;
       const point = viewer.pointToPage(event.clientX, event.clientY);
       if (point === null) return;
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -192,7 +197,7 @@ export function RedactionLayer({ t, viewer, layout, currentPage, onMark }: Redac
       };
       showPreview(start, event);
     },
-    [showPreview, viewer],
+    [showPreview, suspended, viewer],
   );
 
   const onPointerMove = useCallback(
@@ -255,19 +260,21 @@ export function RedactionLayer({ t, viewer, layout, currentPage, onMark }: Redac
     [endDrag, onMark, showPreview, viewer],
   );
 
-  // A first corner belongs to the pages it was placed on: a rewritten document has others.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the viewer is the trigger of the cleanup.
+  // A first corner belongs to the pages it was placed on: a rewritten document has others, and an
+  // operation that takes the document may be rewriting it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: both are the triggers of the cleanup.
   useEffect(
     () => () => {
       // Read when the viewer goes, on purpose: the ref holds a gesture, not a node.
       dragRef.current = null;
       setPreview(null);
     },
-    [viewer],
+    [viewer, suspended],
   );
 
   // Enter marks a box on the page being read; Escape drops a first corner.
   useEffect(() => {
+    if (suspended) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         if (dragRef.current !== null) event.preventDefault();
@@ -285,7 +292,7 @@ export function RedactionLayer({ t, viewer, layout, currentPage, onMark }: Redac
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [currentPage, onMark, viewer]);
+  }, [currentPage, onMark, suspended, viewer]);
 
   const frame = preview === null ? null : frames.of(preview.pageIndex);
   const box =
@@ -307,7 +314,9 @@ export function RedactionLayer({ t, viewer, layout, currentPage, onMark }: Redac
       // `application` promises a widget with keys of its own (it asks assistive tech to hand over
       // every key) on a box that cannot even take focus. The tool's name is announced by the
       // status below, as `AnnotationLayer` does for its own tools.
-      className="pointer-events-auto absolute inset-0 z-20 cursor-crosshair touch-none"
+      className={`pointer-events-auto absolute inset-0 z-20 touch-none ${
+        suspended ? 'cursor-progress' : 'cursor-crosshair'
+      }`}
       data-redaction-layer=""
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}

@@ -13,7 +13,6 @@ import {
   type ShellShortcuts,
   shortcutHint,
   shortcutLabel,
-  toolShortcutHint,
   withShortcut,
 } from './useShortcuts';
 
@@ -185,13 +184,6 @@ describe('SHELL_SHORTCUTS', () => {
     const groups = SHELL_SHORTCUT_GROUPS.filter((group) => group.group === 'tools');
     expect(groups).toHaveLength(1);
     expect(groups[0]?.rows.map((row) => row.id)).toContain('tools.properties');
-  });
-
-  it('prints a tool letter for the rail tooltip, and nothing for a tool without one', () => {
-    expect(toolShortcutHint('ink')).toBe('D');
-    expect(toolShortcutHint('markup')).toBe('U');
-    expect(toolShortcutHint('stamp')).toBeUndefined();
-    expect(shortcutHint('tools.select')).toBe('V');
   });
 
   it('puts the shortcut after the name in a tooltip, and leaves a name without one alone', () => {

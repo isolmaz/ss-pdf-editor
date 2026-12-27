@@ -41,6 +41,8 @@ export interface CommandHost {
   readonly canSave: boolean;
   /** Save verification has finished inspecting the current document version. */
   readonly canExport: boolean;
+  /** The facts or the form fields of the current version could not be read: only a retry can open the write. */
+  readonly readFailed: boolean;
   readonly selectedPages: readonly number[];
   /** How many pages the document in front has, 0 without one. */
   readonly pageCount: number;
@@ -109,7 +111,7 @@ export interface CommandHost {
   /**
    * The canvas tools. The arming state is the shell's **one**
    * canonical tool (`CanvasToolId`) rather than a set of per-feature flags: one value
-   * per surface means the menu's check mark, the rail's pressed button and the layer
+   * per surface means the library's mark, the tool row's pressed button and the layer
    * that actually owns the pointer cannot disagree, which parallel per-feature booleans cannot
    * promise.
    */
@@ -180,7 +182,8 @@ export function buildCommands(host: CommandHost): readonly Command[] {
   const documentReason = noDocument ? 'cmd.reason.noDocument' : undefined;
   const everyPage = Math.max(host.selectedPages.length, 1) >= host.pageCount;
   const editReason = documentReason ?? (noEdit ? 'cmd.reason.cannotEdit' : undefined);
-  const waitReason = host.protection === 'password' ? 'cmd.reason.locked' : 'cmd.reason.notReady';
+  const unreadReason = host.readFailed ? 'inspection.failed' : 'cmd.reason.notReady';
+  const waitReason = host.protection === 'password' ? 'cmd.reason.locked' : unreadReason;
   const writeReason = documentReason ?? (host.canExport ? 'cmd.reason.noSaveInPlace' : waitReason);
   const xfaReason = host.hasXfa ? undefined : 'error.no-xfa.message';
   const dialog = (id: string) => () => host.openDialog(id);
@@ -188,8 +191,8 @@ export function buildCommands(host: CommandHost): readonly Command[] {
   /**
    * A canvas tool toggle: arming the tool that is already armed puts the tool away, so
    * one command is both "start" and "stop" and the checked state is never a lie.
-   * `checked` is read from the same canonical value the rail draws with, which is what
-   * makes the menu and the toolbar agree after a library or context-menu arming.
+   * `checked` is read from the same canonical value the tool row draws with, which is what
+   * makes the two agree after a library or context-menu arming.
    */
   const tool = (kind: CanvasToolId) => () => host.armTool(host.activeTool === kind ? 'select' : kind);
 
@@ -847,8 +850,8 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       id: 'tools.export-images',
       labelKey: 'tool.tools.export-images.label',
       group: 'tools',
-      disabled: noEdit,
-      disabledReason: editReason,
+      disabled: !host.canExport,
+      disabledReason: host.canExport ? undefined : writeReason,
       keywords: [
         'export',
         'export images',
@@ -866,8 +869,8 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       id: 'tools.export-text',
       labelKey: 'tool.tools.export-text.label',
       group: 'tools',
-      disabled: noEdit,
-      disabledReason: editReason,
+      disabled: !host.canExport,
+      disabledReason: host.canExport ? undefined : writeReason,
       keywords: ['export', 'export text', 'pdf to text', 'disa aktar', 'txt'],
       run: dialog('export-text'),
     },
@@ -875,8 +878,8 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       id: 'tools.export-office',
       labelKey: 'export.office.option',
       group: 'tools',
-      disabled: noEdit,
-      disabledReason: editReason,
+      disabled: !host.canExport,
+      disabledReason: host.canExport ? undefined : writeReason,
       keywords: [
         'word',
         'excel',

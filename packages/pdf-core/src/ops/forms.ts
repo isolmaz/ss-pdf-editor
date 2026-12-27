@@ -951,8 +951,9 @@ async function withDocument<T>(
   bytes: Uint8Array,
   context: string,
   body: (opened: WritableDocument) => Promise<T>,
+  password?: string,
 ): Promise<T> {
-  const opened = await openForWrite(bytes);
+  const opened = await openForWrite(bytes, password);
   try {
     return await body(opened);
   } catch (error) {
@@ -967,21 +968,27 @@ async function withDocument<T>(
  * Every field of the document, in the form's own order.
  *
  * A read: the document is opened and never saved, so a form with a hundred fields
- * costs one parse and nothing else.
+ * costs one parse and nothing else. `password` opens a document that needs one.
  */
 export async function readFormFields(
   bytes: Uint8Array,
   signal?: AbortSignal,
+  password?: string,
 ): Promise<readonly FormFieldInfo[]> {
-  return await withDocument(bytes, 'form.read', async ({ doc }) => {
-    const pages = new PageIndex(doc);
-    const result: FormFieldInfo[] = [];
-    for (const field of collectFields(doc)) {
-      if (signal?.aborted === true) break;
-      result.push(describeField(pages, field));
-    }
-    return result;
-  });
+  return await withDocument(
+    bytes,
+    'form.read',
+    async ({ doc }) => {
+      const pages = new PageIndex(doc);
+      const result: FormFieldInfo[] = [];
+      for (const field of collectFields(doc)) {
+        if (signal?.aborted === true) break;
+        result.push(describeField(pages, field));
+      }
+      return result;
+    },
+    password,
+  );
 }
 
 /**

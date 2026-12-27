@@ -223,17 +223,31 @@ describe('saveXfaForm', () => {
       { key: 'xfa.note.dataSaved', params: { count: 3 } },
       'mupdf',
       ['form.fill'],
+      { signal: expect.any(AbortSignal) },
     );
     expect(handleFor(tab.id)).toBe(produced);
     expect(formsStore.get().xfaForm).toBeNull();
     expect(toastText()).toBe(t('xfa.fill.saved', { count: 3 }));
+    expect(coreStore.get().busy).toBe(false);
   });
 
-  it('writes nothing when no form is open or its tab lost its handle', async () => {
+  it('gives its dialog the reason, and keeps the form open, when the bytes do not get in', async () => {
+    xfaFormOpened({ tab, bytes: base });
+    const refused = new ToolError('page-limit', { engine: 'model' });
+    pdfCore.applyProducedBytes.mockRejectedValueOnce(refused);
+    await expect(saveXfaForm(outcome(1), host)).rejects.toBe(refused);
+    expect(formsStore.get().xfaForm).not.toBeNull();
+
+    store.setOverlays(tab.id, { annotations: ['later'] }, 'ann.transform');
+    await expect(saveXfaForm(outcome(1), host)).rejects.toMatchObject({ code: 'document-changed' });
+    expect(pdfCore.applyProducedBytes).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes nothing when no form is open, and rejects when its document is gone, so the dialog stays', async () => {
     await saveXfaForm(outcome(), host);
     xfaFormOpened({ tab, bytes: base });
     dropHandle(tab.id);
-    await saveXfaForm(outcome(), host);
+    await expect(saveXfaForm(outcome(), host)).rejects.toMatchObject({ code: 'document-changed' });
     expect(pdfCore.applyProducedBytes).not.toHaveBeenCalled();
     expect(formsStore.get().xfaForm).not.toBeNull();
   });

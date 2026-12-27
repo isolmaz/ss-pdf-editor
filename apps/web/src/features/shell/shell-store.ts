@@ -100,9 +100,10 @@ function showTask(next: TaskState): void {
   shellStore.set({ ...next, rightPanel: { command: null } });
 }
 
-/** Go from the page organiser back to the task it was opened from. */
+/** Go from the page organiser, which covers the pages, back to the task it was opened from. */
 export function leavePages(): void {
-  setTask(shellStore.get().taskBeforePages);
+  const { task, taskBeforePages } = shellStore.get();
+  if (task === 'pages') setTask(taskBeforePages);
 }
 
 /**
@@ -172,7 +173,7 @@ export function putToolAway(): boolean {
 
 /** Open the left panel, on `view` when one is named. The page organiser has none, so it is left. */
 export function openLeftPanel(view?: LeftPanelView): void {
-  if (shellStore.get().task === 'pages') leavePages();
+  leavePages();
   rememberLeftPanel(true);
   shellStore.set((state) => ({ leftPanel: { open: true, view: view ?? state.leftPanel.view } }));
 }
@@ -207,17 +208,18 @@ export function closeRightPanel(): void {
 
 /**
  * The right panel came on screen. Where only one panel fits beside the page it takes the place of
- * the left one, which comes back when the returned function says that the right panel has gone.
- * Neither changes the choice the user is remembered by.
+ * the left one, which comes back when the returned function says that the right panel has gone,
+ * unless the user opened or closed it in between. Neither changes the choice the user is remembered by.
  */
 export function rightPanelShown(): () => void {
   const { leftPanel } = shellStore.get();
   if (!leftPanel.open || !matchesMedia(ONE_PANEL_QUERY)) return () => {};
-  shellStore.set({ leftPanel: { ...leftPanel, open: false } });
+  const gaveWay = { ...leftPanel, open: false };
+  shellStore.set({ leftPanel: gaveWay });
   return () => {
     // Over the page a panel is open only when it was asked for.
-    if (!matchesMedia(COMPACT_QUERY)) {
-      shellStore.set((state) => ({ leftPanel: { ...state.leftPanel, open: true } }));
+    if (shellStore.get().leftPanel === gaveWay && !matchesMedia(COMPACT_QUERY)) {
+      shellStore.set({ leftPanel });
     }
   };
 }

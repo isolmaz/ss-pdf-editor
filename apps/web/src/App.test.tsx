@@ -8,6 +8,7 @@
  */
 
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import { SessionStore } from 'pdf-model';
 import { createTranslator, type Translator } from 'pdf-shared';
 import type { ViewerApi } from 'pdf-ui/viewer';
@@ -16,6 +17,7 @@ import { App } from './App';
 import { openText } from './features/annotations/open-text';
 import { keepOpenText } from './features/annotations/open-text-boxes';
 import { coreStore, initialCoreState } from './features/core/core-store';
+import { adoptHandle, dropHandle } from './features/core/handles';
 import { toastStore } from './features/core/toast-store';
 import { persistenceStore } from './features/persistence/persistence-store';
 import { memoryStorage } from './features/persistence/vault.fixtures';
@@ -195,8 +197,26 @@ describe('a text box that is still being typed', () => {
     return store.openDocument({ name: 'a.pdf', bytes: new Uint8Array([1]), sha256: 'a', pageCount: 1 }).id;
   }
 
+  /** The engine has the document, and there is a step to undo. */
+  function loaded(tabId: string): void {
+    const handle = {} as PdfDocumentHandle;
+    adoptHandle(tabId, handle);
+    viewerChanged({ document: handle, captureAnnotationEntries: () => [] } as unknown as ViewerApi);
+    store.applyOperation({
+      tabId,
+      bytes: new Uint8Array([2]),
+      pageCount: 1,
+      labelKey: 'panel.layers',
+      engine: 'mupdf',
+      steps: [],
+      overlays: null,
+    });
+  }
+
   afterEach(() => {
     openText.current = null;
+    viewerChanged(null);
+    for (const { id } of store.getSnapshot().tabs) dropHandle(id);
   });
 
   it('is asked for only on its own document while the pages are not on screen', async () => {
@@ -236,8 +256,21 @@ describe('a text box that is still being typed', () => {
     ['Snapshot', () => command('view.snapshot')],
     ['closing the document', (id) => editorOf().bar?.closeTab?.(id)],
     ['an operation dialog', () => editorOf().bar?.openDialog?.('compress')],
-    ['a page action', () => editorOf().dock?.runPageAction?.({ kind: 'rotate' })],
-    ['Undo', () => press('z')],
+    [
+      'a page action',
+      (id) => {
+        loaded(id);
+        editorOf().dock?.runPageAction?.({ kind: 'rotate' });
+      },
+    ],
+    [
+      'Undo',
+      (id) => {
+        loaded(id);
+        press('z');
+        expect(store.active?.journal.canUndo).toBe(true);
+      },
+    ],
     [
       'the comments as a file',
       () =>
@@ -245,7 +278,7 @@ describe('a text box that is still being typed', () => {
           propsOf('body').editor as { right: { annotationData: Actions } }
         ).right.annotationData.exportAnnotationData?.('json'),
     ],
-  ])('stops %s while its text is refused, and says why', (_name, run) => {
+  ])('stops %s while its text is refused, and says why', async (_name, run) => {
     const picker = vi.fn();
     vi.stubGlobal('showSaveFilePicker', picker);
     const commit = vi.fn(() => false);
@@ -256,7 +289,7 @@ describe('a text box that is still being typed', () => {
       id = openDocument();
     });
     act(() => run(id));
-    expect(commit).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(commit).toHaveBeenCalledTimes(1));
     expect(toastStore.get().toast).toMatchObject({ kind: 'problem', text: t('ann.freetext.unfinished') });
     expect(coreStore.get().busy).toBe(false);
     expect(picker).not.toHaveBeenCalled();

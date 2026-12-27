@@ -8,6 +8,13 @@ export const texteditPart = {
   'text.restore': 'Restore',
   'text.appliedBehind': 'Text updated in {name}.',
   'text.notApplied': 'The text you typed in {name} was not applied. {reason}',
+  'text.missing':
+    'The paragraph you typed in is not in this version of the document. Your text is kept: copy it, or undo the change that took the paragraph away.',
+  'text.unfinished':
+    'The paragraph you are typing in is not in the document yet. Apply it or press Esc in it, then try again.',
+  'text.copy': 'Copy text',
+  'text.copied': 'Your text is copied.',
+  'text.copyFailed': 'The browser did not allow copying. Your text is still kept.',
   'textedit.title': 'Edit text',
   'textedit.field.align': 'Alignment',
   'textedit.field.fontSize': 'Font size',

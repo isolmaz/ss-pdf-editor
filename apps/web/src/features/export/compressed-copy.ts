@@ -7,6 +7,7 @@
  */
 
 import type { FieldSpec, OperationDialogSpec } from 'pdf-ui/ui';
+import type { FormCopy } from '../dialogs/dialogs-store';
 
 const LEVELS = {
   /** Pages become images at a reduced resolution and JPEG quality. */
@@ -30,9 +31,10 @@ const LEVEL_FIELD: FieldSpec = {
   ],
 };
 
-export function compressedCopy({ introKey: _own, ...spec }: OperationDialogSpec): OperationDialogSpec {
+function compressedCopy({ introKey: _own, ...spec }: OperationDialogSpec): OperationDialogSpec {
   return {
     ...spec,
+    id: COMPRESSED_COPY.id,
     titleKey: 'export.compressed',
     confirmKey: 'op.result.download',
     resultKind: 'download',
@@ -60,3 +62,5 @@ export function compressedCopy({ introKey: _own, ...spec }: OperationDialogSpec)
     },
   };
 }
+
+export const COMPRESSED_COPY: FormCopy = { id: 'compress-copy', of: compressedCopy };

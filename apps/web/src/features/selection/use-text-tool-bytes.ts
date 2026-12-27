@@ -1,7 +1,7 @@
 /** Freezing the working bytes the text tool reads its page model from. */
 
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
-import type { SessionStore, SessionTab } from 'pdf-model';
+import { type SessionStore, type SessionTab, workingBytesKey } from 'pdf-model';
 import type { Translator } from 'pdf-shared';
 import { useEffect } from 'react';
 import { materializeBase } from '../../operations';
@@ -34,7 +34,7 @@ export function useTextToolBytes(
         const bytes = await materializeBase(documentContext(session, t, tab, handle), {
           signal: new AbortController().signal,
         });
-        if (!cancelled) textToolBytesFrozen(bytes);
+        if (!cancelled) textToolBytesFrozen(bytes, workingBytesKey(tab));
       } catch (error) {
         if (cancelled) return;
         textToolBytesFrozen(null);

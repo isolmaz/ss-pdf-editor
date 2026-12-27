@@ -30,6 +30,7 @@ const DIALOG_PANELS: Readonly<Record<string, RightPanelId>> = {
   'page-numbers': 'tools.numbering',
   watermark: 'tools.watermark',
   compress: 'tools.optimize',
+  'compress-copy': 'download.compressed',
   impose: 'tools.impose',
   ocr: 'tools.ocr',
   redact: 'tools.redact',
@@ -53,9 +54,9 @@ const DIALOG_PANELS: Readonly<Record<string, RightPanelId>> = {
   'link-add': 'tools.link',
 };
 
-/** The panel of operation `id`; `copy` when it was asked to write a copy instead of the document. */
-export function panelOfDialog(id: string, copy = false): RightPanelId | undefined {
-  return copy ? 'download.compressed' : DIALOG_PANELS[id];
+/** The panel of the form `id`. */
+export function panelOfDialog(id: string): RightPanelId | undefined {
+  return DIALOG_PANELS[id];
 }
 
 /** The panels that show something other than an operation's form. */
@@ -119,7 +120,7 @@ interface PanelState {
 
 /** Whether the open form belongs to the panel that is asked for. */
 export function formBelongsTo(command: RightPanelId | null, spec: OperationDialogSpec): boolean {
-  return command !== null && (command === panelOfDialog(spec.id) || command === panelOfDialog(spec.id, true));
+  return command !== null && command === panelOfDialog(spec.id);
 }
 
 function subjectOf(state: PanelState): PanelSubject | null {

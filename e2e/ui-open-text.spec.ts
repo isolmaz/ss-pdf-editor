@@ -97,6 +97,8 @@ const pdf = (label: string) => ({
 async function backInItsBox(page: Page): Promise<void> {
   await expect(editor(page)).toHaveValue('10 → 20', { timeout: 30_000 });
   await expect(refusal(page)).toBeVisible();
+  // It lies over the page's own words, so it stands off from them.
+  await expect(refusal(page)).not.toHaveCSS('box-shadow', 'none');
   await expect(editor(page)).not.toBeFocused();
 }
 
@@ -243,18 +245,30 @@ for (const [way, open] of [
   }
 }
 
-test('refused text stays on its page when a side panel rewrites the document', async ({ page }) => {
+test('refused text stops what a side panel writes, says why and leaves everything as it is', async ({
+  page,
+}) => {
   await openApp(page, 'layers.pdf', layerTreePdf());
   await typeRefused(page);
   await openLeftView(page, 'Layers');
   const layers = page.getByRole('group', { name: 'Layers' });
-  await layers.getByRole('checkbox', { name: 'Gamma' }).uncheck();
-  await layers.getByRole('button', { name: 'Write layer state to the document' }).click();
+  const gamma = layers.getByRole('checkbox', { name: 'Gamma' });
+  const write = layers.getByRole('button', { name: 'Write layer state to the document' });
+  const undo = page.getByRole('banner').getByRole('button', { name: 'Undo', exact: true });
+  await gamma.uncheck();
+  await write.click();
+  await expect(notice(page, /The text you are typing is not on the page yet/)).toBeVisible();
+  await expect(undo).toBeDisabled();
+  await expect(gamma).not.toBeChecked();
+  await expect(editor(page)).toHaveValue('10 → 20');
+  await expect(refusal(page)).toBeVisible();
+
+  await editor(page).press('Escape');
+  await expect(editor(page)).toHaveCount(0);
+  await write.click();
   // The step back out of the rewrite is there once the rewritten document is.
-  await expect(page.getByRole('banner').getByRole('button', { name: 'Undo', exact: true })).toBeEnabled({
-    timeout: 60_000,
-  });
-  await backInItsBox(page);
+  await expect(undo).toBeEnabled({ timeout: 60_000 });
+  await expect(gamma).not.toBeChecked();
 });
 
 test('the result of a form waits in its review while refused text is in a box', async ({ page }) => {

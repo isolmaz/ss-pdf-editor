@@ -3,7 +3,7 @@
 import { createTranslator } from 'pdf-shared';
 import { dialogById, type OperationDialogSpec } from 'pdf-ui/ui';
 import { describe, expect, it, vi } from 'vitest';
-import { compressedCopy } from './compressed-copy';
+import { COMPRESSED_COPY } from './compressed-copy';
 
 const own = (await dialogById('compress')) as OperationDialogSpec;
 
@@ -20,9 +20,10 @@ function context(bytes: Uint8Array) {
   };
 }
 
-describe('compressedCopy', () => {
+describe('the smaller copy', () => {
   it('is a download that replaces nothing, so it asks for no confirmation', () => {
-    expect(compressedCopy(own)).toMatchObject({
+    expect(COMPRESSED_COPY.of(own)).toMatchObject({
+      id: COMPRESSED_COPY.id,
       titleKey: 'export.compressed',
       confirmKey: 'op.result.download',
       resultKind: 'download',
@@ -46,12 +47,12 @@ describe('compressedCopy', () => {
       stripMetadata: true,
       scope: 'current',
     };
-    await compressedCopy({ ...own, run }).run(typed, context(new Uint8Array(2)));
+    await COMPRESSED_COPY.of({ ...own, run }).run(typed, context(new Uint8Array(2)));
     expect(run).toHaveBeenCalledExactlyOnceWith({ ...typed, ...settings }, expect.anything());
   });
 
   it('shows every field of the Optimize form under the custom level', () => {
-    const { fields } = compressedCopy(own);
+    const { fields } = COMPRESSED_COPY.of(own);
     expect(fields.map((field) => field.id)).toEqual(['level', ...own.fields.map((field) => field.id)]);
     expect(fields.find((field) => field.id === 'mode')?.visibleWhen).toEqual({
       field: 'level',
@@ -70,7 +71,7 @@ describe('compressedCopy', () => {
         'trailer<</Root 1 0 R/Size 4>>',
       ].join('\n'),
     );
-    const result = await compressedCopy(own).run({ level: 'low' }, context(bytes));
+    const result = await COMPRESSED_COPY.of(own).run({ level: 'low' }, context(bytes));
     expect(result.files.map((file) => file.name)).toEqual(['Report-compressed.pdf']);
     expect(new TextDecoder().decode(result.files[0]?.bytes.slice(0, 5))).toBe('%PDF-');
     expect(result.noticeKey).toBe('export.compressedDone');

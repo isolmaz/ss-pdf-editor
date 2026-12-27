@@ -77,21 +77,6 @@ export interface Presentation {
 }
 
 /**
- * Was the pane showing a width fit? The fit is computed against the container, so
- * a page as wide as the container answers it without reaching into pdf.js's scale
- * bookkeeping (and without a `ViewerApi` accessor that does not exist).
- */
-function isWidthFit(
-  pages: readonly { readonly canvas: HTMLCanvasElement | null }[],
-  container: HTMLElement,
-): boolean {
-  const canvas = pages[0]?.canvas;
-  if (canvas === undefined || canvas === null) return false;
-  const width = canvas.getBoundingClientRect().width;
-  return width > 0 && Math.abs(width - container.clientWidth) <= 2;
-}
-
-/**
  * Whether the live viewer is presenting. Read from the layout class `enter` puts on the
  * viewer's container and `release` takes off, so it cannot disagree with what the reader
  * sees — and it needs no state the caller would have to subscribe to. For the layers that
@@ -108,8 +93,8 @@ export function usePresentation(viewer: ViewerApi | null, options: PresentationO
   const activeRef = useRef(false);
   /** Full screen is released only when this hook is what took it. */
   const ownsFullscreen = useRef(false);
-  /** The reader's own scale, restored on exit. */
-  const restoreScale = useRef<number | 'page-width'>('page-width');
+  /** The reader's own zoom, a fit or a fixed scale, restored on exit. */
+  const restoreZoom = useRef<Parameters<ViewerApi['setZoom']>[0]>('auto');
   const restoreSpread = useRef<ReturnType<ViewerApi['getSpreadMode']>>('single');
   const optionsRef = useRef(options);
 
@@ -137,9 +122,9 @@ export function usePresentation(viewer: ViewerApi | null, options: PresentationO
     activeRef.current = false;
     setActive(false);
     // The reader gets the view they had: a fixed scale survives the round trip,
-    // and a width fit (the pane's opening state) is asked for as a fit again.
+    // and a fit is asked for as a fit again.
     viewerRef.current?.setSpreadMode(restoreSpread.current);
-    viewerRef.current?.setZoom(restoreScale.current);
+    viewerRef.current?.setZoom(restoreZoom.current);
     release();
     optionsRef.current.onExit?.();
   }, [release]);
@@ -149,7 +134,7 @@ export function usePresentation(viewer: ViewerApi | null, options: PresentationO
     if (current === null || activeRef.current) return;
     const dom = findViewerDom(current);
     if (dom === null) return;
-    restoreScale.current = isWidthFit(dom.pages, dom.container) ? 'page-width' : current.getZoom();
+    restoreZoom.current = current.getFit() ?? current.getZoom();
     restoreSpread.current = current.getSpreadMode();
     current.setSpreadMode('single');
     current.setZoom('page-width');

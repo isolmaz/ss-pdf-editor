@@ -104,14 +104,21 @@ function newSpies(): Spies {
   };
 }
 
+/** Where the pages of a move stand once it has run. */
+const shifted = ({ toIndex, pages = [] }: { toIndex: number; pages?: readonly number[] }) =>
+  pages.map((_page, offset) => toIndex + offset);
+
 function Host({
   spies,
   initial,
+  movesRun = true,
   ...props
 }: Partial<OrganizeViewProps> & {
   readonly document: PdfDocumentHandle;
   readonly spies: Spies;
   readonly initial: readonly number[];
+  /** As the shell does, a move that runs selects the moved pages at their new place. */
+  readonly movesRun?: boolean;
 }) {
   const [selected, setSelected] = useState(initial);
   const onSelectionChange = useCallback(
@@ -121,6 +128,10 @@ function Host({
     },
     [spies],
   );
+  const onPageAction: OrganizeViewProps['onPageAction'] = (action) => {
+    spies.onPageAction(action);
+    if (movesRun && action.kind === 'move') setSelected(shifted(action));
+  };
   return (
     <OrganizeView
       t={t}
@@ -128,14 +139,19 @@ function Host({
       selectedPages={selected}
       onSelectionChange={onSelectionChange}
       onOpenPage={spies.onOpenPage}
-      onPageAction={spies.onPageAction}
+      onPageAction={onPageAction}
       editing
       {...props}
     />
   );
 }
 
-function show(props: Partial<OrganizeViewProps> & { readonly initial?: readonly number[] } = {}) {
+function show(
+  props: Partial<OrganizeViewProps> & {
+    readonly initial?: readonly number[];
+    readonly movesRun?: boolean;
+  } = {},
+) {
   const spies = newSpies();
   const { initial = [], document: given, ...rest } = props;
   const doc = fakeDocument(7);
@@ -426,7 +442,7 @@ describe('OrganizeView selection', () => {
     const { user, onPageAction } = show({ initial: [0, 1] });
     card(2).focus();
     await user.keyboard('{Delete}');
-    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'delete' });
+    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'delete', pages: [0, 1] });
     await user.keyboard('{Backspace}');
     expect(onPageAction).toHaveBeenCalledTimes(2);
     await user.keyboard('{Control>}a{/Control}{Delete}');
@@ -466,14 +482,28 @@ describe('OrganizeView reordering', () => {
     const { user, onPageAction, onSelectionChange } = show({ initial: [1] });
     card(2).focus();
     await user.keyboard('{Alt>}{ArrowRight}{/Alt}');
-    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 2 });
-    expect(onSelectionChange).toHaveBeenLastCalledWith([2]);
+    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 2, pages: [1] });
+    expect(selectedCards()).toEqual([3]);
     // The focus follows the page.
     expect(document.activeElement).toBe(card(3));
     expect(tabStop()).toEqual([3]);
     expect(live()).toBe('Moved to position 3.');
     await user.keyboard('{Control>}{ArrowLeft}{/Control}');
-    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 1 });
+    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 1, pages: [2] });
+    // The shell selects the moved pages; the view only asks for the move.
+    expect(onSelectionChange).not.toHaveBeenCalled();
+  });
+
+  it('says and shows nothing of a move that waits or was refused', async () => {
+    const { user } = show({ initial: [1], movesRun: false });
+    card(2).focus();
+    await user.keyboard('{Alt>}{ArrowRight}{/Alt}');
+    expect(selectedCards()).toEqual([2]);
+    expect(document.activeElement).toBe(card(2));
+    expect(live()).toBe('');
+    // Choosing the page at that place later is no move.
+    await user.click(card(3));
+    expect(live()).toBe('1 page(s) selected');
   });
 
   it('moves a whole row with Alt+Up and Alt+Down, and clamps to the ends', async () => {
@@ -481,13 +511,13 @@ describe('OrganizeView reordering', () => {
     card(3).focus();
     await user.keyboard('{Alt>}{ArrowDown}{/Alt}');
     // The block's first page moves down a row of three: 2 → 5.
-    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 2 + COLUMNS });
+    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 2 + COLUMNS, pages: [2, 4] });
     await user.keyboard('{Alt>}{ArrowDown}{/Alt}');
     expect(onPageAction).toHaveBeenCalledTimes(1);
     await user.keyboard('{Alt>}{ArrowUp}{/Alt}');
-    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 2 });
+    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 2, pages: [5, 6] });
     await user.keyboard('{Alt>}{ArrowUp}{/Alt}');
-    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 0 });
+    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 0, pages: [2, 3] });
   });
 
   it('does nothing at the start, with no selection or while viewing', async () => {
@@ -508,14 +538,14 @@ describe('OrganizeView reordering', () => {
   });
 
   it('moves to a typed position, clearing the field, and the focus goes along', async () => {
-    const { user, onPageAction, onSelectionChange } = show({ initial: [0, 1] });
+    const { user, onPageAction } = show({ initial: [0, 1] });
     const field = screen.getByRole('spinbutton', { name: 'Move to position' }) as HTMLInputElement;
     expect(isDisabled('Move')).toBe(true);
     expect(field.max).toBe('6');
     await user.type(field, '4');
     await user.click(button('Move'));
-    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 3 });
-    expect(onSelectionChange).toHaveBeenLastCalledWith([3, 4]);
+    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 3, pages: [0, 1] });
+    expect(selectedCards()).toEqual([4, 5]);
     expect(field.value).toBe('');
     expect(document.activeElement).toBe(card(4));
   });
@@ -614,32 +644,32 @@ describe('OrganizeView reordering', () => {
     });
 
     it('drops the dragged page where the line is, counting the order that remains', () => {
-      const { onPageAction, onSelectionChange } = show();
+      const { onPageAction } = show();
       send('dragStart', card(1), { dataTransfer: transfer() });
       frame(4);
       send('dragOver', card(4), { clientX: 180, dataTransfer: transfer() });
       expect(send('drop', card(4), { dataTransfer: transfer() })).toBe(false);
       // After page 4, with page 1 out of the way: the third place.
-      expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 3 });
-      expect(onSelectionChange).toHaveBeenLastCalledWith([3]);
+      expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 3, pages: [0] });
+      expect(selectedCards()).toEqual([4]);
       expect(indicators()).toEqual([]);
     });
 
     it('drops several selected pages as one block before the card', () => {
-      const { onPageAction, onSelectionChange } = show({ initial: [4, 5] });
+      const { onPageAction } = show({ initial: [4, 5] });
       send('dragStart', card(6), { dataTransfer: transfer() });
       frame(2);
       send('dragOver', card(2), { clientX: 120, dataTransfer: transfer() });
       send('drop', card(2), { dataTransfer: transfer() });
-      expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 1 });
-      expect(onSelectionChange).toHaveBeenLastCalledWith([1, 2]);
+      expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 1, pages: [4, 5] });
+      expect(selectedCards()).toEqual([2, 3]);
     });
 
     it('drops on the grid’s own space after the last page', () => {
       const { onPageAction } = show();
       send('dragStart', card(2), { dataTransfer: transfer() });
       send('drop', grid(), { dataTransfer: transfer() });
-      expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 6 });
+      expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 6, pages: [1] });
     });
 
     it('ignores a drop that no drag in the view started', () => {

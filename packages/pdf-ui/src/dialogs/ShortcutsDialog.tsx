@@ -1,9 +1,8 @@
 /**
- * The keyboard shortcut list, the surface the Help menu and the
+ * The keyboard shortcut list, the surface the settings menu, the settings dialog and the
  * tool library open.
  *
- * Help is **not a document operation**: it answers with no tab open and in either
- * interface mode, so it is a bespoke dialog rather than an `OperationDialogSpec`
+ * Help is **not a document operation**: it answers with no tab open, so it is a bespoke dialog rather than an `OperationDialogSpec`
  * (there are no frozen bytes to run it against). It reuses the dialog boundary's own
  * primitives — Kumo's `Dialog`, which brings the modal focus trap, the accessible
  * name from `Dialog.Title`, `Escape` to dismiss and the focus return to the element
@@ -46,8 +45,7 @@ export function ShortcutsDialog({ t, open, groups, onClose }: ShortcutsDialogPro
     <Dialog.Root
       open={open}
       onOpenChange={(_open, details) => {
-        // The shell owns the open state (it also owns the focus return; there is no
-        // trigger), so the popup only ever asks to close: its own close is cancelled and
+        // The shell owns the open state, so the popup only ever asks to close: its own close is cancelled and
         // the unmount comes from the state — the same contract `CloseDocumentDialog` follows.
         details.cancel();
         onClose();

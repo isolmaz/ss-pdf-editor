@@ -43,6 +43,8 @@ export interface ViewerApi {
   readonly document: PdfDocumentHandle;
   setZoom(value: number | 'page-width' | 'page-fit' | 'auto'): void;
   getZoom(): number;
+  /** The fit in force, or `null` at a zoom that does not follow the window. */
+  getFit(): 'page-width' | 'page-fit' | 'auto' | null;
   /** Searches the document, and selects match number `occurrence` (0-based) of the page on screen. */
   find(query: string, occurrence?: number): void;
   /** Selects the next match of the search, or the previous one. */
@@ -907,6 +909,7 @@ export function PdfViewerPane({
           setScale(String(value));
         },
         getZoom: () => viewer.currentScale,
+        getFit: () => fitRef.current,
         setSpreadMode: (mode) => {
           viewer.spreadMode = mode === 'single' ? 0 : mode === 'book' ? 1 : 2;
         },

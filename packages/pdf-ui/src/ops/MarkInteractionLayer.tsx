@@ -303,6 +303,8 @@ interface MoveBox {
 interface MoveGesture {
   readonly kind: 'move';
   readonly pointerId: number;
+  /** The mark was selected before this press, so a finger drags it instead of the page. */
+  readonly held: boolean;
   /** Every key the drag carries: the whole selection, not just the mark under the pointer. */
   readonly keys: readonly string[];
   readonly moving: readonly MoveBox[];
@@ -567,10 +569,11 @@ export function MarkInteractionLayer({
       return { boxes, frames };
     };
 
-    /** Abandon an unfinished gesture: a canceled drag moves nothing, not even part of it. */
+    /** Abandon an unfinished gesture: a canceled drag moves and resizes nothing, not even part of it. */
     const abandonGesture = (): void => {
-      if (gestureRef.current === null) return;
+      if (gestureRef.current === null && resizeRef.current === null) return;
       gestureRef.current = null;
+      resizeRef.current = null;
       marqueeNode.style.display = 'none';
       previewNode.replaceChildren();
     };
@@ -635,6 +638,7 @@ export function MarkInteractionLayer({
         gestureRef.current = {
           kind: 'move',
           pointerId: event.pointerId,
+          held: currentSelection.includes(hit.key),
           keys,
           moving: boxes,
           anchor,
@@ -774,11 +778,19 @@ export function MarkInteractionLayer({
       abandonGesture();
     };
 
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || (gestureRef.current === null && resizeRef.current === null)) return;
+      // Taken here: the shell's own step back would clear the selection.
+      event.preventDefault();
+      abandonGesture();
+    };
+
     window.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('pointermove', onPointerMove, true);
     window.addEventListener('pointerup', onPointerUp, true);
     window.addEventListener('pointercancel', onPointerCancel, true);
     window.addEventListener('blur', onBlur);
+    window.addEventListener('keydown', onKeyDown);
     layer?.addEventListener('lostpointercapture', onLostPointerCapture);
     return () => {
       window.removeEventListener('pointerdown', onPointerDown, true);
@@ -786,26 +798,57 @@ export function MarkInteractionLayer({
       window.removeEventListener('pointerup', onPointerUp, true);
       window.removeEventListener('pointercancel', onPointerCancel, true);
       window.removeEventListener('blur', onBlur);
+      window.removeEventListener('keydown', onKeyDown);
       layer?.removeEventListener('lostpointercapture', onLostPointerCapture);
       showMoveCursor(null);
       abandonGesture();
     };
   }, [click, disabled, mode]);
 
+  /**
+   * A finger that starts on a selected mark drags the mark: the browser would scroll the page
+   * and cancel the pointer. Everywhere else a finger scrolls, so this listens only while there is
+   * a selection, and a second finger still zooms.
+   */
+  const dragsByTouch = mode !== null && !disabled && onMove !== undefined && selectedKeys.length > 0;
+  useEffect(() => {
+    if (!dragsByTouch) return;
+    const onTouchMove = (event: TouchEvent): void => {
+      const gesture = gestureRef.current;
+      if (gesture?.kind === 'move' && gesture.held && event.touches.length === 1) event.preventDefault();
+    };
+    window.addEventListener('touchmove', onTouchMove, { passive: false });
+    return () => window.removeEventListener('touchmove', onTouchMove);
+  }, [dragsByTouch]);
+
   // One reading of the pages per layout: a page with three marks on it is measured once, not
   // three times, and a new layout revision measures it again.
   const frames = pageFramesAt(viewer, layout);
   const selection = new Set(selectedKeys);
 
+  /**
+   * The corner whose handle has the keyboard. A resize is written into the file, which disables
+   * the layer and can take the mark off its list for a moment: the handles stay for the key that
+   * comes meanwhile, and the focus comes back with them when they had to go.
+   */
+  const [keyCorner, setKeyCorner] = useState<string | null>(null);
   /** The one mark the handles hold: a single selected `resizable` one. */
   const resizing =
-    mode !== null && !disabled && onResize !== undefined && selectedKeys.length === 1
+    mode !== null && (!disabled || keyCorner !== null) && onResize !== undefined && selectedKeys.length === 1
       ? (targets.find((target) => target.key === selectedKeys[0] && target.resizable !== undefined) ?? null)
       : null;
   const resizeFrame = resizing === null ? null : frames.of(resizing.pageIndex);
   const resizeBounds = resizing === null ? null : targetBounds(resizing);
   const resizePlaced =
     resizeFrame === null || resizeBounds === null ? null : resizeFrame.toScreenBox(resizeBounds);
+
+  const hasHandles = resizePlaced !== null;
+  useEffect(() => {
+    if (!hasHandles || keyCorner === null) return;
+    if (document.activeElement === document.body) {
+      layerRef.current?.querySelector<HTMLElement>(`[data-mark-resize="${keyCorner}"]`)?.focus();
+    } else if (document.activeElement?.closest('[data-mark-resize]') === null) setKeyCorner(null);
+  }, [hasHandles, keyCorner]);
 
   /** The dashed outline of the box a resize would commit. */
   const paintResize = (frame: MarkPageFrame, rect: MarkRect): void => {
@@ -891,6 +934,9 @@ export function MarkInteractionLayer({
               type="button"
               aria-label={resizeLabel}
               data-mark-resize={corner.id}
+              aria-disabled={disabled || undefined}
+              onFocus={() => setKeyCorner(corner.id)}
+              onBlur={() => setKeyCorner(null)}
               className="pointer-events-auto absolute flex size-6 touch-none items-center justify-center pointer-coarse:size-11"
               style={{
                 left: resizePlaced.left + (corner.right ? resizePlaced.width + FRAME_GAP : -FRAME_GAP),
@@ -899,7 +945,7 @@ export function MarkInteractionLayer({
                 cursor: corner.cursor,
               }}
               onPointerDown={(event) => {
-                if (event.button !== 0) return;
+                if (event.button !== 0 || disabled) return;
                 event.preventDefault();
                 event.stopPropagation();
                 event.currentTarget.setPointerCapture(event.pointerId);
@@ -955,6 +1001,7 @@ export function MarkInteractionLayer({
                 if (!grow && !shrink) return;
                 event.preventDefault();
                 event.stopPropagation();
+                if (disabled) return;
                 const { held, anchor } = cornerPair(resizeFrame, resizePlaced, corner);
                 const scale = grow ? 1 + KEY_RESIZE_STEP : 1 - KEY_RESIZE_STEP;
                 const stretched = {

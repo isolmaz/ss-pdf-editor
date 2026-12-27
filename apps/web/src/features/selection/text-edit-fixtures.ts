@@ -1,6 +1,6 @@
 /** Test-only: a paragraph as the text tool hands it over, and one open for typing. */
 
-import type { SessionTab } from 'pdf-model';
+import { type SessionTab, workingBytesKey } from 'pdf-model';
 import type { TextEditTarget } from 'pdf-ui/text-edit';
 import { draftOf, type TextEdit } from './text-tool-store';
 
@@ -22,7 +22,7 @@ export const paragraph = {
 /** The paragraph of `tab`, open, with `text` typed in it. */
 export const openEdit = (tab: SessionTab, text = 'Old words'): TextEdit => ({
   tabId: tab.id,
-  workingId: tab.working.id,
+  version: workingBytesKey(tab),
   target: paragraph,
   draft: { ...draftOf(paragraph), text },
   caret: 0,

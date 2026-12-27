@@ -23,7 +23,7 @@ import { convertToPdf, imagesToPdf, repairDocument } from '../../lazy-ops';
 import { appendWarning, storedCopyWarning } from '../../notices';
 import { addRecentDocument, type RecentDocumentItem } from '../../recent';
 import { getRecentHandle, putRecentHandle, reopenFromHandle } from '../../recent-handles';
-import { beginOperation, endOperation, isBusy, operationRunning, setBusy } from '../core/core-store';
+import { beginOperation, endOperation, isBusy, setBusy } from '../core/core-store';
 import { adoptHandle } from '../core/handles';
 import { clearToasts, showFailure, showProblem, showResult } from '../core/toast-store';
 import { reportOpened } from '../dialogs/dialogs-store';
@@ -445,9 +445,8 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
   async function convertFile(file: File): Promise<OpenOutcome> {
     const format = convertFormatOf(file.name);
     if (format === null && !isImageName(file.name)) return {};
-    if (isBusy() || operationRunning()) return refused();
     const controller = beginOperation();
-    setBusy(true);
+    if (controller === null) return refused();
     beginOpening({ name: file.name, repairing: false, cancel: () => controller.abort() });
     try {
       const letter = /^en-(?:US|CA)\b/i.test(navigator.language);
@@ -493,14 +492,13 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
       return { failure: { reason: failureLine(error, t, 'unsupported-format') } };
     } finally {
       endOpening();
-      if (endOperation(controller)) setBusy(false);
+      endOperation(controller);
     }
   }
 
   async function repairFile(file: File): Promise<OpenOutcome> {
-    if (isBusy() || operationRunning()) return refused();
     const controller = beginOperation();
-    setBusy(true);
+    if (controller === null) return refused();
     beginOpening({ name: file.name, repairing: true, cancel: () => controller.abort() });
     try {
       const { signal } = controller;
@@ -528,7 +526,7 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
       return { failure: { reason: damaged ? t('start.repairFailed') : failureLine(error, t) } };
     } finally {
       endOpening();
-      if (endOperation(controller)) setBusy(false);
+      endOperation(controller);
     }
   }
 

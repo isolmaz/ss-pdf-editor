@@ -39,7 +39,7 @@ function pagesAt({ scale = 1, scrolled = 0 } = {}) {
 function show() {
   const onMark = vi.fn();
   const viewer = pagesAt();
-  const ui = (shown: ViewerApi, layout: number) => (
+  const ui = (shown: ViewerApi, layout: number, suspended = false) => (
     <div data-testid="pane">
       <div data-viewer-overlay="">
         <RedactionLayer
@@ -47,6 +47,7 @@ function show() {
           viewer={shown}
           layout={layout}
           currentPage={0}
+          suspended={suspended}
           onMark={onMark}
         />
       </div>
@@ -65,6 +66,8 @@ function show() {
     /** The viewer has no page to measure: its document is being replaced. */
     closePages: () =>
       Object.assign(viewer, { pointToPage: () => null, pageGeometry: () => null, pageRect: () => null }),
+    /** An operation takes the document, or gives it back. */
+    suspend: (suspended: boolean) => rerender(ui(viewer, 0, suspended)),
     /** The viewer of another document takes its place. */
     replaceViewer: () => rerender(ui(pagesAt(), 0)),
   };
@@ -135,6 +138,31 @@ describe('RedactionLayer', () => {
     fireEvent.pointerMove(layer, at(320, 260));
     expect(previewOf(layer)).toBeNull();
     fireEvent.pointerUp(layer, at(320, 260));
+    expect(onMark).not.toHaveBeenCalled();
+  });
+
+  it('marks nothing by drag, click or key while an operation holds the document', async () => {
+    const { layer, onMark, suspend } = show();
+    paneShows(0, 600);
+    suspend(true);
+    await drag(layer, { clientX: 300, clientY: 250 }, { clientX: 200, clientY: 100 });
+    await userEvent.click(layer);
+    fireEvent.keyDown(document.body, { key: 'Enter' });
+    expect(previewOf(layer)).toBeNull();
+    expect(onMark).not.toHaveBeenCalled();
+    suspend(false);
+    await drag(layer, { clientX: 300, clientY: 250 }, { clientX: 200, clientY: 100 });
+    expect(onMark).toHaveBeenCalledOnce();
+  });
+
+  it('drops the box being drawn when an operation takes the document', () => {
+    const { layer, onMark, suspend } = show();
+    const at = (clientX: number, clientY: number) => ({ pointerId: 1, button: 0, clientX, clientY });
+    fireEvent.pointerDown(layer, at(200, 100));
+    fireEvent.pointerMove(layer, at(300, 250));
+    suspend(true);
+    expect(previewOf(layer)).toBeNull();
+    fireEvent.pointerUp(layer, at(300, 250));
     expect(onMark).not.toHaveBeenCalled();
   });
 
@@ -285,8 +313,9 @@ describe('the words under a mark', () => {
   it('reads the glyphs inside the box, line by line, and none beside it', async () => {
     const { layer, onMark } = show();
     const text = document.createElement('div');
-    text.className = 'textLayer';
-    text.innerHTML = '<span>abcdefghij</span><span>klmnopqrst</span><span>below</span>';
+    text.dataset.activeViewer = '';
+    const lines = ['abcdefghij', 'klmnopqrst', 'below'].map((words) => `<span>${words}</span>`);
+    text.innerHTML = `<div class="textLayer">${lines.join('')}</div>`;
     document.body.append(text);
     const spans = [...text.querySelectorAll('span')];
     // Every glyph is 10 px wide; the lines start at x 100 and are 20 px apart.
@@ -300,6 +329,23 @@ describe('the words under a mark', () => {
     await drag(layer, { clientX: 118, clientY: 98 }, { clientX: 152, clientY: 132 });
     expect(onMark).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'cde mno');
     text.remove();
+  });
+
+  it("reads nothing from the previous version's pages, which stay until the new ones are drawn", async () => {
+    const { layer, onMark } = show();
+    const viewers = document.createElement('div');
+    viewers.innerHTML =
+      '<div><div class="textLayer"><span>Old</span></div></div>' +
+      '<div data-active-viewer=""><div class="textLayer"><span>New</span></div></div>';
+    document.body.append(viewers);
+    for (const span of viewers.querySelectorAll('span')) {
+      span.getBoundingClientRect = () => new DOMRect(200, 100, 30, 10);
+    }
+    const glyph = new DOMRect(210, 100, 10, 10);
+    vi.spyOn(Range.prototype, 'getBoundingClientRect').mockImplementation(() => glyph);
+    await drag(layer, { clientX: 190, clientY: 90 }, { clientX: 260, clientY: 130 });
+    expect(onMark).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'New');
+    viewers.remove();
   });
 });
 

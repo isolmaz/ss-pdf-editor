@@ -7,14 +7,14 @@
  * over, and any entry this app cannot model is materialised into bytes rather than silently kept.
  */
 
-import { workingPageCount } from 'pdf-model';
+import { workingBytesKey, workingPageCount } from 'pdf-model';
 import { warningLine } from '../../notices';
 import { applyProducedBytes, materializeBase } from '../../operations';
 import { type SaveStepDescription, stepWarnings } from '../../save-plan';
-import { beginOperation, endOperation, isBusy, operationRunning, setBusy } from '../core/core-store';
-import { documentContext } from '../core/document';
-import { handleFor, swapHandle } from '../core/handles';
-import { showFailure, showProblem } from '../core/toast-store';
+import { isBusy, operationRunning } from '../core/core-store';
+import { swapHandle } from '../core/handles';
+import { showProblem } from '../core/toast-store';
+import { writeDocument } from '../core/write-document';
 import { orphanSweepSettled, orphanSweepStarted } from './annotations-store';
 import { takeEngineAnnotations } from './engine-takeover';
 import type { AnnotationHost } from './host';
@@ -48,44 +48,24 @@ export function settleNativeEditors(host: Pick<AnnotationHost, 'session' | 't' |
 async function materializeOrphanAnnotations(host: AnnotationHost): Promise<void> {
   const { session, t } = host;
   if (isBusy() || operationRunning()) return;
-  const tab = session.getSnapshot().tabs.find((item) => item.id === session.active?.id) ?? null;
-  const handle = tab === null ? null : (handleFor(tab.id) ?? null);
-  if (tab === null || handle === null) return;
-  const controller = beginOperation();
-  setBusy(true);
-  try {
+  await writeDocument(host, async ({ tab, context, signal }) => {
     const executed: SaveStepDescription[] = [];
-    const bytes = await materializeBase(
-      documentContext(session, t, tab, handle),
-      { signal: controller.signal },
-      executed,
-    );
-    if (
-      controller.signal.aborted ||
-      session.active?.id !== tab.id ||
-      session.getSnapshot().tabs.find((item) => item.id === tab.id)?.working.id !== tab.working.id
-    )
-      return;
+    const bytes = await materializeBase(context, { signal }, executed);
+    const now = session.active;
+    if (signal.aborted || now?.id !== tab.id || workingBytesKey(now) !== workingBytesKey(tab)) return;
     const next = await applyProducedBytes(
-      documentContext(session, t, tab, handle),
+      context,
       bytes,
       workingPageCount(tab),
       { key: 'ann.engineEdit' },
       executed[executed.length - 1]?.engine ?? 'pdfjs',
       executed.map((step) => step.id),
-      { signal: controller.signal },
+      { signal },
     );
     swapHandle(t, tab.id, next);
     const warning = warningLine(stepWarnings(executed), t);
     if (warning !== null) showProblem(warning);
-  } catch (error) {
-    if (controller.signal.aborted) return;
-    showFailure(error, t);
-  } finally {
-    if (endOperation(controller)) {
-      setBusy(false);
-    }
-  }
+  });
 }
 
 /**

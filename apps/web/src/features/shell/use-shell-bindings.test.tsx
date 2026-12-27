@@ -79,6 +79,16 @@ describe('shell bindings', () => {
     expect(actions.exportActive).toHaveBeenCalledExactlyOnceWith();
   });
 
+  it('leaves the page organiser for reading mode, which it would cover', () => {
+    setTask('annotate');
+    setTask('pages');
+    const { reading } = readingStore.get();
+    mount().reading();
+    expect(shellStore.get().task).toBe('annotate');
+    expect(readingStore.get().reading).toBe(!reading);
+    readingStore.set({ reading });
+  });
+
   it('zooms from the zoom the viewer reports now, within the allowed range', () => {
     viewerChanged(viewer as unknown as ViewerApi);
     const shortcuts = mount();

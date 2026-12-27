@@ -3,7 +3,7 @@ import { ToolError, type Translator } from 'pdf-shared';
 import { useEffect, useRef } from 'react';
 import { storedCopyWarning } from '../../notices';
 import { createVaultChannel } from '../../vault-channel';
-import { showFailure, showProblem } from '../core/toast-store';
+import { problemStands, showFailure, showProblem } from '../core/toast-store';
 import { announceOpenKeys, syncDraftClaims } from './draft-vault';
 import { persistOpenTabs } from './flush-drafts';
 import { queueVaultWrite, vaultChannelClosed, vaultChannelOpened } from './persistence-store';
@@ -40,7 +40,8 @@ export function useDraftAutosave({ session, store, persist, translator }: Autosa
         }
         // The browser's storage refused the draft: the same sentence an open that could
         // not store its recovery copy shows.
-        showProblem(storedCopyWarning(error, translate));
+        const warning = storedCopyWarning(error, translate);
+        if (!problemStands(warning)) showProblem(warning);
       });
     }, AUTOSAVE_DELAY_MS);
     return () => clearTimeout(timer);

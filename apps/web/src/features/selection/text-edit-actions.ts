@@ -2,12 +2,21 @@
  * Leaving the paragraph being typed in: written to the document as one undo step, or dropped with a
  * way back. Whatever keeps the text from the document leaves it in its field, and text typed in a
  * document that is behind another one by now goes into that document and into no other.
+ *
+ * The paragraph belongs to the bytes it was read from. A mark or a form value leaves them alone; when
+ * other bytes come in under it, it is found again by its words, and text whose paragraph is gone waits.
  */
 
-import type { SessionStore, SessionTab } from 'pdf-model';
+import {
+  copyForEngine,
+  type SessionStore,
+  type SessionTab,
+  workingBytesKey,
+  workingPageCount,
+} from 'pdf-model';
 import { failureLine, type Translator } from 'pdf-shared';
 import { appendWarning } from '../../notices';
-import { applyProducedBytes, materializeBase } from '../../operations';
+import { applyProducedBytes, materializeBase, type WriteContext } from '../../operations';
 import {
   beginOperation,
   coreStore,
@@ -16,10 +25,10 @@ import {
   operationRunning,
   refuseBusy,
   selectTool,
-  setBusy,
 } from '../core/core-store';
 import { documentContext } from '../core/document';
 import { handleFor, swapHandle } from '../core/handles';
+import { overtaken } from '../core/overtaken';
 import {
   clearToasts,
   showChange,
@@ -29,15 +38,19 @@ import {
   showResultIfQuiet,
 } from '../core/toast-store';
 import { operationApplied } from '../dialogs/dialogs-store';
+import { clearPageSelection } from '../open/open-store';
 import { setProgress } from '../results/results-store';
 import { documentReady } from '../save/document-ready';
+import { currentViewer } from '../save/save-store';
 import { focusCanvas } from '../shell/canvas-focus';
+import { leavePages, shellStore } from '../shell/shell-store';
 import {
   discardedForgotten,
   editDiscarded,
   editWaits,
   isChanged,
   paragraphClosed,
+  paragraphMoved,
   paragraphOpened,
   type TextEdit,
   textToolStore,
@@ -49,10 +62,28 @@ export interface TextEditHost {
   readonly t: Translator;
 }
 
-/** The document `edit` was read from, unless it is closed or was changed since. */
-function documentOf(session: SessionStore, edit: TextEdit): SessionTab | null {
-  const tab = session.getSnapshot().tabs.find((item) => item.id === edit.tabId);
-  return tab?.working.id === edit.workingId ? tab : null;
+/** The document `edit` was typed in, unless it is closed. */
+const documentOf = (session: SessionStore, { tabId }: TextEdit): SessionTab | undefined =>
+  session.getSnapshot().tabs.find((item) => item.id === tabId);
+
+/**
+ * `edit` in its document as it is now. `null`: the document is closed, or this version of it has no
+ * such paragraph.
+ */
+async function inThisVersion(session: SessionStore, edit: TextEdit): Promise<TextEdit | null> {
+  for (;;) {
+    const tab = documentOf(session, edit);
+    if (tab === undefined) return null;
+    const version = workingBytesKey(tab);
+    if (version === edit.version) return edit;
+    if (edit.target.pageIndex >= workingPageCount(tab)) return null;
+    const { findParagraph } = await import('pdf-ui/text-edit');
+    const bytes = copyForEngine(tab.working.produced?.bytes ?? tab.source.master);
+    const target = await findParagraph(bytes, edit.target, { signal: new AbortController().signal });
+    const now = documentOf(session, edit);
+    if (now !== undefined && workingBytesKey(now) === version)
+      return target === null ? null : { ...edit, version, target };
+  }
 }
 
 /** Resolves once no operation holds a document. */
@@ -70,30 +101,99 @@ async function idle(): Promise<void> {
 const runsOverWhatIsBelow = async ({ target, draft }: TextEdit): Promise<boolean> =>
   (await import('pdf-ui/text-edit')).runsOver(target, draft);
 
-/** Write `edit` into its document `tab`, in front or behind; what the writer says of it. */
-async function write({ session, t }: TextEditHost, edit: TextEdit, tab: SessionTab, signal: AbortSignal) {
-  const handle = handleFor(tab.id);
-  if (handle === undefined) throw new Error(`document ${tab.id} has no engine handle`);
+/** Write `edit` into its document, in front or behind; what the writer says of it. */
+async function write({ session, t }: TextEditHost, edit: TextEdit, signal: AbortSignal) {
   const { writeTextEdit } = await import('pdf-ui/text-edit');
-  const context = { ...documentContext(session, t, tab, handle), behind: session.active?.id !== tab.id };
-  const bytes = await materializeBase(context, { signal });
-  const { report, lines, ...produced } = await writeTextEdit(bytes, edit.target, edit.draft, {
-    signal,
-    onProgress: setProgress,
-  });
-  const next = await applyProducedBytes(
-    context,
-    produced.bytes,
-    report.pageCount,
-    { key: 'textedit.title' },
-    report.engine,
-    report.steps,
-    { signal },
-  );
-  swapHandle(t, tab.id, next);
-  discardedForgotten(tab.id);
-  operationApplied(tab.id, t('textedit.title'), report);
-  return { report, lines };
+  for (;;) {
+    const tab = documentOf(session, edit);
+    const handle = tab && handleFor(tab.id);
+    if (tab === undefined || handle === undefined)
+      throw new Error(`document ${edit.tabId} has no engine handle`);
+    const behind = session.active?.id !== tab.id;
+    // This is the write that settles the text, so it is the one that does not wait for it (`writeDocument`).
+    const context = { ...documentContext(session, t, tab, handle), behind } as WriteContext;
+    const bytes = await materializeBase(context, { signal });
+    const { report, lines, ...produced } = await writeTextEdit(bytes, edit.target, edit.draft, {
+      signal,
+      onProgress: setProgress,
+    });
+    try {
+      const next = await applyProducedBytes(
+        context,
+        produced.bytes,
+        report.pageCount,
+        { key: 'textedit.title' },
+        report.engine,
+        report.steps,
+        { signal },
+      );
+      swapHandle(t, tab.id, next);
+    } catch (error) {
+      // A form value or a mark that came meanwhile left the bytes alone: the write is made again with it.
+      if (overtaken(error, session, tab)) continue;
+      throw error;
+    }
+    discardedForgotten(tab.id);
+    operationApplied(tab.id, t('textedit.title'), report);
+    return { report, lines };
+  }
+}
+
+/** The texts whose paragraph is gone that the user has been told about. */
+const told = new WeakSet<TextEdit>();
+
+/** Say that the paragraph of `edit` is gone, once, with a way to its text. */
+function sayMissing(host: TextEditHost, edit: TextEdit): void {
+  if (told.has(edit)) return;
+  told.add(edit);
+  const { t } = host;
+  const copy = {
+    label: t('text.copy'),
+    run: () =>
+      void navigator.clipboard.writeText(edit.draft.text).then(
+        () => {
+          if (textToolStore.get().waiting[edit.tabId] === edit) waitingOver(edit.tabId);
+          showResult(t('text.copied'));
+        },
+        () => showProblem(t('text.copyFailed'), copy),
+      ),
+  };
+  showProblem(t('text.missing'), copy);
+}
+
+/** Say again that document `tabId` has text waiting whose paragraph is gone; `false` when it has none. */
+export function remindOfWaiting(host: TextEditHost, tabId: string): boolean {
+  const edit = textToolStore.get().waiting[tabId];
+  if (edit === undefined || edit === writing) return false;
+  told.delete(edit);
+  sayMissing(host, edit);
+  return true;
+}
+
+/** The document in front has no paragraph for the text of `edit`: it waits, and an untouched one just closes. */
+function paragraphMissing(host: TextEditHost, edit: TextEdit): void {
+  if (!isChanged(edit)) {
+    paragraphClosed();
+    return;
+  }
+  editWaits(edit);
+  sayMissing(host, edit);
+}
+
+/** Other bytes came in under the open paragraph: it goes on where it is now, or its text waits. */
+export async function followParagraph(host: TextEditHost): Promise<void> {
+  const { edit } = textToolStore.get();
+  if (edit === null) return;
+  try {
+    const here = await inThisVersion(host.session, edit);
+    const now = textToolStore.get().edit;
+    if (now?.target !== edit.target || now.tabId !== edit.tabId) return;
+    if (here === null) paragraphMissing(host, now);
+    else paragraphMoved(edit, here);
+  } catch (error) {
+    // Applying the text reads the document again, and says so if it still cannot be read.
+    showFailure(error, host.t);
+  }
 }
 
 /**
@@ -110,30 +210,29 @@ export async function applyTextEdit(host: TextEditHost, anyway = false): Promise
     paragraphClosed();
     return true;
   }
-  const tab = documentOf(session, edit);
-  if (tab === null) {
-    paragraphClosed();
-    showProblem(t('op.runDropped'));
-    return true;
-  }
-  if (isBusy() || operationRunning()) {
+  const controller = beginOperation();
+  if (controller === null) {
     refuseBusy(t);
     return false;
   }
   clearToasts();
-  const controller = beginOperation();
   const { signal } = controller;
-  setBusy(true);
   textToolStore.set({ applying: true });
   try {
-    if (!anyway && (await runsOverWhatIsBelow(edit))) {
+    const here = await inThisVersion(session, edit);
+    if (here === null) {
+      paragraphMissing(host, edit);
+      return false;
+    }
+    if (here !== edit) paragraphMoved(edit, here);
+    if (!anyway && (await runsOverWhatIsBelow(here))) {
       showProblem(t('op.note.textEdit.overflow'), {
         label: t('op.apply'),
         run: () => void applyTextEdit(host, true),
       });
       return false;
     }
-    const { report, lines } = await write(host, edit, tab, signal);
+    const { report, lines } = await write(host, here, signal);
     paragraphClosed();
     // The user has agreed to an overflow; what else the writer warns of is known only now.
     const warnings = report.notes.filter(
@@ -147,7 +246,7 @@ export async function applyTextEdit(host: TextEditHost, anyway = false): Promise
         warnings.length === 0 ? null : warnings.map(({ key, params }) => t(key, params ?? {})).join(' '),
       ),
       session,
-      tab.id,
+      edit.tabId,
     );
     if (document.activeElement === document.body) focusCanvas();
     return true;
@@ -156,7 +255,7 @@ export async function applyTextEdit(host: TextEditHost, anyway = false): Promise
     return false;
   } finally {
     textToolStore.set({ applying: false });
-    if (endOperation(controller)) setBusy(false);
+    endOperation(controller);
     setProgress(null);
     // Another tool was chosen meanwhile: the text that could not be written is still there to be seen.
     const kept = textToolStore.get().edit;
@@ -183,17 +282,52 @@ export function leaveParagraph(host: TextEditHost): void {
   } else paragraphClosed();
 }
 
-/** The document in front has text waiting that it could not take: it is open for typing again. */
-export function openWaiting({ session, t }: TextEditHost): void {
-  const edit = textToolStore.get().waiting[session.active?.id ?? ''];
-  if (edit === undefined || edit === writing) return;
+/** Bring page `pageIndex` into view, unless some of it is, with the pages in front of the organiser. */
+export function showPage(pageIndex: number): void {
+  if (shellStore.get().task === 'pages') leavePages();
+  const viewer = currentViewer();
+  if (viewer === null) return;
+  const page = viewer.pageRect(pageIndex);
+  const view = viewer.containerRect();
+  if (page === null || page.y + page.height <= view.y || page.y >= view.y + view.height)
+    viewer.goToPage(pageIndex);
+}
+
+/** Open the text of `edit` for typing again, with its page on screen. */
+function reopen(session: SessionStore, edit: TextEdit): void {
   waitingOver(edit.tabId);
-  if (documentOf(session, edit) === null) {
-    showProblem(t('op.runDropped'));
-    return;
-  }
   selectTool('text');
   paragraphOpened(edit);
+  // The viewer goes to a page once it shows the document.
+  void documentReady(session).then(() => {
+    if (session.active?.id === edit.tabId && textToolStore.get().edit?.target === edit.target)
+      showPage(edit.target.pageIndex);
+  });
+}
+
+/**
+ * The document in front has text waiting that it could not take: it is open for typing again, at once
+ * unless its paragraph has to be found in a new version first.
+ */
+export function openWaiting(host: TextEditHost): Promise<void> | undefined {
+  const { session, t } = host;
+  const { edit: open, waiting } = textToolStore.get();
+  const edit = waiting[session.active?.id ?? ''];
+  if (open !== null || edit === undefined || edit === writing) return;
+  const tab = documentOf(session, edit);
+  if (tab === undefined || workingBytesKey(tab) === edit.version) {
+    reopen(session, edit);
+    return;
+  }
+  return inThisVersion(session, edit).then(
+    (here) => {
+      const now = textToolStore.get();
+      if (now.waiting[edit.tabId] !== edit || session.active?.id !== edit.tabId || now.edit !== null) return;
+      if (here === null) sayMissing(host, edit);
+      else reopen(session, here);
+    },
+    (error) => showFailure(error, t),
+  );
 }
 
 /** Write `edit` into its document behind the one in front, or leave it waiting there and say why. */
@@ -204,24 +338,30 @@ async function applyWaiting(host: TextEditHost, edit: TextEdit): Promise<void> {
     await idle();
     if (!waits()) return;
     const tab = documentOf(session, edit);
-    if (tab === null) {
+    if (tab === undefined) {
       waitingOver(edit.tabId);
       return;
     }
     const front = session.active?.id;
     const controller = beginOperation();
+    // Another operation took the document in the same moment: this one waits for it.
+    if (controller === null) continue;
     const { signal } = controller;
-    setBusy(true);
     writing = edit;
     const refuse = (reason: string) =>
       showProblem(t('text.notApplied', { name: tab.name, reason }), {
         label: t('text.restore'),
-        run: () => session.setActive(edit.tabId),
+        run: () => {
+          clearPageSelection();
+          session.setActive(edit.tabId);
+        },
       });
     try {
-      if (await runsOverWhatIsBelow(edit)) refuse(t('op.note.textEdit.overflow'));
+      const here = await inThisVersion(session, edit);
+      if (here === null) refuse(t('text.missing'));
+      else if (await runsOverWhatIsBelow(here)) refuse(t('op.note.textEdit.overflow'));
       else {
-        await write(host, edit, tab, signal);
+        await write(host, here, signal);
         waitingOver(edit.tabId);
         showResultIfQuiet(t('text.appliedBehind', { name: tab.name }));
       }
@@ -229,11 +369,11 @@ async function applyWaiting(host: TextEditHost, edit: TextEdit): Promise<void> {
       if (!signal.aborted) refuse(failureLine(error, t));
     } finally {
       writing = null;
-      if (endOperation(controller)) setBusy(false);
+      endOperation(controller);
       setProgress(null);
     }
     // The document came back while it was written to.
-    openWaiting(host);
+    void openWaiting(host);
     // Going on to another document ends the operation of the one before; the text still has to go in.
     if (!signal.aborted || session.active?.id === front) return;
   }
@@ -247,24 +387,17 @@ export async function settleTextEdit(host: TextEditHost, tabId?: string): Promis
   if (tabId !== undefined && textToolStore.get().waiting[tabId] !== undefined) {
     leaveParagraph(host);
     host.session.setActive(tabId);
-    openWaiting(host);
+    const opening = openWaiting(host);
+    if (opening !== undefined) await opening;
   }
+  // The text of the document that was left is written first when it has the gate: one write at a time.
+  while (writing !== null) await idle();
   const { edit, applying } = textToolStore.get();
   if (edit === null) return true;
   if (applying) await idle();
   if (!(await applyTextEdit(host))) return false;
   await documentReady(host.session);
   return true;
-}
-
-/** Run `action` once the paragraph being typed in is in the document, which is what the action is about. */
-export function afterTextEdit(host: TextEditHost, action: () => void, tabId?: string): void {
-  const { edit, waiting } = textToolStore.get();
-  if (edit === null && (tabId === undefined || waiting[tabId] === undefined)) action();
-  else
-    void settleTextEdit(host, tabId).then((settled) => {
-      if (settled) action();
-    });
 }
 
 /** Leave the paragraph as the file has it, with a way back to what was typed; whether one was open. */
@@ -282,15 +415,21 @@ export function discardTextEdit(host: TextEditHost): boolean {
 
 /** Bring back what was typed in `edit`. The text of a paragraph that is open by now takes its place. */
 export function restoreTextEdit(host: TextEditHost, edit: TextEdit): void {
-  const { session, t } = host;
+  const { session } = host;
   if (textToolStore.get().discarded[edit.tabId] === edit) discardedForgotten(edit.tabId);
-  if (textToolStore.get().edit?.tabId === edit.tabId) discardTextEdit(host);
-  else leaveParagraph(host);
-  session.setActive(edit.tabId);
-  if (documentOf(session, edit) === null) {
-    showProblem(t('op.runDropped'));
+  if (documentOf(session, edit) === undefined) {
+    showProblem(host.t('op.runDropped'));
     return;
   }
-  selectTool('text');
-  paragraphOpened({ ...edit, caret: edit.draft.text.length });
+  // A document keeps one text at a time: the one whose paragraph is gone comes first.
+  if (remindOfWaiting(host, edit.tabId)) {
+    editDiscarded(edit);
+    return;
+  }
+  if (textToolStore.get().edit?.tabId === edit.tabId) discardTextEdit(host);
+  else leaveParagraph(host);
+  if (session.active?.id !== edit.tabId) clearPageSelection();
+  editWaits({ ...edit, caret: edit.draft.text.length });
+  session.setActive(edit.tabId);
+  void openWaiting(host);
 }

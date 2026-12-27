@@ -6,9 +6,10 @@
  */
 
 import type { Page } from 'playwright/test';
+import { notice } from './app-helpers';
 import { expect, test } from './test';
-import { PAGE_ONE_LINES, readProducedEntry } from './tool-fixture';
-import { drag, exportBytes, openPdf, pageFrame, toClient, toolButton } from './ui-helpers';
+import { labelledPdf, PAGE_ONE_LINES, readProducedEntry, readProducedPageTexts } from './tool-fixture';
+import { drag, exportBytes, openPdf, pageFrame, pageOptions, toClient, toolButton } from './ui-helpers';
 import { clickAt, expectNear, ofSubtype, readAnnotations } from './ui-layers-helpers';
 
 test.use({ viewport: { width: 1440, height: 1000 } });
@@ -163,6 +164,35 @@ test('Delete Current Page removes the page on screen from the exported file', as
   await page.getByRole('menu').getByRole('menuitem', { name: 'Delete this page' }).click();
   const bytes = await exportBytes(page, 'deleted.pdf');
   expect(await readProducedEntry(bytes, null, 'Pages', 'Count')).toBe('1');
+});
+
+test('“this page” is the page under the pointer, whichever page the page list has selected', async ({
+  page,
+}) => {
+  await openPdf(page, 'six.pdf', labelledPdf('Doc', 6));
+  const number = page.getByRole('textbox', { name: 'Page number' });
+  await pageOptions(page).nth(1).click();
+  await expect(number).toHaveValue('2');
+  await number.fill('5');
+  await number.press('Enter');
+  await expect(number).toHaveValue('5');
+
+  const fifth = page.locator('.pdfViewer[data-active-viewer] .page[data-page-number="5"]');
+  const menu = page.getByRole('menu');
+  await expect(fifth.locator('canvas')).toBeVisible();
+  await fifth.click({ button: 'right', position: { x: 200, y: 200 } });
+  await menu.getByRole('menuitem', { name: 'Rotate right' }).click();
+  await expect(notice(page, '1 page(s) rotated')).toBeVisible();
+  const turned = await exportBytes(page, 'turned-five.pdf');
+  expect(await readProducedEntry(turned, 4, 'Rotate')).toBe('90');
+  expect(await readProducedEntry(turned, 1, 'Rotate')).toMatch(/^0?$/);
+
+  await expect(fifth.locator('canvas')).toBeVisible();
+  await fifth.click({ button: 'right', position: { x: 200, y: 200 } });
+  await menu.getByRole('menuitem', { name: 'Delete this page' }).click();
+  await expect(pageOptions(page)).toHaveCount(5);
+  const texts = await readProducedPageTexts(await exportBytes(page, 'without-five.pdf'));
+  expect(texts.map((text) => text.trim())).toEqual(['Doc 1', 'Doc 2', 'Doc 3', 'Doc 4', 'Doc 6']);
 });
 
 test('with words selected the menu marks, copies and redacts that selection', async ({ page, context }) => {

@@ -93,7 +93,7 @@ describe('applyAccessibility', () => {
   };
 
   it('journals the writer’s bytes on the working version, swaps the handle and counts the notes', async () => {
-    const applying = actions().applyAccessibility(outcome);
+    const applying = actions().applyAccessibility(outcome, tab.working.id);
     expect(busy()).toBe(true);
     expect(operationRunning()).toBe(true);
     await expect(applying).resolves.toBe(true);
@@ -115,17 +115,24 @@ describe('applyAccessibility', () => {
 
   it('is refused while another operation holds the document, and writes nothing', async () => {
     setBusy(true);
-    await actions().applyAccessibility(outcome);
+    await actions().applyAccessibility(outcome, tab.working.id);
     expect(notice()).toBe('op.busy');
     expect(mocks.applyProducedBytes).not.toHaveBeenCalled();
     expect(busy()).toBe(true);
+  });
+
+  it('is refused with the reason when the document is not the version it was made from', async () => {
+    session.setOverlays(tab.id, { annotations: ['later'] }, 'ann.transform');
+    await expect(actions().applyAccessibility(outcome, tab.working.id)).resolves.toBe(false);
+    expect(notice()).toBe('op.runDropped');
+    expect(mocks.applyProducedBytes).not.toHaveBeenCalled();
   });
 
   it('never rejects: a failed journal step is a notice, and the document is released', async () => {
     const failure = new ToolError('write-failed', { engine: 'mupdf' });
     mocks.applyProducedBytes.mockRejectedValue(failure);
 
-    await expect(actions().applyAccessibility(outcome)).resolves.toBe(false);
+    await expect(actions().applyAccessibility(outcome, tab.working.id)).resolves.toBe(false);
 
     expect(notice()).toBe(`${failure.messageKey} ${failure.hintKey}`);
     expect(handleFor(tab.id)).not.toBe(produced);
@@ -136,7 +143,7 @@ describe('applyAccessibility', () => {
     mocks.applyProducedBytes.mockRejectedValue(new Error('boom'));
     const internal = new ToolError('internal', { engine: 'model' });
 
-    await actions().applyAccessibility(outcome);
+    await actions().applyAccessibility(outcome, tab.working.id);
 
     expect(notice()).toBe(`${internal.messageKey} ${internal.hintKey}`);
   });
@@ -149,7 +156,7 @@ describe('applyAccessibility', () => {
       return Promise.reject(new ToolError('aborted', { engine: 'model' }));
     });
 
-    await actions().applyAccessibility(outcome);
+    await actions().applyAccessibility(outcome, tab.working.id);
 
     expect(notice()).toBeNull();
     expect(handleFor(tab.id)).not.toBe(produced);
@@ -159,14 +166,14 @@ describe('applyAccessibility', () => {
 
   it('does nothing without an active tab', async () => {
     session.closeTab(tab.id);
-    await actions().applyAccessibility(outcome);
+    await actions().applyAccessibility(outcome, tab.working.id);
     expect(mocks.applyProducedBytes).not.toHaveBeenCalled();
     expect(notice()).toBeNull();
   });
 
   it('does nothing when the active tab has no engine handle', async () => {
     dropHandle(tab.id);
-    await actions().applyAccessibility(outcome);
+    await actions().applyAccessibility(outcome, tab.working.id);
     expect(mocks.applyProducedBytes).not.toHaveBeenCalled();
     expect(handleFor(tab.id)).not.toBe(produced);
   });

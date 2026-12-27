@@ -10,6 +10,8 @@ import { createTranslator } from 'pdf-shared';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { coreStore, initialCoreState } from '../core/core-store';
+import { initialOpenState, openStore } from '../open/open-store';
+import { initialSaveState, saveStore } from '../save/save-store';
 import { ContextMenuHost } from './ExportSurfaces';
 import { exportStore, initialExportState, openContextMenu } from './export-store';
 
@@ -18,6 +20,8 @@ const t = createTranslator('en');
 beforeEach(() => {
   exportStore.set(initialExportState());
   coreStore.set(initialCoreState());
+  openStore.set(initialOpenState());
+  saveStore.set(initialSaveState());
 });
 afterEach(() => {
   cleanup();
@@ -68,7 +72,7 @@ describe('ContextMenuHost', () => {
     host();
     expect(screen.queryByRole('menu')).toBeNull();
 
-    act(() => openContextMenu({ x: 5, y: 6, hasSelection: false }));
+    act(() => openContextMenu({ x: 5, y: 6, hasSelection: false, pageIndex: null }));
     expect(screen.getByRole('menu')).toBeTruthy();
     expect(screen.queryByRole('menuitem', { name: 'Copy' })).toBeNull();
 
@@ -80,17 +84,17 @@ describe('ContextMenuHost', () => {
   it('offers the selection entries only when words are selected, and arms the markup tools', async () => {
     const user = userEvent.setup();
     host();
-    act(() => openContextMenu({ x: 5, y: 6, hasSelection: true, selectedText: 'words' }));
+    act(() => openContextMenu({ x: 5, y: 6, hasSelection: true, selectedText: 'words', pageIndex: null }));
 
     await user.click(screen.getByRole('menuitem', { name: t('context.highlight') }));
     expect(coreStore.get().canvasTool).toBe('highlight');
     expect(exportStore.get().contextMenu).toBeNull();
 
-    act(() => openContextMenu({ x: 5, y: 6, hasSelection: true, selectedText: 'words' }));
+    act(() => openContextMenu({ x: 5, y: 6, hasSelection: true, selectedText: 'words', pageIndex: null }));
     await user.click(screen.getByRole('menuitem', { name: t('context.underline') }));
     expect(coreStore.get().canvasTool).toBe('underline');
 
-    act(() => openContextMenu({ x: 5, y: 6, hasSelection: true, selectedText: 'words' }));
+    act(() => openContextMenu({ x: 5, y: 6, hasSelection: true, selectedText: 'words', pageIndex: null }));
     await user.click(screen.getByRole('menuitem', { name: t('context.strikeout') }));
     expect(coreStore.get().canvasTool).toBe('strikeout');
   });
@@ -100,7 +104,7 @@ describe('ContextMenuHost', () => {
     const writeText = vi.fn(() => Promise.resolve());
     vi.spyOn(navigator.clipboard, 'writeText').mockImplementation(writeText);
     host();
-    act(() => openContextMenu({ x: 5, y: 6, hasSelection: true, selectedText: 'words' }));
+    act(() => openContextMenu({ x: 5, y: 6, hasSelection: true, selectedText: 'words', pageIndex: null }));
 
     await user.click(screen.getByRole('menuitem', { name: t('context.copy') }));
 
@@ -111,7 +115,7 @@ describe('ContextMenuHost', () => {
     const user = userEvent.setup();
     const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
     host();
-    act(() => openContextMenu({ x: 5, y: 6, hasSelection: true }));
+    act(() => openContextMenu({ x: 5, y: 6, hasSelection: true, pageIndex: null }));
 
     await user.click(screen.getByRole('menuitem', { name: t('context.copy') }));
 
@@ -122,7 +126,7 @@ describe('ContextMenuHost', () => {
     const user = userEvent.setup();
     const removeAllRanges = selectWords('secret');
     const { setRedactionMarks } = host({ viewer: pageViewer() });
-    act(() => openContextMenu({ x: 5, y: 6, hasSelection: true, selectedText: 'secret' }));
+    act(() => openContextMenu({ x: 5, y: 6, hasSelection: true, selectedText: 'secret', pageIndex: null }));
 
     await user.click(screen.getByRole('menuitem', { name: t('context.redact') }));
 
@@ -142,7 +146,7 @@ describe('ContextMenuHost', () => {
     const user = userEvent.setup();
     vi.spyOn(window, 'getSelection').mockReturnValue({ isCollapsed: true, rangeCount: 0 } as Selection);
     const { setRedactionMarks } = host({ viewer: pageViewer() });
-    act(() => openContextMenu({ x: 5, y: 6, hasSelection: true, selectedText: 'secret' }));
+    act(() => openContextMenu({ x: 5, y: 6, hasSelection: true, selectedText: 'secret', pageIndex: null }));
 
     await user.click(screen.getByRole('menuitem', { name: t('context.redact') }));
 
@@ -153,7 +157,7 @@ describe('ContextMenuHost', () => {
   it('arms the redact tool and marks nothing while no viewer is mounted', async () => {
     const user = userEvent.setup();
     const { setRedactionMarks } = host({ viewer: null });
-    act(() => openContextMenu({ x: 5, y: 6, hasSelection: true, selectedText: 'secret' }));
+    act(() => openContextMenu({ x: 5, y: 6, hasSelection: true, selectedText: 'secret', pageIndex: null }));
 
     await user.click(screen.getByRole('menuitem', { name: t('context.redact') }));
 
@@ -164,27 +168,35 @@ describe('ContextMenuHost', () => {
   it('arms the note tool to add a note', async () => {
     const user = userEvent.setup();
     host();
-    act(() => openContextMenu({ x: 5, y: 6, hasSelection: true, selectedText: 'words' }));
+    act(() => openContextMenu({ x: 5, y: 6, hasSelection: true, selectedText: 'words', pageIndex: null }));
 
     await user.click(screen.getByRole('menuitem', { name: t('context.addNote') }));
 
     expect(coreStore.get().canvasTool).toBe('note');
   });
 
-  it('runs the page actions the menu names', async () => {
+  it('runs the page actions on the page it was opened on, else on the page on screen', async () => {
     const user = userEvent.setup();
     const { onPageAction } = host();
-    const entries: [string, unknown][] = [
-      ['context.rotateCW', { kind: 'rotate', direction: 'right' }],
-      ['context.rotateCCW', { kind: 'rotate', direction: 'left' }],
-      ['context.deletePage', { kind: 'delete' }],
-    ];
-    for (const [key, action] of entries) {
-      act(() => openContextMenu({ x: 5, y: 6, hasSelection: false }));
-      await user.click(screen.getByRole('menuitem', { name: t(key as never) }));
-      expect(onPageAction).toHaveBeenLastCalledWith(action);
+    // Another page is selected in the page list.
+    openStore.set({ selectedPages: [1] });
+    saveStore.set({ currentPage: 6 });
+    for (const [pageIndex, page] of [
+      [4, 4],
+      [null, 6],
+    ] as const) {
+      const pages = [page];
+      for (const [key, action] of [
+        ['context.rotateCW', { kind: 'rotate', direction: 'right', pages }],
+        ['context.rotateCCW', { kind: 'rotate', direction: 'left', pages }],
+        ['context.deletePage', { kind: 'delete', pages }],
+      ] as const) {
+        act(() => openContextMenu({ x: 5, y: 6, hasSelection: false, pageIndex }));
+        await user.click(screen.getByRole('menuitem', { name: t(key) }));
+        expect(onPageAction).toHaveBeenLastCalledWith(action);
+      }
     }
-    expect(onPageAction).toHaveBeenCalledTimes(3);
+    expect(onPageAction).toHaveBeenCalledTimes(6);
   });
 
   it('arms the text, free text and ink tools', async () => {
@@ -195,7 +207,7 @@ describe('ContextMenuHost', () => {
       ['context.editText', 'text'],
       ['context.drawInk', 'ink'],
     ] as const) {
-      act(() => openContextMenu({ x: 5, y: 6, hasSelection: false }));
+      act(() => openContextMenu({ x: 5, y: 6, hasSelection: false, pageIndex: null }));
       await user.click(screen.getByRole('menuitem', { name: t(key) }));
       expect(coreStore.get().canvasTool).toBe(tool);
     }
@@ -206,20 +218,20 @@ describe('ContextMenuHost', () => {
     const setZoom = vi.fn();
     const withViewer = host({ viewer: pageViewer(setZoom) });
     expect(withViewer.onPageAction).not.toHaveBeenCalled();
-    act(() => openContextMenu({ x: 5, y: 6, hasSelection: false }));
+    act(() => openContextMenu({ x: 5, y: 6, hasSelection: false, pageIndex: null }));
     await user.click(screen.getByRole('menuitem', { name: t('context.fitWidth') }));
     expect(setZoom).toHaveBeenCalledWith('page-width');
     cleanup();
 
     host({ viewer: null });
-    act(() => openContextMenu({ x: 5, y: 6, hasSelection: false }));
+    act(() => openContextMenu({ x: 5, y: 6, hasSelection: false, pageIndex: null }));
     await user.click(screen.getByRole('menuitem', { name: t('context.fitWidth') }));
     expect(exportStore.get().contextMenu).toBeNull();
   });
 
   it('disables the entries that write while the document cannot be edited', () => {
     host({ canEdit: false });
-    act(() => openContextMenu({ x: 5, y: 6, hasSelection: false }));
+    act(() => openContextMenu({ x: 5, y: 6, hasSelection: false, pageIndex: null }));
     expect(
       (screen.getByRole('menuitem', { name: t('context.deletePage') }) as HTMLButtonElement).disabled,
     ).toBe(true);

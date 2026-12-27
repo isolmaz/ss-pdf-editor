@@ -28,6 +28,13 @@ export interface DialogInput {
   readonly presets?: Readonly<Record<string, FieldValue>>;
 }
 
+/** An operation offered a second time in another form, which writes a copy of the document. */
+export interface FormCopy {
+  /** Its own name: the form, its panel and what is typed in it are not those of the operation. */
+  readonly id: string;
+  readonly of: (own: OperationDialogSpec) => OperationDialogSpec;
+}
+
 export interface DialogsState {
   /** The batch dialog is open. */
   readonly batchOpen: boolean;
@@ -66,11 +73,6 @@ export interface DialogsState {
   } | null;
   /** The shortcut list is open. Its own state: help is not a document operation. */
   readonly shortcutsOpen: boolean;
-  /**
-   * What had the focus when the list opened. It is usually still there when the list closes
-   * (the Help menu trigger), but the library search field is gone by then.
-   */
-  readonly shortcutsTrigger: HTMLElement | null;
 }
 
 export const initialDialogsState = (): DialogsState => ({
@@ -83,7 +85,6 @@ export const initialDialogsState = (): DialogsState => ({
   reportView: null,
   applied: null,
   shortcutsOpen: false,
-  shortcutsTrigger: null,
 });
 
 export const dialogsStore = createStore<DialogsState>(initialDialogsState());
@@ -211,9 +212,8 @@ export function reportClosed(): void {
   dialogsStore.set({ reportView: null });
 }
 
-/** The shortcut list opened over `trigger`, the element to give focus back to (if any). */
-export function shortcutsOpened(trigger: HTMLElement | null): void {
-  dialogsStore.set({ shortcutsOpen: true, shortcutsTrigger: trigger });
+export function shortcutsOpened(): void {
+  dialogsStore.set({ shortcutsOpen: true });
 }
 
 export function shortcutsClosed(): void {

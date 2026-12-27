@@ -37,8 +37,8 @@ const ReportDialog = lazy(async () => {
   return { default: module.ReportDialog };
 });
 /**
- * The keyboard shortcut list. Help is not a document operation — it opens with no tab
- * and in either mode — but it carries Kumo's dialog primitives, so it rides the dialog
+ * The keyboard shortcut list. Help is not a document operation — it opens with no tab —
+ * but it carries Kumo's dialog primitives, so it rides the dialog
  * boundary with the other modals rather than the first paint.
  */
 const ShortcutsDialog = lazy(async () => {

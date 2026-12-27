@@ -1,12 +1,11 @@
 /** The writer and mark handlers bound to the shell's host. */
 
 import type { OperationOutcome } from 'pdf-core';
-import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import type { MarkTransform } from 'pdf-core/ops/annotation-transform';
 import type { LayerWriteRequest } from 'pdf-core/ops/layer-write';
-import type { SessionTab } from 'pdf-model';
 import type { MessageKey } from 'pdf-shared';
 import { useMemo } from 'react';
+import type { DocumentWrite } from '../core/write-document';
 import { writeFileAnnotation } from './file-annotation';
 import type { MarksHost, WriteFileAnnotation, WriterHost } from './host';
 import { removeTargets } from './remove-targets';
@@ -15,11 +14,9 @@ import { applyWriterOutcome, writeLayers } from './writer';
 
 export interface WriterActions {
   readonly applyWriterOutcome: (
-    tab: SessionTab,
-    handle: PdfDocumentHandle,
+    write: DocumentWrite,
     outcome: OperationOutcome,
     labelKey: MessageKey,
-    signal: AbortSignal,
   ) => Promise<void>;
   readonly writeLayers: (request: LayerWriteRequest) => Promise<void>;
 }
@@ -30,8 +27,7 @@ export function useWriterActions(host: WriterHost): WriterActions {
   return useMemo(() => {
     const bound: WriterHost = { session, t };
     return {
-      applyWriterOutcome: (tab, handle, outcome, labelKey, signal) =>
-        applyWriterOutcome(bound, tab, handle, outcome, labelKey, signal),
+      applyWriterOutcome: (write, outcome, labelKey) => applyWriterOutcome(bound, write, outcome, labelKey),
       writeLayers: (request) => writeLayers(bound, request),
     };
   }, [session, t]);
@@ -53,8 +49,8 @@ export function useMarkActions(host: MarksHost): MarkActions {
     return {
       removeTargets: (keys) => removeTargets(bound, keys),
       transformTargets: (keys, transform) => transformTargets(bound, keys, transform),
-      writeFileAnnotation: (label, write, done, selectOnPage, written) =>
-        writeFileAnnotation(bound, label, write, done, selectOnPage, written),
+      writeFileAnnotation: (label, write, done, selectOnPage, written, pending) =>
+        writeFileAnnotation(bound, label, write, done, selectOnPage, written, pending),
     };
   }, [session, t, checkpointEngineValues]);
 }

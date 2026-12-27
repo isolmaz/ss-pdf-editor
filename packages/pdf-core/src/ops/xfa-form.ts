@@ -55,8 +55,9 @@ async function withDocument<T>(
   bytes: Uint8Array,
   context: string,
   body: (opened: WritableDocument) => Promise<T> | T,
+  password?: string,
 ): Promise<T> {
-  const opened = await openForWrite(bytes);
+  const opened = await openForWrite(bytes, password);
   try {
     return await body(opened);
   } catch (error) {
@@ -71,9 +72,14 @@ function noXfa(): ToolError {
   return new ToolError('no-xfa', { engine: 'mupdf', engineMessage: 'the document has no /AcroForm /XFA' });
 }
 
-/** What the document's XFA is, or `null` when it has none. A pure read. */
-export async function inspectXfa(bytes: Uint8Array): Promise<XfaInfo | null> {
-  return await withDocument(bytes, 'xfa.inspect', ({ doc }) => describeXfa(doc, xfaSnapshotsOf(doc)));
+/** What the document's XFA is, or `null` when it has none. A pure read; `password` opens a document that needs one. */
+export async function inspectXfa(bytes: Uint8Array, password?: string): Promise<XfaInfo | null> {
+  return await withDocument(
+    bytes,
+    'xfa.inspect',
+    ({ doc }) => describeXfa(doc, xfaSnapshotsOf(doc)),
+    password,
+  );
 }
 
 /**

@@ -22,7 +22,6 @@ import {
   operationDialogOpened,
   reportClosed,
   reportOpened,
-  shortcutsClosed,
   shortcutsOpened,
   startDialogOpened,
   typedInForm,
@@ -54,7 +53,6 @@ describe('the dialogs store', () => {
       reportView: null,
       applied: null,
       shortcutsOpen: false,
-      shortcutsTrigger: null,
     });
   });
 
@@ -129,14 +127,6 @@ describe('the dialogs store', () => {
     expect(dialogsStore.get().reportView).toBeNull();
   });
 
-  it('remembers what had the focus when the shortcut list opened, and keeps it once closed', () => {
-    const opener = document.createElement('button');
-    shortcutsOpened(opener);
-    expect(dialogsStore.get()).toMatchObject({ shortcutsOpen: true, shortcutsTrigger: opener });
-    shortcutsClosed();
-    expect(dialogsStore.get()).toMatchObject({ shortcutsOpen: false, shortcutsTrigger: opener });
-  });
-
   it('re-renders a component for the field it reads and for no other', () => {
     let renders = 0;
     function Probe() {
@@ -149,7 +139,7 @@ describe('the dialogs store', () => {
     const before = renders;
 
     act(() => startDialogOpened(spec));
-    act(() => shortcutsOpened(null));
+    act(() => shortcutsOpened());
     expect(renders).toBe(before);
 
     act(() => openBatchDialog());

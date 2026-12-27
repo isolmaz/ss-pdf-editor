@@ -87,6 +87,19 @@ export interface DocumentContext {
   readonly behind?: boolean;
 }
 
+declare const writing: unique symbol;
+/**
+ * The context of a write, which only `writeDocument` hands out (`features/core/write-document.ts`): the
+ * gate is held, and no text that is being typed is left beside the document.
+ */
+export type WriteContext = DocumentContext & { readonly [writing]: true };
+
+/**
+ * The version a write started from is not the document's any more. The user stopped nothing, so unlike
+ * `aborted` this is said.
+ */
+const changedMeanwhile = (): ToolError => new ToolError('document-changed', { engine: 'model' });
+
 /**
  * The base PDF for an operation or a save. Order matters (see the file header):
  * engine-side edits are materialised first because they live in the engine, not
@@ -276,7 +289,7 @@ export interface AppliedPageAction {
 
 /** Apply a page action to the active tab: compose, journal, and hand back the new handle. */
 export async function applyPageAction(
-  context: DocumentContext,
+  context: WriteContext,
   selected: readonly number[],
   action: PageAction,
   operation: OperationContext,
@@ -349,7 +362,7 @@ export async function applyPageAction(
 
 /** Mount produced bytes as the tab's new working version (dialog results). */
 export async function applyProducedBytes(
-  context: DocumentContext,
+  context: WriteContext,
   bytes: Uint8Array,
   pageCount: number,
   label: { readonly key: Parameters<Translator>[0]; readonly params?: Record<string, string | number> },
@@ -378,15 +391,14 @@ export async function applyProducedBytes(
     : undefined;
   const next = await openWithPdfjs(bytes);
   try {
+    if (operation?.signal.aborted) throw new ToolError('aborted', { engine: 'model' });
     const current = context.store.getSnapshot().tabs.find((tab) => tab.id === context.tab.id);
     if (
-      operation?.signal.aborted ||
       context.isCurrent?.() === false ||
       current?.working.id !== context.tab.working.id ||
       (context.behind !== true && context.store.active?.id !== context.tab.id)
-    ) {
-      throw new ToolError('aborted', { engine: 'model' });
-    }
+    )
+      throw changedMeanwhile();
     context.store.applyOperation({
       tabId: context.tab.id,
       bytes,
@@ -491,7 +503,7 @@ export async function removeMarkTargets(
 
 /** Only byte or engine-delta history replaces a viewer; mark history is model-only. */
 export async function applyHistoryStep(
-  context: DocumentContext,
+  context: WriteContext,
   direction: 'undo' | 'redo',
   operation: OperationContext,
 ) {
@@ -512,15 +524,15 @@ export async function applyHistoryStep(
     ? context.handle
     : await openWithPdfjs(produced?.bytes ?? copyForEngine(context.tab.source.master));
   try {
+    if (operation.signal.aborted) throw new ToolError('aborted', { engine: 'model' });
     const current = context.store.active;
     if (
-      operation.signal.aborted ||
       context.isCurrent?.() === false ||
       current?.id !== context.tab.id ||
       current.working.id !== context.tab.working.id ||
       current.journal.cursor !== cursor
     )
-      throw new ToolError('aborted', { engine: 'model' });
+      throw changedMeanwhile();
     // The cursor was compared a statement ago and nothing awaits in between: this commits the step previewed.
     if (direction === 'undo') context.store.undo(context.tab.id);
     else context.store.redo(context.tab.id);

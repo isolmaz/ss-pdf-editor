@@ -127,6 +127,16 @@ describe('a write that goes through', () => {
     expect(operationRunning()).toBe(false);
   });
 
+  it('changes the waiting marks in the step of the write when the caller asks for it', async () => {
+    const before = pendingOverlays(world.session.active);
+    const added = { ...before, annotations: [] };
+    const pending = vi.fn(() => added);
+    writeFileAnnotation(world.host, label, write, 'done', undefined, undefined, pending);
+    await vi.waitFor(() => expect(notice()).toBe('done'));
+    expect(pending).toHaveBeenCalledExactlyOnceWith(before);
+    expect(mocks.applyProducedBytes.mock.calls[0]?.[7]).toBe(added);
+  });
+
   it('selects nothing when the write names no annotation or the caller asked for no page', async () => {
     write.mockResolvedValueOnce(outcome());
     writeFileAnnotation(world.host, label, write, 'first', 0);

@@ -16,8 +16,8 @@ export interface SurfaceBoundaryProps {
 }
 
 /**
- * Around the dock's panel. The failure is said in the panel's place, with the tabs still
- * there; the caller keys it by the tab, so another tab starts clean.
+ * Around the content of a side panel. The failure is said in its place, with the panel's title and
+ * close button still there; another panel starts clean.
  */
 export function PanelBoundary({ t, children }: SurfaceBoundaryProps) {
   return (

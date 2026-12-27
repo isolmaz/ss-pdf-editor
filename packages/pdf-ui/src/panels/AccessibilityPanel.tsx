@@ -61,6 +61,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button';
 import { PanelLoading, PanelMessage } from './PanelParts';
 import { PdfUaView, type WrittenOutcome } from './PdfUaView';
+import type { PanelSteps } from './panel-steps';
 import { type AccessibilityView, readingOrderStore, useReadingOrder } from './reading-order-store';
 import { TagsView } from './TagsView';
 import { type Taken, type TypedProps, useTyped, whenTaken } from './typed';
@@ -73,6 +74,8 @@ export interface AccessibilityPanelProps extends TypedProps {
   readonly t: Translator;
   /** Names the version of the document `read` gives: unapplied tag edits belong to it alone. */
   readonly version?: string;
+  /** The steps of those edits, for the shell's Undo and Redo. */
+  readonly onSteps?: (steps: PanelSteps | null) => void;
   /** 0-based page the viewer shows (the tags view lists that page's elements). */
   readonly currentPage?: number;
   /** False while a lock or a read-only file forbids writing. */
@@ -447,6 +450,7 @@ export function AccessibilityPanel(props: AccessibilityPanelProps) {
             language={language}
             currentPage={currentPage}
             {...(props.version === undefined ? {} : { version: props.version })}
+            {...(props.onSteps === undefined ? {} : { onSteps: props.onSteps })}
             {...kept}
             canEdit={canEdit}
             {...(onGoToPage === undefined ? {} : { onGoToPage })}

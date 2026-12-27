@@ -48,12 +48,15 @@ function press(key: string, modifiers: KeyboardEventInit = {}): KeyboardEvent {
 
 afterEach(cleanup);
 
-describe('the arrows on a handle of a mark', () => {
-  it('are the handle’s, which resizes with them; elsewhere they move the mark', () => {
+describe('the arrows on a control that walks itself', () => {
+  it.each([
+    ['a handle, which resizes with them', 'data-mark-resize'],
+    ['a row of choices', 'data-arrow-keys'],
+  ])('are the business of %s; elsewhere they move the mark', (_name, attribute) => {
     const nudgeSelection = vi.fn(() => true);
     renderHook(() => useShellShortcuts({ ...shortcuts(), nudgeSelection }));
     const handle = document.body.appendChild(document.createElement('button'));
-    handle.setAttribute('data-mark-resize', 'nw');
+    handle.setAttribute(attribute, '');
     handle.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }),
     );
@@ -61,6 +64,27 @@ describe('the arrows on a handle of a mark', () => {
     handle.remove();
     press('ArrowRight');
     expect(nudgeSelection).toHaveBeenCalledExactlyOnceWith('right');
+  });
+});
+
+describe('the focus on a tab', () => {
+  it('leaves the tabs the keys they walk with, and the shell every other key', () => {
+    const [actions, nudgeSelection] = [shortcuts(), vi.fn(() => true)];
+    renderHook(() => useShellShortcuts({ ...actions, nudgeSelection }));
+    document.body.innerHTML = '<div role="tablist"><button role="tab">Annotate</button></div>';
+    const pressOnTab = (key: string) =>
+      document
+        .querySelector('button')
+        ?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    for (const key of ['ArrowRight', 'ArrowLeft', 'Home', 'End']) pressOnTab(key);
+    expect(nudgeSelection).not.toHaveBeenCalled();
+    expect(actions.firstPage).not.toHaveBeenCalled();
+    expect(actions.lastPage).not.toHaveBeenCalled();
+    pressOnTab('d');
+    expect(actions.armTool).toHaveBeenCalledExactlyOnceWith('ink');
+    pressOnTab('PageDown');
+    expect(actions.nextPage).toHaveBeenCalledTimes(1);
+    document.body.replaceChildren();
   });
 });
 

@@ -4,6 +4,7 @@ import { ToolError, type Translator } from 'pdf-shared';
 import { useEffect } from 'react';
 import { inspectXfa, readFormFields } from '../../lazy-ops';
 import { EMPTY_OVERLAYS, materializeBase } from '../../operations';
+import { openStore } from '../open/open-store';
 import { formInventoryKey, formInventoryRead, formInventoryReading, useForms } from './forms-store';
 
 export interface FormInventoryInput {
@@ -50,9 +51,10 @@ export function useFormInventory({ store, t, tab, handle }: FormInventoryInput):
           undefined,
           EMPTY_OVERLAYS,
         );
-        const fields = await readFormFields(bytes, controller.signal);
+        const password = openStore.get().lockedTabs.get(current.id);
+        const fields = await readFormFields(bytes, controller.signal, password);
         // A failed XFA read must not hide the form list: the notice is an extra.
-        const xfa = await inspectXfa(bytes).catch(() => null);
+        const xfa = await inspectXfa(bytes, password).catch(() => null);
         if (!controller.signal.aborted) {
           formInventoryRead({ tabId: current.id, key: readKey, fields, xfa });
         }

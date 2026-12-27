@@ -28,8 +28,8 @@ import { useEffect } from 'react';
  * `K`, `M`, `X`) answer only with no modifier down, so `Ctrl+R`, `Ctrl+D` and the rest stay the
  * browser's own. A bare chord also stands down inside a menu or a list, where typed
  * letters belong to the widget, and ignores key repeat, so holding a letter does not toggle the
- * tool back and forth. `F5` is not bound: it stays the browser's reload; the tools dock is
- * `Shift+F4`, beside `F4` for the page panel.
+ * tool back and forth. `F5` is not bound: it stays the browser's reload; the right panel is
+ * `Shift+F4`, beside `F4` for the left one.
  *
  * Editing contexts win: while the focus is in a field, a text area or a
  * `contenteditable` (the form widgets pdf.js renders are fields), the shell stays out
@@ -46,8 +46,7 @@ import { useEffect } from 'react';
  * binding that can never fire is dead code: `Ctrl+W` (close tab), `Ctrl+Tab`
  * (switch tab) and `Ctrl+Shift+R` (hard reload in Chromium) are not bound here, and
  * they are not listed as bindings either. Closing and switching tabs stay reachable
- * from the tab strip, the menu and the tool library; redaction is reached from the
- * toolbar, the Tools menu and the tool library.
+ * from the document menu; redaction is reached from the tool row and the tool library.
  */
 
 /**
@@ -98,8 +97,8 @@ export interface ShellShortcuts {
   readonly toggleLeftDock: () => void;
   readonly toggleRightDock: () => void;
   /**
-   * Arms a canvas tool, or puts the pointer back in select when it is the armed one (the rail's
-   * toggle). Declines (`false`) while no document is open or the tool writes and the document is
+   * Arms a canvas tool, or puts the pointer back in select when it is the armed one (a second
+   * press). Declines (`false`) while no document is open or the tool writes and the document is
    * not editable, so the letter is not swallowed to mean nothing.
    */
   readonly armTool: (tool: ShortcutTool) => boolean;
@@ -153,7 +152,7 @@ export interface ShellShortcut {
   readonly group: MenuGroup;
   readonly labelKey: MessageKey;
   readonly chords: readonly ShortcutChord[];
-  /** The tool a tool shortcut arms; the rail's tooltip reads its key from the row that names its tool. */
+  /** The tool a tool shortcut arms. */
   readonly tool?: ShortcutTool;
   /** A `bare` binding that also answers a key held down. */
   readonly repeats?: boolean;
@@ -453,12 +452,6 @@ export function shortcutHint(id: string): string | undefined {
   return binding === undefined ? undefined : shortcutLabel(binding);
 }
 
-/** The printed key of the shortcut that arms `tool`, for the rail's tooltip; `undefined` if it has none. */
-export function toolShortcutHint(tool: ShortcutTool): string | undefined {
-  const binding = SHELL_SHORTCUTS.find((candidate) => candidate.tool === tool);
-  return binding === undefined ? undefined : shortcutLabel(binding);
-}
-
 /** A name with its shortcut after it, as a tooltip prints it; the bare name when there is none. */
 export function withShortcut(name: string, shortcut: string | undefined): string {
   return shortcut === undefined ? name : `${name} (${shortcut})`;
@@ -522,10 +515,13 @@ function fieldKind(target: EventTarget | null): 'text' | 'control' | null {
  * own rows (`data-owns-page-keys`).
  */
 const COMPOSITE_WIDGETS =
-  '[role="menubar"],[role="menu"],[role="listbox"],[role="tree"],[role="grid"],[role="tablist"],[role="combobox"],[role="textbox"],[role="spinbutton"],[role="slider"],[data-owns-page-keys]';
+  '[role="menubar"],[role="menu"],[role="listbox"],[role="tree"],[role="grid"],[role="combobox"],[role="textbox"],[role="spinbutton"],[role="slider"],[data-owns-page-keys]';
+
+/** The keys a row of tabs walks with. It keeps the focus after a click, so every other key is the shell's. */
+const TAB_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']);
 
 /**
- * Whether the focus sits in a composite widget (a menu bar, a menu, the thumbnail list, a dock's tabs):
+ * Whether the focus sits in a composite widget (a menu, the thumbnail list, a slider):
  * those handle the page-navigation keys themselves, and the shell answering first (it
  * listens in the capture phase) would stop the widget from ever seeing them.
  */
@@ -558,11 +554,16 @@ export function useShellShortcuts(shortcuts: ShellShortcuts): void {
       const accel = event.ctrlKey || event.metaKey;
       const field = fieldKind(event.target);
       const dialog = dialogOwnsKey(event.target);
-      const composite = inCompositeWidget(event.target);
+      const composite =
+        inCompositeWidget(event.target) ||
+        (TAB_KEYS.has(event.key) &&
+          event.target instanceof Element &&
+          event.target.closest('[role="tablist"]') !== null);
       // A row of tools or choices walks its own buttons with the arrows, and a handle of a mark resizes it.
       const walksItself =
         event.target instanceof Element &&
-        event.target.closest('[role="toolbar"],[role="radiogroup"],[data-mark-resize]') !== null;
+        event.target.closest('[role="toolbar"],[role="radiogroup"],[data-mark-resize],[data-arrow-keys]') !==
+          null;
       const ownsSelection =
         event.target instanceof Element && event.target.closest('[data-owns-select-keys]') !== null;
       for (const binding of SHELL_SHORTCUTS) {

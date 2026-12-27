@@ -956,7 +956,7 @@ export function AnnotationLayer({
 
       <div
         ref={layerRef}
-        className="pointer-events-none absolute inset-0 z-20 overflow-hidden"
+        className="pointer-events-none absolute inset-0 z-20 overflow-hidden scheme-light"
         // The pen, the marker, shapes and the link region are drags across the page, and the
         // finger that drags must not scroll the document (which cancels the pointer): the
         // viewer's scroll container answers this mark with `touch-action: none`
@@ -1044,7 +1044,7 @@ export function AnnotationLayer({
                     <p
                       id={refusalId}
                       role="alert"
-                      className="pdf-floating-shadow absolute w-max max-w-72 rounded-sm bg-kumo-base px-2 py-1 text-xs text-kumo-danger"
+                      className="shadow-pdf-overlay absolute w-max max-w-72 rounded-sm bg-kumo-base px-2 py-1 text-xs text-kumo-danger"
                       style={{ left: placed.left, top: placed.top + refused.below * frame.scale + 4 }}
                     >
                       {t('error.glyph-missing.message', { chars: refused.chars })}

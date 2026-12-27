@@ -245,7 +245,7 @@ label:has(> [role="checkbox"], > [role="radio"]) {
   z-index: 50;
 }
 
-/* A dialog that would reach under the message at the foot of the window: its portal ends above the message
+/* A dialog or a sheet that would reach under the message at the foot of the window: its portal ends above the message
    and holds what is fixed inside it. The veil still covers the window. */
 [data-makes-room] {
   position: fixed;
@@ -255,6 +255,10 @@ label:has(> [role="checkbox"], > [role="radio"]) {
 }
 [data-makes-room] :is([role="dialog"], [role="alertdialog"]) {
   max-height: calc(100% - var(--pdf-dialog-top));
+}
+/* The box around a menu is as tall as the menu, so the window is the measure. */
+[data-makes-room] [role="menu"] {
+  max-height: calc(100dvh - var(--pdf-toast-room) - var(--pdf-dialog-top));
 }
 [data-base-ui-portal][data-makes-room] > .fixed.inset-0:not([role="dialog"], [role="alertdialog"]) {
   bottom: calc(-1 * var(--pdf-toast-room));

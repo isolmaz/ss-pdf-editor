@@ -10,7 +10,7 @@
 import type { SessionStore } from 'pdf-model';
 import type { DeviceTier, Translator } from 'pdf-shared';
 import type { OpRunResult } from 'pdf-ui/ui';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { StartScreen, type StartWay } from '../../components/StartScreen';
 import { ToastHost } from '../../components/Toast';
 import type { RecentDocumentItem } from '../../recent';
@@ -21,6 +21,7 @@ import { useOpen } from '../open/open-store';
 import { ScanDialogHost } from '../results/ResultsSurfaces';
 import type { ResultsActions } from '../results/results-actions';
 import { openScanDialog } from '../results/results-store';
+import { focusScreenIfLost } from './canvas-focus';
 import type { EditorSurfaceProps } from './EditorSurface';
 import { requestEditor, useEditorSurfaces } from './editor-store';
 import { useEditState } from './use-edit-state';
@@ -63,6 +64,12 @@ export function ShellBody(props: ShellBodyProps) {
   useEffect(() => {
     if (wantsEditor) requestEditor(t);
   }, [wantsEditor, t]);
+  const wasHome = useRef(isHome);
+  useEffect(() => {
+    // The editor leaves with the control that had the focus.
+    if (isHome && !wasHome.current) focusScreenIfLost();
+    wasHome.current = isHome;
+  }, [isHome]);
   // A document is open and its handle is ready, but the editor chunk is still on its way.
   const editorPending = !isHome && editor === null;
   return (

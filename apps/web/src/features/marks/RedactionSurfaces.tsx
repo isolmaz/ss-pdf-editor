@@ -29,18 +29,22 @@ const RedactionPanel = lazy(async () => {
 
 /**
  * The layer a drag on a page marks an area to erase with; nothing unless the redact tool is
- * armed and marking is allowed (`enabled` is `false` on a protected or viewing-only document).
+ * armed and marking is allowed (`enabled` is `false` on a protected or viewing-only document). While
+ * an operation holds the document it is `suspended`: a new mark would change the version the
+ * operation runs on, and its result would be dropped.
  */
 export function RedactionMarkLayer({
   t,
   viewer,
   session,
   enabled,
+  suspended,
 }: {
   readonly t: Translator;
   readonly viewer: ViewerApi;
   readonly session: SessionStore;
   readonly enabled: boolean;
+  readonly suspended: boolean;
 }) {
   const armed = useCore((state) => state.canvasTool === 'redact');
   const currentPage = useSave((state) => state.currentPage);
@@ -52,6 +56,7 @@ export function RedactionMarkLayer({
       viewer={viewer}
       layout={layout}
       currentPage={currentPage}
+      suspended={suspended}
       onMark={(mark, words) => {
         const id = crypto.randomUUID();
         if (session.active !== null) markedWordsRead(session.active.id, id, mark, words);
@@ -60,6 +65,8 @@ export function RedactionMarkLayer({
     />
   );
 }
+
+const isTextLayer = (node: Node): boolean => node instanceof Element && node.classList.contains('textLayer');
 
 /** The panel of the marked areas: each removable, how they are erased, and the button that erases. */
 export function RedactionSettings({
@@ -83,17 +90,28 @@ export function RedactionSettings({
   const choices = useRedactionChoices(tabId);
   const layout = useSave((state) => state.layoutRevision);
   // Moving, resizing and undoing change what a mark covers. The words are read again from its page,
-  // and until that page is on the screen the row names the page alone.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new layout is when a page can have come on the screen.
+  // and until that page is on the screen the row names the page alone. A page action changes the marks
+  // before the viewer shows the new pages: until the document can be edited again, the words on the
+  // screen are those of the old ones.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new layout moves the words of a page.
   useEffect(() => {
     const viewer = currentViewer();
-    if (viewer === null) return;
-    for (const { id, mark } of redactionMarks) {
-      if (wordsAt(words?.get(id), mark) === undefined) {
-        markedWordsRead(tabId, id, mark, wordsUnderMark(viewer, mark));
-      }
+    if (viewer === null || !canEdit) return;
+    const unread = redactionMarks.filter(({ id, mark }) => wordsAt(words?.get(id), mark) === undefined);
+    if (unread.length === 0) return;
+    const read = () => {
+      for (const { id, mark } of unread) markedWordsRead(tabId, id, mark, wordsUnderMark(viewer, mark));
+    };
+    read();
+    // A page is drawn before its text, which comes in one piece.
+    const observer = new MutationObserver((changes) => {
+      if (changes.some(({ addedNodes }) => [...addedNodes].some(isTextLayer))) read();
+    });
+    for (const pages of document.querySelectorAll('[data-active-viewer]')) {
+      observer.observe(pages, { childList: true, subtree: true });
     }
-  }, [layout, redactionMarks, tabId, words]);
+    return () => observer.disconnect();
+  }, [canEdit, layout, redactionMarks, tabId, words]);
   const targets = useMarks((state) => state.targets);
   return (
     <Suspense

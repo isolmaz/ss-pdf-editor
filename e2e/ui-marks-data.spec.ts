@@ -107,6 +107,41 @@ test('a reply and a status on the file’s own comment come back onto that comme
   expect(saved.filter((annotation) => annotation.contents === comment)).toHaveLength(1);
 });
 
+test('one Undo takes back an import that answered a comment and added another', async ({ page }) => {
+  const comment = 'Saved highlight over line one';
+  await openPdf(page, 'review.pdf');
+  await openComments(page);
+  const row = rows(page).filter({ hasText: comment });
+  await row.getByRole('button', { name: 'Reply', exact: true }).click();
+  await page.getByLabel('Your reply').fill('Seen');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(row.getByRole('list', { name: '1 replies' })).toContainText('Seen', { timeout: 30_000 });
+  await addNote(page, 'Added by the reviewer', 250, 300);
+  const xfdf = await download(
+    page,
+    page.getByRole('button', { name: 'Export comments as XFDF' }),
+    'both.xfdf',
+  );
+
+  await openPdf(page, 'copy.pdf', undefined, { navigate: false });
+  await openComments(page);
+  await expect(row).toHaveCount(1);
+  const undo = page.getByRole('button', { name: /^Undo/ }).first();
+  await expect(undo).toBeDisabled();
+  await page.locator('input[type="file"][accept*=".xfdf"]').setInputFiles(xfdf.path);
+  const added = rows(page).filter({ hasText: 'Added by the reviewer' });
+  await expect(added).toHaveCount(1, { timeout: 30_000 });
+  await expect(row.getByRole('list', { name: '1 replies' })).toContainText('Seen');
+
+  await notice(page, /1 comments imported\./)
+    .getByRole('button', { name: 'Undo', exact: true })
+    .click();
+  await expect(added).toHaveCount(0);
+  await expect(row).toHaveCount(1);
+  await expect(row.getByRole('list', { name: '1 replies' })).toHaveCount(0);
+  await expect(undo).toBeDisabled();
+});
+
 test('FDF imported into a fresh copy puts the note back at its page place, and the saved file holds it there', async ({
   page,
 }) => {

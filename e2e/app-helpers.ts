@@ -29,7 +29,7 @@ const MESSAGES = '[role="status"], [role="status"] + [role="alert"]';
 export const notice = (page: Page, text: string | RegExp): Locator =>
   page.locator(MESSAGES).filter({ hasText: text });
 
-/** Close the message carrying `text`: a problem stays until then, and what is said meanwhile waits behind it. */
+/** Close the message carrying `text`: a problem stays until then, or comes back after what is said meanwhile. */
 export async function dismissNotice(page: Page, text: string | RegExp): Promise<void> {
   await notice(page, text).getByRole('button', { name: 'Close', exact: true }).click();
   await expect(notice(page, text)).toHaveCount(0);

@@ -13,7 +13,7 @@ import {
   requestOfflineReadiness,
   type WorkerReadiness,
 } from '../../offline';
-import { closeToast, showProblem, showResult, toastStore } from '../core/toast-store';
+import { showProblem, showResult, takeBackMessage } from '../core/toast-store';
 
 /** What each package lets the user do, in their words. */
 const CAPABILITY_NAMES: Readonly<Record<OfflineCapability, MessageKey>> = {
@@ -35,9 +35,9 @@ function say(show: (text: string) => void, text: string): void {
   show(text);
 }
 
-/** A command that starts takes back what the last one said: it no longer holds, and it could hide the answer. */
+/** A command that starts takes back what the last one said: it no longer holds. */
 function takeBack(): void {
-  if (said !== null && toastStore.get().toast?.text === said) closeToast();
+  if (said !== null) takeBackMessage(said);
 }
 
 /** Every package `readiness` says is not all there; `null` when it does not say. */

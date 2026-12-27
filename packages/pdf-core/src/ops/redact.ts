@@ -47,7 +47,7 @@ import {
   newTally,
   sweepPage,
 } from './redact-annots';
-import { digits, eraseArt } from './redact-art';
+import { cornersOf, digits, eraseArt, polygonUnder } from './redact-art';
 import {
   COPY_PLACES,
   copiesOf,
@@ -210,7 +210,7 @@ export async function redactDocument(
   }
   throwIfAborted(context.signal);
 
-  const verification = await verifyRedaction(produced, options.marks, context.signal);
+  const verification = await verifyRedaction(produced, options.marks, context.signal, options.imageMethod);
   const imagesLeft = [...new Set([...picturePages, ...verification.imagesLeft])].sort((a, b) => a - b);
   if (!verification.marksCleared) {
     // A failed check never hands back a file to write: the session stays dirty and
@@ -303,7 +303,8 @@ export async function redactDocument(
  * "targeted occurrence removed" contract of redaction, measured rather than assumed.
  * Empty means no text **and** no annotation or form field under a mark: a field's value
  * is content too, and it is not in the text layer. The images under the marks are decoded as well,
- * and one that still shows different pixels there is listed in `imagesLeft`.
+ * and one that still shows different pixels there is listed in `imagesLeft`. When the images were not
+ * to be touched (`imageMethod` 0), every one that reaches under a mark is.
  *
  * The probe is a character walk over `toStructuredText()` (the callback shape is
  * `onChar(c, origin, font, size, quad)`, quad in page space) and a quad/rect
@@ -318,6 +319,7 @@ export async function verifyRedaction(
   bytes: Uint8Array,
   marks: readonly RedactRect[],
   signal?: AbortSignal,
+  imageMethod: RedactOptions['imageMethod'] = 2,
 ): Promise<RedactVerification> {
   const byPage = groupMarksByPage(marks);
   const mupdf = await loadMupdf();
@@ -385,7 +387,9 @@ export async function verifyRedaction(
         const pageRects = rects.map((rect) => rectToPageSpace(box, rotation, rect));
         const images = imagesUnder(mupdf, page, pageRects);
         try {
-          if (images.some((placed) => showsPixels(mupdf, placed, pageRects))) imagesLeft.push(pageIndex);
+          const isLeft = (placed: PlacedImage): boolean =>
+            imageMethod === 0 ? reachesUnder(placed, pageRects) : showsPixels(mupdf, placed, pageRects);
+          if (images.some(isLeft)) imagesLeft.push(pageIndex);
         } finally {
           for (const { image } of images) image.destroy();
         }
@@ -606,6 +610,12 @@ function imagesUnder(mupdf: Mupdf, page: PDFPage, rects: readonly Rect[]): Place
     device.destroy();
   }
   return placed;
+}
+
+/** Whether an image covers any of `rects` where it is drawn, which can be at an angle. */
+function reachesUnder({ ctm: [a, b, c, d, e, f] }: PlacedImage, rects: readonly Rect[]): boolean {
+  const outline = cornersOf([0, 0, 1, 1]).map(([x, y]) => [a * x + c * y + e, b * x + d * y + f] as const);
+  return rects.some((rect) => polygonUnder(outline, rect));
 }
 
 /**

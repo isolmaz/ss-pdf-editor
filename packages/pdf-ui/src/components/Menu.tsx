@@ -209,6 +209,8 @@ export interface MenuToolProps {
   readonly shortcut?: string | undefined;
   /** The tool is active now. */
   readonly active: boolean;
+  /** Whether the setting it switches is on; absent for a tool. */
+  readonly checked?: boolean | undefined;
   /** Why the tool cannot be used now; absent when it can. */
   readonly unavailable?: string | undefined;
   readonly onSelect: () => void;
@@ -221,6 +223,7 @@ export function MenuTool({
   description,
   shortcut,
   active,
+  checked,
   unavailable,
   onSelect,
 }: MenuToolProps) {
@@ -233,7 +236,8 @@ export function MenuTool({
       disabled={unavailable !== undefined}
       onClick={() => onSelect()}
       {...(active ? { 'aria-current': true } : {})}
-      className={`flex min-w-0 cursor-pointer items-start gap-3 rounded-pdf-control px-2.5 py-2 text-start text-sm outline-none data-[disabled]:cursor-default data-[highlighted]:bg-pdf-accent-tint data-[highlighted]:ring-1 data-[highlighted]:ring-pdf-accent data-[highlighted]:ring-inset max-phone:min-h-18 max-phone:flex-col max-phone:items-center max-phone:gap-1.5 max-phone:px-0.5 max-phone:pb-1 max-phone:text-center max-phone:text-xs max-phone:leading-tight ${
+      {...(checked === undefined ? {} : { role: 'menuitemcheckbox' as const, 'aria-checked': checked })}
+      className={`relative flex min-w-0 cursor-pointer items-start gap-3 rounded-pdf-control px-2.5 py-2 text-start text-sm outline-none data-[disabled]:cursor-default data-[highlighted]:bg-pdf-accent-tint data-[highlighted]:ring-1 data-[highlighted]:ring-pdf-accent data-[highlighted]:ring-inset max-phone:min-h-18 max-phone:flex-col max-phone:items-center max-phone:gap-1.5 max-phone:px-0.5 max-phone:pb-1 max-phone:text-center max-phone:text-xs max-phone:leading-tight ${
         active ? 'bg-pdf-accent-tint text-pdf-accent' : ''
       } ${unavailable === undefined ? '' : 'text-kumo-subtle'}`}
     >
@@ -245,6 +249,12 @@ export function MenuTool({
         <span className="block font-medium">{label}</span>
         <span className="block text-xs text-kumo-subtle max-phone:hidden">{unavailable ?? description}</span>
       </span>
+      {checked === true ? (
+        <Check
+          aria-hidden="true"
+          className="size-4 shrink-0 text-pdf-accent max-phone:absolute max-phone:end-2 max-phone:top-2"
+        />
+      ) : null}
       {shortcut === undefined ? null : (
         <span aria-hidden="true" className="shrink-0 text-xs text-kumo-subtle max-phone:hidden">
           {shortcut}

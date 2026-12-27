@@ -106,21 +106,22 @@ export function refuseBusy(t: Translator): void {
 
 // ── The running operation ───────────────────────────────────────────────────────────────────
 
-/** An operation takes the document: the controller "Stop" aborts, registered as the running one. */
-export function beginOperation(): AbortController {
-  const controller = new AbortController();
-  coreStore.set({ operation: controller, stopping: false });
-  return controller;
+/**
+ * Take the document for an operation: the busy gate closes and the controller "Stop" aborts is
+ * registered, in one step. `null`: the document is held already. A running operation is never
+ * replaced, so whoever comes second refuses or waits.
+ */
+export function beginOperation(): AbortController | null {
+  if (isBusy() || operationRunning()) return null;
+  const operation = new AbortController();
+  coreStore.set({ operation, stopping: false, busy: true });
+  return operation;
 }
 
-/**
- * The operation `controller` belongs to settled. `false` means it no longer owns the document
- * (another began, or it was already ended), so the caller must not release the busy gate.
- */
-export function endOperation(controller: AbortController): boolean {
-  if (coreStore.get().operation !== controller) return false;
-  coreStore.set({ operation: null, stopping: false });
-  return true;
+/** The operation `controller` belongs to settled: the document is free again. */
+export function endOperation(controller: AbortController): void {
+  if (coreStore.get().operation === controller)
+    coreStore.set({ operation: null, stopping: false, busy: false });
 }
 
 /** Whether a cancellable operation (open, save, a tool run) is in flight **now**. */

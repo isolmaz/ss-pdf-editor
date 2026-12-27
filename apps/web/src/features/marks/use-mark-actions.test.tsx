@@ -13,6 +13,7 @@ import { setBusy } from '../core/core-store';
 import { dropHandle } from '../core/handles';
 import { toastText } from '../core/toast.fixtures';
 import { clearToasts } from '../core/toast-store';
+import { writeContext } from '../core/write.fixtures';
 import { type MarksWorld, marksWorld, redactionTarget, setEditable, t } from './marks-fixtures';
 import { useMarkActions, useWriterActions } from './use-mark-actions';
 
@@ -42,13 +43,10 @@ describe('useWriterActions', () => {
         outputBytes: 1,
       },
     };
-    await result.current.applyWriterOutcome(
-      world.tab,
-      world.handle,
-      outcome,
-      'panel.layers',
-      new AbortController().signal,
-    );
+    const { tab, handle, session } = world;
+    const { signal } = new AbortController();
+    const context = writeContext({ store: session, t, tab, handle });
+    await result.current.applyWriterOutcome({ tab, handle, signal, context }, outcome, 'panel.layers');
     expect(toastText()).toBe(t('panel.layers'));
   });
 

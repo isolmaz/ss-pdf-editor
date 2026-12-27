@@ -30,27 +30,21 @@ import { appendWarning, warningLine } from '../../notices';
 import { applyProducedBytes, hasEngineEdits, pruneOverlays, removeMarkTargets } from '../../operations';
 import { type SaveStepDescription, stepWarnings } from '../../save-plan';
 import { knownExistingAnnotations, orphanSweepInFlight } from '../annotations/annotations-store';
-import {
-  beginOperation,
-  endOperation,
-  isBusy,
-  operationRunning,
-  refuseBusy,
-  setBusy,
-} from '../core/core-store';
-import { documentContext, readOnlyReason } from '../core/document';
+import { isBusy, operationRunning, refuseBusy } from '../core/core-store';
+import { readOnlyReason } from '../core/document';
 import { handleFor, swapHandle } from '../core/handles';
-import { showChange, showFailure, showProblem } from '../core/toast-store';
+import { showChange, showProblem } from '../core/toast-store';
+import { writeDocument } from '../core/write-document';
 import type { MarksHost } from './host';
 import { currentMarkTargets } from './marks-store';
 import { editableOverlays } from './overlays';
 
 /**
- * `request` for the version an orphan sweep wrote. The sweep moves every pending mark but the
- * redaction intents into the file, so the ones `request` names are annotations there now, with
+ * `request` for the version an orphan sweep or typed text wrote. Such a write moves every pending mark
+ * but the redaction intents into the file, so the ones `request` names are annotations there now, with
  * the replies and review states written beside them; those are found by the marker each carries.
  */
-async function requestAfterSweep(
+async function requestAfterRewrite(
   request: MarkRemovalRequest,
   handle: PdfDocumentHandle,
   signal: AbortSignal,
@@ -116,39 +110,24 @@ export function removeTargets(host: MarksHost, keys: readonly string[]): boolean
   }
 
   void (async () => {
-    let controller: AbortController | undefined;
-    try {
-      if (inFlight !== null) await inFlight;
-      if (isBusy() || operationRunning()) {
-        refuseBusy(t);
-        return;
-      }
-      controller = beginOperation();
-      setBusy(true);
-      // The version the removal starts from: the one on screen, or the one the sweep left.
-      const start = session.active;
-      const shown = handleFor(tab.id);
-      if (start?.id !== tab.id || shown === undefined) {
-        showProblem(t('op.runDropped'));
-        return;
-      }
+    if (inFlight !== null) await inFlight;
+    if (session.active?.id !== tab.id) {
+      showProblem(t('op.runDropped'));
+      return;
+    }
+    // `start` is the version on screen, or the one the sweep or the text typed beside the marks left.
+    await writeDocument(host, async ({ tab: start, handle: shown, context, signal }) => {
       await host.checkpointEngineValues();
-      if (controller.signal.aborted) return;
+      if (signal.aborted) return;
       // Read the tab after the checkpoint: it journals a step of its own, so the
-      // version id and the overlay state have both moved on. What must *not* have
-      // moved is the document the request was planned against — the tab and the
-      // bytes behind it.
-      const fresh = session.getSnapshot().tabs.find((item) => item.id === tab.id) ?? null;
-      if (
-        fresh === null ||
-        session.active?.id !== tab.id ||
-        workingBytesKey(fresh) !== workingBytesKey(start)
-      ) {
+      // version id and the overlay state have both moved on.
+      const fresh = session.active;
+      if (fresh?.id !== tab.id || workingBytesKey(fresh) !== workingBytesKey(start)) {
         showProblem(t('op.runDropped'));
         return;
       }
-      const swept = workingBytesKey(start) !== workingBytesKey(tab);
-      const plan = swept ? await requestAfterSweep(request, shown, controller.signal) : request;
+      const rewritten = workingBytesKey(start) !== workingBytesKey(tab);
+      const plan = rewritten ? await requestAfterRewrite(request, shown, signal) : request;
       if (plan.existing.length === 0) {
         session.setOverlays(
           fresh.id,
@@ -158,30 +137,28 @@ export function removeTargets(host: MarksHost, keys: readonly string[]): boolean
         showChange(t('ann.removed', { count }), session, tab.id);
         return;
       }
+      const writing = { ...context, tab: fresh };
       const executedSteps: SaveStepDescription[] = [];
       const outcome = await removeMarkTargets(
-        documentContext(session, t, fresh, shown),
+        writing,
         plan,
-        { signal: controller.signal },
+        { signal },
         executedSteps,
         editableOverlays(fresh),
       );
-      if (controller.signal.aborted) return;
-      if (
-        session.active?.id !== tab.id ||
-        session.getSnapshot().tabs.find((item) => item.id === tab.id)?.working.id !== fresh.working.id
-      ) {
+      if (signal.aborted) return;
+      if (session.active?.id !== tab.id) {
         showProblem(t('op.runDropped'));
         return;
       }
       const next = await applyProducedBytes(
-        documentContext(session, t, fresh, shown),
+        writing,
         outcome.bytes,
         outcome.pageCount,
         { key: 'ann.remove', params: { count } },
         outcome.engine,
         outcome.steps,
-        { signal: controller.signal },
+        { signal },
         outcome.overlays,
       );
       swapHandle(t, fresh.id, next);
@@ -190,12 +167,7 @@ export function removeTargets(host: MarksHost, keys: readonly string[]): boolean
         session,
         tab.id,
       );
-    } catch (error) {
-      if (controller?.signal.aborted === true) return;
-      showFailure(error, t);
-    } finally {
-      if (controller !== undefined && endOperation(controller)) setBusy(false);
-    }
+    });
   })();
   return true;
 }

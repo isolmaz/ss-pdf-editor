@@ -4,6 +4,7 @@
  * points (origin bottom-left).
  */
 
+import { useDarkTheme } from './settings';
 import { expect, test } from './test';
 import { PAGE_ONE_LINES } from './tool-fixture';
 import { chooseTool, drag, exportBytes, openPdf, pageFrame, toClient, toolButton } from './ui-helpers';
@@ -102,6 +103,12 @@ test('rectangle, circle and line are drawn by a drag; a click, a tiny drag or a 
   await page.mouse.down({ button: 'right' });
   await page.mouse.move(start.x + 60, start.y + 60, { steps: 4 });
   await page.mouse.up({ button: 'right' });
+  // The right button opens the page's menu, where it goes down or where it comes up, as the system
+  // has it. Open, it lies over the place of the next press.
+  const menu = page.getByRole('menu');
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
   await expect(page.locator('[data-ann]')).toHaveCount(0);
   await expect(toolButton(page, SHAPE_TOOL)).toHaveAttribute('aria-pressed', 'true');
 
@@ -321,8 +328,80 @@ test('a text mark dragged from a link marks the words under it, and a click on t
   await expect(page.locator('[data-ann]')).toHaveCount(4);
 });
 
+test('the text box is black on white over the page in the dark theme too', async ({ page }) => {
+  await openPdf(page);
+  await useDarkTheme(page);
+  await chooseTool(page, 'Edit', FREETEXT_TOOL);
+  const place = toClient(await pageFrame(page), 120, 330);
+  await page.mouse.click(place.x, place.y);
+  const field = page.getByRole('textbox', { name: 'Text to add to the page' });
+  await expect(field).toBeFocused();
+  // The colour of the field as the browser paints it, over the white page.
+  const lightness = await field.evaluate((node) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1;
+    canvas.height = 1;
+    const paint = canvas.getContext('2d');
+    if (paint === null) throw new Error('no canvas');
+    paint.fillStyle = '#ffffff';
+    paint.fillRect(0, 0, 1, 1);
+    paint.fillStyle = getComputedStyle(node).backgroundColor;
+    paint.fillRect(0, 0, 1, 1);
+    return Math.min(...paint.getImageData(0, 0, 1, 1).data.slice(0, 3));
+  });
+  expect(lightness).toBeGreaterThan(240);
+});
+
 test.describe('with a touch screen', () => {
   test.use({ hasTouch: true });
+
+  test('a finger drags a selected mark, and scrolls the page from beside it', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 780 });
+    await openPdf(page);
+    const arm = async (tool: string) => {
+      await page.keyboard.press('Control+k');
+      await page.getByRole('dialog').getByRole('combobox').fill(tool);
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    };
+    await arm(SHAPE_TOOL);
+    await pageFrame(page);
+    const scroller = page.locator('[data-page-scroller]');
+    const area = await scroller.boundingBox();
+    if (area === null) throw new Error('no pages');
+    const from = { x: area.x + 90, y: area.y + 150 };
+    await drag(page, from, { x: from.x + 100, y: from.y + 80 });
+    await expect(page.locator('[data-ann]')).toHaveCount(1);
+    // With Select the page scrolls under a finger.
+    await arm('Select');
+    await expect(scroller).toHaveCSS('touch-action', 'auto');
+    await page.touchscreen.tap(from.x + 50, from.y + 40);
+    await expect(page.locator('[data-mark-selection]')).toHaveCount(1);
+
+    const session = await page.context().newCDPSession(page);
+    const swipe = async (x: number, y: number, dx: number, dy: number) => {
+      const touch = (step: number) => [{ x: x + (dx * step) / 10, y: y + (dy * step) / 10, id: 1 }];
+      await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: touch(0) });
+      for (let step = 1; step <= 10; step += 1)
+        await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: touch(step) });
+      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+    const scrolled = () => scroller.evaluate((node) => node.scrollTop);
+    const mark = page.locator('[data-ann] rect');
+    const before = await mark.boundingBox();
+    const top = await scrolled();
+    if (before === null) throw new Error('no mark');
+    await swipe(before.x + before.width / 2, before.y + before.height / 2, 20, -70);
+    await expect.poll(async () => (await mark.boundingBox())?.y ?? 0).toBeLessThan(before.y - 60);
+    const after = await mark.boundingBox();
+    expectNear((after?.x ?? 0) - before.x, 20, 3);
+    expectNear((after?.y ?? 0) - before.y, -70, 3);
+    expect(await scrolled()).toBe(top);
+
+    await swipe(area.x + 30, area.y + 260, 0, -80);
+    await expect.poll(scrolled).toBeGreaterThan(top + 30);
+    await session.detach();
+  });
 
   test('a finger that drags draws the stroke instead of scrolling the page while the pen is armed', async ({
     page,

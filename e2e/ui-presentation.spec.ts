@@ -39,6 +39,21 @@ async function begin(page: Page, pages = 4): Promise<void> {
   await expect.poll(() => topPage(page)).toBe(0);
 }
 
+test('fit width is still on after the presentation: the page follows the window', async ({ page }) => {
+  await begin(page);
+  await page.getByRole('button', { name: 'Fit width', exact: true }).click();
+  await expect.poll(() => pageWidth(page)).toBeGreaterThan(1000);
+  const before = await pageWidth(page);
+  await present(page);
+  await expect(presenting(page)).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(presenting(page)).toHaveCount(0);
+  await expect.poll(async () => Math.abs((await pageWidth(page)) - before)).toBeLessThan(3);
+
+  await page.setViewportSize({ width: 1240, height: 900 });
+  await expect.poll(async () => before - (await pageWidth(page))).toBeGreaterThan(150);
+});
+
 test('the page keys turn one page each and stop at the ends; Escape ends the presentation', async ({
   page,
 }) => {

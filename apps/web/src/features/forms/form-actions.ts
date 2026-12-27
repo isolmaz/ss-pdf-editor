@@ -15,9 +15,9 @@ import { applyProducedBytes, materializeBase } from '../../operations';
 import { type SaveStepDescription, withStepWarnings } from '../../save-plan';
 import { isBusy, operationRunning, refuseBusy, setBusy } from '../core/core-store';
 import { documentContext } from '../core/document';
-import { runGatedOperation } from '../core/gated-operation';
 import { handleFor, swapHandle } from '../core/handles';
 import { showChange, showFailure, showResult } from '../core/toast-store';
+import { writeDocument } from '../core/write-document';
 import type { WriteFileAnnotation } from '../marks/host';
 import { openRightPanel } from '../shell/shell-store';
 import {
@@ -67,25 +67,40 @@ export async function openXfaForm(host: FormsHost): Promise<void> {
   }
 }
 
-/** The XFA dialog's verified bytes become the tab's next working version. */
+/**
+ * The XFA dialog's verified bytes become the tab's next working version. The dialog covers the messages
+ * of the page, so what keeps the bytes out is thrown for it to say.
+ */
 export async function saveXfaForm(
   outcome: OperationOutcome & { readonly changed: number },
   host: FormsHost,
 ): Promise<void> {
+  const { store, t } = host;
   const form = formsStore.get().xfaForm;
-  const handle = form === null ? null : (handleFor(form.tab.id) ?? null);
-  if (form === null || handle === null) return;
-  const next = await applyProducedBytes(
-    documentContext(host.store, host.t, form.tab, handle),
-    outcome.bytes,
-    workingPageCount(form.tab),
-    { key: 'xfa.note.dataSaved', params: { count: outcome.changed } },
-    outcome.report.engine,
-    outcome.report.steps,
+  if (form === null) return;
+  let failure: unknown = new ToolError('document-changed', { engine: 'model' });
+  const saved = await writeDocument(
+    { session: store, t },
+    async ({ tab, context, signal }) => {
+      const next = await applyProducedBytes(
+        context,
+        outcome.bytes,
+        workingPageCount(tab),
+        { key: 'xfa.note.dataSaved', params: { count: outcome.changed } },
+        outcome.report.engine,
+        outcome.report.steps,
+        { signal },
+      ).catch((error: unknown) => {
+        failure = error;
+        throw error;
+      });
+      swapHandle(t, tab.id, next);
+      xfaFormClosed();
+      showChange(t('xfa.fill.saved', { count: outcome.changed }), store, tab.id);
+    },
+    { tabId: form.tab.id, workingId: form.tab.working.id },
   );
-  swapHandle(host.t, form.tab.id, next);
-  xfaFormClosed();
-  showChange(host.t('xfa.fill.saved', { count: outcome.changed }), host.store, form.tab.id);
+  if (!saved) throw failure;
 }
 
 /**
@@ -104,18 +119,16 @@ export async function saveXfaForm(
  */
 export async function fillField(name: string, value: string | boolean, host: FormsHost): Promise<boolean> {
   const { store, t } = host;
-  const tab = store.active;
-  const handle = tab === null ? null : (handleFor(tab.id) ?? null);
-  if (tab === null || handle === null) return false;
-  const current = currentForms(tab)?.fields?.find((field) => field.name === name);
+  const shown = store.active;
+  if (shown === null) return false;
+  const current = currentForms(shown)?.fields?.find((field) => field.name === name);
   if (current !== undefined && fieldValueText(current.value) === String(value)) return true;
-  let filled = false;
-  await runGatedOperation(t, async (signal) => {
+  return writeDocument({ session: store, t }, async ({ tab, context, signal }) => {
     const executed: SaveStepDescription[] = [];
-    const base = await materializeBase(documentContext(store, t, tab, handle), { signal }, executed);
+    const base = await materializeBase(context, { signal }, executed);
     const outcome = withStepWarnings(await fillFormFields(base, [{ name, value }], { signal }), executed);
     const next = await applyProducedBytes(
-      documentContext(store, t, tab, handle),
+      context,
       outcome.bytes,
       workingPageCount(tab),
       { key: 'form.note.filled', params: { count: 1 } },
@@ -124,7 +137,6 @@ export async function fillField(name: string, value: string | boolean, host: For
       { signal },
     );
     swapHandle(t, tab.id, next);
-    filled = true;
     const warnings = outcome.report.notes.filter((entry) => entry.kind === 'warning');
     showChange(
       appendWarning(t('op.result.applied', { label: t('panel.forms') }), warningLine(warnings, t)),
@@ -132,7 +144,6 @@ export async function fillField(name: string, value: string | boolean, host: For
       tab.id,
     );
   });
-  return filled;
 }
 
 /**

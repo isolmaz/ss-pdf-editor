@@ -15,6 +15,8 @@ import { toastText } from '../core/toast.fixtures';
 import { clearToasts } from '../core/toast-store';
 import { dialogsStore, initialDialogsState } from '../dialogs/dialogs-store';
 import { initialOpenState, lockTab, openStore } from '../open/open-store';
+import { openEdit } from '../selection/text-edit-fixtures';
+import { initialTextToolState, paragraphOpened, textToolStore } from '../selection/text-tool-store';
 import {
   type CloseHost,
   cancelClose,
@@ -52,6 +54,7 @@ beforeEach(() => {
   saveStore.set(initialSaveState());
   dialogsStore.set(initialDialogsState());
   openStore.set(initialOpenState());
+  textToolStore.set(initialTextToolState());
   session = new SessionStore();
   mocks.handleFor.mockReturnValue(undefined);
   mocks.hasEngineEdits.mockReturnValue(false);
@@ -244,6 +247,28 @@ describe('closeTab', () => {
     expect(openTextOf(tab.id)).toBeNull();
   });
 
+  it('asks first when a paragraph has words the file does not, open or waiting for its document', () => {
+    const tab = open();
+    const typed = openEdit(tab, 'New words');
+    paragraphOpened(typed);
+    closeTab(host(), tab.id);
+    expect(discardTab).not.toHaveBeenCalled();
+    expect(saveStore.get().closeRequest).toBe(tab.id);
+
+    saveStore.set(initialSaveState());
+    textToolStore.set({ ...initialTextToolState(), waiting: { [tab.id]: typed } });
+    closeTab(host(), tab.id);
+    expect(discardTab).not.toHaveBeenCalled();
+    expect(saveStore.get().closeRequest).toBe(tab.id);
+  });
+
+  it('closes at once when a paragraph is open as the file has it', () => {
+    const tab = open();
+    paragraphOpened(openEdit(tab));
+    closeTab(host(), tab.id);
+    expect(discardTab).toHaveBeenCalledWith(tab.id);
+  });
+
   it('asks first when only the engine holds unsaved edits', () => {
     const tab = open();
     mocks.handleFor.mockReturnValue({});
@@ -348,6 +373,18 @@ describe('the answers to the close question', () => {
       await saveAndClose(host(), tab.id);
       expect(discardTab).not.toHaveBeenCalled();
       expect(saveStore.get().closeRequest).toBe('tab-1');
+    });
+
+    it('keeps the document open when words were typed in a paragraph while the save ran', async () => {
+      const tab = open();
+      saveStore.set({ closeRequest: tab.id });
+      saveActive.mockImplementation(async () => {
+        paragraphOpened(openEdit(tab, 'Newer words'));
+        return true;
+      });
+      await saveAndClose(host(), tab.id);
+      expect(discardTab).not.toHaveBeenCalled();
+      expect(saveStore.get().closeRequest).toBe(tab.id);
     });
 
     it('does nothing for a tab that went away while the save ran', async () => {

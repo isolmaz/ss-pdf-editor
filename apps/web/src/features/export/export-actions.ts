@@ -11,6 +11,7 @@ import { materializeBase } from '../../operations';
 import { documentContext } from '../core/document';
 import { handleFor } from '../core/handles';
 import { editableOverlays } from '../marks/overlays';
+import { currentViewer } from '../save/save-store';
 import { openContextMenu } from './export-store';
 
 /**
@@ -37,6 +38,7 @@ export function showContextMenu(event: {
   openContextMenu({
     x: focusBox === null ? event.clientX : focusBox.left,
     y: focusBox === null ? event.clientY : focusBox.bottom,
+    pageIndex: currentViewer()?.pointToPage(event.clientX, event.clientY)?.pageIndex ?? null,
     hasSelection: selection.length > 0,
     selectedText: selection,
   });

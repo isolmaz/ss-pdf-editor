@@ -35,7 +35,7 @@ export interface PropertiesFactsProps {
   readonly onReadAttachment: (name: string) => void;
 }
 
-/** The right dock's properties tab: the document's facts and the trust the verdicts are judged by. */
+/** The properties view of the right panel: the document's facts and the trust the verdicts are judged by. */
 export function PropertiesFacts({
   t,
   tab,

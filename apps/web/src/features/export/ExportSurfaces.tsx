@@ -9,6 +9,7 @@ import type { MarkedRedaction } from '../../annotation-interaction';
 import type { PageAction } from '../../operations';
 import { selectTool } from '../core/core-store';
 import type { OverlayChange } from '../core/overlays';
+import { useSave } from '../save/save-store';
 import { startCanvasTool } from '../shell/shell-store';
 import { closeContextMenu, useExport } from './export-store';
 
@@ -43,7 +44,10 @@ export function ContextMenuHost({
   onPageAction,
 }: ContextMenuHostProps) {
   const contextMenu = useExport((state) => state.contextMenu);
+  const currentPage = useSave((state) => state.currentPage);
   if (contextMenu === null) return null;
+  // "This page" is the one the menu was opened on, whatever pages are selected in the page list.
+  const pages = [contextMenu.pageIndex ?? currentPage];
   return (
     <ContextMenu
       x={contextMenu.x}
@@ -75,9 +79,9 @@ export function ContextMenuHost({
         startCanvasTool('redact');
       }}
       onAddNote={() => startCanvasTool('note')}
-      onRotateRight={() => onPageAction({ kind: 'rotate', direction: 'right' })}
-      onRotateLeft={() => onPageAction({ kind: 'rotate', direction: 'left' })}
-      onDeletePage={() => onPageAction({ kind: 'delete' })}
+      onRotateRight={() => onPageAction({ kind: 'rotate', direction: 'right', pages })}
+      onRotateLeft={() => onPageAction({ kind: 'rotate', direction: 'left', pages })}
+      onDeletePage={() => onPageAction({ kind: 'delete', pages })}
       onAddText={() => startCanvasTool('freetext')}
       onEditText={() => startCanvasTool('text')}
       onDrawInk={() => startCanvasTool('ink')}

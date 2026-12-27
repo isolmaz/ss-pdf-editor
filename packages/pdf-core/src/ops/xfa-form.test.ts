@@ -100,6 +100,39 @@ describe('xfa packets and inspection', () => {
   });
 });
 
+describe('a form behind a password', () => {
+  async function locked(kind: 'static' | 'dynamic'): Promise<[plain: Uint8Array, locked: Uint8Array]> {
+    const form = await xfaPdf({ kind });
+    const plain = kind === 'static' ? await editWidgets(form, { 'Name[0]': 'Ada' }) : form;
+    const protectedBytes = await withPdf(
+      plain,
+      (doc) =>
+        new Uint8Array(doc.saveToBuffer('encrypt=aes-256,user-password=u,owner-password=o').asUint8Array()),
+    );
+    return [plain, protectedBytes];
+  }
+
+  it.each(['u', 'o'])('reads the fields, their values and the XFA with the password %s', async (password) => {
+    const [plain, protectedBytes] = await locked('static');
+    const fields = await readFormFields(protectedBytes, undefined, password);
+    expect(fields).toEqual(await readFormFields(plain));
+    expect(fields.map(({ name, value }) => [name, value])).toContainEqual([
+      'form1[0].#subform[0].Name[0]',
+      'Ada',
+    ]);
+    expect(await inspectXfa(protectedBytes, password)).toEqual(await inspectXfa(plain));
+    const [dynamic, protectedDynamic] = await locked('dynamic');
+    expect(await inspectXfa(protectedDynamic, password)).toEqual(await inspectXfa(dynamic));
+  });
+
+  it.each([undefined, 'wrong'])('refuses both reads with the password %s', async (password) => {
+    const [, protectedBytes] = await locked('static');
+    const refused = { code: 'encrypted-unsupported' };
+    await expect(readFormFields(protectedBytes, undefined, password)).rejects.toMatchObject(refused);
+    await expect(inspectXfa(protectedBytes, password)).rejects.toMatchObject(refused);
+  });
+});
+
 describe('xfa operations', () => {
   beforeEach(() => {
     const file = createRequire(import.meta.url).resolve(

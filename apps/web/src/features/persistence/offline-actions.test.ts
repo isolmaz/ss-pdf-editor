@@ -9,7 +9,7 @@ import type * as offline from '../../offline';
 import type { PreparationResult, WorkerReadiness } from '../../offline';
 import { coreStore, initialCoreState } from '../core/core-store';
 import { toastText } from '../core/toast.fixtures';
-import { clearToasts, showProblem, toastStore } from '../core/toast-store';
+import { clearToasts, closeToast, showProblem, toastStore } from '../core/toast-store';
 import { checkOffline, prepareOfflinePackages } from './offline-actions';
 
 const worker = vi.hoisted(() => ({ requestOfflineReadiness: vi.fn(), prepareOffline: vi.fn() }));
@@ -129,14 +129,16 @@ describe('prepareOfflinePackages', () => {
     worker.prepareOffline.mockResolvedValue(prepared({ prepared: 3, failed: ['/a'] }));
     await prepareOfflinePackages(t);
     expect(notice()).toBe(t('offline.prepareFailed', { count: 3, failed: 1 }));
+    showProblem('The file could not be saved.');
     worker.prepareOffline.mockResolvedValue(prepared());
     worker.requestOfflineReadiness.mockResolvedValue(readiness());
     await prepareOfflinePackages(t);
     expect(notice()).toBe(t('offline.prepared', { count: 5 }));
-
-    showProblem('The file could not be saved.');
-    await prepareOfflinePackages(t);
+    closeToast();
     expect(notice()).toBe('The file could not be saved.');
+    // The failure that was covered no longer holds, so it does not come back.
+    closeToast();
+    expect(notice()).toBeNull();
   });
 
   it('names the optional tools it left out', async () => {

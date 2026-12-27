@@ -15,10 +15,8 @@ import { Tooltip } from 'pdf-ui/ui';
 import { type KeyboardEvent, useRef } from 'react';
 import { TASKS, type TaskId } from '../../task-table';
 import { shortcutHint, withShortcut } from '../../useShortcuts';
+import { TOOL_ROW_ID } from './canvas-focus';
 import { openLibrary, setTask, useShell } from './shell-store';
-
-/** The tool row, which the tabs control. */
-export const TOOL_ROW_ID = 'tool-row';
 
 const TASK_ICONS: Readonly<Record<TaskId, Icon>> = {
   edit: PencilSimple,

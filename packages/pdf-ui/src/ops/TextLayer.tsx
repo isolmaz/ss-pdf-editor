@@ -19,14 +19,13 @@
  */
 
 import type { OperationContext } from 'pdf-core';
-import { loadTextFonts, readPageText } from 'pdf-core/text-source';
 import type { MessageKey, Translator } from 'pdf-shared';
 import { toToolError } from 'pdf-shared';
 import type { BlockEditability } from 'pdf-text-engine';
-import { buildTextPage, measureEditability } from 'pdf-text-engine';
+import { measureEditability } from 'pdf-text-engine';
 import { type MouseEvent, useEffect, useRef, useState } from 'react';
 import type { ViewerApi } from '../viewer/PdfViewerPane';
-import { caretAt, type TextEditTarget } from './text-edit';
+import { caretAt, readParagraphs, type TextEditTarget } from './text-edit';
 
 export interface TextBlockSelection extends TextEditTarget {
   readonly editable: boolean;
@@ -116,7 +115,10 @@ export function surfaceOf(viewer: ViewerApi, pageIndex: number, layout: number):
 }
 
 export function TextLayer({ t, viewer, layout, bytes, pageIndex, editing, onSelect }: TextLayerProps) {
+  const layerRef = useRef<HTMLDivElement>(null);
   const [painted, setPainted] = useState<readonly PaintedBlock[]>([]);
+  /** Where the paragraph stands that has the focus or is typed in, until the user goes somewhere else. */
+  const focusedRef = useRef<{ readonly page: number; readonly rect: PaintedBlock['rect'] } | null>(null);
   /** The model's page size, the space `PaintedBlock.rect` is measured in. */
   const [modelSize, setModelSize] = useState<{ readonly width: number; readonly height: number } | null>(
     null,
@@ -142,9 +144,8 @@ export function TextLayer({ t, viewer, layout, bytes, pageIndex, editing, onSele
     setLoading(true);
     void (async () => {
       try {
-        const [source, fonts] = await Promise.all([readPageText(bytes, pageIndex, context), loadTextFonts()]);
+        const { model, fonts } = await readParagraphs(bytes, pageIndex, context);
         if (signal.aborted) return;
-        const model = buildTextPage(source);
         const report = measureEditability(model);
         // One verdict per block, in the block order (`measureEditability` maps the blocks).
         const rows = model.blocks.map((block, index): PaintedBlock => {
@@ -180,17 +181,26 @@ export function TextLayer({ t, viewer, layout, bytes, pageIndex, editing, onSele
     return () => controller.abort();
   }, [bytes, pageIndex]);
 
-  const layerRef = useRef<HTMLDivElement>(null);
-  const leftRef = useRef(editing);
-  // The editor took the focus with it: the paragraph it stood for gets it, so Tab goes on from there.
+  // An outline goes away with the focus on it when its editor opens, when the page is read again and
+  // while the viewer has no place for the page. Whatever render brings the outlines back, the paragraph
+  // that stands where the focus was gets it, so Tab goes on from there.
   useEffect(() => {
-    const left = leftRef.current;
-    leftRef.current = editing;
-    if (left === null || editing !== null || document.activeElement !== document.body) return;
-    layerRef.current
-      ?.querySelector<HTMLElement>(`[data-text-block="${left}"]`)
-      ?.focus({ preventScroll: true });
-  }, [editing]);
+    if (editing !== null) {
+      const open = painted.find(({ id }) => id === editing);
+      if (open !== undefined) focusedRef.current = { page: pageIndex, rect: open.rect };
+      return;
+    }
+    const was = focusedRef.current;
+    const layer = layerRef.current;
+    if (was === null || layer === null) return;
+    const elsewhere = document.activeElement !== document.body && !layer.contains(document.activeElement);
+    if (elsewhere || was.page !== pageIndex) focusedRef.current = null;
+    else if (document.activeElement === document.body) {
+      const away = ({ rect }: PaintedBlock) => Math.hypot(rect[0] - was.rect[0], rect[1] - was.rect[1]);
+      const [nearest] = [...painted].sort((one, other) => away(one) - away(other));
+      layer.querySelector<HTMLElement>(`[data-text-block="${nearest?.id}"]`)?.focus({ preventScroll: true });
+    }
+  });
 
   const select = (event: MouseEvent<HTMLElement>, { selection }: PaintedBlock) => {
     const { block } = selection;
@@ -247,6 +257,13 @@ export function TextLayer({ t, viewer, layout, bytes, pageIndex, editing, onSele
             aria-label={`${block.text.slice(0, 80)} — ${t(reasonKey)}`}
             title={t(reasonKey)}
             onMouseDown={(event) => event.preventDefault()}
+            onFocus={() => {
+              focusedRef.current = { page: pageIndex, rect: entry.rect };
+            }}
+            // Not sent for an outline that React takes away: only the user moves the focus on.
+            onBlur={() => {
+              focusedRef.current = null;
+            }}
             onClick={(event) => select(event, entry)}
             className={`pointer-events-auto absolute rounded-xs outline-offset-3 ${
               editable

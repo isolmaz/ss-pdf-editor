@@ -115,6 +115,15 @@ test.describe('on a desktop', () => {
     await page.keyboard.press('Enter');
     await expect(grid(page)).toHaveCount(0);
     await expect(pageNumber(page)).toHaveValue('4');
+    // The pages have the focus, so the keys that scroll them work at once.
+    const scroller = page.locator('[data-page-scroller]');
+    await expect(scroller).toBeFocused();
+    await page.keyboard.press('Control+Home');
+    const top = await scroller.evaluate((element) => element.scrollTop);
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(() => scroller.evaluate((element) => element.scrollTop)).toBeGreaterThan(top);
+    await pageNumber(page).fill('4');
+    await pageNumber(page).press('Enter');
 
     await runCommand(page, 'Organize pages');
     await openTask(page, 'Edit');

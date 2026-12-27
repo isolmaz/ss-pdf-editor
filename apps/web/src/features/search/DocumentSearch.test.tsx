@@ -9,7 +9,7 @@ import { createTranslator } from 'pdf-shared';
 import type { FindReport, ViewerApi } from 'pdf-ui/viewer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initialSaveState, saveStore, viewerChanged } from '../save/save-store';
-import { initialShellState, shellStore } from '../shell/shell-store';
+import { initialShellState, setTask, shellStore } from '../shell/shell-store';
 import { DocumentSearch } from './DocumentSearch';
 import { closeFind, findInDocument, findReported, findStore, initialFindState, openFind } from './find-store';
 
@@ -65,6 +65,40 @@ describe('typing', () => {
     expect(asked).toEqual([]);
     pass(1);
     expect(asked).toEqual(['find sulama 0']);
+  });
+
+  it.each(['', '   '])('counts nothing once the field holds "%s", also when a report comes late', (left) => {
+    render(<DocumentSearch t={t} />);
+    act(() => field().focus());
+    type('su');
+    pass(150);
+    report({ matches: 10, current: 1 });
+    expect(counter()).toBe('1 / 10');
+    type(left);
+    report({ matches: 12, current: 1 });
+    pass(1000);
+    expect(counter()).toBe('');
+    for (const button of screen.getAllByRole('button')) {
+      expect(button.getAttribute('aria-label') ?? button.textContent).not.toBe('');
+    }
+  });
+
+  it('leaves the page organiser, which covers the matches', () => {
+    render(<DocumentSearch t={t} />);
+    const inPages = (start: () => void) => {
+      setTask('annotate');
+      setTask('pages');
+      act(start);
+      return shellStore.get().task;
+    };
+    expect(inPages(() => press('f', { ctrlKey: true }))).toBe('annotate');
+    expect(inPages(() => findInDocument('su'))).toBe('annotate');
+    report({ matches: 2, current: 1 });
+    expect(inPages(() => press('F3'))).toBe('annotate');
+    setTask('pages');
+    type('sulama');
+    pass(150);
+    expect(shellStore.get().task).toBe('annotate');
   });
 
   it('searches at once with Enter, and only once', () => {

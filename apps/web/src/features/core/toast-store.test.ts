@@ -9,11 +9,13 @@ import {
   clearToasts,
   closeToast,
   historyPlace,
+  problemStands,
   showChange,
   showFailure,
   showProblem,
   showResult,
   showResultIfQuiet,
+  takeBackMessage,
   toastStore,
 } from './toast-store';
 
@@ -29,9 +31,9 @@ describe('one message at a time', () => {
     expect(toastStore.get()).toMatchObject({ toast: { kind: 'problem', text: 'broken' }, waiting: [] });
   });
 
-  it('keeps a problem until it is closed, then shows the other problems and the last result', () => {
+  it('shows what was said last, and brings every problem back until it is closed itself', () => {
     showProblem('one');
-    showResult('skipped');
+    showResult('replaced');
     showProblem('two');
     showResult('latest');
 
@@ -40,15 +42,51 @@ describe('one message at a time', () => {
       closeToast();
       seen.push(toastText());
     }
-    expect(seen).toEqual(['one', 'two', 'latest', null]);
+    expect(seen).toEqual(['latest', 'two', 'one', null]);
   });
 
-  it('says a repeated problem once, on screen or waiting', () => {
+  it('shows a change with its step over a problem', () => {
+    const session = new SessionStore();
+    session.openDocument({ name: 'a.pdf', bytes: new Uint8Array([1]), sha256: 'a', pageCount: 1 });
+    session.setOverlays(session.active?.id ?? '', { annotations: [] }, 'ann.engineEdit');
+    showProblem('broken');
+    showChange('1 page rotated.', session);
+    expect(toastStore.get()).toMatchObject({
+      toast: { kind: 'change', text: '1 page rotated.', step: historyPlace(session.active) },
+      waiting: [{ kind: 'problem', text: 'broken' }],
+    });
+  });
+
+  it('brings a covered problem that is said again forward, and never lists it twice', () => {
     showProblem('one');
     showProblem('two');
+    showResult('saved');
     showProblem('one');
-    showProblem('two');
+    showProblem('one');
+    expect(toastText()).toBe('one');
     expect(toastStore.get().waiting.map(({ text }) => text)).toEqual(['two']);
+  });
+
+  it('takes a message back from the screen, or from under the one that covers it', () => {
+    showProblem('offline');
+    showProblem('broken');
+    takeBackMessage('offline');
+    expect(toastStore.get()).toMatchObject({ toast: { text: 'broken' }, waiting: [] });
+    showProblem('offline');
+    takeBackMessage('offline');
+    expect(toastStore.get()).toMatchObject({ toast: { text: 'broken' }, waiting: [] });
+  });
+
+  it('knows a problem that stands, covered or not, from a result with the same words', () => {
+    showResult('full');
+    expect(problemStands('full')).toBe(false);
+    showProblem('full');
+    expect(problemStands('full')).toBe(true);
+    showResult('done');
+    expect(problemStands('full')).toBe(true);
+    closeToast();
+    closeToast();
+    expect(problemStands('full')).toBe(false);
   });
 
   it('keeps a done line that already carries the problem, and lets it stay like a problem', () => {

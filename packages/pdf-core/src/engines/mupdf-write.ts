@@ -76,11 +76,13 @@ export interface WritableDocument {
  * its objects cannot be read, so an edit would be written over content the writer never
  * saw. A document encrypted with an owner password only opens and is saved with its
  * encryption kept — that is MuPDF's default for a save.
+ *
+ * Only a caller that reads and never saves passes the `password` that opens such a document.
  */
-export async function openForWrite(bytes: Uint8Array): Promise<WritableDocument> {
+export async function openForWrite(bytes: Uint8Array, password?: string): Promise<WritableDocument> {
   const mupdf = await loadMupdf();
   const doc = openPdf(mupdf, bytes);
-  if (doc.needsPassword()) {
+  if (doc.needsPassword() && (password === undefined || doc.authenticatePassword(password) === 0)) {
     doc.destroy();
     throw new ToolError('encrypted-unsupported', {
       engine: 'mupdf',

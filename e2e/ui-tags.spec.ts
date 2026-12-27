@@ -209,6 +209,53 @@ test('Up, Down, Indent and Outdent collect into a draft that Apply writes, and U
   expect(signature(produced.root)).toBe(`Document(Sect(P(#2),P(#1),${SECT_B}),H1(#0),${TAIL})`);
 });
 
+test('Undo and Redo, by key and by button, step through the draft and only then through the document', async ({
+  page,
+}) => {
+  await openPdf(page, 'tagged.pdf', await taggedFixture());
+  await openTagsView(page);
+  const paragraphs = page.locator('[data-tag-role="P"]');
+  // The document's own step: its second paragraph is first.
+  await rowOf(page, 'P', 'Second paragraph').click();
+  await page.getByTestId('tags-up').click();
+  await page.locator('[data-tags-apply]').click();
+  await expect(notice(page, /Accessibility tagging applied to document/)).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText('No changes yet.')).toBeVisible();
+  await expect(paragraphs.nth(0)).toContainText('Second paragraph');
+  const bar = page.getByRole('banner');
+  const undo = bar.getByRole('button', { name: 'Undo', exact: true });
+  const redo = bar.getByRole('button', { name: 'Redo', exact: true });
+  await expect(redo).toHaveAttribute('aria-disabled', 'true');
+
+  await paragraphs.nth(0).click();
+  await paragraphs.nth(1).click({ modifiers: ['Control'] });
+  await page.getByRole('button', { name: 'Make list', exact: true }).click();
+  const list = page.locator('[data-tag-role="L"]');
+  await expect(list).toHaveCount(1);
+
+  // The key takes the list back and leaves the step of the document alone.
+  await page.keyboard.press('Control+z');
+  await expect(list).toHaveCount(0);
+  await expect(page.getByText('No changes yet.')).toBeVisible();
+  await expect(paragraphs.nth(0)).toContainText('Second paragraph');
+  await page.keyboard.press('Control+y');
+  await expect(list).toHaveCount(1);
+
+  // So does the button, which is on for the draft's steps and off where the draft has none.
+  await expect(redo).toHaveAttribute('aria-disabled', 'true');
+  await undo.click();
+  await expect(list).toHaveCount(0);
+  await expect(paragraphs.nth(0)).toContainText('Second paragraph');
+  await redo.click();
+  await expect(list).toHaveCount(1);
+  await undo.click();
+  await expect(list).toHaveCount(0);
+
+  // With no edit left the step is the document's.
+  await undo.click();
+  await expect(paragraphs.nth(0)).toContainText('First paragraph', { timeout: 60_000 });
+});
+
 test('dragging a row drops it before, into or after another, and the produced file has that order', async ({
   page,
 }) => {

@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vite
 import { cancelOperation, coreStore, initialCoreState, operationRunning } from '../core/core-store';
 import { toastText } from '../core/toast.fixtures';
 import { clearToasts, toastStore } from '../core/toast-store';
+import { initialOpenState, lockTab, openStore } from '../open/open-store';
 import { copiesPurged, persistedKeysForgotten, queueDraftWrite } from '../persistence/persistence-store';
 import { shellStore } from '../shell/shell-store';
 import { exportDocument, type SaveHost, saveDocument } from './save-actions';
@@ -120,6 +121,7 @@ beforeEach(() => {
   coreStore.set(initialCoreState());
   clearToasts();
   saveStore.set(initialSaveState());
+  openStore.set(initialOpenState());
   session = new SessionStore();
   prepareOutput = vi.fn();
   host = { session, t, prepareOutput } as SaveHost;
@@ -136,6 +138,21 @@ describe('saveDocument', () => {
     expect(await saveDocument(host, undefined)).toBe(false);
     expect(prepareOutput).not.toHaveBeenCalled();
     expect(toastText()).toBeNull();
+  });
+
+  it('says why a protected document cannot be saved before asking where to', async () => {
+    const tab = await open();
+    const picker = vi.fn();
+    vi.stubGlobal('window', { showSaveFilePicker: picker });
+    lockTab(tab.id, 'secret');
+    expect(await saveDocument(host, tab.id)).toBe(false);
+    expect(toastText()).toBe('cmd.reason.locked');
+    clearToasts();
+    await exportDocument(host, tab.id);
+    expect(toastText()).toBe('cmd.reason.locked');
+    expect(picker).not.toHaveBeenCalled();
+    expect(prepareOutput).not.toHaveBeenCalled();
+    expect(isSaveLocked()).toBe(false);
   });
 
   it('is refused while an operation runs, and while another save holds the document', async () => {

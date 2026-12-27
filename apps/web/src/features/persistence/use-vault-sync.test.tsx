@@ -151,8 +151,9 @@ describe('useDraftAutosave', () => {
     openTab(store, 'two', 'b.pdf');
     rerender(<Autosave store={store} persist={persist} translator={translator} />);
     await act(() => vi.advanceTimersByTimeAsync(600));
-    expect(toastText()).toBe(warning);
-    expect(toastStore.get().waiting.map(({ text }) => text)).toEqual(['Opened.']);
+    // The failure that repeats covers no message; the first one comes back by itself.
+    expect(toastText()).toBe('Opened.');
+    expect(toastStore.get().waiting.map(({ text }) => text)).toEqual([warning]);
   });
 });
 

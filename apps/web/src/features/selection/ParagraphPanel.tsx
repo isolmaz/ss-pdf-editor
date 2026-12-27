@@ -34,9 +34,7 @@ export function ParagraphPanel({ session, t }: { readonly session: SessionStore;
         draft={edit.draft}
         busy={applying}
         // The message that offers it first is gone in seconds, and with the next message.
-        onRestore={
-          left?.workingId === edit.workingId ? () => restoreTextEdit({ session, t }, left) : undefined
-        }
+        onRestore={left === undefined ? undefined : () => restoreTextEdit({ session, t }, left)}
         onChange={draftChanged}
         onDelete={() => {
           draftChanged({ text: '' });

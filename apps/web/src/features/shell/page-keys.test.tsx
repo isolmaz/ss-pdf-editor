@@ -45,6 +45,7 @@ function laidOutViewer() {
   });
   const viewer = {
     getZoom: () => 1,
+    getFit: () => null,
     setZoom: vi.fn(),
     getSpreadMode: () => 'single' as const,
     setSpreadMode: vi.fn(),

@@ -11,7 +11,7 @@ import type { Translator } from 'pdf-shared';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import { lazy, Suspense, useEffect } from 'react';
 import { useCore } from '../core/core-store';
-import { applyTextEdit } from './text-edit-actions';
+import { applyTextEdit, remindOfWaiting } from './text-edit-actions';
 import {
   draftChanged,
   draftOf,
@@ -89,13 +89,20 @@ export function TextToolSurface({
         editing={edit?.target.pageIndex === currentPage ? edit.target.block.id : null}
         onSelect={({ editable, reasonKey, caret, pageIndex, block, model, fonts }) => {
           const tab = session.active;
+          const { edit: open, bytesVersion } = textToolStore.get();
           // The click that applies a paragraph can fall on another one, whose turn has not come yet.
-          if (tab === null || textToolStore.get().edit !== null) return;
+          if (tab === null || bytesVersion === null || open !== null) return;
+          // A document has one text at a time: one that is on its way or waits for its paragraph is first.
+          if (textToolStore.get().waiting[tab.id] !== undefined) {
+            remindOfWaiting({ session, t }, tab.id);
+            return;
+          }
           const target = { pageIndex, block, model, fonts };
           if (editable) {
             paragraphOpened({
               tabId: tab.id,
-              workingId: tab.working.id,
+              // The outlines can be of the version before; the paragraph is found in this one then.
+              version: bytesVersion,
               target,
               draft: draftOf(target),
               caret,

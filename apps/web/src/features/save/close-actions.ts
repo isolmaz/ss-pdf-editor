@@ -15,6 +15,7 @@ import { dialogsStore } from '../dialogs/dialogs-store';
 import { redactedWordsForgotten } from '../marks/redaction-store';
 import { lockedTabForgotten } from '../open/open-store';
 import { draftWrites } from '../persistence/persistence-store';
+import { holdsTypedText } from '../selection/text-tool-store';
 import { closeDismissed, closeRequested, saveStore } from './save-store';
 
 /** What the shell still holds that closing a tab runs on. */
@@ -74,7 +75,12 @@ export function closeTab(
   const tab = session.getSnapshot().tabs.find((item) => item.id === id);
   if (tab === undefined) return;
   const handle = handleFor(id);
-  if (tab.dirty || openTextOf(id) !== null || (handle !== undefined && hasEngineEdits(handle))) {
+  if (
+    tab.dirty ||
+    openTextOf(id) !== null ||
+    holdsTypedText(id) ||
+    (handle !== undefined && hasEngineEdits(handle))
+  ) {
     const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     session.setActive(id);
     closeRequested(id, trigger);
@@ -119,7 +125,7 @@ export function discardAndClose(host: Pick<CloseAnswerHost, 'discardTab'>, id: s
 export async function saveAndClose(host: CloseAnswerHost, id: string): Promise<void> {
   const saved = await host.saveActive(id);
   const tab = host.session.getSnapshot().tabs.find((item) => item.id === id);
-  if (saved && tab !== undefined && !tab.dirty) {
+  if (saved && tab !== undefined && !tab.dirty && !holdsTypedText(id)) {
     host.discardTab(id);
     cancelClose();
   }

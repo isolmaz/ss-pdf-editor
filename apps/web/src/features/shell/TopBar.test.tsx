@@ -13,8 +13,9 @@ import type { Command } from 'pdf-ui';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { coreStore, initialCoreState } from '../core/core-store';
 import { adoptHandle, dropHandle } from '../core/handles';
+import { panelStepsChanged } from '../core/panel-steps';
 import { initialToastState, toastStore } from '../core/toast-store';
-import { compressedCopy } from '../export/compressed-copy';
+import { COMPRESSED_COPY } from '../export/compressed-copy';
 import { hideStartScreen, initialOpenState, openStore } from '../open/open-store';
 import { documentDownloaded, initialSaveState, saveStore } from '../save/save-store';
 import { initialShellState, renameTab, shellStore } from './shell-store';
@@ -285,6 +286,16 @@ describe('undo and redo', () => {
     expect(button('Yinele').title).toBe('Yinele');
   });
 
+  it('do not name a step of the document while the open panel takes the press', () => {
+    const tab = openTab('bir.pdf');
+    session.setOverlays(tab.id, { shape: 1 }, 'ann.tool.shapes');
+    show();
+    act(() => panelStepsChanged({ pending: true, undo: () => {}, redo: null }));
+    expect(button('Geri al').title).toBe('Geri al');
+    act(() => panelStepsChanged(null));
+    expect(button('Geri al').title).toBe(`Geri al: ${t('ann.tool.shapes')}`);
+  });
+
   it('puts no full stop between the step and the shortcut', () => {
     const tab = openTab('bir.pdf');
     session.setOverlays(tab.id, { shape: 1 }, 'ann.data.otherDocument');
@@ -343,7 +354,7 @@ describe('Download', () => {
       await choose(name);
     }
     expect(actions.openDialog.mock.calls).toEqual([
-      ['compress', undefined, compressedCopy],
+      ['compress', undefined, COMPRESSED_COPY],
       ['export-images'],
       ['export-text'],
       ['export-office'],

@@ -17,6 +17,7 @@ import {
   compactViewportChanged,
   coreStore,
   endOperation,
+  formRunChanged,
   initialCoreState,
   isBusy,
   isCompactViewport,
@@ -30,6 +31,7 @@ import {
 } from './core-store';
 import { clearToasts, toastStore } from './toast-store';
 import { isMarkupTool } from './tools';
+import { holdDocument } from './write.fixtures';
 
 const initial = coreStore.get();
 const stamp = { role: 'signature', bytes: new Uint8Array([1]) } as unknown as StampSource;
@@ -96,30 +98,46 @@ describe('refusing a gesture the busy gate closed', () => {
 describe('the running operation', () => {
   it('registers the controller of the operation that began, and runs nothing otherwise', () => {
     expect(operationRunning()).toBe(false);
-    const controller = beginOperation();
+    const controller = holdDocument();
     expect(operationRunning()).toBe(true);
     expect(coreStore.get().operation).toBe(controller);
     expect(controller.signal.aborted).toBe(false);
   });
 
+  it('is never replaced: the document is taken once, until it is free again', () => {
+    const running = holdDocument();
+    expect(beginOperation()).toBeNull();
+    expect(coreStore.get()).toMatchObject({ operation: running, busy: true });
+    expect(running.signal.aborted).toBe(false);
+    endOperation(running);
+    setBusy(true);
+    expect(beginOperation()).toBeNull();
+    setBusy(false);
+    formRunChanged(true);
+    expect(beginOperation()).toBeNull();
+    formRunChanged(false);
+    expect(beginOperation()).not.toBeNull();
+  });
+
   it('aborts the running operation on Cancel, and does nothing when none runs', () => {
     expect(() => cancelOperation()).not.toThrow();
-    const controller = beginOperation();
+    const controller = holdDocument();
     cancelOperation();
     expect(controller.signal.aborted).toBe(true);
     expect(operationRunning()).toBe(true);
   });
 
   it('releases only the operation that owns the document', () => {
-    const first = beginOperation();
-    expect(endOperation(first)).toBe(true);
+    const first = holdDocument();
+    endOperation(first);
     expect(operationRunning()).toBe(false);
-    expect(endOperation(first)).toBe(false);
-    const older = beginOperation();
-    const newer = beginOperation();
-    expect(endOperation(older)).toBe(false);
-    expect(coreStore.get().operation).toBe(newer);
-    expect(endOperation(newer)).toBe(true);
+    expect(isBusy()).toBe(false);
+    const second = holdDocument();
+    endOperation(first);
+    expect(coreStore.get().operation).toBe(second);
+    expect(isBusy()).toBe(true);
+    endOperation(second);
+    expect(isBusy()).toBe(false);
   });
 });
 
@@ -270,7 +288,7 @@ describe('refusing a gesture the busy gate closed', () => {
 describe('the running operation', () => {
   it('registers the controller of the operation that began, and runs nothing otherwise', () => {
     expect(operationRunning()).toBe(false);
-    const controller = beginOperation();
+    const controller = holdDocument();
     expect(operationRunning()).toBe(true);
     expect(coreStore.get().operation).toBe(controller);
     expect(controller.signal.aborted).toBe(false);
@@ -278,22 +296,23 @@ describe('the running operation', () => {
 
   it('aborts the running operation on Cancel, and does nothing when none runs', () => {
     expect(() => cancelOperation()).not.toThrow();
-    const controller = beginOperation();
+    const controller = holdDocument();
     cancelOperation();
     expect(controller.signal.aborted).toBe(true);
     expect(operationRunning()).toBe(true);
   });
 
   it('releases only the operation that owns the document', () => {
-    const first = beginOperation();
-    expect(endOperation(first)).toBe(true);
+    const first = holdDocument();
+    endOperation(first);
     expect(operationRunning()).toBe(false);
-    expect(endOperation(first)).toBe(false);
-    const older = beginOperation();
-    const newer = beginOperation();
-    expect(endOperation(older)).toBe(false);
-    expect(coreStore.get().operation).toBe(newer);
-    expect(endOperation(newer)).toBe(true);
+    expect(isBusy()).toBe(false);
+    const second = holdDocument();
+    endOperation(first);
+    expect(coreStore.get().operation).toBe(second);
+    expect(isBusy()).toBe(true);
+    endOperation(second);
+    expect(isBusy()).toBe(false);
   });
 });
 

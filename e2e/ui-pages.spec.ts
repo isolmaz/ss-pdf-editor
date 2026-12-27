@@ -23,6 +23,7 @@ import {
   toolButton,
 } from './ui-helpers';
 import { viewingOnlyFixture } from './ui-tags-helpers';
+import { paragraph, field as paragraphField } from './ui-textedit-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 180_000 });
@@ -234,6 +235,39 @@ test('the tools of the Pages task rotate, duplicate and delete the selection', a
     .nth(4)
     .click({ modifiers: ['Shift'] });
   await expect(toolButton(page, 'Delete')).toBeDisabled();
+});
+
+test('a page dragged while a paragraph is open moves with the typed text kept, and stays the selected one', async ({
+  page,
+}) => {
+  await openPdf(page, 'four.pdf', labelledPdf('Doc', 4));
+  await chooseTool(page, 'Edit', 'Edit text');
+  await paragraph(page, 'Doc 1').click();
+  await paragraphField(page).fill('Typed');
+
+  const target = pageOptions(page).nth(3);
+  const box = await target.boundingBox();
+  if (box === null) throw new Error('no thumbnail box');
+  await pageOptions(page)
+    .nth(1)
+    .dragTo(target, { targetPosition: { x: box.width / 2, y: box.height - 4 } });
+  await expect(notice(page, '1 page(s) moved')).toBeVisible();
+  await expect.poll(() => selectedPages(page)).toEqual([4]);
+  expect(await order(page, 'typed.pdf')).toEqual(['Typed', 'Doc 3', 'Doc 4', 'Doc 2']);
+});
+
+test('Escape in the page list puts the tool away first and clears the selection after it', async ({
+  page,
+}) => {
+  await openPdf(page, 'three.pdf', labelledPdf('Doc', 3));
+  await chooseTool(page, 'Edit', 'Add text');
+  await pageOptions(page).nth(1).click();
+  await expect(toolButton(page, 'Add text')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await expect(toolButton(page, 'Select')).toHaveAttribute('aria-pressed', 'true');
+  expect(await selectedPages(page)).toEqual([2]);
+  await page.keyboard.press('Escape');
+  expect(await selectedPages(page)).toEqual([]);
 });
 
 test('Extract in the Pages task opens the extract form', async ({ page }) => {

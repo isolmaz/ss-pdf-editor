@@ -13,4 +13,4 @@
 export { ParagraphEditor, type ParagraphEditorProps } from './ParagraphEditor';
 export { ParagraphSettings, type ParagraphSettingsProps } from './ParagraphSettings';
 export { type TextBlockSelection, TextLayer, type TextLayerProps } from './TextLayer';
-export { runsOver, type TextDraft, type TextEditTarget, writeTextEdit } from './text-edit';
+export { findParagraph, runsOver, type TextDraft, type TextEditTarget, writeTextEdit } from './text-edit';

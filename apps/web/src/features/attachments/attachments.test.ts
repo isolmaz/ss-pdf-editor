@@ -146,8 +146,7 @@ describe('a typed form value with characters that show as boxes', () => {
     mocks.addAttachments.mockResolvedValue({ bytes: new Uint8Array([9]), added: ['a'], report });
     await actions().write({ add: [file('a.txt', 'hi', '')] });
     expect(applyWriterOutcome).toHaveBeenCalledWith(
-      tab,
-      handle,
+      expect.objectContaining({ tab, handle, signal: expect.any(AbortSignal) }),
       expect.objectContaining({
         report: expect.objectContaining({
           notes: expect.arrayContaining([
@@ -156,7 +155,6 @@ describe('a typed form value with characters that show as boxes', () => {
         }),
       }),
       'panel.attachments',
-      expect.any(AbortSignal),
     );
   });
 });
@@ -381,11 +379,9 @@ describe('the attachments panel’s write', () => {
       { signal: expect.any(AbortSignal) },
     );
     expect(applyWriterOutcome).toHaveBeenCalledWith(
-      tab,
-      handle,
+      expect.objectContaining({ tab, handle, signal: expect.any(AbortSignal) }),
       outcome,
       'panel.attachments',
-      expect.any(AbortSignal),
     );
     expect(coreStore.get().busy).toBe(false);
   });
@@ -400,11 +396,9 @@ describe('the attachments panel’s write', () => {
       signal: expect.any(AbortSignal),
     });
     expect(applyWriterOutcome).toHaveBeenCalledWith(
-      tab,
-      handle,
+      expect.objectContaining({ tab, handle, signal: expect.any(AbortSignal) }),
       outcome,
       'panel.attachments',
-      expect.any(AbortSignal),
     );
   });
 
@@ -498,7 +492,7 @@ describe('Cancel', () => {
     let signal: AbortSignal | undefined;
     mocks.removeAttachments.mockResolvedValue({ bytes: base, removed: ['a.txt'], missing: [], report });
     applyWriterOutcome.mockImplementationOnce(async (...args: unknown[]) => {
-      signal = args[4] as AbortSignal;
+      signal = (args[0] as { signal: AbortSignal }).signal;
       expect(operationRunning()).toBe(true);
       cancelOperation();
       expect(signal.aborted).toBe(true);

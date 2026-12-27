@@ -161,7 +161,7 @@ describe('a dialog that cannot be loaded', () => {
     [
       'the shortcuts dialog',
       () => <ShortcutsDialogHost t={t} onClose={shortcutsClosed} />,
-      () => shortcutsOpened(null),
+      () => shortcutsOpened(),
       () => dialogsStore.get().shortcutsOpen,
     ],
     [

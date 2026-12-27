@@ -1,7 +1,7 @@
 /**
  * The command list the menus and the tool library read, and the library's way of running one.
  *
- * The list is built from the stores (what is armed, which docks are open, the
+ * The list is built from the stores (what is armed, which panels are open, the
  * selection) and from the feature handlers the shell hands in, so it is rebuilt exactly when
  * one of those changes.
  */
@@ -11,9 +11,10 @@ import type { DeviceTier } from 'pdf-shared';
 import type { Command } from 'pdf-ui';
 import { usePresentation } from 'pdf-ui/tools';
 import { useTheme } from 'pdf-ui/ui';
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { buildCommands, STANDALONE_COMMAND_IDS } from '../../commands';
 import { selectTool, useCore } from '../core/core-store';
+import { useOpenPanelSteps } from '../core/panel-steps';
 import { showProblem } from '../core/toast-store';
 import { openBatchDialog } from '../dialogs/dialogs-store';
 import { useCurrentFacts } from '../facts/facts-store';
@@ -71,10 +72,8 @@ export function useShellCommands(
   actions: ShellActions,
 ): ShellCommands {
   const { theme, setTheme } = useTheme();
-  const { activeTab, activeHandle, reach, locked, canEdit, canPrepareWrite, pageCount } = useEditState(
-    session,
-    tier,
-  );
+  const { activeTab, activeHandle, reach, locked, canEdit, canPrepareWrite, readFailed, pageCount } =
+    useEditState(session, tier);
   const viewer = useSave((state) => state.viewer);
   const viewerReady = viewer !== null;
   const { toggle: togglePresentation } = usePresentation(viewer);
@@ -122,8 +121,10 @@ export function useShellCommands(
   // `xfa` is `null` once the file is known to have none; an inventory still being read says nothing.
   const hasXfa = useForms(() => currentForms(activeTab)?.xfa !== null);
 
-  const canUndo = reach.undo > 0;
-  const canRedo = reach.redo > 0;
+  const panelSteps = useOpenPanelSteps();
+  const documentSteps = panelSteps?.pending !== true;
+  const canUndo = (panelSteps?.undo ?? null) !== null || (documentSteps && reach.undo > 0);
+  const canRedo = (panelSteps?.redo ?? null) !== null || (documentSteps && reach.redo > 0);
 
   const commands = useMemo(
     () =>
@@ -141,6 +142,7 @@ export function useShellCommands(
         // (the download is Export; Ctrl+S downloads as well).
         canSave: canPrepareWrite && saveModeFor(activeTab?.source.handle !== undefined) !== 'none',
         canExport: canPrepareWrite,
+        readFailed,
         selectedPages,
         pageCount: activeTab === null ? 0 : workingPageCount(activeTab),
         zoom: () => saveStore.get().zoom,
@@ -207,6 +209,7 @@ export function useShellCommands(
       canUndo,
       canRedo,
       canPrepareWrite,
+      readFailed,
       selectedPages,
       magnifier,
       reading,
@@ -263,21 +266,39 @@ export function useShellCommands(
     [activeHandle, activeTab, commands, openViaPicker],
   );
 
+  const opening = useOpen((state) => state.queue !== null);
+  const tabId = activeTab?.id ?? null;
+  /** The document that is still being read for the waiting tool: it runs on that one or on none. */
+  const waitsFor = useRef<string | null>(null);
   useEffect(() => {
     const pending = openStore.get().pendingHomeCommand;
+    if (pending === null) {
+      waitsFor.current = null;
+      return;
+    }
+    if (waitsFor.current !== null && waitsFor.current !== tabId) {
+      waitsFor.current = null;
+      dropHomeCommand();
+      return;
+    }
     // The open that brought the document is still holding the busy gate until it settles:
-    // a dialog asked for before then is refused as "another operation is running".
-    if (pending === null || !viewerReady || activeHandle === null || busy) return;
+    // a dialog asked for before then is refused as "another operation is running". Of several
+    // files opened together the tool runs on the one left in front.
+    if (!viewerReady || activeHandle === null || busy || opening) return;
     const command = commands.find((item) => item.id === pending);
     // A document that is still being read answers a moment later: the commands change with it.
-    if (command?.disabledReason === 'cmd.reason.notReady') return;
+    if (command?.disabledReason === 'cmd.reason.notReady') {
+      waitsFor.current = tabId;
+      return;
+    }
+    waitsFor.current = null;
     dropHomeCommand();
     if (command === undefined) return;
     if (command.disabled !== true) startTool(command);
     else if (command.disabledReason !== undefined) {
       showProblem(t('library.unavailable', { reason: t(command.disabledReason) }));
     }
-  }, [viewerReady, activeHandle, busy, commands, t]);
+  }, [viewerReady, activeHandle, tabId, busy, opening, commands, t]);
 
   return { commands, runTool };
 }

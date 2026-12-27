@@ -20,6 +20,7 @@ import { formsStore, initialFormsState } from '../forms/forms-store';
 import { annotationMark, writeMarks } from '../marks/marks-fixtures';
 import { initialOpenState, openStore } from '../open/open-store';
 import { initialSaveState, saveStore, viewerChanged } from '../save/save-store';
+import { CANVAS_ID } from '../shell/canvas-focus';
 import { initialShellState, setTask, shellStore } from '../shell/shell-store';
 import { OrganizeSurface, type OrganizeSurfaceProps } from './OrganizeSurface';
 
@@ -229,6 +230,27 @@ describe('OrganizeSurface actions', () => {
     expect(shellStore.get().task).toBe('annotate');
     expect(screen.queryByLabelText('organize grid')).toBeNull();
     expect(openStore.get().selectedPages).toEqual([1, 2]);
+  });
+
+  it('leaves the focus on the pages when what closed it goes with it, and on a control that stays', async () => {
+    openTab();
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      `<main id="${CANVAS_ID}" tabindex="-1"><div data-page-scroller tabindex="-1"></div></main><button id="tab"></button>`,
+    );
+    const pages = document.querySelector<HTMLElement>('[data-page-scroller]');
+    const tab = document.getElementById('tab');
+    setTask('pages');
+    renderSurface();
+    await userEvent.click(await screen.findByRole('button', { name: 'open page' }));
+    expect(document.activeElement).toBe(pages);
+
+    act(() => setTask('pages'));
+    tab?.focus();
+    act(() => setTask('annotate'));
+    expect(document.activeElement).toBe(tab);
+    pages?.parentElement?.remove();
+    tab?.remove();
   });
 
   it('does not fail when no viewer is mounted yet', async () => {

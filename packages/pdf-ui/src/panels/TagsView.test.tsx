@@ -24,6 +24,7 @@ import { el, mcid, modelOf } from 'pdf-core/ops/structure-model.fixtures';
 import type { OperationNote } from 'pdf-core/ops/types';
 import { createTranslator, ToolError } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PanelSteps } from './panel-steps';
 import { readingOrderStore } from './reading-order-store';
 import { TagsView, type TagsViewProps } from './TagsView';
 import { keptWords } from './typed.fixtures';
@@ -1823,5 +1824,101 @@ describe('TagsView closed before its edits are applied', () => {
     first.unmount();
     await mountTagged(MAIN, { version: 'v2', ...kept.props() });
     expect(document.querySelector('[data-tags-draft]')?.getAttribute('data-tags-draft')).toBe('0');
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * Steps for the shell's Undo and Redo
+ * ------------------------------------------------------------------ */
+
+describe('TagsView: the steps it hands to the shell', () => {
+  function watch() {
+    let steps: PanelSteps | null = null;
+    return {
+      onSteps: (next: PanelSteps | null) => {
+        steps = next;
+      },
+      now: () => steps as PanelSteps | null,
+      offers: () => [steps?.pending ?? null, steps?.undo != null, steps?.redo != null],
+    };
+  }
+
+  it('takes back and repeats a whole action of a tagged file, and drops the repeats with the next edit', async () => {
+    const shell = watch();
+    const { user, unmount } = await mountTagged(MAIN, { layouts: MAIN_LAYOUTS, onSteps: shell.onSteps });
+    expect(shell.now()).toBeNull();
+    const before = rowKeys();
+    await user.click(row('p2'));
+    await user.click(button('Move up'));
+    const moved = rowKeys();
+    expect(moved).not.toEqual(before);
+    expect(shell.offers()).toEqual([true, true, false]);
+
+    act(() => shell.now()?.undo?.());
+    expect(rowKeys()).toEqual(before);
+    expect(shell.offers()).toEqual([false, false, true]);
+    act(() => shell.now()?.redo?.());
+    expect(rowKeys()).toEqual(moved);
+
+    act(() => shell.now()?.undo?.());
+    await user.click(row('h1'));
+    await user.click(button('Move down'));
+    expect(shell.offers()).toEqual([true, true, false]);
+    unmount();
+    expect(shell.now()).toBeNull();
+  });
+
+  it('leaves the host nothing to keep once the last edit is taken back', async () => {
+    const shell = watch();
+    const onTyped = vi.fn();
+    const { user } = await mountTagged(MAIN, { onSteps: shell.onSteps, onTyped, version: 'v1' });
+    await user.click(row('p2'));
+    await user.click(button('Move up'));
+    expect(onTyped).toHaveBeenLastCalledWith('tags:v1', [
+      [expect.objectContaining({ op: 'move', key: 'p2' })],
+    ]);
+    act(() => shell.now()?.undo?.());
+    expect(onTyped).toHaveBeenLastCalledWith('tags:v1', undefined);
+  });
+
+  it('offers no step while the edits are being applied, and still holds the document back', async () => {
+    const shell = watch();
+    engine.editStructure.mockReturnValue(new Promise(() => undefined));
+    const { user } = await mountTagged(MAIN, { onSteps: shell.onSteps });
+    await user.click(row('p2'));
+    await user.click(button('Move up'));
+    await user.click(document.querySelector('[data-tags-apply]') as HTMLElement);
+    expect(shell.offers()).toEqual([true, false, false]);
+  });
+
+  it('takes back the plan of an untagged file edit by edit, the words of one description as one', async () => {
+    const shell = watch();
+    const { user } = await mountUntagged([PAGE_ZERO], { onSteps: shell.onSteps });
+    const order = () =>
+      [...document.querySelectorAll('[data-plan-id]')].map((entry) => entry.getAttribute('data-plan-id'));
+    const words = () => screen.getAllByRole('textbox').map((entry) => (entry as HTMLInputElement).value);
+    expect(shell.now()).toBeNull();
+    await user.click(screen.getAllByTestId('plan-down')[0] as HTMLElement);
+    expect(order()).toEqual(['b2', 'b1', 'f3', 'f4', 'b5']);
+    await user.type(screen.getAllByRole('textbox')[1] as HTMLElement, 'A map');
+    expect(words()).toEqual(['A chart', 'A map']);
+
+    act(() => shell.now()?.undo?.());
+    expect(words()).toEqual(['A chart', '']);
+    expect(order()).toEqual(['b2', 'b1', 'f3', 'f4', 'b5']);
+    act(() => shell.now()?.undo?.());
+    expect(order()).toEqual(['b1', 'b2', 'f3', 'f4', 'b5']);
+    expect(shell.offers()).toEqual([false, false, true]);
+    act(() => shell.now()?.redo?.());
+    act(() => shell.now()?.redo?.());
+    expect([order()[0], words()[1]]).toEqual(['b2', 'A map']);
+  });
+
+  it('counts no step for a block dropped on itself', async () => {
+    const shell = watch();
+    await mountUntagged([PAGE_ZERO], { onSteps: shell.onSteps });
+    const block = document.querySelector('[data-plan-id="b2"]') as HTMLElement;
+    fireEvent.drop(block, { dataTransfer: transfer({ 'text/x-plan-id': 'b2' }) });
+    expect(shell.now()).toBeNull();
   });
 });

@@ -124,14 +124,21 @@ interface Spies {
   readonly onPageAction: Mock;
 }
 
+/** Where the pages of a move stand once it has run. */
+const shifted = ({ toIndex, pages = [] }: { toIndex: number; pages?: readonly number[] }) =>
+  pages.map((_page, offset) => toIndex + offset);
+
 function Host({
   spies,
   initial,
+  movesRun = true,
   ...props
 }: Partial<PagesPanelProps> & {
   readonly document: PdfDocumentHandle;
   readonly spies: Spies;
   readonly initial: readonly number[];
+  /** As the shell does, a move that runs selects the moved pages at their new place. */
+  readonly movesRun?: boolean;
 }) {
   const [selected, setSelected] = useState(initial);
   const onSelectionChange = useCallback(
@@ -141,6 +148,10 @@ function Host({
     },
     [spies],
   );
+  const onPageAction: PagesPanelProps['onPageAction'] = (action) => {
+    spies.onPageAction(action);
+    if (movesRun && action.kind === 'move') setSelected(shifted(action));
+  };
   return (
     <PagesPanel
       t={t}
@@ -148,14 +159,19 @@ function Host({
       selectedPages={selected}
       onSelectionChange={onSelectionChange}
       onGoToPage={spies.onGoToPage}
-      onPageAction={spies.onPageAction}
+      onPageAction={onPageAction}
       editing
       {...props}
     />
   );
 }
 
-function show(props: Partial<PagesPanelProps> & { readonly initial?: readonly number[] } = {}) {
+function show(
+  props: Partial<PagesPanelProps> & {
+    readonly initial?: readonly number[];
+    readonly movesRun?: boolean;
+  } = {},
+) {
   const spies: Spies = { onSelectionChange: vi.fn(), onGoToPage: vi.fn(), onPageAction: vi.fn() };
   const { initial = [], document: given, ...rest } = props;
   const doc = given === undefined ? fakeDocument(5) : null;
@@ -433,16 +449,18 @@ describe('PagesPanel keyboard', () => {
     expect(onSelectionChange).toHaveBeenCalledTimes(2);
   });
 
-  it('clears the selection with Escape, from a page and from the list itself', async () => {
+  it('leaves Escape to the shell, which puts the tool away before it clears the selection', async () => {
     const { user, onSelectionChange } = show({ initial: [1, 2] });
     act(() => option(2).focus());
-    await user.keyboard('{Escape}');
-    expect(onSelectionChange).toHaveBeenLastCalledWith([]);
+    const taken = !fireEvent.keyDown(option(2), { key: 'Escape' });
+    expect(taken).toBe(false);
+    expect(onSelectionChange).not.toHaveBeenCalled();
 
-    fireEvent.click(option(1));
-    fireEvent.keyDown(listbox(), { key: 'Escape' });
-    expect(onSelectionChange).toHaveBeenLastCalledWith([]);
-    expect(selectedOptions()).toEqual([]);
+    // The range of the next Shift click starts anew.
+    await user.click(option(2));
+    fireEvent.keyDown(option(2), { key: 'Escape' });
+    fireEvent.click(option(4), { shiftKey: true });
+    expect(selectedOptions()).toEqual([4]);
   });
 
   it('selects every page with Ctrl+A pressed on the list itself', () => {
@@ -455,24 +473,34 @@ describe('PagesPanel keyboard', () => {
     const { user, onPageAction, onSelectionChange } = show({ initial: [2] });
     act(() => option(3).focus());
     await user.keyboard('{Alt>}{ArrowUp}{/Alt}');
-    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 1 });
-    expect(onSelectionChange).toHaveBeenLastCalledWith([1]);
+    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 1, pages: [2] });
+    expect(selectedOptions()).toEqual([2]);
     // The focus follows the page.
     expect(document.activeElement).toBe(option(2));
 
     await user.keyboard('{Control>}{ArrowDown}{ArrowDown}{/Control}');
-    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 3 });
-    expect(onSelectionChange).toHaveBeenLastCalledWith([3]);
+    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 3, pages: [2] });
+    expect(selectedOptions()).toEqual([4]);
     fireEvent.keyDown(option(4), { key: 'ArrowUp', metaKey: true });
-    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 2 });
+    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 2, pages: [3] });
+    // The shell selects the moved pages; the list only asks for the move.
+    expect(onSelectionChange).not.toHaveBeenCalled();
   });
 
   it('moves a block of pages together', async () => {
-    const { user, onPageAction, onSelectionChange } = show({ initial: [1, 2] });
+    const { user, onPageAction } = show({ initial: [1, 2] });
     act(() => option(2).focus());
     await user.keyboard('{Alt>}{ArrowDown}{/Alt}');
-    expect(onPageAction).toHaveBeenCalledExactlyOnceWith({ kind: 'move', toIndex: 2 });
-    expect(onSelectionChange).toHaveBeenLastCalledWith([2, 3]);
+    expect(onPageAction).toHaveBeenCalledExactlyOnceWith({ kind: 'move', toIndex: 2, pages: [1, 2] });
+    expect(selectedOptions()).toEqual([3, 4]);
+  });
+
+  it('leaves the selection and the focus where they are while a move waits, or when it is refused', async () => {
+    const { user } = show({ initial: [2], movesRun: false });
+    act(() => option(3).focus());
+    await user.keyboard('{Alt>}{ArrowUp}{/Alt}');
+    expect(selectedOptions()).toEqual([3]);
+    expect(document.activeElement).toBe(option(3));
   });
 
   it('does not move past either end, and does not move an empty selection', async () => {
@@ -499,7 +527,10 @@ describe('PagesPanel deleting with the keyboard', () => {
     const { user, onPageAction } = show({ initial: [0, 1] });
     act(() => option(2).focus());
     await user.keyboard('{Delete}{Backspace}');
-    expect(onPageAction.mock.calls).toEqual([[{ kind: 'delete' }], [{ kind: 'delete' }]]);
+    expect(onPageAction.mock.calls).toEqual([
+      [{ kind: 'delete', pages: [0, 1] }],
+      [{ kind: 'delete', pages: [0, 1] }],
+    ]);
     await user.keyboard('{Control>}a{/Control}{Delete}');
     expect(onPageAction).toHaveBeenCalledTimes(2);
   });
@@ -620,31 +651,31 @@ describe('PagesPanel dragging', () => {
   });
 
   it('moves the dragged page to the gap it is dropped on, counting the places that remain', () => {
-    const { onPageAction, onSelectionChange } = show();
+    const { onPageAction } = show();
     dnd.dragStart(option(1), { dataTransfer: transfer() });
     frame(4);
     dnd.dragOver(option(4), { clientY: 180, dataTransfer: transfer() });
     expect(dnd.drop(option(4), { dataTransfer: transfer() })).toBe(false);
-    expect(onPageAction).toHaveBeenCalledExactlyOnceWith({ kind: 'move', toIndex: 3 });
-    expect(onSelectionChange).toHaveBeenLastCalledWith([3]);
+    expect(onPageAction).toHaveBeenCalledExactlyOnceWith({ kind: 'move', toIndex: 3, pages: [0] });
+    expect(selectedOptions()).toEqual([4]);
     expect(activeGaps()).toEqual([]);
   });
 
   it('moves a dragged block together, and a drop above it lands before the pages that follow', () => {
-    const { onPageAction, onSelectionChange } = show({ initial: [3, 4] });
+    const { onPageAction } = show({ initial: [3, 4] });
     dnd.dragStart(option(4), { dataTransfer: transfer() });
     frame(1);
     dnd.dragOver(option(1), { clientY: 120, dataTransfer: transfer() });
     dnd.drop(option(1), { dataTransfer: transfer() });
-    expect(onPageAction).toHaveBeenCalledExactlyOnceWith({ kind: 'move', toIndex: 0 });
-    expect(onSelectionChange).toHaveBeenLastCalledWith([0, 1]);
+    expect(onPageAction).toHaveBeenCalledExactlyOnceWith({ kind: 'move', toIndex: 0, pages: [3, 4] });
+    expect(selectedOptions()).toEqual([1, 2]);
   });
 
   it('drops on the page itself when no gap was shown', () => {
     const { onPageAction } = show();
     dnd.dragStart(option(5), { dataTransfer: transfer() });
     dnd.drop(option(2), { dataTransfer: transfer() });
-    expect(onPageAction).toHaveBeenCalledExactlyOnceWith({ kind: 'move', toIndex: 1 });
+    expect(onPageAction).toHaveBeenCalledExactlyOnceWith({ kind: 'move', toIndex: 1, pages: [4] });
   });
 
   it('drops on the list itself at the shown gap, or at the end when none is shown', () => {
@@ -653,13 +684,13 @@ describe('PagesPanel dragging', () => {
     frame(2);
     dnd.dragOver(option(2), { clientY: 120, dataTransfer: transfer() });
     dnd.drop(listbox(), { dataTransfer: transfer() });
-    expect(first.onPageAction).toHaveBeenCalledExactlyOnceWith({ kind: 'move', toIndex: 1 });
+    expect(first.onPageAction).toHaveBeenCalledExactlyOnceWith({ kind: 'move', toIndex: 1, pages: [4] });
     first.unmount();
 
     const second = show();
     dnd.dragStart(option(1), { dataTransfer: transfer() });
     dnd.drop(listbox(), { dataTransfer: transfer() });
-    expect(second.onPageAction).toHaveBeenCalledExactlyOnceWith({ kind: 'move', toIndex: 4 });
+    expect(second.onPageAction).toHaveBeenCalledExactlyOnceWith({ kind: 'move', toIndex: 4, pages: [0] });
   });
 
   it('does nothing for a drop that did not start here', () => {

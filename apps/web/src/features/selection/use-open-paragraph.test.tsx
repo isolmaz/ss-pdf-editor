@@ -7,7 +7,7 @@
 
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
-import { SessionStore, type SessionTab } from 'pdf-model';
+import { SessionStore, type SessionTab, workingBytesKey } from 'pdf-model';
 import { createTranslator, ToolError } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Operations from '../../operations';
@@ -15,10 +15,17 @@ import { applyProducedBytes, materializeBase } from '../../operations';
 import { cancelOperation, coreStore, initialCoreState, selectTool, setBusy } from '../core/core-store';
 import { adoptHandle, dropHandle, handleFor } from '../core/handles';
 import { initialToastState, toastStore } from '../core/toast-store';
+import { deferred, tick } from '../marks/marks-fixtures';
 import { followDocumentTask, initialShellState, shellStore } from '../shell/shell-store';
-import { afterTextEdit } from './text-edit-actions';
-import { openEdit } from './text-edit-fixtures';
-import { initialTextToolState, paragraphOpened, paragraphRefused, textToolStore } from './text-tool-store';
+import { afterText } from './settle-text';
+import { openEdit, paragraph } from './text-edit-fixtures';
+import {
+  draftChanged,
+  initialTextToolState,
+  paragraphOpened,
+  paragraphRefused,
+  textToolStore,
+} from './text-tool-store';
 import { useOpenParagraph } from './use-open-paragraph';
 
 vi.mock('../../operations', async (importOriginal) => ({
@@ -27,7 +34,7 @@ vi.mock('../../operations', async (importOriginal) => ({
   materializeBase: vi.fn(),
 }));
 vi.mock('../save/document-ready', () => ({ documentReady: async () => {} }));
-const engine = vi.hoisted(() => ({ runsOver: vi.fn(), writeTextEdit: vi.fn() }));
+const engine = vi.hoisted(() => ({ runsOver: vi.fn(), writeTextEdit: vi.fn(), findParagraph: vi.fn() }));
 vi.mock('pdf-ui/text-edit', () => engine);
 
 const t = createTranslator('en');
@@ -181,14 +188,14 @@ describe('another document comes to the front', () => {
     act(() => session.setActive((tabs[0] as SessionTab).id));
     await waitFor(() => expect(toastStore.get().toast?.kind).toBe('problem'));
     const close = vi.fn();
-    act(() => afterTextEdit(host(), close, own.id));
+    act(() => afterText(host(), close, own.id));
     await settled();
     expect(close).not.toHaveBeenCalled();
     expect(session.active?.id).toBe(own.id);
     expect(state().edit?.draft.text).toBe('New words');
 
     engine.writeTextEdit.mockResolvedValue(written);
-    act(() => afterTextEdit(host(), close, own.id));
+    act(() => afterText(host(), close, own.id));
     await waitFor(() => expect(close).toHaveBeenCalledOnce());
     expect(writtenTo()).toEqual(['a.pdf']);
   });
@@ -200,6 +207,90 @@ describe('another document comes to the front', () => {
     act(() => session.setActive((tabs[0] as SessionTab).id));
     await waitFor(() => expect(Object.keys(state().waiting)).toEqual([own.id]));
     act(() => session.closeTab(own.id));
+    expect(state().waiting).toEqual({});
+  });
+});
+
+describe('one write at a time', () => {
+  it('closes a document whose text waits while another text is typed, and writes both, one after the other', async () => {
+    refuse();
+    const behind = session.active as SessionTab;
+    type('Waiting words');
+    act(() => session.setActive((tabs[0] as SessionTab).id));
+    await waitFor(() => expect(Object.keys(state().waiting)).toEqual([behind.id]));
+    type('Typed words');
+
+    let running = 0;
+    let most = 0;
+    const order: string[] = [];
+    engine.writeTextEdit.mockImplementation(async (_bytes, _target, draft: { text: string }) => {
+      running += 1;
+      most = Math.max(most, running);
+      const holder = coreStore.get().operation;
+      await tick();
+      expect(coreStore.get().operation).toBe(holder);
+      expect(coreStore.get().busy).toBe(true);
+      order.push(draft.text);
+      running -= 1;
+      return written;
+    });
+    const close = vi.fn(() => expect(order).toContain('Waiting words'));
+    act(() => afterText(host(), close, behind.id));
+    await waitFor(() => expect(close).toHaveBeenCalledOnce());
+    await waitFor(() => expect(order).toHaveLength(2));
+    await settled();
+    expect(most).toBe(1);
+    expect([...writtenTo()].sort()).toEqual(['a.pdf', 'b.pdf']);
+    expect(state()).toMatchObject({ edit: null, waiting: {} });
+    expect(coreStore.get()).toMatchObject({ busy: false, operation: null });
+  });
+});
+
+describe('the document changes under the paragraph', () => {
+  const rewrite = () =>
+    session.applyOperation({
+      tabId: session.active?.id ?? '',
+      bytes: new Uint8Array([7]),
+      pageCount: 1,
+      labelKey: 'panel.layers',
+      engine: 'mupdf',
+      steps: [],
+      overlays: null,
+    });
+
+  it('leaves it alone when only a mark or a form value came in', async () => {
+    type();
+    const open = state().edit;
+    act(() => session.setOverlays(open?.tabId ?? '', { annotations: ['mark'] }, 'ann.engineEdit'));
+    await settled();
+    expect(state().edit).toBe(open);
+    expect(toastStore.get().toast).toBeNull();
+    expect(engine.findParagraph).not.toHaveBeenCalled();
+  });
+
+  it('goes on in the new bytes with what was typed meanwhile', async () => {
+    const found = deferred<unknown>();
+    engine.findParagraph.mockReturnValue(found.promise);
+    type();
+    act(rewrite);
+    act(() => draftChanged({ text: 'New words and more' }));
+    const target = { ...paragraph };
+    await act(async () => found.resolve(target));
+    await waitFor(() => expect(state().edit?.target).toBe(target));
+    expect(state().edit?.draft.text).toBe('New words and more');
+    expect(state().edit?.version).toBe(workingBytesKey(session.active as SessionTab));
+    expect(toastStore.get().toast).toBeNull();
+  });
+
+  it('keeps the text when its paragraph is gone, and opens it again when an undo brings that back', async () => {
+    engine.findParagraph.mockResolvedValue(null);
+    type();
+    act(rewrite);
+    await waitFor(() => expect(toastStore.get().toast?.text).toBe(t('text.missing')));
+    expect(state().edit).toBeNull();
+    expect(state().waiting[session.active?.id ?? '']?.draft.text).toBe('New words');
+    act(() => session.undo(session.active?.id ?? ''));
+    await waitFor(() => expect(state().edit?.draft.text).toBe('New words'));
     expect(state().waiting).toEqual({});
   });
 });

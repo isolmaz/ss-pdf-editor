@@ -15,8 +15,9 @@ import { downloadFiles } from '../../operations';
 import { addRecentDocument } from '../../recent';
 import { ensureWriteAccess, putRecentHandle } from '../../recent-handles';
 import { type SaveStepDescription, stepWarnings } from '../../save-plan';
-import { beginOperation, endOperation, isBusy, refuseBusy, setBusy } from '../core/core-store';
+import { beginOperation, endOperation, isBusy, refuseBusy } from '../core/core-store';
 import { clearToasts, showProblem, showResult } from '../core/toast-store';
+import { openStore } from '../open/open-store';
 import { keepsCopies, queueDraftWrite } from '../persistence/persistence-store';
 import { openRightPanel } from '../shell/shell-store';
 import type { PreparedOutput } from './prepare-output';
@@ -183,6 +184,10 @@ export async function saveDocument(
   const { session, t, prepareOutput } = host;
   const tab = session.getSnapshot().tabs.find((item) => item.id === tabId) ?? null;
   if (tab === null) return false;
+  if (openStore.get().lockedTabs.has(tab.id)) {
+    showProblem(t('cmd.reason.locked'));
+    return false;
+  }
   if (isSaveLocked() || isBusy()) {
     refuseBusy(t);
     return false;
@@ -197,9 +202,12 @@ export async function saveDocument(
    * including cancellation.
    */
   const controller = beginOperation();
+  if (controller === null) {
+    refuseBusy(t);
+    return false;
+  }
   saveLocked();
   clearToasts();
-  setBusy(true);
   try {
     let target = options.saveAs === true ? undefined : (options.overwrite ?? tab.source.handle);
     // A handle read back from IndexedDB (a restored draft, a reopened recent entry) has
@@ -305,7 +313,6 @@ export async function saveDocument(
   } finally {
     endOperation(controller);
     saveReleased();
-    setBusy(false);
   }
 }
 
@@ -320,14 +327,21 @@ export async function exportDocument(host: SaveHost, tabId: string | undefined):
   // the version the user is looking at, not the one the rendering control saw.
   const tab = session.getSnapshot().tabs.find((item) => item.id === tabId) ?? null;
   if (tab === null) return;
+  if (openStore.get().lockedTabs.has(tab.id)) {
+    showProblem(t('cmd.reason.locked'));
+    return;
+  }
   if (isBusy()) {
     refuseBusy(t);
     return;
   }
   const controller = beginOperation();
+  if (controller === null) {
+    refuseBusy(t);
+    return;
+  }
   saveLocked();
   clearToasts();
-  setBusy(true);
   try {
     const prepared = await prepareOutput(tab.id, controller);
     if (prepared === null) return;
@@ -349,6 +363,5 @@ export async function exportDocument(host: SaveHost, tabId: string | undefined):
   } finally {
     endOperation(controller);
     saveReleased();
-    setBusy(false);
   }
 }

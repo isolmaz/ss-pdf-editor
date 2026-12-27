@@ -69,7 +69,8 @@ describe('the reach of every tool', () => {
         } else {
           expect(shown).not.toContain(name);
           await user.click(more());
-          await user.click(await screen.findByRole('menuitem', { name }));
+          const item = tool.id === 'settings.sensitive-session' ? 'menuitemcheckbox' : 'menuitem';
+          await user.click(await screen.findByRole(item, { name }));
         }
         expect(runTool, tool.id).toHaveBeenLastCalledWith(tool.id);
       }
@@ -103,6 +104,20 @@ describe('the reach of every tool', () => {
     mount('pages');
     expect(names(inRow())).not.toEqual(expect.arrayContaining(['Select']));
     expect(names(inRow())).not.toEqual(expect.arrayContaining(['Pan']));
+  });
+});
+
+describe('a setting of a task', () => {
+  it('is no active tool while it is on: it has a mark in "More", and a press switches it off', async () => {
+    const { nameOf } = mount('protect', { sensitiveSession: true });
+    const name = nameOf('settings.sensitive-session');
+    expect(pressed()).toEqual(['Select']);
+    expect(names(inRow())).not.toContain(name);
+    await userEvent.click(more());
+    const item = await screen.findByRole('menuitemcheckbox', { name });
+    expect(item.getAttribute('aria-checked')).toBe('true');
+    await userEvent.click(item);
+    expect(runTool).toHaveBeenCalledExactlyOnceWith('settings.sensitive-session');
   });
 });
 

@@ -475,7 +475,7 @@ describe('useDraftRecovery — a window that closed a moment ago', () => {
     expect(outside.pruneRecentHandles).not.toHaveBeenCalled();
   });
 
-  it('says of a draft that failed once, and lets no later success hide it', async () => {
+  it('says of a draft that failed once, and brings that back after a later success', async () => {
     const probe = Promise.withResolvers<boolean>();
     const lock = heldChannel(() => probe.promise);
     stored(manifest('late', { name: 'late.pdf', updatedAt: 1 }));
@@ -488,8 +488,10 @@ describe('useDraftRecovery — a window that closed a moment ago', () => {
     await act(async () => probe.resolve(true));
     await act(() => vi.waitFor(() => expect(outside.pruneRecentHandles).toHaveBeenCalled()));
     expect(store.getSnapshot().tabs.map((tab) => tab.id)).toEqual(['late']);
+    expect(notice()).toBe(en('draft.restored', { count: 1 }));
+    act(() => closeToast());
     expect(notice()).toBe(failure);
-    expect(toastStore.get().waiting.map(({ text }) => text)).toEqual([en('draft.restored', { count: 1 })]);
+    expect(toastStore.get().waiting).toEqual([]);
   });
 
   it('does not repeat the failure when no other draft comes back', async () => {

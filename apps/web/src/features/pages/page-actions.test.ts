@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vite
 import type * as Operations from '../../operations';
 import { applyHistoryStep, applyPageAction } from '../../operations';
 import {
+  beginOperation,
   cancelOperation,
   coreStore,
   initialCoreState,
@@ -24,6 +25,7 @@ import {
   setBusy,
 } from '../core/core-store';
 import { adoptHandle, dropHandle, handleFor } from '../core/handles';
+import { panelStepsChanged } from '../core/panel-steps';
 import { clearToasts, initialToastState, toastStore } from '../core/toast-store';
 import { initialOpenState, lockTab, openStore } from '../open/open-store';
 import { viewerChanged } from '../save/save-store';
@@ -157,6 +159,7 @@ beforeEach(() => {
   viewerChanged({ document: handle } as unknown as ViewerApi);
   pageAction.mockReset();
   historyStep.mockReset();
+  panelStepsChanged(null);
 });
 
 afterEach(async () => {
@@ -245,6 +248,35 @@ describe('runPageAction', () => {
     expect(await act('delete')).toEqual([]);
   });
 
+  it('selects moved pages at their new place once the move has run, not before', async () => {
+    const running = deferred<Operations.AppliedPageAction | null>();
+    pageAction.mockReturnValue(running.promise);
+    openStore.set({ selectedPages: [1, 2] });
+
+    runPageAction(actionHost(), { kind: 'move', toIndex: 0, pages: [1, 2] });
+    await tick();
+    expect(openStore.get().selectedPages).toEqual([1, 2]);
+    running.resolve({ handle: fakeHandle(), lost: [] });
+    await vi.waitFor(() => expect(isBusy()).toBe(false));
+    expect(openStore.get().selectedPages).toEqual([0, 1]);
+  });
+
+  it('leaves the selection alone when a move changed nothing or its document is no longer in front', async () => {
+    openStore.set({ selectedPages: [2] });
+    pageAction.mockResolvedValue(null);
+    runPageAction(actionHost(), { kind: 'move', toIndex: 0, pages: [2] });
+    await vi.waitFor(() => expect(isBusy()).toBe(false));
+    expect(openStore.get().selectedPages).toEqual([2]);
+
+    const running = deferred<Operations.AppliedPageAction | null>();
+    pageAction.mockReturnValue(running.promise);
+    runPageAction(actionHost(), { kind: 'move', toIndex: 0, pages: [2] });
+    openTab('other.pdf');
+    running.resolve({ handle: fakeHandle(), lost: [] });
+    await vi.waitFor(() => expect(isBusy()).toBe(false));
+    expect(openStore.get().selectedPages).toEqual([2]);
+  });
+
   it('says so when the action changed nothing, and keeps the handle', async () => {
     pageAction.mockResolvedValue(null);
     const host = actionHost();
@@ -303,20 +335,19 @@ describe('runPageAction', () => {
     expect(said()).toBe(`${t(internal.messageKey)} ${t(internal.hintKey)}`);
   });
 
-  it('leaves the document to a newer operation that took it while this one ran', async () => {
+  it('keeps the document until the action is over', async () => {
     const running = deferred<Operations.AppliedPageAction | null>();
     pageAction.mockReturnValue(running.promise);
     const host = actionHost();
 
     runPageAction(host, { kind: 'delete' });
-    const newer = new AbortController();
-    coreStore.set({ operation: newer });
+    expect(beginOperation()).toBeNull();
     running.resolve(null);
     await vi.waitFor(() => expect(said()).toBe(t('op.result.noChangePages')));
 
-    expect(coreStore.get().operation).toBe(newer);
-    expect(isBusy()).toBe(true);
-    expect(host.setProgress).not.toHaveBeenCalledWith(null);
+    await vi.waitFor(() => expect(isBusy()).toBe(false));
+    expect(coreStore.get().operation).toBeNull();
+    expect(host.setProgress).toHaveBeenLastCalledWith(null);
   });
 
   it('says a protected document is read-only, not that it is busy', () => {
@@ -570,6 +601,23 @@ describe('stepHistoryNow', () => {
 
     expect(said()).not.toBe(t('op.busy'));
     expect(said()).toBeNull();
+  });
+
+  it('steps the edits of an open panel first, and the document once there are none', async () => {
+    historyStep.mockImplementation(actualApplyHistoryStep);
+    const cursor = () => session.active?.journal.cursor;
+    const before = cursor() ?? 0;
+    const undo = vi.fn();
+    panelStepsChanged({ pending: true, undo, redo: null });
+    expect(stepHistoryNow(pressHost(session), 'undo')).toBe(true);
+    await settle();
+    expect(undo).toHaveBeenCalledOnce();
+    expect(cursor()).toBe(before);
+
+    panelStepsChanged(null);
+    expect(stepHistoryNow(pressHost(session), 'undo')).toBe(true);
+    await vi.waitFor(() => expect(cursor()).toBe(before - 1));
+    expect(undo).toHaveBeenCalledOnce();
   });
 
   it('declines and refuses while an operation is running', () => {

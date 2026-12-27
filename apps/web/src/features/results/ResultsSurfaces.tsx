@@ -10,6 +10,7 @@ import type { TypedProps } from 'pdf-ui/panels';
 import type { ScannedDocument } from 'pdf-ui/scan';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import { lazy, Suspense } from 'react';
+import { panelStepsChanged } from '../core/panel-steps';
 import { showResult } from '../core/toast-store';
 import { DialogBoundary } from '../shell/SurfaceBoundaries';
 import type { AccessibilityOutcome, PrintedFile } from './results-actions';
@@ -143,6 +144,7 @@ export function AccessibilityDock({
         onWritten={onWritten}
         onTagged={(outcome) => void onWritten(outcome)}
         onAltWritten={onWritten}
+        onSteps={panelStepsChanged}
         version={version}
         typed={typed}
         onTyped={onTyped}

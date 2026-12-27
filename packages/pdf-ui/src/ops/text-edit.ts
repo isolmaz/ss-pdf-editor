@@ -3,14 +3,14 @@
  *
  * The paragraph is reflowed inside its own box, the layout becomes the writer's serializable request
  * (`planTextEdit`), and the writer erases the old glyphs for real and draws the new ones with a
- * freshly embedded font. The paragraph and its page model come from the click (`TextLayer`) and are
- * never read again: a second read would edit whatever the bytes say by then instead of the
- * paragraph the user pointed at.
+ * freshly embedded font. The paragraph and its page model come from the click (`TextLayer`) and hold
+ * for the bytes they were read from; in later bytes the paragraph is found again by its words
+ * (`findParagraph`), never by its number.
  */
 
 import { note, type OperationContext, type OperationOutcome } from 'pdf-core';
 import { applyTextEdit } from 'pdf-core/ops/text-edit';
-import { TEXT_FONT_FILES } from 'pdf-core/text-source';
+import { loadTextFonts, readPageText, TEXT_FONT_FILES } from 'pdf-core/text-source';
 import { ToolError } from 'pdf-shared';
 import type {
   FontCandidate,
@@ -21,7 +21,7 @@ import type {
   TextEditRequest,
   TextPage,
 } from 'pdf-text-engine';
-import { matchFont, planTextEdit } from 'pdf-text-engine';
+import { buildTextPage, matchFont, measureEditability, planTextEdit } from 'pdf-text-engine';
 
 /** The paragraph the user pointed at, with the page model and the fonts an edit of it is planned on. */
 export interface TextEditTarget {
@@ -89,6 +89,34 @@ export function layoutDraft(target: TextEditTarget, draft: TextDraft): TextDraft
     metrics,
   );
   return { face, metrics, request };
+}
+
+/** The paragraphs of a page of `bytes`, and the fonts an edit of one is planned on. */
+export async function readParagraphs(
+  bytes: Uint8Array,
+  pageIndex: number,
+  context: OperationContext,
+): Promise<Pick<TextEditTarget, 'model' | 'fonts'>> {
+  const [source, fonts] = await Promise.all([readPageText(bytes, pageIndex, context), loadTextFonts()]);
+  return { model: buildTextPage(source), fonts };
+}
+
+/**
+ * The paragraph of `target` in `bytes`, another version of its document: the same words on the same
+ * page, nearest to where they stood. `null`: that page has no such paragraph that can be edited.
+ */
+export async function findParagraph(
+  bytes: Uint8Array,
+  { pageIndex, block }: TextEditTarget,
+  context: OperationContext,
+): Promise<TextEditTarget | null> {
+  const { model, fonts } = await readParagraphs(bytes, pageIndex, context);
+  const { blocks } = measureEditability(model);
+  const away = ({ rect }: TextBlock) => Math.hypot(rect[0] - block.rect[0], rect[1] - block.rect[1]);
+  const [found] = model.blocks
+    .filter((item, index) => item.text === block.text && blocks[index]?.verdict !== 'not-editable')
+    .sort((one, other) => away(one) - away(other));
+  return found === undefined ? null : { pageIndex, block: found, model, fonts };
 }
 
 /** Whether `draft` runs over what stands below the paragraph. */

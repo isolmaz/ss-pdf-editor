@@ -4,12 +4,19 @@
 import { act, renderHook } from '@testing-library/react';
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import { type JsonValue, SessionStore, type SessionTab, workingBytesKey } from 'pdf-model';
+import { ToolError } from 'pdf-shared';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { coreStore, initialCoreState, setBusy } from '../core/core-store';
 import { adoptHandle, dropHandle } from '../core/handles';
-import { factsRead, factsStore } from '../facts/facts-store';
-import { formInventoryKey, formInventoryRead, formsStore, initialFormsState } from '../forms/forms-store';
+import { factsFailed, factsRead, factsStore } from '../facts/facts-store';
+import {
+  formInventoryKey,
+  formInventoryRead,
+  formInventoryReading,
+  formsStore,
+  initialFormsState,
+} from '../forms/forms-store';
 import { hideStartScreen, initialOpenState, openStore, showStartScreen } from '../open/open-store';
 import { initialSaveState, saveStore, viewerChanged } from '../save/save-store';
 import { useEditState } from './use-edit-state';
@@ -104,6 +111,36 @@ describe('useEditState', () => {
     expect(result.current.canPrepareWrite).toBe(true);
     act(() => setBusy(true));
     expect(result.current.canPrepareWrite).toBe(false);
+  });
+
+  it('never prepares a write of a protected tab, whose output cannot be checked, however much of it is read', () => {
+    const tab = openTab();
+    openStore.set({ lockedTabs: new Map([[tab.id, 'pw']]) });
+    factsRead({
+      tabId: tab.id,
+      bytesKey: workingBytesKey(tab),
+      fonts: [],
+      attachments: [],
+      signatures: [],
+      security: { encrypted: true, permissions: [] },
+    });
+    formInventoryRead({ tabId: tab.id, key: formInventoryKey(tab), fields: [] });
+    const { result } = renderHook(() => useEditState(session, 'desktop'));
+    expect(result.current).toMatchObject({ canPrepareWrite: false, readFailed: false });
+  });
+
+  it('tells a read that failed from one that is still running, until it is read again', () => {
+    const tab = openTab();
+    const { result } = renderHook(() => useEditState(session, 'desktop'));
+    const error = new ToolError('internal', { engine: 'mupdf' });
+    const key = formInventoryKey(tab);
+    expect(result.current.readFailed).toBe(false);
+    act(() => formInventoryRead({ tabId: tab.id, key, error }));
+    expect(result.current).toMatchObject({ readFailed: true, canPrepareWrite: false });
+    act(() => formInventoryReading(tab));
+    expect(result.current.readFailed).toBe(false);
+    act(() => factsFailed({ tabId: tab.id, bytesKey: workingBytesKey(tab), error }));
+    expect(result.current.readFailed).toBe(true);
   });
 
   it('keeps a write preparable through a mark step, and closes it for new bytes or a typed value until they are read', () => {

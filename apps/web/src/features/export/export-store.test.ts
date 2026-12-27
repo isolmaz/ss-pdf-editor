@@ -11,7 +11,7 @@ describe('the export store', () => {
   });
 
   it('holds the place and the selection the context menu opened with until it closes', () => {
-    const anchor = { x: 10, y: 20, hasSelection: true, selectedText: 'words' };
+    const anchor = { x: 10, y: 20, pageIndex: 1, hasSelection: true, selectedText: 'words' };
     openContextMenu(anchor);
     expect(exportStore.get().contextMenu).toBe(anchor);
     closeContextMenu();

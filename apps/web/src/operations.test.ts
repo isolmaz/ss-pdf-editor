@@ -46,6 +46,7 @@ import {
 } from 'pdf-model';
 import { createTranslator, ToolError } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { writeContext } from './features/core/write.fixtures';
 import {
   currentForms,
   formInventoryKey,
@@ -794,7 +795,7 @@ describe('mark-only history', () => {
       const current = () => {
         const tab = store.active;
         if (tab === null) throw new Error('the history operation closed the document');
-        return { store, tab, handle, t: createTranslator('en') };
+        return writeContext({ store, tab, handle, t: createTranslator('en') });
       };
       const undo = await applyHistoryStep(current(), 'undo', { signal: new AbortController().signal });
       expect(undo?.handle).toBe(handle);
@@ -832,7 +833,7 @@ describe('applyHistoryStep over a mark-only step', () => {
       const tab = store.active;
       if (tab === null) throw new Error('the document closed');
       await expect(
-        applyHistoryStep({ store, tab, handle, t: createTranslator('en') }, 'undo', {
+        applyHistoryStep(writeContext({ store, tab, handle, t: createTranslator('en') }), 'undo', {
           signal: aborted.signal,
         }),
       ).rejects.toMatchObject({ code: 'aborted' });
@@ -853,7 +854,7 @@ async function openSession(bytes: Uint8Array, pageCount: number) {
   const context = () => {
     const tab = store.active;
     if (tab === null) throw new Error('the session has no active tab');
-    return { store, tab, handle, t: createTranslator('en') };
+    return writeContext({ store, tab, handle, t: createTranslator('en') });
   };
   return { store, handle, context };
 }
@@ -1331,7 +1332,7 @@ describe('applyProducedBytes', () => {
       });
       const label = { key: 'pages.moved' as const };
       await expect(applyProducedBytes(own, source.bytes, 1, label, 'mupdf', [])).rejects.toMatchObject({
-        code: 'aborted',
+        code: 'document-changed',
       });
       const mounted = await applyProducedBytes({ ...own, behind: true }, source.bytes, 1, label, 'mupdf', []);
       const produced = (id: string) =>
@@ -1345,7 +1346,7 @@ describe('applyProducedBytes', () => {
     }
   });
 
-  it('refuses to mount a result whose operation was aborted, or whose tab is no longer current', async () => {
+  it('refuses to mount a result, with its own reason each, once it was stopped or its tab is not current', async () => {
     const source = await threePageDocument(1);
     const { store, handle, context } = await openSession(source.bytes, 1);
     try {
@@ -1357,7 +1358,7 @@ describe('applyProducedBytes', () => {
       ).rejects.toMatchObject({ code: 'aborted' });
       await expect(
         applyProducedBytes({ ...context(), isCurrent: () => false }, source.bytes, 1, label, 'mupdf', []),
-      ).rejects.toMatchObject({ code: 'aborted' });
+      ).rejects.toMatchObject({ code: 'document-changed' });
       expect(store.active?.working.produced ?? null).toBeNull();
       // With nothing in the way the same bytes mount, and the label's parameters reach the journal.
       const mounted = await applyProducedBytes(

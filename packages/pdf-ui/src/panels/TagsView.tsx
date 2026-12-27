@@ -60,6 +60,7 @@ import { type DragEvent, type KeyboardEvent, useCallback, useEffect, useMemo, us
 import { Button } from '../components/Button';
 import { PanelLoading, PanelMessage } from './PanelParts';
 import type { WrittenOutcome } from './PdfUaView';
+import { type PanelSteps, usePanelSteps } from './panel-steps';
 import {
   type OverlayItem,
   type OverlayPage,
@@ -85,6 +86,8 @@ export interface TagsViewProps extends TypedProps {
   readonly onGoToPage?: (pageIndex: number) => void;
   readonly onWritten?: (outcome: WrittenOutcome) => Taken;
   readonly onNotice?: (message: string) => void;
+  /** The steps of the edits that are not applied, for the shell's Undo and Redo. */
+  readonly onSteps?: ((steps: PanelSteps | null) => void) | undefined;
 }
 
 type Loaded =
@@ -244,20 +247,25 @@ function TaggedEditor({
   version = '',
   typed,
   onTyped,
+  onSteps,
 }: TaggedEditorProps) {
   const base = view.model;
   // The edits name elements of this very version: on another one they could change something else.
   const stepsId = `tags:${version}`;
+  const [busy, setBusy] = useState(false);
   /** The draft, one entry for each thing the user did: Undo takes back a whole action. */
-  const [steps, setSteps] = useState(() => (typed?.[stepsId] ?? []) as readonly (readonly StructEdit[])[]);
-  const changeSteps = (next: readonly (readonly StructEdit[])[]) => {
-    setSteps(next);
-    onTyped?.(stepsId, next.length === 0 ? undefined : next);
-  };
+  const {
+    steps,
+    take,
+    undo: undoStep,
+  } = usePanelSteps(() => (typed?.[stepsId] ?? []) as readonly (readonly StructEdit[])[], {
+    busy,
+    onChange: (next) => onTyped?.(stepsId, next.length === 0 ? undefined : next),
+    onSteps,
+  });
   const edits = useMemo(() => steps.flat(), [steps]);
   const [scope, setScope] = useState<'page' | 'all'>(view.pageCount > 1 ? 'page' : 'all');
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => initialCollapsed(base));
-  const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ToolError | null>(null);
   const [altDraft, setAltDraft] = useTyped({ typed, onTyped });
   const [dropTarget, setDropTarget] = useState<{
@@ -397,7 +405,7 @@ function TaggedEditor({
       onNotice?.(t(key(`tags.err.${refusal.reason}`)));
       return false;
     }
-    changeSteps([...steps, next]);
+    take([...steps, next]);
     return true;
   };
 
@@ -896,14 +904,10 @@ function TaggedEditor({
             ? t(key('tags.draft.none'))
             : t(key('tags.draft.count'), { count: edits.length })}
         </span>
-        <Button
-          variant="outline"
-          disabled={busy || edits.length === 0}
-          onClick={() => changeSteps(steps.slice(0, -1))}
-        >
+        <Button variant="outline" disabled={busy || edits.length === 0} onClick={undoStep}>
           {t(key('tags.undo'))}
         </Button>
-        <Button variant="outline" disabled={busy || edits.length === 0} onClick={() => changeSteps([])}>
+        <Button variant="outline" disabled={busy || edits.length === 0} onClick={() => take([])}>
           {t(key('tags.discard'))}
         </Button>
         <Button
@@ -1050,6 +1054,15 @@ interface PagePlanState {
   alts: Record<string, string>;
 }
 
+type Plan = Readonly<Record<number, PagePlanState>>;
+
+interface PlanStep {
+  /** The plan after the step. */
+  readonly plan: Plan;
+  /** The block whose description is typed: its words are one step, not one for each key. */
+  readonly describes: string | null;
+}
+
 /** Roles a block can be given in the untagged editor, with `Artifact` for decoration. */
 const PLAN_ROLES: readonly string[] = [
   ...EDITOR_ROLES.slice(0, 8),
@@ -1071,8 +1084,9 @@ function UntaggedEditor({
   canEdit,
   onWritten,
   onNotice,
+  onSteps,
 }: UntaggedEditorProps) {
-  const [plan, setPlan] = useState<Readonly<Record<number, PagePlanState>>>(() => {
+  const [firstPlan] = useState<Plan>(() => {
     const initial: Record<number, PagePlanState> = {};
     for (const page of candidates.pages) {
       initial[page.pageIndex] = {
@@ -1087,6 +1101,9 @@ function UntaggedEditor({
   });
   const [artifactPaths, setArtifactPaths] = useState(true);
   const [busy, setBusy] = useState(false);
+  const { steps, take } = usePanelSteps<PlanStep>(() => [], { busy, onSteps });
+  const lastStep = steps.at(-1);
+  const plan = lastStep?.plan ?? firstPlan;
   const [failure, setFailure] = useState<ToolError | null>(null);
   const [dropOn, setDropOn] = useState<string | null>(null);
   const runs = useAbortableRuns();
@@ -1130,8 +1147,17 @@ function UntaggedEditor({
   }, [candidates, plan]);
 
   // Only the page on screen is edited, and it is listed (so planned) only when it has candidates.
-  const update = (pageIndex: number, change: (value: PagePlanState) => PagePlanState) =>
-    setPlan((current) => ({ ...current, [pageIndex]: change(current[pageIndex] as PagePlanState) }));
+  const update = (
+    pageIndex: number,
+    change: (value: PagePlanState) => PagePlanState,
+    describes: string | null = null,
+  ) => {
+    const before = plan[pageIndex] as PagePlanState;
+    const after = change(before);
+    if (after === before) return;
+    const typingOn = describes !== null && lastStep?.describes === describes;
+    take([...(typingOn ? steps.slice(0, -1) : steps), { plan: { ...plan, [pageIndex]: after }, describes }]);
+  };
 
   // A button is disabled at the end it would move past, so the target place exists.
   const move = (id: string, delta: -1 | 1) =>
@@ -1298,10 +1324,11 @@ function UntaggedEditor({
                         disabled={busy || !canEdit}
                         onChange={(event) => {
                           const value = event.target.value;
-                          update(currentPage, (current) => ({
-                            ...current,
-                            alts: { ...current.alts, [row.id]: value },
-                          }));
+                          update(
+                            currentPage,
+                            (current) => ({ ...current, alts: { ...current.alts, [row.id]: value } }),
+                            row.id,
+                          );
                         }}
                         className="min-w-0 flex-1 rounded-sm border border-kumo-line bg-kumo-base px-1.5 py-0.5 text-xs text-kumo-default"
                       />

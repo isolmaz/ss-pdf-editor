@@ -121,16 +121,17 @@ export function DocumentSearch({ t, onReplace }: DocumentSearchProps) {
   }, [open]);
 
   const shown = useSteadyReport({ status, matches, current });
-  const found = shown.status === 'found' && shown.matches > 0;
+  const asked = query.trim() !== '';
+  const found = asked && shown.status === 'found' && shown.matches > 0;
   const count =
-    shown.status === 'idle' || query === ''
+    shown.status === 'idle' || !asked
       ? ''
       : found
         ? t('viewer.find.matches', { current: shown.current, total: shown.matches })
         : shown.status === 'none'
           ? t('viewer.find.noMatches')
           : t('viewer.find.scanning');
-  const steppable = query.trim() !== '' && (status === 'idle' || matches > 0);
+  const steppable = asked && (status === 'idle' || matches > 0);
   // "No matches" leaves the word no room beside the arrows on a phone, and they do nothing then.
   const stepButton = shown.status === 'none' ? `${ICON_BUTTON} max-phone:hidden` : ICON_BUTTON;
 

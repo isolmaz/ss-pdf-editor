@@ -8,7 +8,7 @@
 import type { AnnotationMark } from 'pdf-core';
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import { serializeAnnotationsFdf, serializeAnnotationsJson } from 'pdf-core/ops/annotation-data';
-import { SessionStore } from 'pdf-model';
+import { type JsonValue, SessionStore } from 'pdf-model';
 import { createTranslator, ToolError } from 'pdf-shared';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -64,10 +64,14 @@ vi.mock('pdf-core/ops/annotation-review', async (importOriginal) => ({
 }));
 
 /** The shell's write into the file: it runs the write, and says so once the change is in. */
-const writeFileAnnotation = vi.fn<WriteFileAnnotation>((_label, write, done, _page, written) => {
+const writeFileAnnotation = vi.fn<WriteFileAnnotation>((_label, write, done, _page, _written, pending) => {
   void write(new Uint8Array([1]), new AbortController().signal).then(
     () => {
-      written?.();
+      const tab = session.active;
+      if (tab !== null && pending !== undefined) {
+        const after = pending(pendingOverlays(tab));
+        session.setOverlays(tab.id, after as unknown as JsonValue, 'ann.data.import');
+      }
       showResult(done);
     },
     () => undefined,
@@ -447,7 +451,7 @@ describe('importing a review', () => {
       expect(answersWritten()[0]).toMatchObject({ parentId: '20R', contents: 'Done' });
     });
 
-    it('adds the comments the document lacks once the answers are in the file, and none when the write fails', async () => {
+    it('adds the comments the document lacks in the step of the answers, and none when the write fails', async () => {
       const file = await exported([note, reply, marker]);
       existingAnnotationsRead([note] as never);
       review.writeCommentReview.mockRejectedValueOnce(new Error('refused'));
@@ -458,6 +462,8 @@ describe('importing a review', () => {
 
       await importAnnotationData(host(viewerWith()), file);
       await vi.waitFor(() => expect(marksOf().map((item) => item.kind)).toEqual(['highlight']));
+      session.undo(session.active?.id ?? '');
+      expect(marksOf()).toEqual([]);
     });
 
     describe.each([

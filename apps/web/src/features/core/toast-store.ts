@@ -3,8 +3,8 @@
  * take back, a **result**, and a **problem**. Every message is one sentence that says what happened,
  * and has at most one action; only a file that did not open offers two.
  *
- * A message takes the place of the one before it. A problem stays until the user closes it, and
- * what is said meanwhile waits behind it.
+ * What was said last is on screen, so no message keeps another one, or its Undo, from being seen. A
+ * problem stays until the user closes it: covered by a later message, it comes back after that one.
  */
 
 import type { SessionStore, SessionTab } from 'pdf-model';
@@ -29,7 +29,7 @@ export type Toast =
 
 export interface ToastState {
   readonly toast: Toast | null;
-  /** What is shown once the problem on screen is closed: further problems, then the last message. */
+  /** The problems later messages cover, the last one first. They come back when the message on screen goes. */
   readonly waiting: readonly Toast[];
 }
 
@@ -48,12 +48,17 @@ function show(next: Toast): void {
     if (next.kind === 'problem' && toast?.kind === 'result' && toast.text.includes(next.text)) {
       return { toast: { ...toast, kind: 'problem' } };
     }
-    if (toast?.kind !== 'problem') return { toast: next };
-    // A failure that repeats on every change (a full store refusing a draft) is said once.
-    const said = [toast, ...waiting].some((item) => item.kind === 'problem' && item.text.includes(next.text));
-    if (next.kind === 'problem' && said) return {};
-    return { waiting: [...waiting.filter((item) => item.kind === 'problem'), next] };
+    const problems = toast?.kind === 'problem' ? [toast, ...waiting] : waiting;
+    // A problem said again comes forward instead of standing there twice.
+    const shown = (next.kind === 'problem' && problems.find((item) => item.text.includes(next.text))) || next;
+    return { toast: shown, waiting: problems.filter((item) => item !== shown) };
   });
+}
+
+/** Whether the problem `text` is on screen or covered: work that repeats by itself does not say it again. */
+export function problemStands(text: string): boolean {
+  const { toast, waiting } = toastStore.get();
+  return [toast, ...waiting].some((item) => item?.kind === 'problem' && item.text.includes(text));
 }
 
 /** The step Undo would take back in `tab` now. */
@@ -105,7 +110,15 @@ export function clearToasts(): void {
   toastStore.set(initialToastState());
 }
 
-/** Close the message; what waited behind it is shown next. */
+/** What `text` says no longer holds: it leaves the screen, or does not come back to it. */
+export function takeBackMessage(text: string): void {
+  toastStore.set(({ toast, waiting }) => {
+    const rest = waiting.filter((item) => item.text !== text);
+    return toast?.text === text ? { toast: rest[0] ?? null, waiting: rest.slice(1) } : { waiting: rest };
+  });
+}
+
+/** Close the message; the problem it covered comes back. */
 export function closeToast(): void {
   toastStore.set(({ waiting }) => ({ toast: waiting[0] ?? null, waiting: waiting.slice(1) }));
 }

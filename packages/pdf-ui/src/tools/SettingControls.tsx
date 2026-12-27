@@ -1,7 +1,7 @@
 /** The labelled controls the settings of the tools are made of. */
 
 import type { Icon } from '@phosphor-icons/react';
-import { type ReactNode, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, useState } from 'react';
 
 export const FIELD_CLASS =
   'flex h-pdf-control w-full min-w-0 items-center gap-2 rounded-pdf-control border border-pdf-control-line bg-transparent px-2.5 text-sm text-kumo-default';
@@ -17,7 +17,15 @@ export function Field({ label, children }: { readonly label: string; readonly ch
   );
 }
 
-/** One choice of a few, as a row of buttons with shared edges. */
+/** Where each arrow key goes in a row of options. */
+const ARROWS: Readonly<Record<string, 1 | -1>> = {
+  ArrowRight: 1,
+  ArrowDown: 1,
+  ArrowLeft: -1,
+  ArrowUp: -1,
+};
+
+/** One choice of a few, as a row of buttons with shared edges: one tab stop, and the arrows choose. */
 export function Segmented<Value extends string>({
   label,
   options,
@@ -34,17 +42,31 @@ export function Segmented<Value extends string>({
   /** The names of the options are their tooltips. */
   readonly iconsOnly?: boolean;
 }) {
+  const chosen = options.findIndex((option) => option.value === value);
+  const onKeyDown = (event: KeyboardEvent<HTMLFieldSetElement>): void => {
+    const step = ARROWS[event.key];
+    if (step === undefined || event.ctrlKey || event.metaKey || event.altKey) return;
+    const buttons = [...event.currentTarget.querySelectorAll('button')];
+    const at = buttons.indexOf(event.target as HTMLButtonElement);
+    const next = (at + step + options.length) % options.length;
+    event.preventDefault();
+    buttons[next]?.focus();
+    onChange((options[next] as (typeof options)[number]).value);
+  };
   return (
     <fieldset
       aria-label={label}
+      data-arrow-keys=""
+      onKeyDown={onKeyDown}
       className="focus-inset grid gap-px overflow-hidden rounded-pdf-control border border-pdf-control-line bg-kumo-line"
       style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
     >
-      {options.map(({ value: option, label: text, icon: OptionIcon }) => (
+      {options.map(({ value: option, label: text, icon: OptionIcon }, index) => (
         <button
           key={option}
           type="button"
           aria-pressed={option === value}
+          tabIndex={index === Math.max(chosen, 0) ? 0 : -1}
           title={iconsOnly ? text : undefined}
           onClick={() => onChange(option)}
           className={`flex min-h-pdf-tool min-w-0 items-center justify-center gap-2 px-2 ${

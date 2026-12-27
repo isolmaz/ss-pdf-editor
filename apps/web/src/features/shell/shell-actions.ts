@@ -6,9 +6,9 @@
 
 import type { Translator } from 'pdf-shared';
 import type { FieldValue } from 'pdf-ui';
-import type { OperationDialogSpec } from 'pdf-ui/ui';
 import type { OptionalCapability } from '../../offline';
 import type { PageAction } from '../../operations';
+import type { FormCopy } from '../dialogs/dialogs-store';
 import type { MarkActions } from '../marks/use-mark-actions';
 import type { SaveOptions } from '../save/save-actions';
 
@@ -18,11 +18,7 @@ export interface ShellActions {
   readonly saveActive: (tabId?: string, options?: SaveOptions) => Promise<boolean>;
   readonly exportActive: (tabId?: string) => Promise<void>;
   readonly closeTab: (id: string) => void;
-  readonly openDialog: (
-    id: string,
-    presets?: Readonly<Record<string, FieldValue>>,
-    adapt?: (spec: OperationDialogSpec) => OperationDialogSpec,
-  ) => void;
+  readonly openDialog: (id: string, presets?: Readonly<Record<string, FieldValue>>, copy?: FormCopy) => void;
   readonly showShortcuts: () => void;
   readonly runPageAction: (action: PageAction) => void;
   readonly stepHistoryNow: (direction: 'undo' | 'redo') => boolean;

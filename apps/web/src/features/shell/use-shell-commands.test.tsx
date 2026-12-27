@@ -4,15 +4,22 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import { SessionStore, workingBytesKey } from 'pdf-model';
-import { createTranslator } from 'pdf-shared';
+import { createTranslator, ToolError } from 'pdf-shared';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import { Component, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { coreStore, initialCoreState } from '../core/core-store';
 import { adoptHandle } from '../core/handles';
+import { panelStepsChanged } from '../core/panel-steps';
 import { clearToasts, initialToastState, toastStore } from '../core/toast-store';
 import { factsRead, factsStore } from '../facts/facts-store';
-import { formInventoryKey, formInventoryRead, formsStore, initialFormsState } from '../forms/forms-store';
+import {
+  formInventoryKey,
+  formInventoryRead,
+  formInventoryReading,
+  formsStore,
+  initialFormsState,
+} from '../forms/forms-store';
 import { initialMeasureState, measureStore } from '../measure/measure-store';
 import { hideStartScreen, initialOpenState, openStore } from '../open/open-store';
 import { readingStore } from '../reading/reading-store';
@@ -335,6 +342,38 @@ describe('useShellCommands', () => {
     expect(result.current.commands.find((item) => item.id === 'file.export')?.disabled).toBe(true);
   });
 
+  it('offers the steps of a panel with unapplied edits, and those of the document only without them', () => {
+    const tab = openReadyTab();
+    session.setOverlays(
+      tab.id,
+      { annotations: [{ id: 'm1' }], measures: [], redactions: [] },
+      'ann.transform',
+    );
+    const { result } = mount();
+    const offers = () =>
+      ['edit.undo', 'edit.redo'].map(
+        (id) => result.current.commands.find((item) => item.id === id)?.disabled !== true,
+      );
+    expect(offers()).toEqual([true, false]);
+    const step = () => undefined;
+    act(() => panelStepsChanged({ pending: true, undo: step, redo: step }));
+    expect(offers()).toEqual([true, true]);
+    // The edits are being applied: neither the panel nor the document may move.
+    act(() => panelStepsChanged({ pending: true, undo: null, redo: null }));
+    expect(offers()).toEqual([false, false]);
+    act(() => panelStepsChanged({ pending: false, undo: null, redo: step }));
+    expect(offers()).toEqual([true, true]);
+    act(() => panelStepsChanged(null));
+    expect(offers()).toEqual([true, false]);
+    act(() => {
+      session.undo(tab.id);
+    });
+    expect(offers()).toEqual([false, true]);
+    act(() => panelStepsChanged({ pending: true, undo: step, redo: null }));
+    expect(offers()).toEqual([true, false]);
+    act(() => panelStepsChanged(null));
+  });
+
   it('ignores an unknown tool', () => {
     const { result } = mount();
     act(() => result.current.runTool('no.such.command'));
@@ -364,6 +403,63 @@ describe('useShellCommands', () => {
     expect(actions.openDialog).not.toHaveBeenCalled();
     expect(toastStore.get().toast?.text).toContain(t('cmd.reason.notProtected'));
     expect(openStore.get().pendingHomeCommand).toBeNull();
+  });
+
+  it('says that the document could not be read to a waiting tool that needs it, and lets the tool go', () => {
+    const { result } = mount();
+    act(() => result.current.runTool('file.export'));
+    act(() => {
+      const tab = openReadyTab();
+      const error = new ToolError('internal', { engine: 'mupdf' });
+      formInventoryRead({ tabId: tab.id, key: formInventoryKey(tab), error });
+    });
+    expect(toastStore.get().toast?.text).toContain(t('inspection.failed'));
+    expect(openStore.get().pendingHomeCommand).toBeNull();
+    act(() => {
+      openReadyTab();
+    });
+    expect(actions.exportActive).not.toHaveBeenCalled();
+  });
+
+  it('does not carry a tool that waits for one document over to the next', () => {
+    const { result } = mount();
+    act(() => result.current.runTool('file.export'));
+    act(() => {
+      const tab = openReadyTab();
+      formInventoryReading(tab);
+    });
+    expect(openStore.get().pendingHomeCommand).toBe('file.export');
+    act(() => {
+      openReadyTab();
+    });
+    expect(actions.exportActive).not.toHaveBeenCalled();
+    expect(openStore.get().pendingHomeCommand).toBeNull();
+
+    // The next tool waits for its own document.
+    act(() => {
+      for (const { id } of session.getSnapshot().tabs) session.closeTab(id);
+    });
+    act(() => result.current.runTool('file.export'));
+    act(() => {
+      openReadyTab();
+    });
+    expect(actions.exportActive).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs a waiting tool on the document in front once every file of the pick is open', () => {
+    const { result } = mount();
+    act(() => result.current.runTool('file.export'));
+    const queue = { tail: Promise.resolve(), fileCount: 2, notes: [], failures: [] };
+    act(() => {
+      openStore.set({ queue });
+      formInventoryReading(openReadyTab());
+    });
+    act(() => {
+      openReadyTab();
+    });
+    expect(actions.exportActive).not.toHaveBeenCalled();
+    act(() => openStore.set({ queue: null }));
+    expect(actions.exportActive).toHaveBeenCalledTimes(1);
   });
 
   it('knows a document without an XFA form once its forms are read', () => {

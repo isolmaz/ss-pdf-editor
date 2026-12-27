@@ -11,7 +11,14 @@ import { ToolError, type Translator } from 'pdf-shared';
 import type { OperationDialogSpec, OpRunResult } from 'pdf-ui/ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { keepOpenText } from '../annotations/open-text-boxes';
-import { cancelOperation, coreStore, initialCoreState, operationRunning, setBusy } from '../core/core-store';
+import {
+  cancelOperation,
+  coreStore,
+  initialCoreState,
+  operationRunning,
+  selectTool,
+  setBusy,
+} from '../core/core-store';
 import { adoptHandle, dropHandle, handleFor } from '../core/handles';
 import { toastText } from '../core/toast.fixtures';
 import { clearToasts, toastStore } from '../core/toast-store';
@@ -27,6 +34,7 @@ import { createDialogOpeners, createDialogRuns } from './dialog-actions';
 import {
   dialogsStore,
   dismissOperationDialog,
+  type FormCopy,
   fieldTyped,
   initialDialogsState,
   operationDialogOpened,
@@ -384,14 +392,19 @@ describe('openDialog', () => {
     expect(dialogsStore.get().dialogSpec).toBeNull();
   });
 
-  it('opens the dialog as the opener adapts it, and judges staged redaction marks by the adapted one', async () => {
-    const asDownload = (own: OperationDialogSpec): OperationDialogSpec => ({
-      ...own,
-      resultKind: 'download',
-    });
+  it('opens the second form of an operation under its own name, and judges staged redaction marks by it', async () => {
+    const asDownload: FormCopy = {
+      id: 'compress-copy',
+      of: (own) => ({ ...own, id: 'compress-copy', resultKind: 'download' }),
+    };
     openers().openDialog('compress', undefined, asDownload);
     await settled();
-    expect(dialogsStore.get().dialogSpec).toEqual({ ...specs.get('compress'), resultKind: 'download' });
+    expect(dialogsStore.get().dialogSpec).toEqual({
+      ...specs.get('compress'),
+      id: 'compress-copy',
+      resultKind: 'download',
+    });
+    expect(shellStore.get().rightPanel.command).toBe('download.compressed');
 
     dialogsStore.set(initialDialogsState());
     mocks.pendingOverlays.mockReturnValue({ annotations: [], measures: [], redactions: [{ mark: {} }] });
@@ -469,66 +482,30 @@ describe('openDialog', () => {
 });
 
 describe('the shortcut list', () => {
-  it('puts an armed tool away and remembers the control that had the focus', () => {
-    coreStore.set({ canvasTool: 'measure' });
-    const opener = document.createElement('button');
-    document.body.append(opener);
-    opener.focus();
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('puts an armed tool away', () => {
+    selectTool('ink');
     openers().showShortcuts();
     expect(coreStore.get().canvasTool).toBe('select');
-    expect(dialogsStore.get()).toMatchObject({ shortcutsOpen: true, shortcutsTrigger: opener });
+    expect(dialogsStore.get().shortcutsOpen).toBe(true);
   });
 
-  it('remembers no opener when nothing but <body> had the focus', () => {
-    openers().showShortcuts();
-    expect(dialogsStore.get()).toMatchObject({ shortcutsOpen: true, shortcutsTrigger: null });
-  });
-
-  it('remembers no opener when the focused thing is not an HTML element', () => {
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    vi.spyOn(document, 'activeElement', 'get').mockReturnValue(svg);
-    openers().showShortcuts();
-    expect(dialogsStore.get().shortcutsTrigger).toBeNull();
-  });
-
-  describe('closing', () => {
-    beforeEach(() => {
-      vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
-        callback(0);
-        return 0;
-      });
+  it('leaves the focus its dialog has returned, and puts a lost one on the screen behind it', () => {
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      callback(0);
+      return 0;
     });
-
-    it('closes and gives the focus back to the control that opened it', () => {
-      const opener = document.createElement('button');
-      document.body.append(opener);
-      shortcutsOpened(opener);
-      openers().closeShortcuts();
-      expect(dialogsStore.get().shortcutsOpen).toBe(false);
-      expect(document.activeElement).toBe(opener);
-    });
-
-    it('falls back to the menu bar when the opener is gone', () => {
-      const gone = document.createElement('input');
-      shortcutsOpened(gone);
-      document.body.innerHTML =
-        '<div role="menubar"><button role="menuitem">File</button></div><main><button>Main</button></main>';
-      openers().closeShortcuts();
-      expect(document.activeElement?.textContent).toBe('File');
-    });
-
-    it('falls back to the first control of the main area without a menu bar or an opener', () => {
-      shortcutsOpened(null);
-      document.body.innerHTML = '<main><button>Main</button></main>';
-      openers().closeShortcuts();
-      expect(document.activeElement?.textContent).toBe('Main');
-    });
-
-    it('drops the focus nowhere when there is nothing to take it', () => {
-      shortcutsOpened(null);
-      expect(() => openers().closeShortcuts()).not.toThrow();
-      expect(document.activeElement).toBe(document.body);
-    });
+    document.body.innerHTML = '<main><button>First</button><button>Opener</button></main>';
+    const opener = document.querySelectorAll('button')[1] as HTMLElement;
+    opener.focus();
+    shortcutsOpened();
+    openers().closeShortcuts();
+    expect(dialogsStore.get().shortcutsOpen).toBe(false);
+    expect(document.activeElement).toBe(opener);
+    opener.blur();
+    openers().closeShortcuts();
+    expect(document.activeElement?.textContent).toBe('First');
   });
 });
 

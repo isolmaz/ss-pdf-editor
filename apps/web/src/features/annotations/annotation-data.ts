@@ -241,8 +241,8 @@ async function againstFile(
  *
  * The comments belong to the tab that is active when the import starts: they go nowhere when the
  * user is on another one by the time the file is read. A comment the PDF itself already carries
- * is not added again: the answers it lacks are written to it, as one journal step, and the new
- * marks follow once they are in, so an import that fails leaves nothing behind.
+ * is not added again: the answers it lacks are written to it, and the new marks come with them in
+ * the same journal step, so one undo takes the import back and one that fails leaves nothing behind.
  */
 export async function importAnnotationData(host: ImportHost, file: File): Promise<void> {
   const { session, t } = host;
@@ -284,22 +284,19 @@ export async function importAnnotationData(host: ImportHost, file: File): Promis
             return [data.toAppSpace(mark, geometry.y + geometry.height)];
           });
     const result = { ...parsed, marks: placed, skipped: parsed.skipped + unplaced };
-    const addMarks = () => {
-      if (result.marks.length === 0) return;
-      writeAnnotations(session, (current) => {
-        const used = new Set(current.map((mark) => mark.id));
-        const imported = result.marks.map((mark) => {
-          if (!used.has(mark.id)) {
-            used.add(mark.id);
-            return mark;
-          }
-          let id = crypto.randomUUID();
-          while (used.has(id)) id = crypto.randomUUID();
-          used.add(id);
-          return { ...mark, id };
-        });
-        return [...current, ...imported];
+    const withImported = (current: readonly AnnotationMark[]): readonly AnnotationMark[] => {
+      const used = new Set(current.map((mark) => mark.id));
+      const imported = result.marks.map((mark) => {
+        if (!used.has(mark.id)) {
+          used.add(mark.id);
+          return mark;
+        }
+        let id = crypto.randomUUID();
+        while (used.has(id)) id = crypto.randomUUID();
+        used.add(id);
+        return { ...mark, id };
       });
+      return [...current, ...imported];
     };
     const answered = result.marks.reduce(
       (sum, mark) => sum + (mark.replies?.length ?? 0) + (mark.review === undefined ? 0 : 1),
@@ -320,13 +317,17 @@ export async function importAnnotationData(host: ImportHost, file: File): Promis
         },
         text,
         undefined,
-        addMarks,
+        undefined,
+        (before) => ({ ...before, annotations: withImported(before.annotations) }),
       );
       return;
     }
-    addMarks();
-    if (result.marks.length > 0) showChange(text, session);
-    else showResult(text);
+    if (result.marks.length === 0) {
+      showResult(text);
+      return;
+    }
+    writeAnnotations(session, withImported);
+    showChange(text, session);
   } catch (error) {
     showFailure(error, t, 'data-file-invalid');
   }

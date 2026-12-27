@@ -7,11 +7,12 @@
 import { Warning } from '@phosphor-icons/react';
 import type { SessionStore } from 'pdf-model';
 import { type DeviceTier, failureLine, type Translator } from 'pdf-shared';
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { ErrorBoundary } from '../../recovery';
 import { useVisibleMarks } from '../marks/overlays';
 import { selectPages, useOpen } from '../open/open-store';
 import { currentViewer, useSave } from '../save/save-store';
+import { focusCanvas } from '../shell/canvas-focus';
 import type { ShellActions } from '../shell/shell-actions';
 import { leavePages, useShell } from '../shell/shell-store';
 import { useEditState } from '../shell/use-edit-state';
@@ -73,6 +74,13 @@ export function OrganizeSurface({ session, tier, t, actions }: OrganizeSurfacePr
   const currentPage = useSave((state) => state.currentPage);
   const selectedPages = useOpen((state) => state.selectedPages);
   const visibleMarks = useVisibleMarks(activeTab);
+  // The page or button that closed the organiser is gone with it: the focus goes to the pages.
+  useEffect(() => {
+    if (!open) return undefined;
+    return () => {
+      if (document.activeElement === document.body) focusCanvas();
+    };
+  }, [open]);
   if (!open || activeTab === null || activeHandle === null) return null;
   const retry = () => {
     loadedView = loadView();

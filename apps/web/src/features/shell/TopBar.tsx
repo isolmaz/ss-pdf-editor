@@ -6,6 +6,7 @@ import type { DeviceTier, Translator } from 'pdf-shared';
 import type { Command } from 'pdf-ui';
 import { stepLabel } from 'pdf-ui/ui';
 import { withShortcut } from '../../useShortcuts';
+import { useOpenPanelSteps } from '../core/panel-steps';
 import { PHONE_QUERY, useMediaQuery } from '../core/use-media-query';
 import { showStartScreen } from '../open/open-store';
 import { useSave } from '../save/save-store';
@@ -32,11 +33,15 @@ export function TopBar({ session, tier, t, commands, actions }: TopBarProps) {
   const { activeTab, tabs, canEdit } = useEditState(session, tier);
   const phone = useMediaQuery(PHONE_QUERY);
   const downloaded = useSave((state) => state.downloaded);
+  const panelSteps = useOpenPanelSteps();
   if (activeTab === null) return null;
   const { entries, cursor } = activeTab.journal;
   const notDownloaded = activeTab.dirty && downloaded.get(activeTab.id) !== activeTab.working.stateId;
   const undone = entries[cursor - 1];
   const redone = entries[cursor];
+  // The step of a panel with edits that are not applied goes first, and it has no name.
+  const undoesInPanel = panelSteps?.pending === true;
+  const redoesInPanel = (panelSteps?.redo ?? null) !== null;
   return (
     <header className="relative grid h-pdf-topbar shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4 bg-kumo-base ps-2 pe-3 text-kumo-default select-none max-phone:grid-cols-[minmax(0,1fr)_auto_auto] max-phone:gap-0 max-phone:border-b max-phone:border-kumo-line max-phone:px-1">
       <div className="flex min-w-0 items-center gap-1">
@@ -71,13 +76,13 @@ export function TopBar({ session, tier, t, commands, actions }: TopBarProps) {
           t={t}
           icon={ArrowUUpLeft}
           command={commandOf(commands, 'edit.undo')}
-          step={undone === undefined ? null : stepLabel(t, undone)}
+          step={undone === undefined || undoesInPanel ? null : stepLabel(t, undone)}
         />
         <StepButton
           t={t}
           icon={ArrowUUpRight}
           command={commandOf(commands, 'edit.redo')}
-          step={redone === undefined ? null : stepLabel(t, redone)}
+          step={redone === undefined || redoesInPanel ? null : stepLabel(t, redone)}
         />
         <DocumentSearch
           t={t}

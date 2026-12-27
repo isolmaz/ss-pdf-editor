@@ -24,6 +24,7 @@ export function recordingHost(overrides: Partial<CommandHost> = {}) {
     canRedo: true,
     canSave: true,
     canExport: true,
+    readFailed: false,
     selectedPages: [0],
     pageCount: 3,
     zoom: () => 1,

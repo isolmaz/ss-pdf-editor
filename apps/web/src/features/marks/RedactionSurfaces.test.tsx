@@ -45,7 +45,9 @@ describe('RedactionMarkLayer', () => {
   function mount(enabled = true) {
     const session = new SessionStore();
     session.openDocument({ name: 'a.pdf', bytes: new Uint8Array([1]), sha256: 'h', pageCount: 1 });
-    const view = render(<RedactionMarkLayer t={t} viewer={viewer} session={session} enabled={enabled} />);
+    const view = render(
+      <RedactionMarkLayer t={t} viewer={viewer} session={session} enabled={enabled} suspended={false} />,
+    );
     return { session, view };
   }
 
@@ -153,8 +155,8 @@ describe('RedactionSettings', () => {
     const { session } = await mount();
     // One line of ten glyphs, each 10 px wide, at the top of page 1.
     const text = document.createElement('div');
-    text.className = 'textLayer';
-    text.innerHTML = '<span>abcdefghij</span>';
+    text.dataset.activeViewer = '';
+    text.innerHTML = '<div class="textLayer"><span>abcdefghij</span></div>';
     document.body.append(text);
     const line = text.querySelector('span') as HTMLElement;
     line.getBoundingClientRect = () => new DOMRect(0, 0, 100, 10);
@@ -185,6 +187,50 @@ describe('RedactionSettings', () => {
     expect(row()).toBe(t('redact.row', { page: 1 }));
     act(() => viewerChanged(null));
     dropHandle(tabId);
+    text.remove();
+    vi.restoreAllMocks();
+  });
+
+  it('reads no words while an operation changes the document, only once the new pages show', async () => {
+    const session = new SessionStore();
+    session.openDocument({ name: 'a.pdf', bytes: new Uint8Array([1]), sha256: 'h', pageCount: 2 });
+    const text = document.createElement('div');
+    text.dataset.activeViewer = '';
+    text.innerHTML = '<div class="textLayer"><span>Public</span></div>';
+    document.body.append(text);
+    const line = text.querySelector('span') as HTMLElement;
+    line.getBoundingClientRect = () => new DOMRect(0, 0, 100, 10);
+    vi.spyOn(Range.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, 5, 5));
+    // The marks of the new version arrive while the old document is on screen, and is still the tab's.
+    const handle = { numPages: 2 } as unknown as PdfDocumentHandle;
+    adoptHandle(session.active?.id ?? '', handle);
+    viewerChanged({ ...viewer, document: handle });
+    writeRedactions(session, () => [
+      { id: 'r1:0', mark: { pageIndex: 0, space: 'app-v1', rect: [0, 0, 10, 10] } },
+    ]);
+    const actions = { removeTargets: vi.fn(() => true), openDialog: vi.fn() };
+    const ui = (canEdit: boolean) => (
+      <RedactionSettings t={t} session={session} canEdit={canEdit} actions={actions} />
+    );
+    const { rerender } = render(ui(false));
+    const row = async () => (await screen.findByRole('listitem')).textContent;
+    expect(await row()).toBe(t('redact.row', { page: 1 }));
+
+    // The new pages are shown before their text is drawn.
+    const drawn = text.firstElementChild as HTMLElement;
+    drawn.remove();
+    line.textContent = 'Secret';
+    rerender(ui(true));
+    expect(await row()).toBe(t('redact.row', { page: 1 }));
+    text.append(document.createElement('canvas'));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(await row()).toBe(t('redact.row', { page: 1 }));
+    text.append(drawn);
+    await vi.waitFor(async () => {
+      expect(await row()).toBe(t('redact.rowText', { page: 1, text: 'Secret' }));
+    });
+    act(() => viewerChanged(null));
+    dropHandle(session.active?.id ?? '');
     text.remove();
     vi.restoreAllMocks();
   });

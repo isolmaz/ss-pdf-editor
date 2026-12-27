@@ -142,6 +142,16 @@ describe('the left panel', () => {
     gone();
     expect(shellStore.get().leftPanel).toEqual({ open: true, view: 'outline' });
   });
+
+  it('stays closed when the user opened and closed it beside the right panel', () => {
+    openLeftPanel('pages');
+    windowOf(60);
+    const gone = rightPanelShown();
+    toggleLeftPanel();
+    toggleLeftPanel();
+    gone();
+    expect(shellStore.get().leftPanel.open).toBe(false);
+  });
 });
 
 describe('the right panel', () => {

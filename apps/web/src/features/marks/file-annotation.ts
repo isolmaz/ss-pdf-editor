@@ -11,10 +11,10 @@ import { markTargetKey } from 'pdf-ui/tools';
 import { appendWarning, warningLine } from '../../notices';
 import { applyProducedBytes, materializeBase } from '../../operations';
 import { type SaveStepDescription, stepWarnings } from '../../save-plan';
-import { beginOperation, endOperation, setBusy } from '../core/core-store';
-import { documentContext, refuseEdit } from '../core/document';
+import { refuseEdit } from '../core/document';
 import { handleFor, swapHandle } from '../core/handles';
-import { showChange, showFailure, showProblem } from '../core/toast-store';
+import { showChange, showProblem } from '../core/toast-store';
+import { writeDocument } from '../core/write-document';
 import { selectAfterWrite } from '../selection/selection-store';
 import type { MarksHost, WriteFileAnnotation } from './host';
 import { editableOverlays } from './overlays';
@@ -27,53 +27,45 @@ export function writeFileAnnotation(
   done: string,
   selectOnPage?: number,
   written?: () => void,
+  pending?: Parameters<WriteFileAnnotation>[5],
 ): boolean {
   const { session, t } = host;
   const tab = session.active;
   const handle = tab === null ? null : (handleFor(tab.id) ?? null);
   if (tab === null || handle === null || refuseEdit(session, t)) return false;
-  const controller = beginOperation();
-  setBusy(true);
-  void (async () => {
-    try {
-      await host.checkpointEngineValues();
-      const fresh = session.active;
-      if (controller.signal.aborted) return;
-      if (fresh?.id !== tab.id || workingBytesKey(fresh) !== workingBytesKey(tab)) {
-        showProblem(t('op.runDropped'));
-        return;
-      }
-      const before = editableOverlays(fresh);
-      const context = documentContext(session, t, fresh, handle);
-      const executedSteps: SaveStepDescription[] = [];
-      const base = await materializeBase(context, { signal: controller.signal }, executedSteps, {
-        ...before,
-        annotations: [],
-        measures: [],
-      });
-      const outcome = await write(base, controller.signal);
-      const next = await applyProducedBytes(
-        context,
-        outcome.bytes,
-        outcome.report.pageCount,
-        label,
-        outcome.report.engine,
-        [...executedSteps.map((step) => step.id), ...outcome.report.steps],
-        { signal: controller.signal },
-        before,
-      );
-      swapHandle(t, fresh.id, next);
-      written?.();
-      if (outcome.annotationId !== undefined && selectOnPage !== undefined) {
-        selectAfterWrite(markTargetKey('existing', outcome.annotationId, selectOnPage));
-      }
-      showChange(appendWarning(done, warningLine(stepWarnings(executedSteps), t)), session, tab.id);
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      showFailure(error, t);
-    } finally {
-      if (endOperation(controller)) setBusy(false);
+  void writeDocument(host, async ({ tab: start, context, signal }) => {
+    await host.checkpointEngineValues();
+    const fresh = session.active;
+    if (signal.aborted) return;
+    if (fresh?.id !== tab.id || workingBytesKey(fresh) !== workingBytesKey(start)) {
+      showProblem(t('op.runDropped'));
+      return;
     }
-  })();
+    const before = editableOverlays(fresh);
+    const writing = { ...context, tab: fresh };
+    const executedSteps: SaveStepDescription[] = [];
+    const base = await materializeBase(writing, { signal }, executedSteps, {
+      ...before,
+      annotations: [],
+      measures: [],
+    });
+    const outcome = await write(base, signal);
+    const next = await applyProducedBytes(
+      writing,
+      outcome.bytes,
+      outcome.report.pageCount,
+      label,
+      outcome.report.engine,
+      [...executedSteps.map((step) => step.id), ...outcome.report.steps],
+      { signal },
+      pending?.(before) ?? before,
+    );
+    swapHandle(t, fresh.id, next);
+    written?.();
+    if (outcome.annotationId !== undefined && selectOnPage !== undefined) {
+      selectAfterWrite(markTargetKey('existing', outcome.annotationId, selectOnPage));
+    }
+    showChange(appendWarning(done, warningLine(stepWarnings(executedSteps), t)), session, tab.id);
+  });
   return true;
 }

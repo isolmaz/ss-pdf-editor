@@ -213,7 +213,7 @@ export function PanelView(props: PanelViewProps) {
           currentPage={currentPage}
           canEdit={canEdit}
           onGoToPage={goToPage}
-          onWritten={actions.results.applyAccessibility}
+          onWritten={(outcome) => actions.results.applyAccessibility(outcome, activeTab.working.id)}
           version={activeTab.working.id}
           typed={typed}
           onTyped={onTyped}

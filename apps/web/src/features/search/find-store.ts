@@ -6,6 +6,7 @@
 
 import type { FindReport } from 'pdf-ui/viewer';
 import { currentViewer } from '../save/save-store';
+import { leavePages } from '../shell/shell-store';
 import { createStore, type Equality, useStore } from '../store';
 
 /** How long typing pauses before the document is searched. */
@@ -39,11 +40,14 @@ let pause: ReturnType<typeof setTimeout> | undefined;
 function search(occurrence = 0): void {
   clearTimeout(pause);
   const { query } = findStore.get();
-  if (query.trim() !== '') currentViewer()?.find(query, occurrence);
+  if (query.trim() === '') return;
+  leavePages();
+  currentViewer()?.find(query, occurrence);
 }
 
-/** Show the search and put the caret in its field. */
+/** Show the search and put the caret in its field. The matches are on the pages, so the organiser is left. */
 export function openFind(): void {
+  leavePages();
   findStore.set((state) => ({ open: true, focusRequests: state.focusRequests + 1 }));
 }
 
@@ -73,7 +77,10 @@ export function typeFindQuery(query: string): void {
 export function stepFind(previous: boolean): void {
   const { status, matches } = findStore.get();
   if (status === 'idle') search();
-  else if (matches > 0) currentViewer()?.findAgain(previous);
+  else if (matches > 0) {
+    leavePages();
+    currentViewer()?.findAgain(previous);
+  }
 }
 
 /** Search for `query` and select match number `occurrence` (0-based) of the page on screen. */
@@ -91,7 +98,8 @@ export function searchedDocumentLeft(): void {
   findStore.set({ status: 'idle', matches: 0, current: 0 });
 }
 
-/** The viewer says how the search goes. */
+/** The viewer says how the search goes. A report that comes after the words are gone is about nothing. */
 export function findReported({ status, matches, current }: FindReport): void {
-  if (findStore.get().open) findStore.set({ status, matches, current });
+  const { open, query } = findStore.get();
+  if (open && query.trim() !== '') findStore.set({ status, matches, current });
 }

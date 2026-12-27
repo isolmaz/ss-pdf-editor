@@ -15,7 +15,14 @@ import { currentViewer, saveStore } from '../save/save-store';
 import { nudgeSelection } from './nudge';
 import { toggleRightPanel } from './right-panel';
 import type { ShellActions } from './shell-actions';
-import { openLibrary, pressToolLetter, setTask, shellStore, toggleLeftPanel } from './shell-store';
+import {
+  leavePages,
+  openLibrary,
+  pressToolLetter,
+  setTask,
+  shellStore,
+  toggleLeftPanel,
+} from './shell-store';
 import { useEscape } from './use-escape';
 
 /**
@@ -91,7 +98,10 @@ export function useShellBindings({ session, actions }: ShellBindingHost): void {
           pressToolLetter(tool);
           return true;
         },
-        reading: toggleReading,
+        reading: () => {
+          leavePages();
+          toggleReading();
+        },
         documentProperties: () => {
           setTask('document');
           openDialog('properties');

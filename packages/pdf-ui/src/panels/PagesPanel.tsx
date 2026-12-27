@@ -40,6 +40,7 @@ import {
 import { PageThumbnail } from './PageThumbnail';
 import { NO_MARKS, pageCaption, useMarksByPage, usePageLabels } from './page-info';
 import { clickSelection, dropIndex } from './page-select';
+import { usePageMove } from './use-page-move';
 
 /**
  * What the page list asks the app to do with the selection.
@@ -62,7 +63,7 @@ export type PageMoveAction =
     }
   | { readonly kind: 'delete'; readonly pages?: readonly number[] }
   | { readonly kind: 'duplicate' }
-  | { readonly kind: 'move'; readonly toIndex: number };
+  | { readonly kind: 'move'; readonly toIndex: number; readonly pages?: readonly number[] };
 
 export interface PagesPanelProps {
   readonly document: PdfDocumentHandle;
@@ -234,12 +235,10 @@ export function PagesPanel({
     }
   }, [pageCount, selection, onSelectionChange]);
 
-  const applySelection = useCallback(
-    (next: readonly number[]) => {
-      onSelectionChange([...new Set(next)].sort((a, b) => a - b));
-    },
-    [onSelectionChange],
-  );
+  const applySelection = (next: readonly number[]) => {
+    forgetMove();
+    onSelectionChange([...new Set(next)].sort((a, b) => a - b));
+  };
 
   const focusItem = useCallback((page: number) => {
     listRef.current?.querySelector<HTMLElement>(`[data-page-option="${page}"]`)?.focus();
@@ -253,26 +252,17 @@ export function PagesPanel({
     }
   }, [pageCount, focusPage, focusItem]);
 
-  /**
-   * Move `moving` to `toIndex` and keep the highlight on those pages. The shell's
-   * selection is index-based, so an action without the new indices would leave the
-   * outline on whichever pages slid into the old positions.
-   */
-  const moveSelection = useCallback(
-    (toIndex: number, moving: readonly number[]) => {
-      onPageAction({ kind: 'move', toIndex });
-      onSelectionChange(Array.from({ length: moving.length }, (_unused, offset) => toIndex + offset));
-    },
-    [onPageAction, onSelectionChange],
-  );
+  const { move: movePages, forget: forgetMove } = usePageMove(selection, onPageAction, (toIndex) => {
+    if (listRef.current?.contains(globalThis.document.activeElement) !== true) return;
+    setFocusPage(toIndex);
+    focusItem(toIndex);
+  });
 
-  /** One position up or down; the block swaps with exactly one neighbour, and the focus goes along. */
+  /** One position up or down; the block swaps with exactly one neighbour. */
   const moveBy = (direction: -1 | 1) => {
     const toIndex = firstSelected + direction;
     if (!editing || selection.length === 0 || toIndex < 0 || toIndex > remaining) return;
-    moveSelection(toIndex, selection);
-    setFocusPage(toIndex);
-    focusItem(toIndex);
+    movePages(toIndex, selection);
   };
 
   /** A thumbnail is selected, the list's own space clears. */
@@ -302,15 +292,14 @@ export function PagesPanel({
 
   /**
    * Keys arrive from the focused option — the only tab stop the list has — and are answered on
-   * the listbox, because `Escape`, `Ctrl+A` and the page moves belong to the list as a whole.
+   * the listbox, because `Ctrl+A` and the page moves belong to the list as a whole.
    */
   const onListKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const { key, altKey, ctrlKey, metaKey } = event;
 
+    // The shell's key: it puts the tool away first and clears the selection last.
     if (key === 'Escape') {
-      event.preventDefault();
       setAnchor(null);
-      applySelection([]);
       return;
     }
 
@@ -365,7 +354,9 @@ export function PagesPanel({
       case 'Backspace': {
         // The selected pages, never every page; with nothing selected the key does nothing.
         event.preventDefault();
-        if (editing && selection.length > 0 && selection.length < pageCount) onPageAction({ kind: 'delete' });
+        if (editing && selection.length > 0 && selection.length < pageCount) {
+          onPageAction({ kind: 'delete', pages: selection });
+        }
         return;
       }
       default:
@@ -410,7 +401,7 @@ export function PagesPanel({
     setDragPages(null);
     setDropGap(null);
     if (dragging === null) return;
-    moveSelection(dropIndex(dragging, gap, remaining), dragging);
+    movePages(dropIndex(dragging, gap, remaining), dragging);
   };
 
   return (

@@ -301,6 +301,16 @@ describe('buildCommands', () => {
     expect(byId(viewing, 'tools.redact').disabled).toBe(true);
   });
 
+  it('exports in another format wherever Download works, also from a document that cannot be edited', () => {
+    const exports = ['file.export', 'tools.export-images', 'tools.export-text', 'tools.export-office'];
+    const states = (overrides: Partial<CommandHost>) => {
+      const commands = buildCommands(recordingHost(overrides).host);
+      return exports.map((id) => [byId(commands, id).disabled, byId(commands, id).disabledReason]);
+    };
+    expect(states({ canEdit: false })).toEqual(exports.map(() => [false, undefined]));
+    expect(states({ canExport: false })).toEqual(exports.map(() => [true, 'cmd.reason.notReady']));
+  });
+
   it('follows undo, redo, save and export state, the page selection and the mark selection', () => {
     const idle = buildCommands(
       recordingHost({
@@ -445,6 +455,7 @@ describe('buildCommands', () => {
     expect(save({})).toBeUndefined();
     expect(save({ canSave: false })).toBe('cmd.reason.noSaveInPlace');
     expect(save({ canSave: false, canExport: false })).toBe('cmd.reason.notReady');
+    expect(save({ canSave: false, canExport: false, readFailed: true })).toBe('inspection.failed');
     expect(save({ canSave: false, canExport: false, protection: 'password' })).toBe('cmd.reason.locked');
     expect(save({ canSave: false, canExport: false, hasDocument: false })).toBe('cmd.reason.noDocument');
   });

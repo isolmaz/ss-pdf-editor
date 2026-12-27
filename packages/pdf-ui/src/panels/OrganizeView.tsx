@@ -43,6 +43,7 @@ import type { PageMoveAction } from './PagesPanel';
 import { PageThumbnail } from './PageThumbnail';
 import { NO_MARKS, pageCaption, useMarksByPage, usePageLabels } from './page-info';
 import { arrowDelta, clickSelection, dropIndex, gridColumns, shiftIndex } from './page-select';
+import { usePageMove } from './use-page-move';
 
 export interface OrganizeViewProps {
   readonly document: PdfDocumentHandle;
@@ -252,37 +253,31 @@ export function OrganizeView({
     }
   }, [pageCount, selection, onSelectionChange]);
 
-  const applySelection = useCallback(
-    (next: readonly number[]) => {
-      const sorted = [...new Set(next)].sort((a, b) => a - b);
-      onSelectionChange(sorted);
-      setAnnouncement(t('pages.selected', { count: sorted.length }));
-    },
-    [onSelectionChange, t],
-  );
+  const applySelection = (next: readonly number[]) => {
+    const sorted = [...new Set(next)].sort((a, b) => a - b);
+    forgetMove();
+    onSelectionChange(sorted);
+    setAnnouncement(t('pages.selected', { count: sorted.length }));
+  };
 
   /** How many cards the grid has in a row right now. */
   const columns = () =>
     gridColumns((listRef.current as HTMLElement).clientWidth, size + CARD_CHROME, GRID_GAP, GRID_PADDING);
 
-  /**
-   * Move `moving` to `toIndex` and keep the highlight on those pages. The shell's selection is
-   * index-based, so an action without the new indices would leave the outline on whichever
-   * pages slid into the old positions.
-   */
-  const moveSelection = (toIndex: number, moving: readonly number[]) => {
-    onPageAction({ kind: 'move', toIndex });
-    onSelectionChange(Array.from({ length: moving.length }, (_unused, offset) => toIndex + offset));
+  const { move: movePages, forget: forgetMove } = usePageMove(selection, onPageAction, (toIndex) => {
     setAnnouncement(t('organize.movedTo', { position: toIndex + 1 }));
-  };
+    setFocusPage(toIndex);
+    // The field turns off while pages move, and its focus falls to the document.
+    const { activeElement, body } = globalThis.document;
+    const inView = lastFocus.current !== null && activeElement === body;
+    if (inView || activeElement?.closest('[data-organize-view]') != null) focusCard(toIndex);
+  });
 
   /** The block moves `delta` places: one for an arrow, a row for up and down. */
   const moveBy = (delta: number) => {
     const to = shiftIndex(firstSelected, delta, remaining);
     if (!editing || selection.length === 0 || to === null) return;
-    moveSelection(to, selection);
-    setFocusPage(to);
-    focusCard(to);
+    movePages(to, selection);
   };
 
   const onClick = (event: ReactMouseEvent<HTMLDivElement>) => {
@@ -359,7 +354,9 @@ export function OrganizeView({
       case 'Backspace': {
         // The selected pages, never every page; with nothing selected the key does nothing.
         event.preventDefault();
-        if (editing && selection.length > 0 && selection.length < pageCount) onPageAction({ kind: 'delete' });
+        if (editing && selection.length > 0 && selection.length < pageCount) {
+          onPageAction({ kind: 'delete', pages: selection });
+        }
         return;
       }
       default:
@@ -413,7 +410,7 @@ export function OrganizeView({
     setDragPages(null);
     setDropTarget(null);
     if (moving === null) return;
-    moveSelection(dropIndex(moving, gap, remaining), moving);
+    movePages(dropIndex(moving, gap, remaining), moving);
   };
 
   const submitMoveTo = (event: ReactFormEvent<HTMLFormElement>) => {
@@ -422,9 +419,7 @@ export function OrganizeView({
     // submit anything else), and the button is off while the field is empty.
     const to = Number.parseInt(moveTo, 10) - 1;
     setMoveTo('');
-    moveSelection(to, selection);
-    setFocusPage(to);
-    focusCard(to);
+    movePages(to, selection);
   };
 
   const none = selection.length === 0;

@@ -68,8 +68,7 @@ import { CloseDocumentHost, SaveConflictHost } from './features/save/SaveSurface
 import { type SaveOptions, saveDocument } from './features/save/save-actions';
 import { setCurrentPage, useSave, viewerRef } from './features/save/save-store';
 import { useSaveActions } from './features/save/use-save-actions';
-import { afterTextEdit, settleTextEdit } from './features/selection/text-edit-actions';
-import { textToolStore } from './features/selection/text-tool-store';
+import { afterText, settleText } from './features/selection/settle-text';
 import { useSelectionActions } from './features/selection/use-selection';
 import { ShellBody } from './features/shell/ShellBody';
 import { ShellHeader } from './features/shell/ShellHeader';
@@ -144,28 +143,12 @@ export function App({ store }: AppProps) {
     (): boolean => refuseUnappliedRedactionsFor(store, t),
     [store, t],
   );
-  const openPrint = useMemo(
-    () =>
-      afterOpenText(
-        { session: store, t },
-        () => {
-          if (!refuseUnappliedRedactions()) afterTextEdit({ session: store, t }, openPrintDialog);
-        },
-        undefined,
-      ),
-    [refuseUnappliedRedactions, store, t],
-  );
-  const openSnapshotMenu = useMemo(
-    () =>
-      afterOpenText(
-        { session: store, t },
-        () => {
-          if (!refuseUnappliedRedactions()) afterTextEdit({ session: store, t }, openSnapshot);
-        },
-        undefined,
-      ),
-    [refuseUnappliedRedactions, store, t],
-  );
+  const openPrint = useCallback(() => {
+    if (!refuseUnappliedRedactions()) afterText({ session: store, t }, openPrintDialog);
+  }, [refuseUnappliedRedactions, store, t]);
+  const openSnapshotMenu = useCallback(() => {
+    if (!refuseUnappliedRedactions()) afterText({ session: store, t }, openSnapshot);
+  }, [refuseUnappliedRedactions, store, t]);
 
   /** The persistence callbacks: the work is in `features/persistence`, and these bind it to the shell's session and device tier. */
   const forgetTabDraft = useCallback((tabId: string) => forgetDraft(store, tabId), [store]);
@@ -222,15 +205,10 @@ export function App({ store }: AppProps) {
       prepareDocumentOutput({ session: store, t }, tabId, controller, executedSteps),
     [store, t],
   );
-  const saveActive = useMemo(
-    () =>
-      afterOpenText(
-        { session: store, t },
-        async (tabId?: string, options?: SaveOptions): Promise<boolean> =>
-          (await settleTextEdit({ session: store, t }, tabId)) &&
-          saveDocument({ session: store, t, prepareOutput }, tabId ?? store.active?.id, options),
-        Promise.resolve(false),
-      ),
+  const saveActive = useCallback(
+    async (tabId?: string, options?: SaveOptions): Promise<boolean> =>
+      (await settleText({ session: store, t }, tabId)) &&
+      saveDocument({ session: store, t, prepareOutput }, tabId ?? store.active?.id, options),
     [prepareOutput, store, t],
   );
   const discardTab = useCallback(
@@ -245,33 +223,23 @@ export function App({ store }: AppProps) {
     markActiveDirty,
     handleViewerReady,
   } = useSaveActions({ session: store, t, prepareOutput, discardTab, takeEngineAnnotations });
-  const closeTab = useMemo(
-    () =>
-      afterOpenText(
-        { session: store, t },
-        (id: string) => afterTextEdit({ session: store, t }, () => closeDocument(id), id),
-        undefined,
-      ),
+  const closeTab = useCallback(
+    (id: string) => afterText({ session: store, t }, () => closeDocument(id), id),
     [closeDocument, store, t],
   );
-  const exportActive = useMemo(
-    () =>
-      afterOpenText(
-        { session: store, t },
-        async (tabId?: string) => {
-          if (await settleTextEdit({ session: store, t }, tabId)) await exportDocument(tabId);
-        },
-        Promise.resolve(),
-      ),
+  const exportActive = useCallback(
+    async (tabId?: string) => {
+      if (await settleText({ session: store, t }, tabId)) await exportDocument(tabId);
+    },
     [exportDocument, store, t],
   );
 
   const { openStart, openDialog, showShortcuts, closeShortcuts } = useMemo(() => {
     const openers = createDialogOpeners({ session: store, t, setImages });
     // A dialog works on the document's bytes as they are when it opens.
-    const openAfterTextEdit: typeof openers.openDialog = (...asked) =>
-      afterTextEdit({ session: store, t }, () => openers.openDialog(...asked));
-    return { ...openers, openDialog: afterOpenText({ session: store, t }, openAfterTextEdit, undefined) };
+    const openDialog: typeof openers.openDialog = (...asked) =>
+      afterText({ session: store, t }, () => openers.openDialog(...asked));
+    return { ...openers, openDialog };
   }, [store, t]);
 
   /**
@@ -380,7 +348,7 @@ export function App({ store }: AppProps) {
   });
 
   /** Page actions and undo/redo (`features/pages/page-actions.ts`). */
-  const { runPageAction: runPage, stepHistoryNow: stepNow } = usePageActions({
+  const { runPageAction, stepHistoryNow } = usePageActions({
     session: store,
     t,
     selectedPages: selectedPagesNow,
@@ -393,30 +361,6 @@ export function App({ store }: AppProps) {
     sweepOrphanAnnotations,
     checkpointEngineValues,
   });
-  // The page or the version they leave has no place for a box that is still open.
-  const runPageAction = useMemo(
-    () =>
-      afterOpenText<Parameters<ShellActions['runPageAction']>, void>(
-        { session: store, t },
-        (action) => afterTextEdit({ session: store, t }, () => runPage(action)),
-        undefined,
-      ),
-    [runPage, store, t],
-  );
-  const stepHistoryNow = useMemo(
-    () =>
-      afterOpenText<Parameters<ShellActions['stepHistoryNow']>, boolean>(
-        { session: store, t },
-        (direction) => {
-          if (textToolStore.get().edit === null) return stepNow(direction);
-          afterTextEdit({ session: store, t }, () => void stepNow(direction));
-          return true;
-        },
-        true,
-      ),
-    [stepNow, store, t],
-  );
-
   const actions: ShellActions = {
     t,
     openViaPicker,

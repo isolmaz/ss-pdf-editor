@@ -19,7 +19,7 @@ import type { Command } from 'pdf-ui';
 import { Menu, MenuItem, MenuSeparator } from 'pdf-ui/menu';
 import { withShortcut } from '../../useShortcuts';
 import { PHONE_QUERY, useMediaQuery } from '../core/use-media-query';
-import { compressedCopy } from '../export/compressed-copy';
+import { COMPRESSED_COPY } from '../export/compressed-copy';
 import { saveModeFor } from '../save/save-mode';
 import { useSave } from '../save/save-store';
 import { commandOf } from './command-of';
@@ -87,7 +87,7 @@ export function DownloadButton({ t, commands, hasFile, actions }: DownloadButton
         icon={ArrowsIn}
         label={t('download.compressed')}
         {...off}
-        onSelect={() => actions.openDialog('compress', undefined, compressedCopy)}
+        onSelect={() => actions.openDialog('compress', undefined, COMPRESSED_COPY)}
       />
       <MenuItem
         icon={FileImage}

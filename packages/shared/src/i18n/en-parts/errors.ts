@@ -17,6 +17,8 @@ export const errorsPart = {
   'error.no-match.message': 'The search text was not found on the selected pages.',
   'error.no-match.hint':
     'Check the spelling, or turn off match case and whole word and try again. Scanned pages need OCR first.',
+  'error.document-changed.message': 'Nothing was applied: the document changed while this was running.',
+  'error.document-changed.hint': 'Run it again if you still need it.',
   'error.no-xfa.message': 'This document has no XFA form.',
   'error.no-xfa.hint': 'This operation only works on PDF forms that contain XFA.',
   'error.no-bookmarks.message': 'This document has no bookmarks to split at.',
@@ -31,9 +33,6 @@ export const errorsPart = {
     'Shorten the text, or choose a smaller font size or line spacing. Your document is unchanged.',
   'error.ocr-language-empty.message': 'No recognition language is chosen.',
   'error.ocr-language-empty.hint': 'Choose at least one language and try again.',
-  'error.text-present.message': 'All of the chosen pages already have text.',
-  'error.text-present.hint':
-    'There was nothing to read. To read them anyway, choose “Read again” under “Existing text”.',
   'error.glyph-missing.message': 'The text has characters that none of the available fonts contain: {chars}',
   'error.glyph-missing.hint':
     'Remove these characters from the text or replace them with ones the font has. Nothing was written; your document is unchanged.',

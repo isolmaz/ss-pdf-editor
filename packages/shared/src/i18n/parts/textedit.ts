@@ -22,6 +22,13 @@ export const texteditPart = {
   'text.restore': 'Geri getir',
   'text.appliedBehind': '{name} belgesinde metin güncellendi.',
   'text.notApplied': '{name} belgesine yazdığınız metin uygulanmadı. {reason}',
+  'text.missing':
+    'Yazdığınız paragraf belgenin bu sürümünde yok. Metniniz saklanıyor: metni kopyalayın ya da paragrafı kaldıran değişikliği geri alın.',
+  'text.unfinished':
+    'Yazdığınız paragraf henüz belgede değil. Uygulayın ya da paragrafta Esc tuşuna basın, sonra yeniden deneyin.',
+  'text.copy': 'Metni kopyala',
+  'text.copied': 'Metniniz kopyalandı.',
+  'text.copyFailed': 'Tarayıcı kopyalamaya izin vermedi. Metniniz hâlâ saklanıyor.',
   'textedit.title': 'Metni düzenle',
   'textedit.field.align': 'Hizalama',
   'textedit.field.fontSize': 'Yazı boyutu',

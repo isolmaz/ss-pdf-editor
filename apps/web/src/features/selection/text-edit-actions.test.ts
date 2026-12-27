@@ -7,15 +7,25 @@
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import { SessionStore, type SessionTab } from 'pdf-model';
 import { createTranslator, ToolError } from 'pdf-shared';
+import type { ViewerApi } from 'pdf-ui/viewer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Operations from '../../operations';
 import { applyProducedBytes, materializeBase } from '../../operations';
 import { coreStore, initialCoreState, isBusy, selectTool, setBusy } from '../core/core-store';
 import { adoptHandle, dropHandle, handleFor } from '../core/handles';
 import { initialToastState, toastStore } from '../core/toast-store';
-import { afterTextEdit, applyTextEdit, discardTextEdit, restoreTextEdit } from './text-edit-actions';
-import { openEdit } from './text-edit-fixtures';
-import { initialTextToolState, paragraphClosed, paragraphOpened, textToolStore } from './text-tool-store';
+import { openStore } from '../open/open-store';
+import { viewerChanged } from '../save/save-store';
+import { afterText } from './settle-text';
+import { applyTextEdit, discardTextEdit, restoreTextEdit } from './text-edit-actions';
+import { openEdit, paragraph } from './text-edit-fixtures';
+import {
+  holdsTypedText,
+  initialTextToolState,
+  paragraphClosed,
+  paragraphOpened,
+  textToolStore,
+} from './text-tool-store';
 
 vi.mock('../../operations', async (importOriginal) => ({
   ...(await importOriginal<typeof Operations>()),
@@ -24,7 +34,7 @@ vi.mock('../../operations', async (importOriginal) => ({
 }));
 const ready = vi.hoisted(() => ({ documentReady: vi.fn(async () => {}) }));
 vi.mock('../save/document-ready', () => ready);
-const engine = vi.hoisted(() => ({ runsOver: vi.fn(), writeTextEdit: vi.fn() }));
+const engine = vi.hoisted(() => ({ runsOver: vi.fn(), writeTextEdit: vi.fn(), findParagraph: vi.fn() }));
 vi.mock('pdf-ui/text-edit', () => engine);
 
 const t = createTranslator('en');
@@ -152,11 +162,46 @@ describe('applying the paragraph', () => {
     expect(isBusy()).toBe(true);
   });
 
-  it('never writes into a document that is not the one the paragraph was read from', async () => {
-    paragraphOpened({ ...openEdit(tab, 'New words'), workingId: 'another version' });
-    await applyTextEdit(host());
+  it('writes into the paragraph where it is in the bytes the document has by now', async () => {
+    const moved = { ...paragraph, pageIndex: 0, model: { ...paragraph.model } };
+    engine.findParagraph.mockResolvedValue(moved);
+    paragraphOpened({ ...openEdit(tab, 'New words'), version: 'another version' });
+    expect(await applyTextEdit(host())).toBe(true);
+    expect(engine.writeTextEdit.mock.calls[0]?.[1]).toBe(moved);
+  });
+
+  it('keeps text whose paragraph is gone, says so once, and lets it go when it is copied', async () => {
+    const copied = vi.fn(async (_text: string) => {});
+    vi.stubGlobal('navigator', { clipboard: { writeText: copied } });
+    engine.findParagraph.mockResolvedValue(null);
+    paragraphOpened({ ...openEdit(tab, 'New words'), version: 'another version' });
+    expect(await applyTextEdit(host())).toBe(false);
     expect(engine.writeTextEdit).not.toHaveBeenCalled();
-    expect(toast()?.text).toBe(t('op.runDropped'));
+    expect(textToolStore.get().waiting[tab.id]?.draft.text).toBe('New words');
+    expect(holdsTypedText(tab.id)).toBe(true);
+    expect(toast()).toMatchObject({ kind: 'problem', text: t('text.missing') });
+
+    copied.mockRejectedValueOnce(new Error('denied'));
+    press(t('text.copy'));
+    await vi.waitFor(() => expect(toast()?.text).toBe(t('text.copyFailed')));
+    expect(holdsTypedText(tab.id)).toBe(true);
+    press(t('text.copy'));
+    await vi.waitFor(() => expect(toast()?.text).toBe(t('text.copied')));
+    expect(copied).toHaveBeenLastCalledWith('New words');
+    expect(holdsTypedText(tab.id)).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
+  it('makes the write again when a form value came in while it ran', async () => {
+    vi.mocked(applyProducedBytes).mockImplementationOnce(async () => {
+      session.setOverlays(tab.id, { engineValues: 'Ada' } as never, 'ann.engineEdit');
+      throw new ToolError('document-changed', { engine: 'model' });
+    });
+    paragraphOpened(openEdit(tab, 'New words'));
+    expect(await applyTextEdit(host())).toBe(true);
+    const versions = vi.mocked(applyProducedBytes).mock.calls.map(([context]) => context.tab.working.id);
+    expect(versions).toEqual([tab.working.id, session.active?.working.id]);
+    expect(edit()).toBeNull();
   });
 });
 
@@ -170,7 +215,7 @@ describe('what the user does while a paragraph is open', () => {
     );
     const action = vi.fn();
     paragraphOpened(openEdit(tab, 'New words'));
-    afterTextEdit(host(), action);
+    afterText(host(), action);
     await vi.waitFor(() => expect(ready.documentReady).toHaveBeenCalledExactlyOnceWith(session));
     expect(applyProducedBytes).toHaveBeenCalledOnce();
     expect(edit()).toBeNull();
@@ -183,20 +228,44 @@ describe('what the user does while a paragraph is open', () => {
     const action = vi.fn();
     paragraphOpened(openEdit(tab, 'New words'));
     void applyTextEdit(host());
-    afterTextEdit(host(), action);
+    afterText(host(), action);
     await vi.waitFor(() => expect(action).toHaveBeenCalledOnce());
     expect(applyProducedBytes).toHaveBeenCalledOnce();
+  });
+
+  it('does not happen in another document that came to the front meanwhile, and says so', async () => {
+    const other = open('b.pdf');
+    session.setActive(tab.id);
+    vi.mocked(applyProducedBytes).mockImplementationOnce(async () => {
+      session.setActive(other.id);
+      return mounted;
+    });
+    const action = vi.fn();
+    paragraphOpened(openEdit(tab, 'New words'));
+    afterText(host(), action);
+    await vi.waitFor(() => expect(toast()?.text).toBe(t('op.cancelledBySwitch')));
+    expect(action).not.toHaveBeenCalled();
+
+    // Closing names its document, which need not be the one in front.
+    session.setActive(tab.id);
+    vi.mocked(applyProducedBytes).mockImplementationOnce(async () => {
+      session.setActive(other.id);
+      return mounted;
+    });
+    paragraphOpened(openEdit(tab, 'New words'));
+    afterText(host(), action, tab.id);
+    await vi.waitFor(() => expect(action).toHaveBeenCalledOnce());
   });
 
   it('does not happen when the text cannot be written, and happens at once with none open', async () => {
     const action = vi.fn();
     engine.writeTextEdit.mockRejectedValue(new ToolError('text-overflow', { engine: 'pdf-text-engine' }));
     paragraphOpened(openEdit(tab, 'New words'));
-    afterTextEdit(host(), action);
+    afterText(host(), action);
     await vi.waitFor(() => expect(toast()?.kind).toBe('problem'));
     expect(action).not.toHaveBeenCalled();
     paragraphClosed();
-    afterTextEdit(host(), action);
+    afterText(host(), action);
     expect(action).toHaveBeenCalledOnce();
   });
 });
@@ -213,6 +282,27 @@ describe('dropping the paragraph', () => {
     press(t('text.restore'));
     expect(edit()).toEqual({ ...typed, caret: 'New words'.length });
     expect(coreStore.get().canvasTool).toBe('text');
+  });
+
+  it('goes back to the page of the text in its own document, with no page of the other selected', async () => {
+    const typed = openEdit(tab, 'New words');
+    const target = { ...typed.target, pageIndex: 3 };
+    const goToPage = vi.fn();
+    viewerChanged({
+      goToPage,
+      pageRect: () => null,
+      containerRect: () => ({ x: 0, y: 0, width: 100, height: 100 }),
+    } as unknown as ViewerApi);
+    paragraphOpened({ ...typed, target });
+    discardTextEdit(host());
+    session.openDocument({ name: 'b.pdf', bytes: new Uint8Array([9]), sha256: 'b', pageCount: 2 });
+    openStore.set({ selectedPages: [1] });
+    press(t('text.restore'));
+    await vi.waitFor(() => expect(goToPage).toHaveBeenCalledExactlyOnceWith(3));
+    expect(session.active?.id).toBe(tab.id);
+    expect(edit()?.draft.text).toBe('New words');
+    expect(openStore.get().selectedPages).toEqual([]);
+    viewerChanged(null);
   });
 
   it('says nothing about a paragraph that is as it was, and does nothing with none open', () => {
