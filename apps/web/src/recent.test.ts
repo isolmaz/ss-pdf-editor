@@ -59,8 +59,8 @@ describe('recent documents', () => {
 
   it('stamps the opening time when none is given', () => {
     vi.spyOn(Date, 'now').mockReturnValue(4242);
-    const { id, name, sizeBytes, pageCount } = doc('a', 'one.pdf');
-    expect(addRecentDocument({ id, name, sizeBytes, pageCount })[0]?.openedAt).toBe(4242);
+    const { openedAt: _, ...item } = doc('a', 'one.pdf');
+    expect(addRecentDocument(item)[0]?.openedAt).toBe(4242);
     vi.restoreAllMocks();
   });
 
