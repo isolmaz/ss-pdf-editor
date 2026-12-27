@@ -24,7 +24,7 @@ import {
   setBusy,
   showNotice,
 } from '../core/core-store';
-import { keepsCopies } from '../persistence/persistence-store';
+import { keepsCopies, queueDraftWrite } from '../persistence/persistence-store';
 import type { PreparedOutput } from './prepare-output';
 import { conflictFound, isSaveLocked, saveLocked, saveReleased } from './save-store';
 
@@ -217,9 +217,6 @@ export async function saveDocument(
 
     const { tab: preparedTab, bytes, verification } = prepared;
     let { name } = preparedTab;
-    /** Asked at each store: the user can mark the document sensitive or purge it during the write. */
-    const leavesTraces = (): boolean =>
-      session.getSnapshot().tabs.some((item) => item.id === preparedTab.id && keepsCopies(item));
 
     if (destination !== undefined) {
       // A changed file is a question, not a failure: the dialog offers overwriting *this* file
@@ -248,8 +245,6 @@ export async function saveDocument(
         // The document goes on as the file the user chose, so it carries that file's name.
         name = destination.file.name;
         session.renameTab(preparedTab.id, name);
-        // The recent entry reopens, and a draft restored later saves over, the file written last.
-        if (leavesTraces()) await putRecentHandle(preparedTab.id, destination.file);
       }
     } else {
       // Direct download fallback when File System Access is not available
@@ -257,10 +252,17 @@ export async function saveDocument(
     }
 
     recordOutput(session, prepared, name);
-    // The entry describes the file as it is now, so opening it again finds the same document.
     // A sensitive session leaves no trace on the device; its file is written because the user
-    // asked for it, but the start screen must not remember its name, size and page count.
-    if (leavesTraces()) {
+    // asked for it, but the start screen must not remember its name, size and page count. The
+    // question is asked on the queue removals run on: one that is running has not marked the
+    // document yet, and one asked for later takes away what is stored here.
+    await queueDraftWrite(async () => {
+      if (!session.getSnapshot().tabs.some((item) => item.id === preparedTab.id && keepsCopies(item))) return;
+      // The recent entry reopens, and a draft restored later saves over, the file written last.
+      if (destination !== undefined && destination.file !== tab.source.handle) {
+        await putRecentHandle(preparedTab.id, destination.file);
+      }
+      // The entry describes the file as it is now, so opening it again finds the same document.
       addRecentDocument({
         id: preparedTab.id,
         name,
@@ -268,7 +270,7 @@ export async function saveDocument(
         pageCount: workingPageCount(preparedTab),
         sha256: prepared.outputHash,
       });
-    }
+    });
     showNotice(
       noticeLine(
         [

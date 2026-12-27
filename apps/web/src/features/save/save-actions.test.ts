@@ -14,7 +14,7 @@ import {
   initialCoreState,
   operationRunning,
 } from '../core/core-store';
-import { copiesPurged, persistedKeysForgotten } from '../persistence/persistence-store';
+import { copiesPurged, persistedKeysForgotten, queueDraftWrite } from '../persistence/persistence-store';
 import { exportDocument, type SaveHost, saveDocument } from './save-actions';
 import { initialSaveState, isSaveLocked, saveLocked, saveStore } from './save-store';
 
@@ -469,6 +469,30 @@ describe('saveDocument', () => {
     mocks.putRecentHandle.mockClear();
 
     expect(await saveDocument(host, tab.id)).toBe(true);
+
+    expect(mocks.putRecentHandle).not.toHaveBeenCalled();
+    expect(mocks.addRecentDocument).not.toHaveBeenCalled();
+    persistedKeysForgotten(tab.id);
+  });
+
+  it('keeps no trace of a document whose stored copies are being deleted when its file is written', async () => {
+    const tab = await open('a.pdf');
+    const chosen = fakeFile([]);
+    vi.stubGlobal('window', { showSaveFilePicker: vi.fn(async () => chosen.file) });
+    prepareOutput.mockImplementation(async () => prepared(tab));
+    mocks.addRecentDocument.mockClear();
+    mocks.putRecentHandle.mockClear();
+    // A purge has deleted the entry and the handle, and marks the document when it ends.
+    const deleting = Promise.withResolvers<void>();
+    void queueDraftWrite(async () => {
+      await deleting.promise;
+      copiesPurged(session.active as SessionTab);
+    });
+
+    const saving = saveDocument(host, tab.id);
+    await vi.waitFor(() => expect(session.active?.outputs).toHaveLength(1));
+    deleting.resolve();
+    expect(await saving).toBe(true);
 
     expect(mocks.putRecentHandle).not.toHaveBeenCalled();
     expect(mocks.addRecentDocument).not.toHaveBeenCalled();
