@@ -67,12 +67,15 @@ import {
   readingOrderStore,
   useReadingOrder,
 } from './reading-order-store';
+import { type Taken, type TypedProps, useTyped, whenTaken } from './typed';
 import { useAbortableRuns } from './useAbortableRuns';
 
 const key = (value: string): MessageKey => value as MessageKey;
 
-export interface TagsViewProps {
+export interface TagsViewProps extends TypedProps {
   readonly t: Translator;
+  /** Names the version of the document `read` gives. */
+  readonly version?: string;
   readonly read: (context: OperationContext) => Promise<Uint8Array>;
   /** Written as `/Lang` when an untagged file is tagged and has none. */
   readonly language: string;
@@ -80,7 +83,7 @@ export interface TagsViewProps {
   readonly currentPage: number;
   readonly canEdit: boolean;
   readonly onGoToPage?: (pageIndex: number) => void;
-  readonly onWritten?: (outcome: WrittenOutcome) => void;
+  readonly onWritten?: (outcome: WrittenOutcome) => Taken;
   readonly onNotice?: (message: string) => void;
 }
 
@@ -221,6 +224,14 @@ function elementKidsOf(model: StructureModel, parent: StructNode | null): readon
   return parent === null ? model.roots : elementKids(parent);
 }
 
+/** The number of the first `n…` key no edit has given to a new element yet. */
+function firstFreeKey(edits: readonly StructEdit[]): number {
+  return edits.reduce(
+    (free, edit) => ('newKey' in edit ? Math.max(free, Number(edit.newKey.slice(1)) + 1) : free),
+    1,
+  );
+}
+
 function TaggedEditor({
   t,
   bytes,
@@ -230,22 +241,31 @@ function TaggedEditor({
   onGoToPage,
   onWritten,
   onNotice,
+  version = '',
+  typed,
+  onTyped,
 }: TaggedEditorProps) {
   const base = view.model;
+  // The edits name elements of this very version: on another one they could change something else.
+  const stepsId = `tags:${version}`;
   /** The draft, one entry for each thing the user did: Undo takes back a whole action. */
-  const [steps, setSteps] = useState<readonly (readonly StructEdit[])[]>([]);
+  const [steps, setSteps] = useState(() => (typed?.[stepsId] ?? []) as readonly (readonly StructEdit[])[]);
+  const changeSteps = (next: readonly (readonly StructEdit[])[]) => {
+    setSteps(next);
+    onTyped?.(stepsId, next.length === 0 ? undefined : next);
+  };
   const edits = useMemo(() => steps.flat(), [steps]);
   const [scope, setScope] = useState<'page' | 'all'>(view.pageCount > 1 ? 'page' : 'all');
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => initialCollapsed(base));
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ToolError | null>(null);
-  const [altDraft, setAltDraft] = useState<Readonly<Record<string, string>>>({});
+  const [altDraft, setAltDraft] = useTyped({ typed, onTyped });
   const [dropTarget, setDropTarget] = useState<{
     readonly key: string;
     readonly zone: 'before' | 'into' | 'after';
   } | null>(null);
   const [groupRole, setGroupRole] = useState('Sect');
-  const counter = useRef(1);
+  const counter = useRef(firstFreeKey(edits));
   const runs = useAbortableRuns();
   const treeRef = useRef<HTMLDivElement | null>(null);
   const { selectedKeys } = useReadingOrder();
@@ -368,21 +388,18 @@ function TaggedEditor({
   }, [draft, scope, currentPage, collapsed]);
 
   /* ---- editing ---- */
-  const attempt = useCallback(
-    (next: readonly StructEdit[]): boolean => {
-      try {
-        applyStructureEdits(base, [...edits, ...next]);
-      } catch (error) {
-        // The model is in memory: `applyStructureEdits` refuses with a StructEditError and nothing else.
-        const refusal = error as StructEditError;
-        onNotice?.(t(key(`tags.err.${refusal.reason}`)));
-        return false;
-      }
-      setSteps((current) => [...current, next]);
-      return true;
-    },
-    [base, edits, onNotice, t],
-  );
+  const attempt = (next: readonly StructEdit[]): boolean => {
+    try {
+      applyStructureEdits(base, [...edits, ...next]);
+    } catch (error) {
+      // The model is in memory: `applyStructureEdits` refuses with a StructEditError and nothing else.
+      const refusal = error as StructEditError;
+      onNotice?.(t(key(`tags.err.${refusal.reason}`)));
+      return false;
+    }
+    changeSteps([...steps, next]);
+    return true;
+  };
 
   const parentKeyOf = (parent: StructNode | null): string => (parent === null ? '<root>' : parent.key);
 
@@ -481,7 +498,10 @@ function TaggedEditor({
     try {
       const outcome = await editStructure(bytes, edits, { signal: controller.signal });
       if (controller.signal.aborted) return;
-      onWritten?.({ bytes: outcome.bytes, notes: outcome.report.notes, steps: outcome.report.steps });
+      whenTaken(
+        onWritten?.({ bytes: outcome.bytes, notes: outcome.report.notes, steps: outcome.report.steps }),
+        () => onTyped?.(stepsId, undefined),
+      );
     } catch (error) {
       if (controller.signal.aborted) return;
       const mapped = toToolError(error, 'ui');
@@ -532,7 +552,10 @@ function TaggedEditor({
       ?.scrollIntoView?.({ block: 'nearest' });
   }, [selectedKeys]);
 
-  const altValue = (node: StructNode): string => altDraft[node.key] ?? node.alt ?? '';
+  // Only an element that is an object of the file is known by the same key in its next version.
+  const altId = (node: StructNode): string =>
+    `tag-alt:${node.key.startsWith('o') ? '' : version}:${node.key}:${String(node.pageIndex)}`;
+  const altValue = (node: StructNode): string => altDraft[altId(node)] ?? node.alt ?? '';
 
   const needsAlt = (node: StructNode): boolean =>
     (node.standard === 'Figure' || node.standard === 'Formula') &&
@@ -788,10 +811,7 @@ function TaggedEditor({
                     placeholder={t(key('tags.alt.label'))}
                     disabled={busy || !canEdit || !single.node.editable}
                     data-tags-alt=""
-                    onChange={(event) => {
-                      const value = event.target.value;
-                      setAltDraft((current) => ({ ...current, [single.node.key]: value }));
-                    }}
+                    onChange={(event) => setAltDraft(altId(single.node), event.target.value)}
                     className="min-w-0 flex-1 rounded-sm border border-kumo-line bg-kumo-base px-1.5 py-1 text-xs text-kumo-default"
                   />
                 </label>
@@ -805,10 +825,7 @@ function TaggedEditor({
                   }
                   onClick={() => {
                     if (attempt([{ op: 'alt', key: single.node.key, alt: altValue(single.node) }])) {
-                      setAltDraft((current) => {
-                        const { [single.node.key]: _removed, ...rest } = current;
-                        return rest;
-                      });
+                      setAltDraft(altId(single.node), undefined);
                     }
                   }}
                 >
@@ -882,11 +899,11 @@ function TaggedEditor({
         <Button
           variant="outline"
           disabled={busy || edits.length === 0}
-          onClick={() => setSteps((current) => current.slice(0, -1))}
+          onClick={() => changeSteps(steps.slice(0, -1))}
         >
           {t(key('tags.undo'))}
         </Button>
-        <Button variant="outline" disabled={busy || edits.length === 0} onClick={() => setSteps([])}>
+        <Button variant="outline" disabled={busy || edits.length === 0} onClick={() => changeSteps([])}>
           {t(key('tags.discard'))}
         </Button>
         <Button

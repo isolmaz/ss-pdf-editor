@@ -745,7 +745,8 @@ test.describe('the marks the tools create', () => {
     );
     // The session owns the mark the moment the gesture ends, so the shell's own undo is what a
     // Ctrl+Z has to reach, and the tool stays armed through both ways.
-    const ownMarks = page.locator('.pdfViewer[data-active-viewer] [data-ann]');
+    // The marks are drawn in the overlay, which lies over the pages and not inside the viewer.
+    const ownMarks = page.locator('[data-viewer-overlay] [data-ann]');
     await expect(ownMarks).toHaveCount(1);
     await expectSameBaseCanvas(page, canvas);
     await page.keyboard.press('Control+z');

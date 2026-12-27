@@ -30,6 +30,7 @@ import {
   hideRightPanel,
   isSpent,
   type PanelSubject,
+  panelOfDialog,
   type SettingsTool,
   usePanelSubject,
   useRightPanelOpen,
@@ -151,11 +152,18 @@ export function SidePanel({ session, tier, t, dialogContext, actions }: SidePane
   // A form whose panel is gone is left, but not while it works: that goes on out of sight. What it ends
   // in brings the panel back, unless the user stopped it.
   useEffect(() => {
-    if (spec === null) return;
+    if (spec === null) {
+      formPanel.current = null;
+      lastRun.current = null;
+      return;
+    }
     if (command !== null && formBelongsTo(command, spec)) formPanel.current = command;
     else if (run === null) {
       const ended = lastRun.current;
-      if (ended !== null && !ended.stopping && formPanel.current !== null) openRightPanel(formPanel.current);
+      // Erasing asked for in the strip has no panel: its run is about to start.
+      if (ended === null && formPanel.current === null && spec.id === 'redact') return;
+      const panel = formPanel.current ?? panelOfDialog(spec.id);
+      if (ended !== null && !ended.stopping && panel !== undefined) openRightPanel(panel);
       else {
         if (ended !== null) showResult(t('progress.stopped'));
         dismissOperationDialog();
@@ -171,7 +179,7 @@ export function SidePanel({ session, tier, t, dialogContext, actions }: SidePane
   if (activeTab === null) return null;
   const leaveForm = () => {
     // The fields of the form and the marked areas are behind their forms.
-    if (command !== 'tools.form-fields' && command !== 'tools.redact') hideRightPanel();
+    if (command !== 'tools.form-fields' && spec?.id !== 'redact') hideRightPanel();
     operationDialogDone();
   };
   const view = (id: ViewPanelId) => (

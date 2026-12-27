@@ -454,6 +454,16 @@ export function streamBytes(stream: PDFObject): Uint8Array {
   }
 }
 
+/**
+ * What a page draws, as one stream. An entry of `/Contents` that is no stream is passed over, as MuPDF
+ * and other readers do.
+ */
+export function pageContent(page: PDFObject): Uint8Array {
+  const contents = page.get('Contents');
+  const entries = contents.isStream() ? [contents] : entriesOf(contents);
+  return joinStreams(entries.filter((entry) => entry.isStream()).map(streamBytes));
+}
+
 /** The content of a form, a pattern or a page; `null` when it cannot be read, and for anything else. */
 function contentOf(owner: PDFObject): Uint8Array | null {
   if (owner.isStream()) return streamBytes(owner);
@@ -465,12 +475,12 @@ function contentOf(owner: PDFObject): Uint8Array | null {
 /**
  * The object numbers of the images and forms that a page, a form or a pattern draws, through the forms
  * it draws them in; `null` when some of the content on the way cannot be read.
+ * `content` is what the owner draws; left out, a page with an entry in it that is no stream counts as unread.
  */
-export function drawnObjects(owner: PDFObject): Set<number> | null {
+export function drawnObjects(owner: PDFObject, content = contentOf(owner)): Set<number> | null {
   const drawn = new Set<number>();
-  const visit = (source: PDFObject, resources: PDFObject | null): boolean => {
-    const content = contentOf(source);
-    const instructions = content === null ? null : readInstructions(content);
+  const visit = (source: Uint8Array | null, resources: PDFObject | null): boolean => {
+    const instructions = source === null ? null : readInstructions(source);
     if (instructions === null) return false;
     const objects = dictionaryUnder(resources, 'XObject');
     return instructions.every(({ operator, operands }) => {
@@ -482,11 +492,11 @@ export function drawnObjects(owner: PDFObject): Set<number> | null {
       // A form without resources of its own draws with those around it.
       return (
         readName(entry.get('Subtype')) !== 'Form' ||
-        visit(entry, dictionaryUnder(entry, 'Resources') ?? resources)
+        visit(streamBytes(entry), dictionaryUnder(entry, 'Resources') ?? resources)
       );
     });
   };
-  return visit(owner, deref(owner.getInheritable('Resources'))) ? drawn : null;
+  return visit(content, deref(owner.getInheritable('Resources'))) ? drawn : null;
 }
 
 /**

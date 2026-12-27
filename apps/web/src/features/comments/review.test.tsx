@@ -179,6 +179,25 @@ describe('answerComment on a comment the file carries', () => {
     );
   });
 
+  it('answers whether the reply is in the file: not when it is refused, and only once it is written', async () => {
+    const { host, writeFileAnnotation } = hostFor(openSession());
+    const target = { pending: false, id: '17R', pageIndex: 2 } as const;
+    const reply = { kind: 'reply', contents: 'Done' } as const;
+
+    writeFileAnnotation.mockReturnValueOnce(false);
+    expect(answerComment(host, target, reply)).toBe(false);
+
+    writeFileAnnotation.mockReturnValueOnce(true);
+    const answer = answerComment(host, target, reply);
+    const taken = vi.fn();
+    void Promise.resolve(answer).then(taken);
+    await Promise.resolve();
+    expect(taken).not.toHaveBeenCalled();
+    const written = (writeFileAnnotation.mock.calls[1] as unknown[])[4] as () => void;
+    written();
+    await expect(answer).resolves.toBe(true);
+  });
+
   it('writes a state record through the file-annotation writer', async () => {
     const session = openSession();
     const { host, writeFileAnnotation } = hostFor(session);

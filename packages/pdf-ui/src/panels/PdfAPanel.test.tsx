@@ -15,6 +15,7 @@ import type { PdfACheckReport, PdfARuleResult } from 'pdf-core/ops/pdfa-check';
 import { createTranslator } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PdfAPanel, type PdfAPanelProps } from './PdfAPanel';
+import { keptWords } from './typed.fixtures';
 
 const { checkPdfA } = vi.hoisted(() => ({ checkPdfA: vi.fn() }));
 vi.mock('pdf-core/ops/pdfa-check', async (importOriginal) => ({
@@ -376,4 +377,14 @@ describe('PdfAPanel rule groups', () => {
     ).toBeTruthy();
     expect(screen.getAllByText(/^ISO 19005-/)).toHaveLength(1);
   });
+});
+
+it('PdfAPanel opens again with the level that was chosen', async () => {
+  const kept = keptWords();
+  const level = () => screen.getByRole('combobox', { name: t('pdfa.panel.target') }) as HTMLSelectElement;
+  const first = show(kept.props());
+  await first.user.selectOptions(level(), '3');
+  first.unmount();
+  show(kept.props());
+  expect(level().value).toBe('3');
 });

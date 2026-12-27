@@ -143,7 +143,7 @@ export function App({ store }: AppProps) {
   const openPrint = useMemo(
     () =>
       afterOpenText(
-        t,
+        { session: store, t },
         () => {
           if (!refuseUnappliedRedactions()) afterTextEdit({ session: store, t }, openPrintDialog);
         },
@@ -154,7 +154,7 @@ export function App({ store }: AppProps) {
   const openSnapshotMenu = useMemo(
     () =>
       afterOpenText(
-        t,
+        { session: store, t },
         () => {
           if (!refuseUnappliedRedactions()) afterTextEdit({ session: store, t }, openSnapshot);
         },
@@ -213,6 +213,17 @@ export function App({ store }: AppProps) {
   const annotationActions = useAnnotationActions({ session: store, t, viewer: viewerRef });
   const { takeEngineAnnotations, settleNativeEditors, sweepOrphanAnnotations } = annotationActions;
   useSettleNativeEditors(markMode, annotationActions);
+  const annotationData = useMemo(
+    () => ({
+      ...annotationActions,
+      exportAnnotationData: afterOpenText(
+        { session: store, t },
+        annotationActions.exportAnnotationData,
+        Promise.resolve(),
+      ),
+    }),
+    [annotationActions, store, t],
+  );
 
   const prepareOutput = useCallback(
     (tabId: string, controller: AbortController, executedSteps: SaveStepDescription[] = []) =>
@@ -222,7 +233,7 @@ export function App({ store }: AppProps) {
   const saveActive = useMemo(
     () =>
       afterOpenText(
-        t,
+        { session: store, t },
         async (tabId?: string, options?: SaveOptions): Promise<boolean> =>
           (await settleTextEdit({ session: store, t }, tabId)) &&
           saveDocument({ session: store, t, prepareOutput }, tabId ?? store.active?.id, options),
@@ -245,7 +256,7 @@ export function App({ store }: AppProps) {
   const closeTab = useMemo(
     () =>
       afterOpenText(
-        t,
+        { session: store, t },
         (id: string) => afterTextEdit({ session: store, t }, () => closeDocument(id), id),
         undefined,
       ),
@@ -254,7 +265,7 @@ export function App({ store }: AppProps) {
   const exportActive = useMemo(
     () =>
       afterOpenText(
-        t,
+        { session: store, t },
         async (tabId?: string) => {
           if (await settleTextEdit({ session: store, t }, tabId)) await exportDocument(tabId);
         },
@@ -268,7 +279,7 @@ export function App({ store }: AppProps) {
     // A dialog works on the document's bytes as they are when it opens.
     const openAfterTextEdit: typeof openers.openDialog = (...asked) =>
       afterTextEdit({ session: store, t }, () => openers.openDialog(...asked));
-    return { ...openers, openDialog: afterOpenText(t, openAfterTextEdit, undefined) };
+    return { ...openers, openDialog: afterOpenText({ session: store, t }, openAfterTextEdit, undefined) };
   }, [store, t]);
 
   /**
@@ -382,7 +393,7 @@ export function App({ store }: AppProps) {
   const runPageAction = useMemo(
     () =>
       afterOpenText<Parameters<ShellActions['runPageAction']>, void>(
-        t,
+        { session: store, t },
         (action) => afterTextEdit({ session: store, t }, () => runPage(action)),
         undefined,
       ),
@@ -391,7 +402,7 @@ export function App({ store }: AppProps) {
   const stepHistoryNow = useMemo(
     () =>
       afterOpenText<Parameters<ShellActions['stepHistoryNow']>, boolean>(
-        t,
+        { session: store, t },
         (direction) => {
           if (textToolStore.get().edit === null) return stepNow(direction);
           afterTextEdit({ session: store, t }, () => void stepNow(direction));
@@ -466,7 +477,7 @@ export function App({ store }: AppProps) {
             dialogResult,
             removeTargets,
             transformTargets,
-            annotationData: annotationActions,
+            annotationData,
             commentReview,
             attachments: attachmentActions,
             results: resultsActions,

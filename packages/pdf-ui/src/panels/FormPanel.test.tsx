@@ -14,6 +14,7 @@ import type { FormFieldInfo } from 'pdf-core/ops/forms';
 import { createTranslator } from 'pdf-shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FormPanel, type FormPanelProps } from './FormPanel';
+import { keptWords } from './typed.fixtures';
 
 afterEach(cleanup);
 
@@ -412,5 +413,44 @@ describe('FormPanel: walking the rows', () => {
     expect(document.activeElement).toBe(input('A'));
     await user.keyboard('{ArrowDown}{Home}');
     expect(document.activeElement).toBe(input('A'));
+  });
+});
+
+describe('FormPanel: values the document does not have yet', () => {
+  it('opens again with the value being typed, without taking the focus, and commits it', async () => {
+    const kept = keptWords();
+    const first = show(kept.props());
+    await first.user.click(rowButton('Name'));
+    await first.user.type(input('Name'), 'Ada');
+    first.unmount();
+
+    const { onFill, user } = show(kept.props());
+    expect(input('Name').value).toBe('Ada');
+    expect(document.activeElement).not.toBe(input('Name'));
+    await user.type(input('Name'), '!{Enter}');
+    expect(onFill).toHaveBeenCalledExactlyOnceWith('Name', 'Ada!');
+    expect(kept.all()).toEqual({});
+  });
+
+  it('gives the value back to its field when it was not taken', async () => {
+    const kept = keptWords();
+    const onFill = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const { user } = show({ onFill, ...kept.props() });
+    await user.click(rowButton('Name'));
+    await user.type(input('Name'), 'Ada{Enter}');
+    expect((await screen.findByRole('textbox', { name: 'Name' })).getAttribute('value')).toBe('Ada');
+    expect(kept.all()).toEqual({ Name: 'Ada' });
+    await user.type(input('Name'), '{Enter}');
+    expect(onFill).toHaveBeenLastCalledWith('Name', 'Ada');
+    await vi.waitFor(() => expect(kept.all()).toEqual({}));
+    expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
+  });
+
+  it('forgets a value the user abandons with Escape', async () => {
+    const kept = keptWords();
+    const { user } = show(kept.props());
+    await user.click(rowButton('Name'));
+    await user.type(input('Name'), 'Ada{Escape}');
+    expect(kept.all()).toEqual({});
   });
 });

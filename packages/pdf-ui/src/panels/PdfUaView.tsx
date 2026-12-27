@@ -32,6 +32,7 @@ import { failureWords, type ToolError, toToolError } from 'pdf-shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button';
 import { PanelLoading, PanelMessage } from './PanelParts';
+import { type Taken, type TypedProps, useTyped, whenTaken } from './typed';
 import { useAbortableRuns } from './useAbortableRuns';
 
 const key = (value: string): MessageKey => value as MessageKey;
@@ -42,7 +43,7 @@ export interface WrittenOutcome {
   readonly steps: readonly string[];
 }
 
-export interface PdfUaViewProps {
+export interface PdfUaViewProps extends TypedProps {
   readonly t: Translator;
   readonly read: (context: OperationContext) => Promise<Uint8Array>;
   /** The interface language, offered as the default for the document language. Never guessed. */
@@ -52,7 +53,7 @@ export interface PdfUaViewProps {
   readonly onGoToPage?: (pageIndex: number) => void;
   /** Open a structure element in the tags view. */
   readonly onOpenElement?: (key: string, pageIndex: number | null) => void;
-  readonly onWritten?: (outcome: WrittenOutcome) => void;
+  readonly onWritten?: (outcome: WrittenOutcome) => Taken;
   readonly onNotice?: (message: string) => void;
 }
 
@@ -106,13 +107,15 @@ export function PdfUaView({
   onOpenElement,
   onWritten,
   onNotice,
+  typed,
+  onTyped,
 }: PdfUaViewProps) {
   const [report, setReport] = useState<PdfUaReport | null>(null);
   const [busy, setBusy] = useState(true);
   const [failure, setFailure] = useState<ToolError | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
-  const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
+  const [drafts, setDraft] = useTyped({ typed, onTyped });
   const runs = useAbortableRuns();
   const handlers = useRef({ onNotice, t });
   handlers.current = { onNotice, t };
@@ -145,7 +148,7 @@ export function PdfUaView({
   }, [check]);
 
   const fix = useCallback(
-    async (fixes: readonly UaFix[]) => {
+    async (fixes: readonly UaFix[], typedId?: string) => {
       const controller = runs.begin();
       setBusy(true);
       setFailure(null);
@@ -153,7 +156,12 @@ export function PdfUaView({
         const context: OperationContext = { signal: controller.signal };
         const outcome = await fixPdfUa(await read(context), fixes, context);
         if (controller.signal.aborted) return;
-        onWritten?.({ bytes: outcome.bytes, notes: outcome.report.notes, steps: outcome.report.steps });
+        whenTaken(
+          onWritten?.({ bytes: outcome.bytes, notes: outcome.report.notes, steps: outcome.report.steps }),
+          () => {
+            if (typedId !== undefined) setDraft(typedId, undefined);
+          },
+        );
       } catch (error) {
         if (controller.signal.aborted) return;
         const mapped = toToolError(error, 'ui');
@@ -163,7 +171,7 @@ export function PdfUaView({
         if (!runs.end(controller)) setBusy(false);
       }
     },
-    [onWritten, read, runs],
+    [onWritten, read, runs, setDraft],
   );
 
   const toggle = (id: string) =>
@@ -175,7 +183,6 @@ export function PdfUaView({
     });
 
   const draft = (id: string, fallback: string): string => drafts[id] ?? fallback;
-  const setDraft = (id: string, value: string) => setDrafts((current) => ({ ...current, [id]: value }));
 
   const visible = (rule: UaRule): boolean =>
     filter === 'all'
@@ -191,7 +198,7 @@ export function PdfUaView({
       ...(rule.params ?? {}),
       ...(instance.params ?? {}),
     };
-    const inlineId = `${rule.id}:${String(instance.objectNumber ?? instance.fieldName ?? index)}`;
+    const inlineId = `ua:${rule.id}:${String(instance.objectNumber ?? instance.fieldName ?? index)}:${String(instance.pageIndex)}`;
     return (
       <li key={`${inlineId}-${String(index)}`} className="flex flex-col gap-1 py-1">
         <div className="flex items-baseline gap-1.5">
@@ -237,13 +244,16 @@ export function PdfUaView({
             disabled={busy || !canEdit}
             onChange={(value) => setDraft(inlineId, value)}
             onSave={() =>
-              void fix([
-                {
-                  kind: 'link-contents',
-                  objectNumber: instance.objectNumber as number,
-                  text: draft(inlineId, ''),
-                },
-              ])
+              void fix(
+                [
+                  {
+                    kind: 'link-contents',
+                    objectNumber: instance.objectNumber as number,
+                    text: draft(inlineId, ''),
+                  },
+                ],
+                inlineId,
+              )
             }
           />
         ) : null}
@@ -255,9 +265,10 @@ export function PdfUaView({
             disabled={busy || !canEdit}
             onChange={(value) => setDraft(inlineId, value)}
             onSave={() =>
-              void fix([
-                { kind: 'field-tooltip', name: instance.fieldName as string, text: draft(inlineId, '') },
-              ])
+              void fix(
+                [{ kind: 'field-tooltip', name: instance.fieldName as string, text: draft(inlineId, '') }],
+                inlineId,
+              )
             }
           />
         ) : null}
@@ -273,7 +284,7 @@ export function PdfUaView({
     const disabled = busy || !canEdit;
     switch (rule.fix) {
       case 'title': {
-        const id = 'title';
+        const id = 'ua:title';
         return (
           <InlineFix
             t={t}
@@ -281,13 +292,13 @@ export function PdfUaView({
             value={draft(id, current.title ?? '')}
             disabled={disabled}
             onChange={(value) => setDraft(id, value)}
-            onSave={() => void fix([{ kind: 'title', title: draft(id, current.title ?? '') }])}
+            onSave={() => void fix([{ kind: 'title', title: draft(id, current.title ?? '') }], id)}
             saveLabel={t(key('ua.fix.title.save'))}
           />
         );
       }
       case 'lang': {
-        const id = 'lang';
+        const id = 'ua:lang';
         const fallback = current.lang ?? language;
         return (
           <div className="flex flex-col gap-1">
@@ -297,7 +308,7 @@ export function PdfUaView({
               value={draft(id, fallback)}
               disabled={disabled}
               onChange={(value) => setDraft(id, value)}
-              onSave={() => void fix([{ kind: 'lang', lang: draft(id, fallback) }])}
+              onSave={() => void fix([{ kind: 'lang', lang: draft(id, fallback) }], id)}
               saveLabel={t(key('ua.fix.lang.save'))}
             />
             <p className="text-xs text-kumo-subtle">{t(key('ua.fix.lang.hint'))}</p>

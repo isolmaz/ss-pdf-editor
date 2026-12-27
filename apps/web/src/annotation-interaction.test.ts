@@ -460,7 +460,7 @@ describe('buildMarkTargets geometry of the session’s own marks', () => {
         pageRotation: () => 0,
         labelFor: (_family, messageKey) => messageKey,
       })[0]?.resizable;
-    expect(resizable(fileAnnotation('s', { subtype: 'Stamp', kind: null }))).toBe(true);
+    expect(resizable(fileAnnotation('s', { subtype: 'Stamp', kind: null }))).toBe('scaled');
     expect(resizable(fileAnnotation('s', { subtype: 'Stamp', kind: null }), null)).toBeUndefined();
     expect(resizable(fileAnnotation('s', { subtype: 'Stamp', kind: null, rect: null }))).toBeUndefined();
     expect(resizable(fileAnnotation('h', { subtype: 'Highlight' }))).toBeUndefined();

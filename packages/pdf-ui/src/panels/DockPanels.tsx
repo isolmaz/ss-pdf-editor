@@ -24,3 +24,4 @@ export { ReadingOrderLayer, type ReadingOrderLayerProps } from './ReadingOrderLa
 export { RedactionAuditPanel, type RedactionAuditPanelProps } from './RedactionAuditPanel';
 export { type RedactionChoices, RedactionPanel, type RedactionPanelProps } from './RedactionPanel';
 export { type AccessibilityView, readingOrderStore, useReadingOrder } from './reading-order-store';
+export type { Taken, Typed, TypedProps } from './typed';

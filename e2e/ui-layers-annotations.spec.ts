@@ -264,6 +264,62 @@ test('the markup looks mark selected words as underline, strikeout and squiggly,
   expect(marker[0]?.quadPoints.length).toBeGreaterThanOrEqual(8);
 });
 
+test('a text mark dragged from a link marks the words under it, and a click on the link still follows it', async ({
+  page,
+}) => {
+  await openPdf(page);
+  await chooseTool(page, 'Annotate', 'Highlight');
+  // The settings of the tool take their place beside the page, and the page moves over for them.
+  await expect(page.getByRole('group', { name: 'Style', exact: true })).toBeVisible();
+  await pageFrame(page);
+  // The whole first line lies under a link to page 2.
+  const line = await page
+    .locator('.textLayer span')
+    .filter({ hasText: PAGE_ONE_LINES[0].text })
+    .first()
+    .boundingBox();
+  if (line === null) throw new Error('no first line');
+  const middle = line.y + line.height / 2;
+  const start = { x: line.x + 1, y: middle };
+  const end = { x: line.x + line.width - 1, y: middle };
+  const looks = [
+    ['Highlight', 'Highlight'],
+    ['Underline', 'Underline'],
+    ['Strikethrough', 'StrikeOut'],
+    ['Squiggly', 'Squiggly'],
+  ] as const;
+  for (const [index, [look]] of looks.entries()) {
+    await page
+      .getByRole('group', { name: 'Style', exact: true })
+      .getByRole('button', { name: look, exact: true })
+      .click();
+    // Forwards and backwards in turn.
+    await (index % 2 === 0 ? drag(page, start, end) : drag(page, end, start));
+    await expect(page.locator('[data-ann]')).toHaveCount(index + 1);
+  }
+  const pageNumber = page.getByRole('textbox', { name: 'Page number' });
+  await expect(pageNumber).toHaveValue('1');
+
+  const marks = await readAnnotations(await exportBytes(page, 'over-link.pdf'));
+  for (const [look, subtype] of looks) {
+    // The fixture's own highlight over this line has a comment; the new one has none.
+    const found = ofSubtype(marks, subtype).filter(
+      (annotation) => annotation.pageIndex === 0 && annotation.contents === '',
+    );
+    expect(found, look).toHaveLength(1);
+    // One band over the words from end to end, not a stroke along the pointer's path.
+    expect(found[0]?.quadPoints, look).toHaveLength(8);
+    expectNear(found[0]?.rect[0], 72, 3);
+    expectNear(found[0]?.rect[2], 72 + line.width / (await pageFrame(page)).scale, 3);
+    expect(found[0]?.rect[1]).toBeLessThan(770);
+    expect(found[0]?.rect[3]).toBeGreaterThan(770);
+  }
+
+  await page.mouse.click(line.x + line.width / 2, middle);
+  await expect(pageNumber).toHaveValue('2');
+  await expect(page.locator('[data-ann]')).toHaveCount(4);
+});
+
 test.describe('with a touch screen', () => {
   test.use({ hasTouch: true });
 

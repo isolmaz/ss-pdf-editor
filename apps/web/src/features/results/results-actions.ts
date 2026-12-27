@@ -64,7 +64,8 @@ export interface PrintedFile {
 
 /** What the results hosts hand to the dock and dialogs that produce a result. */
 export interface ResultsActions {
-  readonly applyAccessibility: (outcome: AccessibilityOutcome) => Promise<void>;
+  /** Resolves with whether the bytes became the document's version. */
+  readonly applyAccessibility: (outcome: AccessibilityOutcome) => Promise<boolean>;
   readonly scanDocument: (result: ScannedDocument) => Promise<string | undefined>;
   /** The print dialog's reader: the working bytes of the tab in front, noting which tab that was. */
   readonly readForPrint: (operation: OperationContext) => Promise<Uint8Array>;
@@ -81,10 +82,11 @@ export function createResultsActions(deps: ResultsDeps): ResultsActions {
    * document, cancellable, and a failure is a notice — the dock calls it without awaiting, so
    * nothing here may reject.
    */
-  async function applyAccessibility(outcome: AccessibilityOutcome): Promise<void> {
+  async function applyAccessibility(outcome: AccessibilityOutcome): Promise<boolean> {
     const tab = deps.session.active;
     const handle = tab === null ? null : (handleFor(tab.id) ?? null);
-    if (tab === null || handle === null) return;
+    if (tab === null || handle === null) return false;
+    let applied = false;
     await runGatedOperation(t, async (signal) => {
       const next = await applyProducedBytes(
         documentContext(deps.session, t, tab, handle),
@@ -96,8 +98,10 @@ export function createResultsActions(deps: ResultsDeps): ResultsActions {
         { signal },
       );
       swapHandle(t, tab.id, next);
+      applied = true;
       showChange(t('a11y.applied', { count: outcome.notes.length }), deps.session, tab.id);
     });
+    return applied;
   }
 
   /**

@@ -22,9 +22,10 @@ function needsAppearances(doc: PDFDocument): boolean {
 /**
  * Draw the values `saved` holds without an appearance, with the face that has the Turkish
  * letters. `before` is the file the values were typed into: one that already said its drawings
- * are out of date gets every value drawn, and the buttons that have no drawing at all. The result is appended to the file, so a signature
- * in it keeps covering its bytes; with nothing to draw the same bytes come back. `notes` warns
- * of what the page does not show: characters drawn as boxes, or values left without a drawing.
+ * are out of date gets every value drawn, and the buttons that have no drawing at all. The result
+ * is appended to the file, so a signature in it keeps covering its bytes; with nothing to draw the
+ * same bytes come back. `notes` warns of what the page does not show: characters drawn as boxes, or
+ * values left without a drawing.
  */
 export async function drawSavedValues(
   saved: Uint8Array,

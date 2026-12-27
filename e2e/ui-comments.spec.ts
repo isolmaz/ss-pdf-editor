@@ -10,7 +10,7 @@ import type { Locator, Page } from 'playwright/test';
 import { notice } from './app-helpers';
 import { expect, test } from './test';
 import { readProducedPdf, SAVED_MARKS } from './tool-fixture';
-import { chooseTool, clickPage, exportBytes, openComments, openPdf } from './ui-helpers';
+import { chooseTool, clickPage, exportBytes, menuItem, openComments, openPdf, openTask } from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 180_000 });
@@ -25,8 +25,9 @@ async function addNote(page: Page, comment: string, at: readonly [number, number
   await clickPage(page, at[0], at[1]);
   const row = rows(page).filter({ hasText: 'unsaved' }).filter({ hasText: 'No comment' }).first();
   await expect(row).toBeVisible();
-  await row.getByRole('button', { name: 'Edit comment' }).click();
-  const body = page.getByLabel('Comment text').first();
+  // A new note is waiting for its words.
+  const body = row.getByLabel('Comment text');
+  await expect(body).toBeFocused();
   await body.fill(comment);
   await body.blur();
   const done = rows(page).filter({ hasText: comment });
@@ -158,6 +159,40 @@ test('a session note is edited, answered, given a status, deleted and cleared; t
   await page.getByRole('button', { name: 'Clear all' }).click();
   await expect(rows(page)).toHaveCount(5);
   await expect(page.getByRole('button', { name: 'Clear all' })).toBeDisabled();
+});
+
+test('a reply being written is there again after another task, another document and a new version', async ({
+  page,
+}) => {
+  await openPdf(page, 'first.pdf');
+  await openComments(page);
+  const row = rows(page).filter({ hasText: SAVED_MARKS.highlight.contents });
+  const reply = page.getByLabel('Your reply');
+  await row.getByRole('button', { name: 'Reply', exact: true }).click();
+  await reply.fill('Half a sentence');
+
+  await openTask(page, 'Pages');
+  await expect(reply).toHaveCount(0);
+  await openComments(page);
+  await expect(reply).toHaveValue('Half a sentence');
+
+  await openPdf(page, 'other.pdf', undefined, { navigate: false });
+  await openComments(page);
+  await expect(rows(page)).toHaveCount(5);
+  await expect(reply).toHaveCount(0);
+  await menuItem(page, 'Document', 'first.pdf');
+  await openComments(page);
+  await expect(reply).toHaveValue('Half a sentence');
+
+  // A status written into the file makes a new version of it.
+  await status(row).selectOption('Completed');
+  await expect(status(row)).toHaveValue('Completed', { timeout: 60_000 });
+  await expect(reply).toHaveValue('Half a sentence');
+  await row.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(row.getByRole('list', { name: '1 replies' })).toContainText('Half a sentence', {
+    timeout: 60_000,
+  });
+  await expect(reply).toHaveCount(0);
 });
 
 test('a reply and a status on a comment the file holds are written into the file', async ({ page }) => {

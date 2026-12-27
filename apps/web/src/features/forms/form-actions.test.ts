@@ -250,7 +250,7 @@ describe('fillField', () => {
     const filling = fillField('Name', 'Grace', host);
     expect(coreStore.get().busy).toBe(true);
     expect(operationRunning()).toBe(true);
-    await filling;
+    await expect(filling).resolves.toBe(true);
     // The registered controller's signal reaches every step, so Cancel stops whichever is running.
     const signal = pdfCore.materializeBase.mock.calls[0]?.[1].signal;
     expect(signal).toBeInstanceOf(AbortSignal);
@@ -332,7 +332,7 @@ describe('fillField', () => {
 
   it('drops a write that repeats the value the document already holds', async () => {
     inventory([field('Name', 'Ada'), field('Pets', ['cat', 'dog']), field('Empty', null)]);
-    await fillField('Name', 'Ada', host);
+    await expect(fillField('Name', 'Ada', host)).resolves.toBe(true);
     await fillField('Pets', 'cat, dog', host);
     await fillField('Empty', '', host);
     expect(pdfCore.materializeBase).not.toHaveBeenCalled();
@@ -349,7 +349,7 @@ describe('fillField', () => {
 
   it('refuses while an operation holds the document', async () => {
     setBusy(true);
-    await fillField('Name', 'x', host);
+    await expect(fillField('Name', 'x', host)).resolves.toBe(false);
     expect(toastText()).toBe(t('op.busy'));
     expect(pdfCore.materializeBase).not.toHaveBeenCalled();
   });
@@ -357,7 +357,7 @@ describe('fillField', () => {
   it('says why the write failed and frees the document', async () => {
     const error = new ToolError('write-failed', { engine: 'mupdf' });
     pdfCore.fillFormFields.mockRejectedValue(error);
-    await fillField('Name', 'x', host);
+    await expect(fillField('Name', 'x', host)).resolves.toBe(false);
     expect(toastText()).toBe(failure(error));
     expect(coreStore.get().busy).toBe(false);
     expect(handleFor(tab.id)).toBe(handle);

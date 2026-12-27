@@ -11,6 +11,7 @@ import { Button } from 'pdf-ui/ui';
 import { lazy, Suspense } from 'react';
 import { downloadFiles } from '../../operations';
 import { useCore } from '../core/core-store';
+import { usePanelTyped } from '../dialogs/dialogs-store';
 import { DialogBoundary } from '../shell/SurfaceBoundaries';
 import {
   candidateRemoved,
@@ -182,12 +183,13 @@ export function FormsPanel({
   readonly goToPage: (pageIndex: number) => void;
   readonly onDetect: () => void;
   readonly onApply: () => void;
-  readonly onFill: (name: string, value: string | boolean) => void;
+  readonly onFill: (name: string, value: string | boolean) => boolean | Promise<boolean>;
 }) {
   const forms = useCurrentForms(tab);
   const review = useCurrentDetect(tab);
   const selectedField = useForms((state) => state.selectedField);
   const formFields = forms?.fields ?? null;
+  const { typed, onTyped } = usePanelTyped(tab.id, 'tools.form-fields');
   return (
     <Suspense
       fallback={
@@ -234,6 +236,8 @@ export function FormsPanel({
             if (field?.pageIndex != null) goToPage(field.pageIndex);
           }}
           onFill={onFill}
+          typed={typed}
+          onTyped={onTyped}
           disabled={!canEdit}
         />
       )}

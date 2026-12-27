@@ -96,7 +96,7 @@ describe('applyAccessibility', () => {
     const applying = actions().applyAccessibility(outcome);
     expect(busy()).toBe(true);
     expect(operationRunning()).toBe(true);
-    await applying;
+    await expect(applying).resolves.toBe(true);
 
     expect(mocks.applyProducedBytes).toHaveBeenCalledWith(
       { store: session, t, tab, handle },
@@ -125,7 +125,7 @@ describe('applyAccessibility', () => {
     const failure = new ToolError('write-failed', { engine: 'mupdf' });
     mocks.applyProducedBytes.mockRejectedValue(failure);
 
-    await expect(actions().applyAccessibility(outcome)).resolves.toBeUndefined();
+    await expect(actions().applyAccessibility(outcome)).resolves.toBe(false);
 
     expect(notice()).toBe(`${failure.messageKey} ${failure.hintKey}`);
     expect(handleFor(tab.id)).not.toBe(produced);

@@ -21,10 +21,16 @@
  * go to the next line and show text, lose the height of the line, and the text leaves the page: they
  * become the operators they stand for. A resource name with a bracket or `%` in it is written without
  * its escape, which breaks the content: it gets another name.
+ *
+ * Nor does MuPDF follow the space of a colour. It leaves a colour out when its numbers are those it wrote
+ * last, although a new colour space has set the colour back since: a white panel turns black. A colour
+ * space without a colour after it keeps the numbers of the one before. In both places the content
+ * passes a colour with a number no space has (`FLUSH`), which MuPDF writes at once. Nothing is painted
+ * with it, so it does not show, and no colour of the page is changed to tell them apart.
  */
 
 import type { PDFDocument, PDFObject } from 'mupdf';
-import { pageContentParts, readName, readNumbers } from '../engines/mupdf-write';
+import { readName, readNumbers } from '../engines/mupdf-write';
 import {
   concatMatrix,
   IDENTITY,
@@ -34,7 +40,7 @@ import {
   readInstructions,
 } from './accessibility';
 import { copyWithout, digits, inverted, matrixOf } from './redact-art';
-import { joinStreams, streamBytes } from './redact-leaks';
+import { joinStreams, pageContent, streamBytes } from './redact-leaks';
 import { arrayUnder, deref, dictionaryUnder } from './sanitize-graph';
 
 /** A resource an operator names, and the space of the content that names it, which a pattern lies in. */
@@ -52,13 +58,25 @@ interface State {
   ctm: Matrix;
   /** By parameter: what set it last. A parameter at its default is not listed. */
   settings: Map<string, Setting>;
-  /** What chose the colour spaces in force, which `sc` and `scn` build on. */
-  fillSpace: Setting;
-  strokeSpace: Setting;
+  /** The colour spaces in force, which `sc` and `scn` build on. */
+  fill: Space;
+  stroke: Space;
 }
 
+/** A colour space in force. */
+interface Space {
+  /** What chose it. */
+  readonly setting: Setting;
+  /** What the content calls it; empty for one that came with the state of a form. */
+  readonly name: string;
+  /** The numbers of the last colour in it, the way `colourKey` writes them. */
+  readonly colour: string;
+}
+
+const NO_SPACE: Space = { setting: [], name: '', colour: '' };
+
 /** The state a page starts with. */
-const initial = (ctm: Matrix): State => ({ ctm, settings: new Map(), fillSpace: [], strokeSpace: [] });
+const initial = (ctm: Matrix): State => ({ ctm, settings: new Map(), fill: NO_SPACE, stroke: NO_SPACE });
 
 /** The parameters MuPDF follows up to a `Do`, and what sets each back to its default. */
 const LINE_AND_COLOUR: Readonly<Record<string, string>> = {
@@ -79,6 +97,15 @@ const COLOUR: ReadonlyMap<string, 'fill' | 'stroke'> = new Map([
   ...['g', 'rg', 'k', 'cs', 'sc', 'scn'].map((operator) => [operator, 'fill'] as const),
   ...['G', 'RG', 'K', 'CS', 'SC', 'SCN'].map((operator) => [operator, 'stroke'] as const),
 ]);
+
+/** The spaces the short colour operators choose. */
+const DEVICE: Readonly<Record<string, string>> = { g: 'DeviceGray', rg: 'DeviceRGB', k: 'DeviceCMYK' };
+
+/** A gray no content asks for; the graphics state after it, an empty one, makes MuPDF write it. */
+const FLUSH = { fill: '-1 g', stroke: '-1 G' } as const;
+
+/** The numbers of a colour as MuPDF compares them, in single precision. */
+const colourKey = (values: readonly number[]): string => values.map(Math.fround).join(' ');
 
 /** The number entries of an `/ExtGState` that are operators too. */
 const STATE_NUMBERS: Readonly<Record<string, string>> = { LW: 'w', LC: 'J', LJ: 'j', ML: 'M' };
@@ -112,6 +139,8 @@ class OwnResources {
   readonly #source: PDFObject;
   #own: PDFObject | null = null;
   readonly #groups = new Map<string, PDFObject>();
+  /** By name: the number the last one added got, so that the search does not start over. */
+  readonly #counts = new Map<string, number>();
 
   constructor(doc: PDFDocument, source: PDFObject) {
     this.#doc = doc;
@@ -134,8 +163,14 @@ class OwnResources {
       this.#groups.set(groupName, group);
     }
     const plain = name.replace(UNESCAPED, '_');
-    let free = plain;
-    for (let count = 1; !group.get(free).isNull(); count += 1) free = `${plain}-${count}`;
+    const counted = `${groupName}/${plain}`;
+    let count = this.#counts.get(counted) ?? 0;
+    let free = count === 0 ? plain : `${plain}-${count}`;
+    while (!group.get(free).isNull()) {
+      count += 1;
+      free = `${plain}-${count}`;
+    }
+    this.#counts.set(counted, count);
     group.put(free, entry);
     return nameToken(free);
   }
@@ -164,6 +199,13 @@ export function settleForms(doc: PDFDocument, page: PDFObject): boolean {
   const independent = new Set<number>();
   /** The forms being settled, outermost first. */
   const open = new Set<number>();
+  /** A number for each resource an inherited setting names, to tell settings apart by. */
+  const ids = new Map<Named, number>();
+  const idOf = (named: Named): number => {
+    const id = ids.get(named) ?? ids.size;
+    ids.set(named, id);
+    return id;
+  };
 
   /** A pattern placed in the space `base` as it lies in the space `from`. */
   const movedPattern = (pattern: PDFObject, from: Matrix, base: Matrix): PDFObject => {
@@ -173,15 +215,6 @@ export function settleForms(doc: PDFDocument, page: PDFObject): boolean {
     copy.put('Matrix', concatMatrix(concatMatrix(matrixOf(pattern), from), back) as never);
     return pattern.isStream() ? doc.addStream(streamBytes(pattern), copy) : doc.addObject(copy);
   };
-
-  const written = (setting: Setting, own: OwnResources, base: Matrix): string =>
-    setting
-      .map((piece) => {
-        if (typeof piece === 'string') return piece;
-        const { group, name, entry } = piece;
-        return own.add(group, name, group === 'Pattern' ? movedPattern(entry, piece.base, base) : entry);
-      })
-      .join('');
 
   /**
    * A stream whose resource names MuPDF can all write; `null` when they are fine already. A name whose
@@ -257,23 +290,58 @@ export function settleForms(doc: PDFDocument, page: PDFObject): boolean {
     const own = new OwnResources(doc, resources);
     const { ctm: base } = inherited;
     const parts: Uint8Array[] = [];
-    for (const setting of inherited.settings.values()) {
-      parts.push(encoder.encode(written(setting, own, base)));
-    }
-    let state: State = { ...inherited, settings: new Map(inherited.settings) };
+    /** What the content calls a resource; one it does not have yet is added. */
+    const tokens = new Map<Named, string>();
+    const tokenOf = (named: Named): string => {
+      const { group, name, entry } = named;
+      const token =
+        tokens.get(named) ??
+        own.add(group, name, group === 'Pattern' ? movedPattern(entry, named.base, base) : entry);
+      tokens.set(named, token);
+      return token;
+    };
+    const written = (setting: Setting): string =>
+      setting.map((piece) => (typeof piece === 'string' ? piece : tokenOf(piece))).join('');
+
+    /** By colour: the space it was set in, or `null` for more than one. */
+    const colours = new Map<string, string | null>();
+    /** The space a form gets has a name of its own there, unless it is a device space. */
+    const handedOn = (space: Space, parameter: 'fill' | 'stroke'): Space => {
+      const name = Object.values(DEVICE).includes(space.name) ? space.name : '';
+      colours.set(`${parameter} ${space.colour}`, name);
+      return { ...space, name };
+    };
+    for (const setting of inherited.settings.values()) parts.push(encoder.encode(written(setting)));
+    let state: State = {
+      ...inherited,
+      settings: new Map(inherited.settings),
+      fill: handedOn(inherited.fill, 'fill'),
+      stroke: handedOn(inherited.stroke, 'stroke'),
+    };
     const stack: State[] = [];
     let copied = 0;
     const replace = (instruction: Instruction, text: string): void => {
       parts.push(content.subarray(copied, instruction.start), encoder.encode(text));
       copied = instruction.end;
     };
+    const insertBefore = (instruction: Instruction, text: string): void => {
+      parts.push(content.subarray(copied, instruction.start), encoder.encode(text));
+      copied = instruction.start;
+    };
     const set = (parameter: string, setting: Setting): void => {
       if (setting.length === 1 && setting[0] === LINE_AND_COLOUR[parameter]) state.settings.delete(parameter);
       else state.settings.set(parameter, setting);
     };
+    const found = new Map<string, Named | null>();
     const find = (group: Named['group'], name: string): Named | null => {
+      const key = `${group}/${name}`;
+      const known = found.get(key);
+      if (known !== undefined) return known;
       const entry = deref(dictionaryUnder(resources, group)?.get(name));
-      return entry === null ? null : { group, name, entry, base };
+      const named = entry === null ? null : { group, name, entry, base };
+      found.set(key, named);
+      if (named !== null) tokens.set(named, nameToken(name));
+      return named;
     };
     const numbers = ({ operands }: Instruction): number[] =>
       operands.flatMap((operand) => (operand.kind === 'number' ? [operand.number] : []));
@@ -299,34 +367,67 @@ export function settleForms(doc: PDFDocument, page: PDFObject): boolean {
       parts.push(text.subarray(string), encoder.encode('Tj'));
     };
 
-    const setColour = (instruction: Instruction, parameter: 'fill' | 'stroke'): void => {
+    let flushState: string | null = null;
+    /** The text that makes MuPDF forget the last colour it wrote. */
+    const flush = (parameter: 'fill' | 'stroke'): string => {
+      flushState ??= own.add('ExtGState', 'Flush', doc.newDictionary());
+      return `${FLUSH[parameter]} ${flushState} gs `;
+    };
+    /** Note a colour set in the space `name`; returns whether another space had the same. */
+    const isRepeated = (colour: string, name: string): boolean => {
+      const before = colours.get(colour);
+      if (before === undefined || before === name) {
+        colours.set(colour, name);
+        return false;
+      }
+      colours.set(colour, null);
+      return true;
+    };
+
+    /** `next` is the operator after `instruction`. */
+    const setColour = (instruction: Instruction, parameter: 'fill' | 'stroke', next?: string): void => {
       const { operator, start, end } = instruction;
-      const name = lastName(instruction);
       const text = latin1.decode(content.subarray(start, end));
-      const space = `${parameter}Space` as const;
+      const name = lastName(instruction);
       if (/^cs$/i.test(operator)) {
         const named = find('ColorSpace', name);
-        state[space] = named === null ? [text] : [named, ` ${operator}`];
-        set(parameter, state[space]);
-      } else if (/^scn?$/i.test(operator)) {
-        const pattern = find('Pattern', name);
-        const colour = numbers(instruction).map((value) => `${digits(value)} `);
-        const chosen = pattern === null ? [] : [pattern, ' '];
-        set(parameter, [...state[space], ' ', ...colour, ...chosen, operator]);
-      } else {
-        state[space] = [text];
-        set(parameter, [text]);
+        const setting = named === null ? [text] : [named, ` ${operator}`];
+        state[parameter] = { setting, name, colour: '' };
+        set(parameter, setting);
+        if (!/^scn?$/i.test(next ?? '')) insertBefore(instruction, flush(parameter));
+        return;
       }
+      const values = numbers(instruction);
+      const colour = colourKey(values);
+      const device = DEVICE[operator.toLowerCase()];
+      if (device !== undefined) {
+        if (isRepeated(`${parameter} ${colour}`, device)) insertBefore(instruction, flush(parameter));
+        state[parameter] = { setting: [text], name: device, colour };
+        set(parameter, [text]);
+        return;
+      }
+      const space = state[parameter];
+      const pattern = find('Pattern', name);
+      const chosen = pattern === null ? [] : [pattern, ' '];
+      const amounts = values.map((value) => `${digits(value)} `);
+      set(parameter, [...space.setting, ' ', ...amounts, ...chosen, operator]);
+      state[parameter] = { ...space, colour };
+      // MuPDF tells a pattern from a plain colour before it, but not a plain colour from a pattern before it.
+      const plainRepeated = isRepeated(`${parameter} ${colour}`, space.name);
+      const repeated =
+        pattern === null ? plainRepeated : isRepeated(`${parameter} ${colour} ${name}`, space.name);
+      if (repeated) insertBefore(instruction, `${flush(parameter)}${written(space.setting)} `);
     };
 
     /** The Type 3 fonts that got the resources around them, by name. */
-    const glyphFonts = new Map<string, { readonly entry: PDFObject; readonly name: string }>();
+    const glyphFonts = new Map<string, Named>();
     const setFont = (instruction: Instruction): void => {
       const [operand] = instruction.operands;
       if (operand?.kind !== 'name') return;
       const font = find('Font', operand.name);
       if (font === null) return;
-      let entry = font.entry;
+      let chosen = font;
+      const { entry } = font;
       const size = ` ${numbers(instruction).map(digits).join(' ')} Tf`;
       // The glyphs of a Type 3 font are content too, and look for their resources the same way.
       if (readName(entry.get('Subtype')) === 'Type3' && dictionaryUnder(entry, 'Resources') === null) {
@@ -335,13 +436,13 @@ export function settleForms(doc: PDFDocument, page: PDFObject): boolean {
           const dictionary = copyWithout(doc, entry, 'Resources');
           dictionary.put('Resources', resources);
           const added = doc.addObject(dictionary);
-          copy = { entry: added, name: own.add('Font', font.name, added) };
+          copy = { ...font, entry: added };
           glyphFonts.set(font.name, copy);
         }
-        entry = copy.entry;
-        replace(instruction, copy.name + size);
+        chosen = copy;
+        replace(instruction, tokenOf(copy) + size);
       }
-      state.settings.set('Tf', [{ ...font, entry }, size]);
+      state.settings.set('Tf', [chosen, size]);
     };
 
     /** The graphics states already looked at, by name: what to write instead, and what each sets. */
@@ -383,7 +484,7 @@ export function settleForms(doc: PDFDocument, page: PDFObject): boolean {
         }
       }
       if (copy === null) return null;
-      const operators = sets.map(([, setting]) => ` ${written(setting, own, base)}`).join('');
+      const operators = sets.map(([, setting]) => ` ${written(setting)}`).join('');
       return { text: `${own.add('ExtGState', name, copy)} gs${operators}`, sets };
     };
 
@@ -396,29 +497,46 @@ export function settleForms(doc: PDFDocument, page: PDFObject): boolean {
       for (const [parameter, setting] of known.sets) set(parameter, setting);
     };
 
+    /** What draws a form, by its name and the state it gets: a form drawn many times is settled once. */
+    const draws = new Map<string, string | null>();
     const drawForm = (instruction: Instruction): void => {
       const name = lastName(instruction);
-      const form = dictionaryUnder(resources, 'XObject')?.get(name);
-      if (form?.isStream() !== true || readName(form.get('Subtype')) !== 'Form') return;
-      if (open.has(form.asIndirect())) {
-        // Readers stop here as well; the engine would go round until it fails.
-        replace(instruction, '');
-        return;
+      const pieces = [...state.settings.values()].flat();
+      const placed = pieces.some((piece) => typeof piece !== 'string' && piece.group === 'Pattern');
+      const key = JSON.stringify([
+        name,
+        ...[...state.settings.keys()],
+        ...pieces.map((piece) => (typeof piece === 'string' ? piece : idOf(piece))),
+        // A pattern keeps its place on the page, so the copy depends on where the form is.
+        ...(placed ? state.ctm : []),
+      ]);
+      let draw = draws.get(key);
+      if (draw === undefined) {
+        draw = settledDraw(name);
+        draws.set(key, draw);
       }
+      if (draw !== null) replace(instruction, draw);
+    };
+    /** The text that draws the form `name` with the state in force; `null` when it can stay as it is. */
+    const settledDraw = (name: string): string | null => {
+      const form = dictionaryUnder(resources, 'XObject')?.get(name);
+      if (form?.isStream() !== true || readName(form.get('Subtype')) !== 'Form') return null;
+      // Readers stop here as well; the engine would go round until it fails.
+      if (open.has(form.asIndirect())) return '';
       const drawn = settledForm(form, resources, state);
-      if (drawn === form) return;
+      if (drawn === form) return null;
       const resets = Object.entries(LINE_AND_COLOUR)
         .filter(([parameter]) => state.settings.has(parameter))
         .map(([, reset]) => `${reset} `)
         .join('');
       const draw = `${own.add('XObject', name, drawn)} Do`;
-      replace(instruction, resets === '' ? draw : `q ${resets}${draw} Q`);
+      return resets === '' ? draw : `q ${resets}${draw} Q`;
     };
 
-    for (const instruction of instructions ?? []) {
+    for (const [index, instruction] of (instructions ?? []).entries()) {
       const { operator } = instruction;
       const colour = COLOUR.get(operator);
-      if (colour !== undefined) setColour(instruction, colour);
+      if (colour !== undefined) setColour(instruction, colour, instructions?.[index + 1]?.operator);
       else if (Object.hasOwn(LINE_AND_COLOUR, operator) || TEXT.has(operator)) {
         set(operator, [latin1.decode(content.subarray(instruction.start, instruction.end))]);
       } else if (operator === 'q') stack.push({ ...state, settings: new Map(state.settings) });
@@ -437,10 +555,8 @@ export function settleForms(doc: PDFDocument, page: PDFObject): boolean {
     return { content: joinStreams(parts), resources: own.dictionary };
   };
 
-  const parts = pageContentParts(page);
-  if (!Array.isArray(parts)) return true;
   const resources = deref(page.getInheritable('Resources')) ?? doc.newDictionary();
-  const settled = settledStream(joinStreams(parts), resources, initial(IDENTITY));
+  const settled = settledStream(pageContent(page), resources, initial(IDENTITY));
   if (settled !== null) {
     page.put('Contents', doc.addStream(settled.content, {}));
     page.put('Resources', settled.resources);

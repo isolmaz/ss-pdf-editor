@@ -98,14 +98,18 @@ export async function saveXfaForm(
  * submit, so without this one edit arrives as several identical writes, each a working version, a
  * journal entry and an inventory reload, and a press that lands during that churn does nothing.
  * The operation is the same one the dialog uses; only a no-op is skipped.
+ *
+ * `false` when the value is not in the document: refused while another operation runs, stopped or
+ * failed.
  */
-export async function fillField(name: string, value: string | boolean, host: FormsHost): Promise<void> {
+export async function fillField(name: string, value: string | boolean, host: FormsHost): Promise<boolean> {
   const { store, t } = host;
   const tab = store.active;
   const handle = tab === null ? null : (handleFor(tab.id) ?? null);
-  if (tab === null || handle === null) return;
+  if (tab === null || handle === null) return false;
   const current = currentForms(tab)?.fields?.find((field) => field.name === name);
-  if (current !== undefined && fieldValueText(current.value) === String(value)) return;
+  if (current !== undefined && fieldValueText(current.value) === String(value)) return true;
+  let filled = false;
   await runGatedOperation(t, async (signal) => {
     const executed: SaveStepDescription[] = [];
     const base = await materializeBase(documentContext(store, t, tab, handle), { signal }, executed);
@@ -120,6 +124,7 @@ export async function fillField(name: string, value: string | boolean, host: For
       { signal },
     );
     swapHandle(t, tab.id, next);
+    filled = true;
     const warnings = outcome.report.notes.filter((entry) => entry.kind === 'warning');
     showChange(
       appendWarning(t('op.result.applied', { label: t('panel.forms') }), warningLine(warnings, t)),
@@ -127,6 +132,7 @@ export async function fillField(name: string, value: string | boolean, host: For
       tab.id,
     );
   });
+  return filled;
 }
 
 /**

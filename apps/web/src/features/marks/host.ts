@@ -25,4 +25,6 @@ export type WriteFileAnnotation = (
   ) => Promise<OperationOutcome & { readonly annotationId?: string }>,
   done: string,
   selectOnPage?: number,
+  /** Called once the change is in the document. */
+  written?: () => void,
 ) => boolean;

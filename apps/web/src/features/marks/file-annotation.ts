@@ -26,6 +26,7 @@ export function writeFileAnnotation(
   write: Parameters<WriteFileAnnotation>[1],
   done: string,
   selectOnPage?: number,
+  written?: () => void,
 ): boolean {
   const { session, t } = host;
   const tab = session.active;
@@ -62,6 +63,7 @@ export function writeFileAnnotation(
         before,
       );
       swapHandle(t, fresh.id, next);
+      written?.();
       if (outcome.annotationId !== undefined && selectOnPage !== undefined) {
         selectAfterWrite(markTargetKey('existing', outcome.annotationId, selectOnPage));
       }

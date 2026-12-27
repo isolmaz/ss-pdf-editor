@@ -17,6 +17,7 @@ import type { MarkActions } from '../marks/use-mark-actions';
 import { useSelection } from '../selection/selection-store';
 import { applyTextEdit, discardTextEdit } from '../selection/text-edit-actions';
 import { useTextTool } from '../selection/text-tool-store';
+import { focusCanvas } from './canvas-focus';
 import { LinkButton, LinkDetails, useSelectedLink } from './LinkActions';
 import { openSettingsPanel, usePanelSubject } from './right-panel';
 import { useSelectedKind } from './SettingsView';
@@ -124,7 +125,15 @@ export function ToolStrip({ session, tier, t, actions }: ToolStripProps) {
     controls = (
       <>
         <StripButton onClick={reviewRedactions}>{t('redact.review')}</StripButton>
-        <StripButton danger disabled={!canEdit} onClick={() => applyRedactions(session, actions.openDialog)}>
+        <StripButton
+          danger
+          disabled={!canEdit}
+          onClick={() => {
+            // The strip shows the run in place of this button.
+            focusCanvas();
+            applyRedactions(session, actions.openDialog);
+          }}
+        >
           {t('op.apply')}
         </StripButton>
       </>

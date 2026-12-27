@@ -53,8 +53,8 @@ export function useMarkActions(host: MarksHost): MarkActions {
     return {
       removeTargets: (keys) => removeTargets(bound, keys),
       transformTargets: (keys, transform) => transformTargets(bound, keys, transform),
-      writeFileAnnotation: (label, write, done, selectOnPage) =>
-        writeFileAnnotation(bound, label, write, done, selectOnPage),
+      writeFileAnnotation: (label, write, done, selectOnPage, written) =>
+        writeFileAnnotation(bound, label, write, done, selectOnPage, written),
     };
   }, [session, t, checkpointEngineValues]);
 }

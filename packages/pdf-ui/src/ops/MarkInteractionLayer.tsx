@@ -76,6 +76,7 @@ import {
 } from './link-labels';
 import type { LinkTarget } from './link-target';
 import {
+  caretAt,
   clickSlop,
   clickSuppression,
   hitTargets,
@@ -262,15 +263,7 @@ interface ResizeGesture {
  * run's own box decides. The second is blank page, and blank page is the marquee's.
  */
 function hasNativeCaret(x: number, y: number): boolean {
-  // The DOM types declare both; old engines ship neither, and Chromium grew
-  // `caretRangeFromPoint` long before it grew the standard `caretPositionFromPoint`.
-  const caret =
-    typeof document.caretPositionFromPoint === 'function' ? document.caretPositionFromPoint(x, y) : null;
-  const range =
-    caret === null && typeof document.caretRangeFromPoint === 'function'
-      ? document.caretRangeFromPoint(x, y)
-      : null;
-  const container = caret?.offsetNode ?? range?.startContainer;
+  const container = caretAt(x, y)?.node;
   if (container instanceof Text && container.data.trim() !== '') {
     // Caret APIs also return the nearest text node for blank space between lines.
     // Reserve only the run's actual painted box; otherwise a marquee cannot start there.

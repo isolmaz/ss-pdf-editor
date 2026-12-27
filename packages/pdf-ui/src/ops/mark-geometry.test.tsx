@@ -274,7 +274,7 @@ describe.each(CASES)('on $name', (test) => {
     const corner = place(shownSize(test));
     drag(corner, corner);
     const field = screen.getByRole<HTMLTextAreaElement>('textbox');
-    field.value = 'Total';
+    fireEvent.change(field, { target: { value: 'Total' } });
     fireEvent.blur(field);
     const [mark] = created as [AnnotationMark];
     const text = drawn(mark) as HTMLElement;

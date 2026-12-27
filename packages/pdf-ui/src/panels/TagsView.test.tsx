@@ -26,6 +26,7 @@ import { createTranslator, ToolError } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readingOrderStore } from './reading-order-store';
 import { TagsView, type TagsViewProps } from './TagsView';
+import { keptWords } from './typed.fixtures';
 
 const engine = vi.hoisted(() => ({
   readStructure: vi.fn(),
@@ -1781,5 +1782,46 @@ describe('TagsView: tagging an untagged file', () => {
     second.unmount();
     await act(async () => failed.reject(new Error('late')));
     expect(second.onNotice).not.toHaveBeenCalled();
+  });
+});
+
+describe('TagsView closed before its edits are applied', () => {
+  const alt = () => document.querySelector('[data-tags-alt]') as HTMLInputElement;
+
+  it('opens again with the edits of this version and the text being typed, and drops them once applied', async () => {
+    const kept = keptWords();
+    engine.editStructure.mockResolvedValue({ bytes: BYTES, report: { notes: [], steps: [] } });
+    const first = await mountTagged(MAIN, { version: 'v1', ...kept.props() });
+    await first.user.click(row('p1'));
+    await first.user.click(button('Group in'));
+    await first.user.click(row('fig'));
+    await first.user.type(alt(), 'A chart');
+    first.unmount();
+
+    const onWritten = vi.fn().mockResolvedValue(true);
+    const second = await mountTagged(MAIN, { version: 'v1', onWritten, ...kept.props() });
+    expect(document.querySelector('[data-tags-draft]')?.getAttribute('data-tags-draft')).toBe('1');
+    await second.user.click(row('fig'));
+    expect(alt().value).toBe('A chart');
+    // A new element does not take the key of one that came back.
+    await second.user.click(row('p2'));
+    await second.user.click(button('Group in'));
+    await second.user.click(document.querySelector('[data-tags-apply]') as HTMLElement);
+    await vi.waitFor(() => expect(onWritten).toHaveBeenCalled());
+    const edits = engine.editStructure.mock.calls[0]?.[1] as { newKey: string }[];
+    expect(edits.map((edit) => edit.newKey)).toEqual(['n1', 'n2']);
+    await vi.waitFor(() =>
+      expect(Object.keys(kept.all()).filter((id) => id.startsWith('tags:'))).toEqual([]),
+    );
+  });
+
+  it('does not put the edits of one version on another', async () => {
+    const kept = keptWords();
+    const first = await mountTagged(MAIN, { version: 'v1', ...kept.props() });
+    await first.user.click(row('p1'));
+    await first.user.click(button('Group in'));
+    first.unmount();
+    await mountTagged(MAIN, { version: 'v2', ...kept.props() });
+    expect(document.querySelector('[data-tags-draft]')?.getAttribute('data-tags-draft')).toBe('0');
   });
 });

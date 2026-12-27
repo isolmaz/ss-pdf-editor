@@ -22,6 +22,7 @@ import {
   type AnnotationTool,
   markVisual,
   type OpenText,
+  type OpenTextBox,
 } from './AnnotationLayer';
 import { clientOf, type FakePage, fakeViewer } from './layer-viewer.fixtures';
 import { markPageFrameOf } from './mark-interaction';
@@ -1375,6 +1376,128 @@ describe('clicks that belong to a link', () => {
   });
 });
 
+describe('a drag that starts on a link', () => {
+  afterEach(() => {
+    window.getSelection()?.removeAllRanges();
+    Reflect.deleteProperty(document, 'caretPositionFromPoint');
+  });
+
+  /**
+   * A line of words, 10 points a letter from x = 100, with a link laid over it. As in the browser,
+   * the caret is in the link until the text layer is being selected.
+   */
+  function linkOverWords(words = 'Fixture line one') {
+    const { link, opened } = linkOnPage();
+    const layer = document.createElement('div');
+    layer.className = 'textLayer';
+    const run = document.createElement('span');
+    run.textContent = words;
+    layer.append(run);
+    page.prepend(layer);
+    const left = at(100, 0).clientX;
+    const letter = at(110, 0).clientX - left;
+    Object.defineProperty(document, 'caretPositionFromPoint', {
+      configurable: true,
+      value: (x: number) => {
+        if (!layer.classList.contains('selecting')) return { offsetNode: link, offset: 0 };
+        const offset = Math.round((x - left) / letter);
+        return offset > words.length || words === ''
+          ? { offsetNode: layer, offset: 1 }
+          : { offsetNode: run.firstChild, offset };
+      },
+    });
+    vi.spyOn(Range.prototype, 'getClientRects').mockImplementation(function (this: Range) {
+      const {
+        left: x,
+        right,
+        top,
+        bottom,
+      } = rectOf(100 + 10 * this.startOffset, 690, 100 + 10 * this.endOffset, 710);
+      return [
+        new DOMRect(x, Math.min(top, bottom), right - x, Math.abs(bottom - top)),
+      ] as unknown as DOMRectList;
+    });
+    return { link, opened };
+  }
+
+  /** Press, the browser's `dragstart`, the moves and the release; whether the native drag starts. */
+  function dragLink(link: Element, from: Client, ...through: Client[]): boolean {
+    const pointer = { pointerId: 1, button: 0, isPrimary: true };
+    fireEvent.pointerDown(link, { ...pointer, ...from });
+    const native = fireEvent(link, new MouseEvent('dragstart', { bubbles: true, cancelable: true, ...from }));
+    // A native drag takes the pointer away: no move and no release follow it.
+    if (native) {
+      fireEvent.pointerCancel(link, pointer);
+      return true;
+    }
+    for (const point of through) fireEvent.pointerMove(link, { ...pointer, ...point });
+    fireEvent.pointerUp(link, { ...pointer, ...through[through.length - 1] });
+    return false;
+  }
+
+  it.each<[AnnotationTool]>([['highlight'], ['underline'], ['strikeout'], ['squiggly']])(
+    'marks the words between the press and the release with %s, forwards and backwards',
+    (tool) => {
+      const { link, opened } = linkOverWords();
+      const { onCreate } = show({ tool });
+      for (const [from, to] of [
+        [120, 170],
+        [170, 120],
+      ] as const) {
+        onCreate.mockClear();
+        expect(dragLink(link, at(from, 700), at(150, 700), at(to, 700))).toBe(false);
+        expect(onCreate).toHaveBeenCalledTimes(1);
+        const mark = onCreate.mock.calls[0]?.[0] as AnnotationMark;
+        expect(mark.kind).toBe(tool);
+        expect(mark.strokes).toBeUndefined();
+        expect(mark.quads).toHaveLength(1);
+        for (const [index, edge] of [120, 690, 170, 710].entries())
+          expect(mark.quads[0]?.[index]).toBeCloseTo(edge, 3);
+        // The click of that release is the gesture's; the next one is the link's again.
+        fireEvent.click(link);
+        expect(opened).not.toHaveBeenCalled();
+      }
+      fireEvent.click(link);
+      expect(opened).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('ends at the last word reached when the pointer leaves the words', () => {
+    const { link } = linkOverWords();
+    const { onCreate } = show({ tool: 'underline' });
+    dragLink(link, at(120, 700), at(250, 700), at(400, 700));
+    expect((onCreate.mock.calls[0]?.[0] as AnnotationMark | undefined)?.quads[0]?.[2]).toBeCloseTo(250, 3);
+  });
+
+  it('draws the marker freehand over a link that covers no words', () => {
+    const { link } = linkOverWords('');
+    const { onCreate } = show({ tool: 'highlight' });
+    dragLink(link, at(120, 700), at(150, 700), at(170, 700));
+    expect(onCreate).toHaveBeenCalledTimes(1);
+    expect((onCreate.mock.calls[0]?.[0] as AnnotationMark | undefined)?.strokes).toHaveLength(1);
+  });
+
+  it('leaves a plain click on the link to the link', () => {
+    const { link, opened } = linkOverWords();
+    const { onCreate } = show({ tool: 'underline' });
+    const pointer = { pointerId: 1, button: 0, ...at(120, 700) };
+    fireEvent.pointerDown(link, pointer);
+    fireEvent.pointerUp(link, pointer);
+    fireEvent.click(link);
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+
+  it('is the browser’s own while no tool that marks text is armed', () => {
+    const { link } = linkOverWords();
+    const { rerender } = show({ tool: 'underline' });
+    rerender({ tool: null });
+    expect(dragLink(link, at(120, 700))).toBe(true);
+    rerender({ tool: 'underline', suspended: true });
+    expect(dragLink(link, at(120, 700))).toBe(true);
+  });
+});
+
 describe('typed text', () => {
   const editor = () =>
     screen.getByRole('textbox', { name: 'Text to add to the page' }) as HTMLTextAreaElement;
@@ -1800,5 +1923,142 @@ describe('typed text the font cannot write', () => {
     await click(at(100, 100));
     await user().keyboard('10 → 20{Control>}{Enter}{/Control}');
     expect(onCreate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a text box whose layer goes and comes back', () => {
+  beforeEach(useFontOrigin);
+
+  const editor = () => screen.getByRole<HTMLTextAreaElement>('textbox');
+
+  /** What the shell keeps for one document. */
+  function keeper(documentId = 'first') {
+    let kept: OpenTextBox | null = null;
+    return {
+      documentId,
+      read: () => kept,
+      keep: (box: OpenTextBox | null) => {
+        kept = box;
+      },
+    };
+  }
+
+  /** Type into a box, take the layer away and show it again with `next`. */
+  async function typedAndBack(text: string, next: Partial<AnnotationLayerProps> = {}) {
+    const openTextKeeper = keeper();
+    const openText = createRef<OpenText>();
+    const first = show({ tool: 'freetext', openTextKeeper });
+    await act(async () => void (await loadFreeTextCheck()));
+    await click(at(100, 100));
+    await user().keyboard(text);
+    first.view.rerender(null);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    const props = { ...first.props, tool: null, openText, ...next };
+    const back = () => first.view.rerender(<AnnotationLayer {...props} />);
+    back();
+    return { ...first, back, openTextKeeper, openText };
+  }
+
+  it('shows refused text again with its message, leaves the focus alone, and refuses it at once', async () => {
+    const { onCreate, openText, openTextKeeper } = await typedAndBack('10 → 20{Control>}{Enter}{/Control}');
+    expect(editor().value).toBe('10 → 20');
+    expect(document.activeElement).toBe(document.body);
+    expect(screen.getByRole('alert').textContent).toBe(t('error.glyph-missing.message', { chars: '→' }));
+    act(() => expect(openText.current?.commit()).toBe(false));
+
+    await user().clear(editor());
+    expect(openTextKeeper.read()).toBeNull();
+    await user().keyboard('10 to 20');
+    act(() => expect(openText.current?.commit()).toBe(true));
+    expect(onCreate.mock.calls.map(([mark]) => mark.contents)).toEqual(['10 to 20']);
+    expect(openTextKeeper.read()).toBeNull();
+  });
+
+  it('puts the message under the text at the zoom the document comes back in', async () => {
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(40);
+    // A quarter pixel per point, where the text was typed at half a pixel.
+    const small: FakePage = {
+      rect: { x: 100, y: 50, width: 150, height: 200 },
+      box: { x: 0, y: 0, width: 600, height: 800 },
+      rotation: 0,
+    };
+    await typedAndBack('10 → 20{Control>}{Enter}{/Control}', { viewer: fakeViewer({ pages: [small] }) });
+    const top = Number.parseFloat(editor().style.top);
+    expect(Number.parseFloat(screen.getByRole('alert').style.top)).toBe(top + 20 + 4);
+    height.mockRestore();
+  });
+
+  it('shows text that was still being typed, in all its lines, and checks it without the tool', async () => {
+    const lines = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(42);
+    const { onCreate, openText } = await typedAndBack('10 → 20');
+    expect(editor().value).toBe('10 → 20');
+    expect(editor().style.height).toBe('42px');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await act(async () => void (await loadFreeTextCheck()));
+    act(() => expect(openText.current?.commit()).toBe(false));
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(onCreate).not.toHaveBeenCalled();
+    lines.mockRestore();
+  });
+
+  it('is gone for good after Escape', async () => {
+    const { view, back, openTextKeeper } = await typedAndBack('10 → 20{Control>}{Enter}{/Control}');
+    fireEvent.keyDown(editor(), { key: 'Escape' });
+    expect(openTextKeeper.read()).toBeNull();
+    view.rerender(null);
+    back();
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it('leaves the words with their document when the next one comes to the front without the tool', async () => {
+    const [first, second] = [keeper(), keeper('second')];
+    const waiting: OpenTextBox = { text: 'other', pageIndex: 0, x: 1, y: 1, width: 220, refused: null };
+    second.keep(waiting);
+    const { rerender, onCreate } = show({ tool: 'freetext', openTextKeeper: first });
+    await click(at(100, 100));
+    await user().keyboard('typed');
+    // One render has the next document and its tool over the pages of the first; then the layer goes.
+    rerender({ tool: null, openTextKeeper: second });
+    expect(first.read()?.text).toBe('typed');
+    fireEvent.change(editor(), { target: { value: 'typed on' } });
+    expect(first.read()?.text).toBe('typed on');
+    expect(second.read()).toBe(waiting);
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['keeps the words', 'typed', 1],
+    ['drops an empty box', ' ', 0],
+  ])('%s that wait for an operation when another tool is armed', async (_what, text, left) => {
+    const { rerender } = show({ tool: 'freetext' });
+    await click(at(100, 100));
+    await user().keyboard(text);
+    rerender({ tool: 'freetext', suspended: true });
+    act(() => editor().blur());
+    rerender({ tool: 'ink', suspended: true });
+    expect(screen.queryAllByRole('textbox')).toHaveLength(left);
+  });
+
+  it('keeps the words while their page is not laid out, and says they are not on it', async () => {
+    const { viewer, state } = switchable();
+    const openText = createRef<OpenText>();
+    const { onCreate, rerender } = show({ tool: 'freetext', viewer, openText });
+    await click(at(100, 100));
+    state.hidden = true;
+    rerender({ tool: 'freetext', viewer, openText, layout: 1 });
+    expect(openText.current?.commit()).toBe(true);
+    state.hidden = false;
+    rerender({ tool: 'freetext', viewer, openText, layout: 2 });
+    await user().keyboard('words');
+    state.hidden = true;
+    act(() => expect(openText.current?.commit()).toBe(false));
+    rerender({ tool: 'freetext', viewer, openText, layout: 3 });
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(openText.current?.commit()).toBe(false);
+    state.hidden = false;
+    rerender({ tool: 'freetext', viewer, openText, layout: 4 });
+    expect(editor().value).toBe('words');
+    act(() => expect(openText.current?.commit()).toBe(true));
+    expect(onCreate.mock.calls.map(([mark]) => mark.contents)).toEqual(['words']);
   });
 });

@@ -13,12 +13,14 @@ import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import { SessionStore } from 'pdf-model';
 import { createTranslator } from 'pdf-shared';
 import { markTargetKey } from 'pdf-ui/tools';
+import type { OpenTextBox, OpenTextKeeper } from 'pdf-ui/ui';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import { Profiler, type ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { pendingOverlays } from '../../operations';
 import { defaultToolStyles } from '../annotations/annotation-style';
 import { annotationsStore, initialAnnotationsState } from '../annotations/annotations-store';
+import { keepOpenText, openTextOf } from '../annotations/open-text-boxes';
 import { coreStore, initialCoreState } from '../core/core-store';
 import { adoptHandle } from '../core/handles';
 import { writeOverlay } from '../core/overlays';
@@ -144,6 +146,7 @@ vi.mock('pdf-ui/ui', async (original) => {
       isTaken: (clientX: number, clientY: number) => boolean;
       onPick: (clientX: number, clientY: number) => boolean;
       onRegion: (region: unknown) => void;
+      openTextKeeper: OpenTextKeeper;
     }) =>
       createElement(
         'section',
@@ -188,6 +191,14 @@ vi.mock('pdf-ui/ui', async (original) => {
           'button',
           { type: 'button', onClick: () => taken(props.isTaken(20, 20)) },
           'press a mark',
+        ),
+        createElement(
+          'button',
+          {
+            type: 'button',
+            onClick: () => props.openTextKeeper.keep(box(props.openTextKeeper.read()?.text)),
+          },
+          'type on',
         ),
         createElement('button', { type: 'button', onClick: () => props.onRegion(region) }, 'region'),
       ),
@@ -296,6 +307,11 @@ const viewer = { document: handle } as unknown as ViewerApi;
 const picked = vi.fn();
 /** What the shell answered to a press of the drawing tool: whether a selected mark owns it. */
 const taken = vi.fn();
+/** A text box whose words go on from `before`. */
+function box(before = ''): OpenTextBox {
+  return { text: `${before}→`, pageIndex: 0, x: 1, y: 1, width: 220, refused: null };
+}
+
 let session: SessionStore;
 let actions: {
   openDialog: Mock;
@@ -781,5 +797,24 @@ describe('ViewerArea', () => {
     expect(revisions()).toEqual(labels.map(() => shown));
     await user.click(screen.getByRole('button', { name: 'layout' }));
     expect(revisions()).toEqual(labels.map(() => String(Number(shown) + 1)));
+  });
+
+  it('keeps an open text box with the document it is typed on', async () => {
+    const user = userEvent.setup();
+    const first = openTab();
+    viewerChanged({} as ViewerApi);
+    mount();
+    await user.click(screen.getByRole('button', { name: 'type on' }));
+    await user.click(screen.getByRole('button', { name: 'type on' }));
+    expect(openTextOf(first.id)?.text).toBe('→→');
+
+    let second = first;
+    act(() => {
+      second = openTab();
+    });
+    await user.click(screen.getByRole('button', { name: 'type on' }));
+    expect(openTextOf(second.id)?.text).toBe('→');
+    expect(openTextOf(first.id)?.text).toBe('→→');
+    for (const tab of [first, second]) keepOpenText(tab.id, null);
   });
 });

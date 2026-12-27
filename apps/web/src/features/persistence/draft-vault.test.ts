@@ -438,6 +438,30 @@ describe('forgetDocument', () => {
       expect(loadRecentDocuments()).toEqual([]);
     });
 
+    it.each([
+      ['the stored copies', () => vi.spyOn(storage, 'hasSource').mockRejectedValue(new Error('locked'))],
+      [
+        'the other windows',
+        () =>
+          persistenceStore.set({
+            channel: fakeChannel({ otherWindowsOpen: () => Promise.reject(new Error('locked')) }),
+          }),
+      ],
+    ])(
+      'has forgotten the entry and the handle of the document when asking for %s fails',
+      async (_name, fail) => {
+        const session = new SessionStore();
+        const tab = openTab(session, 'one');
+        addRecentDocument({ ...entry(tab.id), sha256: 'one' });
+        handles.stored.set(tab.id, '/a.pdf');
+        fail();
+        await purgeActiveDocument(session, t);
+        expect(loadRecentDocuments()).toEqual([]);
+        expect([...handles.stored]).toEqual([]);
+        expect(notice()).toBe(`${t('error.write-failed.message')} ${t('error.write-failed.hint')}`);
+      },
+    );
+
     it('keeps the handles of documents that are listed, open or named by a draft, readable or not', async () => {
       const session = new SessionStore();
       const other = openTab(session, 'two', 'b.pdf');

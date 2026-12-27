@@ -28,8 +28,9 @@ import { annotationKindKey, REVIEW_STATES } from 'pdf-core/ops/annotations';
 import type { MessageKey, Translator } from 'pdf-shared';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PanelLoading, PanelMessage } from './PanelParts';
+import { type Taken, type TypedProps, useTyped, whenTaken } from './typed';
 
-export interface CommentsPanelProps {
+export interface CommentsPanelProps extends TypedProps {
   readonly t: Translator;
   /** Marks held by the session; they reach the file on the next save. */
   readonly marks: readonly AnnotationMark[];
@@ -53,7 +54,7 @@ export interface CommentsPanelProps {
   /** Reads a marks file back into the session; the shell owns the file dialog. */
   readonly onImportData?: (file: File) => void;
   /** Answers a comment: a session mark keeps the reply, a file comment gets it written. */
-  readonly onReply?: (target: ReviewTarget, contents: string) => void;
+  readonly onReply?: (target: ReviewTarget, contents: string) => Taken;
   /** Sets a comment's review state, the same way as a reply. */
   readonly onSetState?: (target: ReviewTarget, state: ReviewState) => void;
   /** Removes a reply: one the session holds, or one the file carries (by its id). */
@@ -117,6 +118,19 @@ const FILTERS: readonly AnnotationKind[] = [
   'freetext',
 ];
 
+/** What the kept words of a row are for, in front of its id. */
+const EDIT = 'edit:';
+const REPLY = 'reply:';
+
+/** The row whose words were left unfinished: its box is open again. */
+function keptRow(words: Readonly<Record<string, string>>, purpose: string): string | null {
+  return (
+    Object.keys(words)
+      .find((id) => id.startsWith(purpose) && words[id] !== '')
+      ?.slice(purpose.length) ?? null
+  );
+}
+
 export function CommentsPanel({
   t,
   marks,
@@ -136,14 +150,15 @@ export function CommentsPanel({
   onRemoveReply,
   disabled,
   children,
+  typed,
+  onTyped,
 }: CommentsPanelProps) {
   const [filter, setFilter] = useState<AnnotationKind | 'all'>('all');
-  const [editing, setEditing] = useState<string | null>(null);
+  const [words, setWords] = useTyped({ typed, onTyped });
+  const [editing, setEditing] = useState(() => keptRow(words, EDIT));
   /** `editing`, at once: a blur can reach the box after Cancel or Escape and before the state settles. */
-  const editingNow = useRef<string | null>(null);
-  const [draft, setDraft] = useState('');
-  const [replying, setReplying] = useState<string | null>(null);
-  const [replyDraft, setReplyDraft] = useState('');
+  const editingNow = useRef(editing);
+  const [replying, setReplying] = useState(() => keptRow(words, REPLY));
 
   const rows = useMemo((): readonly CommentRow[] => {
     const pending: CommentRow[] = marks.map((mark) => ({
@@ -204,26 +219,33 @@ export function CommentsPanel({
     if (written === undefined) return;
     editingNow.current = written.id;
     setEditing(written.id);
-    setDraft(written.contents);
     setFilter('all');
     onWriting?.();
   }, [written, onWriting]);
 
-  const stopEditing = () => {
+  const stopEditing = (id: string) => {
     editingNow.current = null;
     setEditing(null);
-    setDraft('');
+    setWords(EDIT + id, undefined);
   };
+  const stopReplying = useCallback(
+    (id: string) => {
+      setReplying((current) => (current === id ? null : current));
+      setWords(REPLY + id, undefined);
+    },
+    [setWords],
+  );
 
   const sendReply = useCallback(
     (row: CommentRow) => {
-      const contents = replyDraft.trim();
-      if (contents === '') return;
-      onReply?.({ pending: row.pending, id: row.id, pageIndex: row.pageIndex }, contents);
-      setReplying(null);
-      setReplyDraft('');
+      const contents = (words[REPLY + row.id] ?? '').trim();
+      if (contents === '' || disabled === true) return;
+      // The words stay in the box until they are in the document.
+      whenTaken(onReply?.({ pending: row.pending, id: row.id, pageIndex: row.pageIndex }, contents), () =>
+        stopReplying(row.id),
+      );
     },
-    [onReply, replyDraft],
+    [disabled, onReply, stopReplying, words],
   );
 
   const visible = filter === 'all' ? rows : rows.filter((row) => row.kind === filter);
@@ -384,12 +406,11 @@ export function CommentsPanel({
                         }}
                         onClick={() => {
                           if (isEditing) {
-                            stopEditing();
+                            stopEditing(row.id);
                             return;
                           }
                           editingNow.current = row.id;
                           setEditing(row.id);
-                          setDraft(row.contents);
                         }}
                         className="min-h-6 whitespace-nowrap rounded-sm px-1 text-xs pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default disabled:opacity-40"
                       >
@@ -411,10 +432,7 @@ export function CommentsPanel({
                         type="button"
                         disabled={disabled === true}
                         aria-expanded={replying === row.id}
-                        onClick={() => {
-                          setReplying(replying === row.id ? null : row.id);
-                          setReplyDraft('');
-                        }}
+                        onClick={() => setReplying(replying === row.id ? null : row.id)}
                         className="min-h-6 whitespace-nowrap rounded-sm px-1 text-xs pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default disabled:opacity-40"
                       >
                         {t('ann.reply')}
@@ -520,19 +538,19 @@ export function CommentsPanel({
                       </label>
                       <textarea
                         id={`ann-reply-${row.id}`}
-                        value={replyDraft}
+                        value={words[REPLY + row.id] ?? ''}
                         rows={2}
                         // biome-ignore lint/a11y/noAutofocus: the field opens on the user's own click.
                         autoFocus
                         placeholder={t('ann.reply.label')}
-                        onChange={(event) => setReplyDraft(event.target.value)}
+                        onChange={(event) => setWords(REPLY + row.id, event.target.value)}
                         onKeyDown={(event) => {
                           if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
                             event.preventDefault();
                             sendReply(row);
                           } else if (event.key === 'Escape') {
                             event.preventDefault();
-                            setReplying(null);
+                            stopReplying(row.id);
                           }
                         }}
                         className="w-full rounded-sm border border-kumo-line bg-kumo-base p-1 text-xs text-kumo-default outline-none focus:ring-1 focus:ring-kumo-focus"
@@ -540,14 +558,14 @@ export function CommentsPanel({
                       <span className="flex justify-end gap-1">
                         <button
                           type="button"
-                          onClick={() => setReplying(null)}
+                          onClick={() => stopReplying(row.id)}
                           className="min-h-7 rounded-pdf-control px-1.5 text-start text-xs pointer-coarse:min-h-11 text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
                         >
                           {t('ann.reply.cancel')}
                         </button>
                         <button
                           type="submit"
-                          disabled={disabled === true || replyDraft.trim() === ''}
+                          disabled={disabled === true || (words[REPLY + row.id] ?? '').trim() === ''}
                           className="h-6 rounded-sm border border-kumo-line px-2 text-xs font-medium text-kumo-default hover:bg-kumo-tint disabled:opacity-40"
                         >
                           {t('ann.reply.send')}
@@ -567,18 +585,19 @@ export function CommentsPanel({
                       id={`ann-comment-${row.id}`}
                       // biome-ignore lint/a11y/noAutofocus: whoever opened the field writes in it next
                       autoFocus
-                      value={draft}
+                      value={words[EDIT + row.id] ?? row.contents}
                       rows={2}
-                      onChange={(event) => setDraft(event.target.value)}
+                      onChange={(event) => setWords(EDIT + row.id, event.target.value)}
                       onKeyDown={(event) => {
                         if (event.key !== 'Escape') return;
                         event.preventDefault();
-                        stopEditing();
+                        stopEditing(row.id);
                       }}
                       onBlur={() => {
                         if (editingNow.current !== row.id) return;
+                        const draft = words[EDIT + row.id] ?? row.contents;
                         if (draft !== row.contents) onEdit?.(row.id, draft);
-                        stopEditing();
+                        stopEditing(row.id);
                       }}
                       className="w-full rounded-sm border border-kumo-line bg-kumo-base p-1 text-xs text-kumo-default outline-none focus:ring-1 focus:ring-kumo-focus"
                     />

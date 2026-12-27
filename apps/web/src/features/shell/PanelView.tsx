@@ -15,7 +15,7 @@ import type { AttachmentActions } from '../attachments/attachments';
 import { CommentsDock } from '../comments/CommentsDock';
 import type { CommentReview } from '../comments/review';
 import { showResult } from '../core/toast-store';
-import { reportOpened, useDialogs } from '../dialogs/dialogs-store';
+import { reportOpened, useDialogs, usePanelTyped } from '../dialogs/dialogs-store';
 import { PropertiesFacts } from '../facts/PropertiesFacts';
 import { RedactionAuditView } from '../facts/RedactionAuditView';
 import { FormsPanel } from '../forms/FormsSurface';
@@ -47,7 +47,7 @@ export type PanelViewActions = Pick<ShellActions, 'openDialog' | 'stepHistoryNow
   readonly results: Pick<ResultsActions, 'applyAccessibility'>;
   readonly currentBytes: (operation: OperationContext) => Promise<Uint8Array>;
   readonly applyFormDetect: () => void;
-  readonly fillField: (name: string, value: string | boolean) => void;
+  readonly fillField: (name: string, value: string | boolean) => Promise<boolean>;
 };
 
 export interface PanelViewProps {
@@ -61,7 +61,8 @@ export interface PanelViewProps {
 
 const goToPage = (pageIndex: number) => currentViewer()?.goToPage(pageIndex);
 
-function CommentsView({ tab: activeTab, session, tier, t, actions }: Omit<PanelViewProps, 'view'>) {
+function CommentsView({ view, tab: activeTab, session, tier, t, actions }: PanelViewProps) {
+  const { typed, onTyped } = usePanelTyped(activeTab.id, view);
   const noteToWrite = useSelection((state) => state.noteToWrite);
   const { canEdit } = useEditState(session, tier);
   const selectedKeys = useSelection((state) => state.selectedKeys);
@@ -71,7 +72,10 @@ function CommentsView({ tab: activeTab, session, tier, t, actions }: Omit<PanelV
   const { annotations, setAnnotations } = useAnnotationMarks(session);
   return (
     <CommentsDock
+      key={activeTab.id}
       t={t}
+      typed={typed}
+      onTyped={onTyped}
       marks={visibleMarks.annotations}
       existing={existingAnnotations}
       // The panel's rows name marks by id; the selection is one key
@@ -121,6 +125,7 @@ export function PanelView(props: PanelViewProps) {
   const { reach, canEdit } = useEditState(session, tier);
   const currentPage = useSave((state) => state.currentPage);
   const applied = useDialogs((state) => state.applied);
+  const { typed, onTyped } = usePanelTyped(activeTab.id, view);
   switch (view) {
     case 'panel.history':
       return (
@@ -193,6 +198,8 @@ export function PanelView(props: PanelViewProps) {
             onGoToPage={goToPage}
             onNotice={showResult}
             disabled={!canEdit}
+            typed={typed}
+            onTyped={onTyped}
           />
         </Suspense>
       );
@@ -207,6 +214,9 @@ export function PanelView(props: PanelViewProps) {
           canEdit={canEdit}
           onGoToPage={goToPage}
           onWritten={actions.results.applyAccessibility}
+          version={activeTab.working.id}
+          typed={typed}
+          onTyped={onTyped}
         />
       );
     case 'tools.pdfa-check':
@@ -216,6 +226,8 @@ export function PanelView(props: PanelViewProps) {
           t={t}
           read={actions.currentBytes}
           onConvert={() => actions.openDialog('pdfa')}
+          typed={typed}
+          onTyped={onTyped}
         />
       );
     default:

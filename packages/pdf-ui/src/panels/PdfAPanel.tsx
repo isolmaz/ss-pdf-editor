@@ -30,8 +30,9 @@ import { failureWords, type ToolError, toToolError } from 'pdf-shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button';
 import { PanelLoading, PanelMessage } from './PanelParts';
+import { type TypedProps, useTyped } from './typed';
 
-export interface PdfAPanelProps {
+export interface PdfAPanelProps extends TypedProps {
   readonly t: Translator;
   /** The current working bytes, read when the button is pressed. */
   readonly read: (context: OperationContext) => Promise<Uint8Array>;
@@ -65,9 +66,10 @@ interface PanelState {
 
 const INITIAL: PanelState = { report: null, busy: false, failure: null };
 
-export function PdfAPanel({ t, read, onConvert, onNotice }: PdfAPanelProps) {
+export function PdfAPanel({ t, read, onConvert, onNotice, typed, onTyped }: PdfAPanelProps) {
   const [state, setState] = useState<PanelState>(INITIAL);
-  const [target, setTarget] = useState<Target>('auto');
+  const [choices, setChoice] = useTyped({ typed, onTyped });
+  const target = (choices.target ?? 'auto') as Target;
   const alive = useRef(true);
   const handlers = useRef({ onNotice, t });
   handlers.current = { onNotice, t };
@@ -122,7 +124,7 @@ export function PdfAPanel({ t, read, onConvert, onNotice }: PdfAPanelProps) {
           <select
             value={target}
             disabled={state.busy}
-            onChange={(event) => setTarget(event.target.value as Target)}
+            onChange={(event) => setChoice('target', event.target.value)}
             className={`${FIELD_CLASS} min-w-0 flex-1`}
           >
             <option value="auto">{t('pdfa.panel.target.auto')}</option>

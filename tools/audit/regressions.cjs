@@ -100,7 +100,7 @@ function persistenceModules(mocks = {}) {
   const modules = loader({
     // The store helper's React side is never rendered here.
     react: { useSyncExternalStore: () => undefined },
-    '../core/core-store': { showNotice() {}, showNoticeOnce() {} },
+    '../core/core-store': {},
     ...mocks,
   });
   return (name) => modules(path.join(ROOT, 'apps/web/src/features/persistence', name));
@@ -117,6 +117,22 @@ function saveModules(mocks = {}) {
     ...mocks,
   });
   return (name) => modules(path.join(ROOT, 'apps/web/src/features/save', name));
+}
+/**
+ * Record what `modules` tells the user into `notices`: every message their toast store takes, with
+ * the lines `details` finds behind its button.
+ */
+function recordToasts(modules, notices, details = () => []) {
+  const { toastStore } = modules('../core/toast-store.ts');
+  const told = new Set();
+  toastStore.subscribe(() => {
+    const { toast, waiting } = toastStore.get();
+    for (const item of toast === null ? waiting : [toast, ...waiting]) {
+      if (told.has(item)) continue;
+      told.add(item);
+      notices.push([item.text, ...details()].join(' '));
+    }
+  });
 }
 const results = [];
 // Report detached failures too, including when auditing the original checkout.
@@ -232,8 +248,6 @@ async function saveHarness({ target, picker, prepare, saveAs = false } = {}) {
   // line, the busy flag and the download are the doubles. The save lock is the real store's.
   const modules = saveModules({
     '../core/core-store': {
-      showNotice: (value) => notices.push(value),
-      clearNotice: () => notices.push(null),
       setBusy: (value) => {
         busyRef.current = value;
       },
@@ -252,6 +266,11 @@ async function saveHarness({ target, picker, prepare, saveAs = false } = {}) {
     '../../operations': { downloadFiles: (files) => downloads.push(...files) },
   });
   const saveStore = modules('save-store.ts');
+  // "Details" lists what was compared in the written file (`DownloadDetails.tsx`).
+  recordToasts(modules, notices, () => {
+    const { written } = saveStore.saveStore.get();
+    return written ? _appNotices.verificationGroups(written.verification).map(({ key }) => key) : [];
+  });
   const saveLock = {
     get current() {
       return saveStore.isSaveLocked();
@@ -485,6 +504,7 @@ async function main() {
           },
           draftStorage: {
             readDraftInventory: async () => ({ drafts: [], unreadable: [] }),
+            hasSource: async () => false,
             deleteDraft: async () => {},
             deleteSource: async () => {},
           },
@@ -1075,7 +1095,7 @@ async function main() {
     // that callback over the real `features/persistence` functions (the vault's removal is the
     // one double) and queues it the way the autosave does.
     const modules = persistenceModules({
-      '../core/core-store': { showNotice: (notice) => notices.push(notice), showNoticeOnce() {} },
+      '../core/core-store': {},
       './draft-vault': {
         ...persistenceModules()('draft-vault.ts'),
         forgetDraft: async (_session, id) => {
@@ -1086,6 +1106,7 @@ async function main() {
       },
       '../core/handles': { handleFor: (id) => new Map([[tab.id, { raw: {} }]]).get(id) },
     });
+    recordToasts(modules, notices);
     const persistence = modules('persistence-store.ts');
     persistence.persistenceStore.set({ draftStorage: storage });
     persistence.draftWrites.current = queue;
@@ -1478,7 +1499,7 @@ async function main() {
     // document's facts and forms, the engine's byte operations and the prompt are the doubles.
     const savePlan = load(path.join(ROOT, 'apps/web/src/save-plan.ts'));
     const modules = saveModules({
-      '../core/core-store': { showNotice: (notice) => notices.push(notice) },
+      '../core/core-store': {},
       '../core/document': { documentContext: (_session, _t, tab, handle) => ({ tab, handle }) },
       '../core/handles': { handleFor: (id) => new Map([[tab.id, handle]]).get(id) },
       '../facts/facts-store': {
@@ -1525,6 +1546,7 @@ async function main() {
         planSaveExecution: () => ({ plan: { incremental: false }, steps: [], appliedSteps: [] }),
       },
     });
+    recordToasts(modules, notices);
     const bindings = {
       store,
       t: (key) => key,
@@ -1547,7 +1569,7 @@ async function main() {
     // bytes, and it must tell the user why (a silent `null` would hide the refusal).
     assert.equal(await h.run(h.tab.id, new AbortController()), null);
     assert.equal(h.materialized(), 0);
-    assert.ok(h.notices.some((notice) => String(notice).includes('pending-redactions')));
+    assert.ok(h.notices.some((notice) => String(notice).includes('redact.blocked')));
   });
   await check('Save/Export preparation still accepts a document without pending redactions', async () => {
     const h = preparationHarness(false);
@@ -1657,8 +1679,6 @@ async function main() {
     const operation = { current: null };
     const closing = saveModules({
       '../core/core-store': {
-        showNotice: (notice) => notices.push(notice),
-        clearNotice() {},
         isBusy: () => false,
         cancelOperation: () => operation.current?.abort(),
       },
@@ -1670,6 +1690,7 @@ async function main() {
       '../dialogs/dialogs-store': { dialogsStore: { get: () => ({ dialogSpec: null }) } },
       '../../operations': { hasEngineEdits: () => false },
     });
+    recordToasts(closing, notices);
     const bindings = {
       store,
       cancelRef: operation,

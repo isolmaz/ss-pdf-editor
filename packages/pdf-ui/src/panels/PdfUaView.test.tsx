@@ -15,6 +15,7 @@ import { createTranslator, ToolError } from 'pdf-shared';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PdfUaView, type PdfUaViewProps } from './PdfUaView';
+import { keptWords } from './typed.fixtures';
 
 const engine = vi.hoisted(() => ({ checkPdfUa: vi.fn(), fixPdfUa: vi.fn() }));
 vi.mock('pdf-core/ops/pdfua', async (importOriginal) => ({
@@ -444,6 +445,28 @@ describe('PdfUaView: quick fixes on a rule', () => {
     return shown(report, { onWritten: vi.fn(), ...props });
   }
   const lastFixes = () => engine.fixPdfUa.mock.calls.at(-1)?.[1];
+
+  it('keeps the words that are not in the file when the view closes, and drops them once they are', async () => {
+    const kept = keptWords();
+    const report = asRules(
+      rule('title', 'document', { state: 'fail', fix: 'title', count: 1 }),
+      rule('lang', 'document', { state: 'fail', fix: 'lang', count: 1 }),
+    );
+    const onWritten = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const first = await fixed(report, { onWritten, ...kept.props() });
+    await first.user.type(screen.getByPlaceholderText('Document title'), 'Report');
+    await first.user.type(screen.getByPlaceholderText('Language tag'), '-GB');
+    first.unmount();
+
+    const { user } = await fixed(report, { onWritten, ...kept.props() });
+    expect((screen.getByPlaceholderText('Document title') as HTMLInputElement).value).toBe('Report');
+    expect((screen.getByPlaceholderText('Language tag') as HTMLInputElement).value).toBe('en-GB');
+    await user.click(labelled('Set title'));
+    await waitFor(() => expect(onWritten).toHaveBeenCalledTimes(1));
+    expect(Object.values(kept.all())).toEqual(expect.arrayContaining(['Report', 'en-GB']));
+    await user.click(labelled('Set title'));
+    await waitFor(() => expect(Object.values(kept.all())).toEqual(['en-GB']));
+  });
 
   it('sets the title, starting from the title the file has', async () => {
     const { user } = await fixed(

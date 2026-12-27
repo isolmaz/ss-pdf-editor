@@ -206,7 +206,7 @@ describe('ScanDialogHost', () => {
 describe('AccessibilityDock', () => {
   function dock() {
     const read = vi.fn(() => Promise.resolve(new Uint8Array([7])));
-    const onWritten = vi.fn((_outcome: AccessibilityOutcome) => Promise.resolve());
+    const onWritten = vi.fn((_outcome: AccessibilityOutcome) => Promise.resolve(true));
     const onGoToPage = vi.fn();
     render(
       <AccessibilityDock
@@ -217,6 +217,7 @@ describe('AccessibilityDock', () => {
         canEdit={false}
         onGoToPage={onGoToPage}
         onWritten={onWritten}
+        version="v1"
       />,
     );
     return { read, onWritten, onGoToPage };

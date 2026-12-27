@@ -3,6 +3,7 @@
  * points, a click or a right-button press is not a mark, and the tool stays for the next one.
  */
 
+import { notice } from './app-helpers';
 import { expect, test } from './test';
 import { readProducedPdf, toolFixturePdf } from './tool-fixture';
 import { chooseTool, drag, exportBytes, openPdf, pageFrame, rightPanel, toClient } from './ui-helpers';
@@ -59,7 +60,7 @@ test('a drag marks a pending area where it was drawn and the tool stays armed; a
   await expect(areas).toHaveCount(1);
 });
 
-test('Apply in the strip of a narrow window does what was chosen in the panel, which is closed by then', async ({
+test('Apply in the strip of a narrow window does what was chosen in the panel, and leaves the page free', async ({
   page,
 }) => {
   const original = toolFixturePdf();
@@ -77,7 +78,8 @@ test('Apply in the strip of a narrow window does what was chosen in the panel, w
   await expect(panel).toHaveCount(0);
   await page.getByRole('region', { name: 'Tool settings' }).getByRole('button', { name: 'Apply' }).click();
   await expect(page.locator('[data-mark-family="redaction"]')).toHaveCount(0, { timeout: 60_000 });
-  await page.getByRole('dialog', { name: 'Redact' }).getByRole('button', { name: 'Close panel' }).click();
+  await expect(notice(page, /1 area\(s\) removed/)).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 
   expect((await readProducedPdf(await exportBytes(page, 'redacted.pdf'))).title).toBeNull();
 });

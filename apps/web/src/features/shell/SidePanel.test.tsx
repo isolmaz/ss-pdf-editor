@@ -24,6 +24,7 @@ import {
   dialogsStore,
   dismissOperationDialog,
   initialDialogsState,
+  operationDialogDone,
   operationDialogOpened,
 } from '../dialogs/dialogs-store';
 import { formsStore, initialFormsState } from '../forms/forms-store';
@@ -925,7 +926,73 @@ describe('SidePanel: forms tab', () => {
   });
 });
 
+describe('SidePanel: words typed in a panel', () => {
+  const write = (panel: string, id: string, value: unknown) =>
+    act(() => void call(panel, 'onTyped', id, value));
+
+  it('hands them back to the same panel of the same document only', () => {
+    const first = openEditable();
+    renderPanel('panel.comments');
+    write('comments', 'reply:m1', 'Half');
+    act(() => openRightPanel('panel.history'));
+    act(() => openRightPanel('panel.comments'));
+    expect(seen('comments').typed).toEqual({ 'reply:m1': 'Half' });
+
+    const file = { name: 'b.pdf', bytes: new Uint8Array([2]), sha256: 'b', pageCount: 1 };
+    act(() => void session.openDocument(file));
+    expect(session.active?.id).not.toBe(first.id);
+    expect(seen('comments').typed).toBeUndefined();
+    act(() => session.setActive(first.id));
+    expect(seen('comments').typed).toEqual({ 'reply:m1': 'Half' });
+  });
+
+  it.each([
+    ['tools.accessibility', 'accessibility'],
+    ['tools.pdfa-check', 'pdfa'],
+    ['tools.compare', 'compare'],
+  ] as const)('keeps them for %s', async (command, panel) => {
+    openEditable();
+    renderPanel(command);
+    await waitFor(() => expect(captured[panel]).toBeDefined());
+    write(panel, 'field', 'mine');
+    expect(seen(panel).typed).toEqual({ field: 'mine' });
+    write(panel, 'field', undefined);
+    expect(seen(panel).typed).toEqual({});
+  });
+});
+
 describe('SidePanel: redaction', () => {
+  describe('started in the strip of a narrow window', () => {
+    function erase() {
+      openEditable();
+      coreStore.set({ compactViewport: true });
+      selectTool('redact');
+      const { promise, resolve, reject } = Promise.withResolvers<typeof RESULT>();
+      openForm('redact', () => promise);
+      renderPanel(null, CONTEXT);
+      return { settle: resolve, fail: reject };
+    }
+
+    it('works without a panel over the page, and opens none when it is done', async () => {
+      actions.dialogResult.mockImplementation(async () => operationDialogDone());
+      const { settle } = erase();
+      await waitFor(() => expect(dialogsStore.get().dialogRun).not.toBeNull());
+      expect(screen.queryByRole('dialog')).toBeNull();
+      await act(async () => settle(RESULT));
+      await waitFor(() => expect(actions.dialogResult).toHaveBeenCalledWith(RESULT));
+      expect(shellStore.get().rightPanel.command).toBeNull();
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('opens the panel with the reason when it fails', async () => {
+      const { fail } = erase();
+      await waitFor(() => expect(dialogsStore.get().dialogRun).not.toBeNull());
+      await act(async () => fail(new Error('broken')));
+      await waitFor(() => expect(shellStore.get().rightPanel.command).toBe('tools.redact'));
+      expect(await screen.findByRole('alert')).toBeTruthy();
+    });
+  });
+
   it('keeps its sheet while the areas are erased: its close button is the same one all along', async () => {
     openEditable();
     coreStore.set({ compactViewport: true });

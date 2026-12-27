@@ -33,6 +33,7 @@ import {
 import { heldByPendingRedactions, type SaveStepDescription, stepWarnings } from '../../save-plan';
 import {
   beginOperation,
+  coreStore,
   endOperation,
   isBusy,
   operationRunning,
@@ -47,7 +48,7 @@ import { showPendingRedactions } from '../marks/redaction';
 import { redactedWordsRead } from '../marks/redaction-store';
 import { openScanDialog, setProgress } from '../results/results-store';
 import { panelOfDialog } from '../shell/right-panel';
-import { openRightPanel } from '../shell/shell-store';
+import { openRightPanel, shellStore } from '../shell/shell-store';
 import {
   closeStartDialog,
   dialogsStore,
@@ -173,7 +174,16 @@ export function createDialogOpeners(deps: DialogOpenerDeps) {
         deps.setImages(listing);
         // Beside the document it will change. Modals are kept for the decisions that block (password,
         // close, signature warning, print).
-        if (panelId !== undefined) openRightPanel(panelId);
+        // Erasing asked for in the strip of a narrow window has nothing more to ask, and its sheet would
+        // cover the page: it works out of sight. Its form has to be there for that, or say why not.
+        const outOfSight =
+          id === 'redact' &&
+          coreStore.get().compactViewport &&
+          shellStore.get().rightPanel.command !== panelId;
+        if (outOfSight) {
+          await import('pdf-ui/dialog');
+          if (stale()) return;
+        } else if (panelId !== undefined) openRightPanel(panelId);
         operationDialogOpened(
           {
             tabId: tab.id,

@@ -21,7 +21,7 @@ import {
   redactionStore,
 } from '../marks/redaction-store';
 import { initialResultsState, resultsStore } from '../results/results-store';
-import { initialShellState, shellStore } from '../shell/shell-store';
+import { initialShellState, openRightPanel, shellStore } from '../shell/shell-store';
 import { createDialogOpeners, createDialogRuns } from './dialog-actions';
 import {
   dialogsStore,
@@ -260,6 +260,29 @@ describe('openDialog', () => {
     expect(mocks.listPdfImages).not.toHaveBeenCalled();
     expect(shellStore.get().rightPanel.command).toBe('tools.optimize');
     expect(operationRunning()).toBe(false);
+  });
+
+  it('opens no panel for erasing asked for in the strip of a narrow window', async () => {
+    specs.set('redact', spec({ id: 'redact' }));
+    coreStore.set({ compactViewport: true });
+    openers().openDialog('redact');
+    await vi.waitFor(() => expect(dialogsStore.get().dialogSpec).toBe(specs.get('redact')), 60_000);
+    expect(shellStore.get().rightPanel.command).toBeNull();
+  }, 60_000);
+
+  it('erases in the panel of the marks where it is open, and beside the page', async () => {
+    specs.set('redact', spec({ id: 'redact' }));
+    coreStore.set({ compactViewport: true });
+    openRightPanel('tools.redact');
+    openers().openDialog('redact');
+    await settled();
+    expect(shellStore.get().rightPanel.command).toBe('tools.redact');
+    dialogsStore.set(initialDialogsState());
+    shellStore.set(initialShellState());
+    coreStore.set({ compactViewport: false });
+    openers().openDialog('redact');
+    await settled();
+    expect(shellStore.get().rightPanel.command).toBe('tools.redact');
   });
 
   it('carries the opener’s presets into the frozen input', async () => {

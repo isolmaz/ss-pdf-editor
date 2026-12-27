@@ -16,8 +16,9 @@ import { type FormFieldInfo, type FormFieldKind, fieldValueText as valueText } f
 import type { Translator } from 'pdf-shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PanelLoading, PanelMessage } from './PanelParts';
+import { type Taken, type TypedProps, whenTaken } from './typed';
 
-export interface FormPanelProps {
+export interface FormPanelProps extends TypedProps {
   readonly t: Translator;
   readonly fields: readonly FormFieldInfo[];
   readonly loading?: boolean;
@@ -25,8 +26,8 @@ export interface FormPanelProps {
   readonly selectedName?: string | null;
   /** Fires when a row is chosen; the shell walks the viewer to its page. */
   readonly onSelect?: (name: string) => void;
-  /** A committed value. The panel does not apply it — the host does. */
-  readonly onFill?: (name: string, value: string | boolean) => void;
+  /** A committed value. The panel does not apply it — the host does; a refused one stays in its field. */
+  readonly onFill?: (name: string, value: string | boolean) => Taken;
   readonly disabled?: boolean;
 }
 
@@ -47,11 +48,25 @@ function isEditableKind(kind: FormFieldKind): boolean {
   return kind === 'text' || kind === 'dropdown' || kind === 'optionlist' || kind === 'radio';
 }
 
-export function FormPanel({ t, fields, loading, selectedName, onSelect, onFill, disabled }: FormPanelProps) {
-  const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
+export function FormPanel({
+  t,
+  fields,
+  loading,
+  selectedName,
+  onSelect,
+  onFill,
+  disabled,
+  typed,
+  onTyped,
+}: FormPanelProps) {
+  const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>(
+    () => (typed ?? {}) as Readonly<Record<string, string>>,
+  );
   const [focusIndex, setFocusIndex] = useState(0);
   const listRef = useRef<HTMLUListElement | null>(null);
-  const changedFields = useRef(new Set<string>());
+  const changedFields = useRef(new Set(Object.keys(drafts)));
+  /** Fields that opened by themselves with kept words: they do not take the focus. */
+  const reopened = useRef(new Set(Object.keys(drafts)));
 
   // A draft that matches the document's value is kept across `fields` changes. Every
   // draft *starts* matching — the seed below takes the document's own value — so
@@ -86,9 +101,22 @@ export function FormPanel({ t, fields, loading, selectedName, onSelect, onFill, 
         delete next[name];
         return next;
       });
-      if (changed) onFill?.(name, value);
+      if (!changed) return;
+      whenTaken(
+        onFill?.(name, value),
+        () => {
+          // Typed again while the value was being written: those words are not in the document.
+          if (!changedFields.current.has(name)) onTyped?.(name, undefined);
+        },
+        () => {
+          if (typeof value === 'boolean' || changedFields.current.has(name)) return;
+          changedFields.current.add(name);
+          reopened.current.add(name);
+          setDrafts((current) => ({ ...current, [name]: value }));
+        },
+      );
     },
-    [onFill],
+    [onFill, onTyped],
   );
 
   const onListKeyDown = useCallback(
@@ -205,19 +233,23 @@ export function FormPanel({ t, fields, loading, selectedName, onSelect, onFill, 
                       <input
                         id={`form-${field.name}`}
                         // biome-ignore lint/a11y/noAutofocus: the field was just activated by the user.
-                        autoFocus
+                        autoFocus={!reopened.current.has(field.name)}
                         type="text"
                         value={draft}
                         list={field.options === null ? undefined : `form-options-${field.name}`}
                         onChange={(event) => {
                           changedFields.current.add(field.name);
+                          reopened.current.delete(field.name);
                           setDrafts((current) => ({ ...current, [field.name]: event.target.value }));
+                          onTyped?.(field.name, event.target.value);
                         }}
                         onBlur={() => commit(field.name, draft)}
                         onKeyDown={(event) => {
                           if (event.key === 'Escape') {
                             event.stopPropagation();
                             changedFields.current.delete(field.name);
+                            reopened.current.delete(field.name);
+                            onTyped?.(field.name, undefined);
                             setDrafts((current) => {
                               const next = { ...current };
                               delete next[field.name];

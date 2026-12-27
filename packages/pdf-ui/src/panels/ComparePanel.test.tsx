@@ -23,6 +23,7 @@ import type { OperationContext } from 'pdf-core/ops/types';
 import { createTranslator, ToolError } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ComparePanel, type ComparePanelProps } from './ComparePanel';
+import { keptWords } from './typed.fixtures';
 
 const { compareText, compareVisual } = vi.hoisted(() => ({ compareText: vi.fn(), compareVisual: vi.fn() }));
 vi.mock('pdf-core/ops/compare', async (importOriginal) => ({
@@ -635,5 +636,20 @@ describe('ComparePanel failures', () => {
     await run(user, 'text');
     await screen.findByRole('table');
     expect(screen.queryByText(t('error.unsupported.message'), { exact: false })).toBeNull();
+  });
+});
+
+describe('ComparePanel closed and opened again', () => {
+  it('still has the second document, and compares with it', async () => {
+    const kept = keptWords();
+    compareText.mockResolvedValue(textResult([]));
+    const first = show(kept.props());
+    await pick(first.user, first.container);
+    first.unmount();
+
+    const { user } = show(kept.props());
+    await screen.findByText('Selected: other.pdf');
+    await run(user, 'text');
+    await vi.waitFor(() => expect(compareText).toHaveBeenCalledWith(LEFT, RIGHT, expect.anything()));
   });
 });

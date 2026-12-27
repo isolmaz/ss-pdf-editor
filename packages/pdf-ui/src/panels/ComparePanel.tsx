@@ -47,8 +47,9 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button';
 import { PanelMessage } from './PanelParts';
+import type { TypedProps } from './typed';
 
-export interface ComparePanelProps {
+export interface ComparePanelProps extends TypedProps {
   readonly t: Translator;
   /**
    * The left side: the open document's working bytes. The shell passes the same
@@ -174,7 +175,15 @@ function pixelRows(result: VisualComparison, t: Translator): CompareRow[] {
   });
 }
 
-export function ComparePanel({ t, readDocument, onGoToPage, onNotice, disabled }: ComparePanelProps) {
+export function ComparePanel({
+  t,
+  readDocument,
+  onGoToPage,
+  onNotice,
+  disabled,
+  typed,
+  onTyped,
+}: ComparePanelProps) {
   const [other, setOther] = useState<{ readonly name: string; readonly bytes: Uint8Array } | null>(null);
   const [text, setText] = useState<TextComparison | null>(null);
   const [pixels, setPixels] = useState<VisualComparison | null>(null);
@@ -209,6 +218,32 @@ export function ComparePanel({ t, readDocument, onGoToPage, onNotice, disabled }
     setRun({ status: 'error', progress: null, failure: detail });
     notify?.(words.message);
   }, []);
+
+  const pick = useCallback(
+    async (file: File) => {
+      // A file that cannot be read any more (moved, locked, a revoked permission)
+      // says so instead of leaving the panel as it was and the rejection unhandled.
+      let bytes: Uint8Array;
+      try {
+        bytes = new Uint8Array(await file.arrayBuffer());
+      } catch (error) {
+        fail(error);
+        return;
+      }
+      setOther({ name: file.name, bytes });
+      setText(null);
+      setPixels(null);
+      setRun(IDLE);
+    },
+    [fail],
+  );
+
+  // The second document picked earlier is still the one to compare with; its result was about the
+  // version that was on screen then and is worked out again on request.
+  const [kept] = useState(() => typed?.file);
+  useEffect(() => {
+    if (kept instanceof File) void pick(kept);
+  }, [kept, pick]);
 
   const start = useCallback(
     (method: CompareMethod, second: { readonly name: string; readonly bytes: Uint8Array }) => {
@@ -294,21 +329,8 @@ export function ComparePanel({ t, readDocument, onGoToPage, onNotice, disabled }
               // Picking the same file twice in a row has to fire again.
               event.target.value = '';
               if (file === undefined) return;
-              void (async () => {
-                // A file that cannot be read any more (moved, locked, a revoked permission)
-                // says so instead of leaving the panel as it was and the rejection unhandled.
-                let bytes: Uint8Array;
-                try {
-                  bytes = new Uint8Array(await file.arrayBuffer());
-                } catch (error) {
-                  fail(error);
-                  return;
-                }
-                setOther({ name: file.name, bytes });
-                setText(null);
-                setPixels(null);
-                setRun(IDLE);
-              })();
+              onTyped?.('file', file);
+              void pick(file);
             }}
           />
           <Button

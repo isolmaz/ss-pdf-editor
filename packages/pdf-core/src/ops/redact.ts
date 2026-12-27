@@ -54,6 +54,7 @@ import {
   drawnObjects,
   dropErasedOriginals,
   EMBEDDED_METADATA_KEYS,
+  pageContent,
   paintResourcesShowText,
   purgeAttachments,
   scrubRedactedPages,
@@ -158,7 +159,8 @@ export async function redactDocument(
           engineMessage: `page index ${pageIndex} outside 0..${pageCount - 1}`,
         });
       }
-      const before = drawnObjects(doc.findPage(pageIndex));
+      const marked = doc.findPage(pageIndex);
+      const before = drawnObjects(marked, pageContent(marked));
       const page = applyMarks(run, pageIndex, rects);
       if (!page.touched) emptyMarks.push(pageIndex);
       if (page.pictureLeft) picturePages.push(pageIndex);

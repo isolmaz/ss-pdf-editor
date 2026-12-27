@@ -12,6 +12,7 @@ import type { AnnotationMark, ExistingAnnotation } from 'pdf-core/ops/annotation
 import { createTranslator } from 'pdf-shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CommentsPanel, type CommentsPanelProps } from './CommentsPanel';
+import { keptWords } from './typed.fixtures';
 
 afterEach(cleanup);
 
@@ -758,5 +759,88 @@ describe('CommentsPanel threads', () => {
 
     rerender(<CommentsPanel {...baseProps} marks={[mark({ replies })]} onRemoveReply={() => {}} disabled />);
     expect(screen.getByRole('button', { name: 'Delete reply' }).hasAttribute('disabled')).toBe(true);
+  });
+});
+
+describe('CommentsPanel closed while something is being written', () => {
+  const box = (name: string) => screen.getByRole('textbox', { name }) as HTMLTextAreaElement;
+
+  it('opens again with the unfinished reply in its box, and sends it', async () => {
+    const kept = keptWords();
+    const onReply = vi.fn();
+    const props = { marks: [mark(), mark({ id: 'm2', contents: 'Other' })], onReply };
+    const user = userEvent.setup();
+    const first = show({ ...props, ...kept.props() });
+    await user.click(buttonIn(rowOf('Other'), 'Reply'));
+    await user.type(box('Your reply'), 'Half a sen');
+    first.unmount();
+
+    show({ ...props, ...kept.props() });
+    expect(rowOf('Other').contains(box('Your reply'))).toBe(true);
+    expect(box('Your reply').value).toBe('Half a sen');
+    await user.type(box('Your reply'), 'tence');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(onReply).toHaveBeenCalledExactlyOnceWith(
+      { pending: true, id: 'm2', pageIndex: 0 },
+      'Half a sentence',
+    );
+    expect(kept.all()).toEqual({});
+  });
+
+  it('keeps the words of one row while a reply to another is written', async () => {
+    const user = userEvent.setup();
+    show({ marks: [mark(), mark({ id: 'm2', contents: 'Other' })], onReply: vi.fn() });
+    await user.click(buttonIn(rowOf('Check this'), 'Reply'));
+    await user.type(box('Your reply'), 'First');
+    await user.click(buttonIn(rowOf('Other'), 'Reply'));
+    expect(box('Your reply').value).toBe('');
+    await user.click(buttonIn(rowOf('Check this'), 'Reply'));
+    expect(box('Your reply').value).toBe('First');
+  });
+
+  it('forgets a reply the user cancels', async () => {
+    const kept = keptWords();
+    const user = userEvent.setup();
+    show({ marks: [mark()], onReply: vi.fn(), ...kept.props() });
+    await user.click(screen.getByRole('button', { name: 'Reply' }));
+    await user.type(box('Your reply'), 'No');
+    await user.keyboard('{Escape}');
+    expect(kept.all()).toEqual({});
+  });
+
+  it('leaves the reply in its box when the document does not take it, until it is written', async () => {
+    const kept = keptWords();
+    const written = Promise.withResolvers<boolean>();
+    const onReply = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(written.promise);
+    const user = userEvent.setup();
+    show({ marks: [mark()], onReply, ...kept.props() });
+    await user.click(screen.getByRole('button', { name: 'Reply' }));
+    await user.type(box('Your reply'), 'Agreed');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(box('Your reply').value).toBe('Agreed');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(box('Your reply').value).toBe('Agreed');
+    await act(async () => written.resolve(true));
+    expect(screen.queryByRole('textbox', { name: 'Your reply' })).toBeNull();
+    expect(kept.all()).toEqual({});
+  });
+
+  it('opens again with the comment being edited, which is not written yet', async () => {
+    const kept = keptWords();
+    const onEdit = vi.fn();
+    const user = userEvent.setup();
+    const first = show({ marks: [mark()], onEdit, ...kept.props() });
+    await user.click(screen.getByRole('button', { name: 'Edit comment' }));
+    const field = document.activeElement as HTMLTextAreaElement;
+    await user.type(field, ' again');
+    first.unmount();
+    expect(onEdit).not.toHaveBeenCalled();
+
+    show({ marks: [mark()], onEdit, ...kept.props() });
+    const again = screen.getByDisplayValue('Check this again');
+    await user.click(again);
+    await user.tab();
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith('m1', 'Check this again');
+    expect(kept.all()).toEqual({});
   });
 });

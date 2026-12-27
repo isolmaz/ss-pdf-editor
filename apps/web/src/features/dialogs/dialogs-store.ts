@@ -7,7 +7,9 @@
  */
 
 import type { FieldValue } from 'pdf-ui';
+import type { Typed, TypedProps } from 'pdf-ui/panels';
 import type { DialogParams, FormRun, OperationDialogSpec, OpRunResult } from 'pdf-ui/ui';
+import { useCallback } from 'react';
 import { formRunChanged } from '../core/core-store';
 import { createStore, type Equality, useStore } from '../store';
 
@@ -40,12 +42,12 @@ export interface DialogsState {
    */
   readonly dialogInput: DialogInput | null;
   /**
-   * What the user has set in the operation forms of each open document, by tab and operation. A form
-   * closes for many reasons that are no answer to it (another task, tool, panel or document, a new
-   * version of its document), and finds its values here when it opens again. Cancel, Escape and a
-   * delivered result are answers: they clear them.
+   * What the user has set in the operation forms of each open document and typed in its panels, by tab
+   * and by operation or panel. Both close for many reasons that are no answer (another task, tool, panel
+   * or document, a new version of the document), and find their values here when they open again.
+   * Cancel, Escape and a delivered result answer a form and clear its values; a panel clears its own.
    */
-  readonly typed: ReadonlyMap<string, Readonly<Record<string, DialogParams>>>;
+  readonly typed: ReadonlyMap<string, Readonly<Record<string, Typed>>>;
   /** The run of the operation in the panel, until its result is delivered; it goes on while the panel is closed. */
   readonly dialogRun: FormRun | null;
   /** The standalone operation shown in its modal (`StartDialog`), or `null`. */
@@ -119,18 +121,37 @@ export function operationDialogDone(): void {
 export function typedInForm({ dialogInput, dialogSpec, typed }: DialogsState): DialogParams | undefined {
   return dialogInput === null || dialogSpec === null
     ? undefined
-    : typed.get(dialogInput.tabId)?.[dialogSpec.id];
+    : (typed.get(dialogInput.tabId)?.[dialogSpec.id] as DialogParams | undefined);
 }
 
 /** The user set the field `id` of the open operation form. */
 export function fieldTyped(id: string, value: FieldValue): void {
-  const { dialogInput, dialogSpec, typed } = dialogsStore.get();
-  if (dialogInput === null || dialogSpec === null) return;
-  const forms = typed.get(dialogInput.tabId);
-  const values = { ...forms?.[dialogSpec.id], [id]: value };
-  dialogsStore.set({
-    typed: new Map(typed).set(dialogInput.tabId, { ...forms, [dialogSpec.id]: values }),
-  });
+  const { dialogInput, dialogSpec } = dialogsStore.get();
+  if (dialogInput !== null && dialogSpec !== null) keepTyped(dialogInput.tabId, dialogSpec.id, id, value);
+}
+
+/** Keep `value` for the field `id` of a form or panel of the document `tabId`; `undefined` drops it. */
+function keepTyped(tabId: string, place: string, id: string, value: unknown): void {
+  const { typed } = dialogsStore.get();
+  const places = typed.get(tabId);
+  const { [id]: previous, ...others } = places?.[place] ?? {};
+  if (previous === value) return;
+  const values = value === undefined ? others : { ...others, [id]: value };
+  dialogsStore.set({ typed: new Map(typed).set(tabId, { ...places, [place]: values }) });
+}
+
+/** What was typed in the panel `panel` of the document `tabId`, for its `typed` and `onTyped`. */
+export function usePanelTyped(
+  tabId: string,
+  panel: string,
+): { readonly typed: Typed | undefined; readonly onTyped: NonNullable<TypedProps['onTyped']> } {
+  const typed = useDialogs((state) => state.typed.get(tabId)?.[panel]);
+  // Bound to its document: a write that ends after the user moved on still clears the right words.
+  const onTyped = useCallback(
+    (id: string, value: unknown) => keepTyped(tabId, panel, id, value),
+    [tabId, panel],
+  );
+  return { typed, onTyped };
 }
 
 /** The user refuses the open operation form: it opens on its own values the next time. */
