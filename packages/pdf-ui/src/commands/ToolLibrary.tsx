@@ -4,6 +4,7 @@
  *
  * The focus stays in the field; the highlighted row is announced through `aria-activedescendant`.
  * A tool that cannot be used now keeps its row and its place in the keyboard order and says why.
+ * A tool that removes something is not highlighted for Enter before its whole name is typed.
  * A word that names no tool is never searched in the document by itself: a button carries it over.
  */
 
@@ -11,13 +12,12 @@ import { Dialog } from '@cloudflare/kumo/primitives/dialog';
 import { type Icon, ListMagnifyingGlass, MagnifyingGlass, Prohibit, X } from '@phosphor-icons/react';
 import type { Translator } from 'pdf-shared';
 import { type KeyboardEvent, useId, useMemo, useRef, useState } from 'react';
+import { indexTools, type Searchable, searchTools } from './tool-search';
 
 /** One tool, with its words already in the interface language. */
-export interface LibraryTool {
+export interface LibraryTool extends Searchable {
   readonly id: string;
   readonly icon: Icon;
-  readonly name: string;
-  readonly description?: string | undefined;
   /** Where the tool is outside the library, for example "Pages › More". */
   readonly place: string;
   readonly shortcut?: string | undefined;
@@ -45,31 +45,6 @@ export interface ToolLibraryProps {
   readonly onChoose: (id: string) => void;
   /** Search the document for a word that names no tool; absent when there is no document. */
   readonly onFindInDocument?: ((word: string) => void) | undefined;
-}
-
-/** Lower case the Turkish way, without diacritics and with `ı` as `i`, so `KUCULT` finds "küçült". */
-function fold(text: string): string {
-  return text.toLocaleLowerCase('tr').normalize('NFD').replace(/\p{M}/gu, '').replace(/ı/g, 'i');
-}
-
-const wordStarts = (text: string, needle: string) =>
-  text.startsWith(needle) || text.split(/[^\p{L}\p{N}]+/u).some((word) => word.startsWith(needle));
-
-/** How well a tool answers `needle`, 0 for not at all: its name first, then its keywords. */
-function rank(tool: LibraryTool, needle: string): number {
-  const name = fold(tool.name);
-  if (name.startsWith(needle)) return 4;
-  if (wordStarts(name, needle)) return 3;
-  if (name.includes(needle)) return 2;
-  return tool.keywords.some((keyword) => wordStarts(fold(keyword), needle)) ? 1 : 0;
-}
-
-function bestFirst(tools: readonly LibraryTool[], needle: string): readonly LibraryTool[] {
-  return tools
-    .map((tool) => ({ tool, score: rank(tool, needle) }))
-    .filter(({ score }) => score > 0)
-    .sort((a, b) => b.score - a.score)
-    .map(({ tool }) => tool);
 }
 
 /** The row at the same height in the nearest column on the side `key` points to. */
@@ -184,13 +159,13 @@ export function ToolLibrary({
   const optionId = (id: string) => `${base}-${id}`;
 
   const word = query.trim();
-  const needle = fold(word);
   const listed = useMemo(() => groups.flatMap((group) => group.tools), [groups]);
-  const shown = useMemo(
-    () => (needle === '' ? listed : bestFirst([...listed, ...typed], needle)),
-    [listed, typed, needle],
+  const index = useMemo(() => indexTools([...listed, ...typed]), [listed, typed]);
+  const { tools: shown, certain } = useMemo(
+    () => (word === '' ? { tools: listed, certain: false } : searchTools(index, word)),
+    [listed, index, word],
   );
-  const active = shown.find((tool) => tool.id === activeId) ?? (needle === '' ? undefined : shown[0]);
+  const active = shown.find((tool) => tool.id === activeId) ?? (certain ? shown[0] : undefined);
 
   const choose = (tool: LibraryTool) => {
     if (tool.unavailable === undefined) onChoose(tool.id);
@@ -300,7 +275,7 @@ export function ToolLibrary({
             </Dialog.Close>
           </div>
           <p role="status" className="sr-only">
-            {needle === '' ? '' : t('library.count', { count: shown.length })}
+            {word === '' ? '' : t('library.count', { count: shown.length })}
           </p>
           <div
             ref={listRef}
@@ -310,9 +285,9 @@ export function ToolLibrary({
               id={`${base}-list`}
               role="listbox"
               aria-label={t('library.title')}
-              className={needle === '' ? 'gap-x-1 phone:columns-2 phone:max-xl:gap-x-4 xl:columns-5' : ''}
+              className={word === '' ? 'gap-x-1 phone:columns-2 phone:max-xl:gap-x-4 xl:columns-5' : ''}
             >
-              {needle === ''
+              {word === ''
                 ? groups.map((group) => (
                     // biome-ignore lint/a11y/useSemanticElements: a listbox owns groups of options, not a fieldset
                     <div

@@ -15,7 +15,7 @@ import { createStore, type Equality, useStore } from '../store';
 export type { LeftPanelView };
 
 /** What the right panel can show: a command's own surface, or one that no command opens. */
-export type RightPanelId = PlacedId | 'panel.history' | 'download.compressed' | 'download.details';
+export type RightPanelId = PlacedId | 'download.compressed' | 'download.details';
 
 export interface ShellState {
   /** The task whose tools are in the tool row. In `pages` the canvas is the page organiser. */

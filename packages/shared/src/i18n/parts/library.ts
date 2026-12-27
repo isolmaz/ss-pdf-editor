@@ -36,6 +36,8 @@ export const libraryPart = {
   'place.rightPanel': 'Sağ panel',
   'place.documentMenu': 'Belge adı',
   'cmd.reason.notReady': 'Belge hazırlanıyor ya da başka bir işlem sürüyor.',
+  'cmd.reason.locked':
+    'Belge parola korumalı. Düzenlemek ya da indirmek için kilidi açılmış bir kopya oluşturun.',
   'cmd.reason.noSaveInPlace': 'Bu tarayıcı dosyanın üzerine kaydedemiyor. PDF olarak indirin.',
   'tool.tools.text-edit.desc': 'Bir paragrafa tıklayıp metnini sayfanın üzerinde değiştirin.',
   'tool.tools.text-edit.hint': 'Düzenlemek için bir paragrafa tıklayın',

@@ -180,7 +180,8 @@ export function buildCommands(host: CommandHost): readonly Command[] {
   const documentReason = noDocument ? 'cmd.reason.noDocument' : undefined;
   const everyPage = Math.max(host.selectedPages.length, 1) >= host.pageCount;
   const editReason = documentReason ?? (noEdit ? 'cmd.reason.cannotEdit' : undefined);
-  const writeReason = documentReason ?? (host.canExport ? 'cmd.reason.noSaveInPlace' : 'cmd.reason.notReady');
+  const waitReason = host.protection === 'password' ? 'cmd.reason.locked' : 'cmd.reason.notReady';
+  const writeReason = documentReason ?? (host.canExport ? 'cmd.reason.noSaveInPlace' : waitReason);
   const xfaReason = host.hasXfa ? undefined : 'error.no-xfa.message';
   const dialog = (id: string) => () => host.openDialog(id);
   const action = (kind: PageAction) => () => host.pageAction(kind);
@@ -206,6 +207,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       labelKey: 'tool.file.open.label',
       group: 'file',
       shortcut: shortcutHint('file.open'),
+      keywords: ['open', 'browse', 'ac', 'dosya sec'],
       run: host.openFile,
     },
     {
@@ -263,6 +265,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       shortcut: shortcutHint('file.save'),
       disabled: !host.canSave,
       disabledReason: host.canSave ? undefined : writeReason,
+      keywords: ['save', 'save as', 'kaydet', 'farkli kaydet'],
       run: host.save,
     },
     {
@@ -272,7 +275,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       shortcut: shortcutHint('file.export'),
       disabled: !host.canExport,
       disabledReason: host.canExport ? undefined : writeReason,
-      keywords: ['export', 'disa aktar'],
+      keywords: ['download', 'export', 'save as pdf', 'indir', 'disa aktar'],
       run: host.exportDocument,
     },
     {
@@ -281,6 +284,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'file',
       disabled: noEdit,
       disabledReason: editReason,
+      keywords: ['append', 'add pdf', 'pdf ekle', 'sonuna ekle'],
       run: dialog('add-document'),
     },
     {
@@ -315,6 +319,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       shortcut: shortcutHint('file.print'),
       disabled: noDocument,
       disabledReason: documentReason,
+      keywords: ['printer', 'yazici', 'baski', 'cikti'],
       run: host.print,
     },
     {
@@ -336,6 +341,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       shortcut: shortcutHint('edit.undo'),
       disabled: !host.canUndo,
       ...(host.canUndo ? {} : { disabledReason: 'cmd.reason.nothingToUndo' }),
+      keywords: ['revert', 'geri'],
       run: host.undo,
     },
     {
@@ -345,6 +351,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       shortcut: shortcutHint('edit.redo'),
       disabled: !host.canRedo,
       ...(host.canRedo ? {} : { disabledReason: 'cmd.reason.nothingToRedo' }),
+      keywords: ['again', 'ileri', 'tekrarla'],
       run: host.redo,
     },
     {
@@ -369,6 +376,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       id: 'edit.delete-mark',
       labelKey: 'tool.edit.delete-mark.label',
       group: 'edit',
+      removes: true,
       shortcut: shortcutHint('edit.delete-mark'),
       disabled: noEdit || host.selectedMarkCount === 0,
       disabledReason: editReason ?? 'cmd.reason.noMarks',
@@ -403,6 +411,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'edit',
       disabled: noDocument,
       disabledReason: documentReason,
+      keywords: ['file name', 'dosya adi', 'isim', 'ad degistir'],
       run: host.rename,
     },
   ];
@@ -415,6 +424,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       shortcut: shortcutHint('view.zoom-in'),
       disabled: noDocument,
       disabledReason: documentReason,
+      keywords: ['enlarge', 'buyut', 'zoom'],
       run: () => host.setZoom(nextZoomStop(host.zoom(), 'in')),
     },
     {
@@ -424,6 +434,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       shortcut: shortcutHint('view.zoom-out'),
       disabled: noDocument,
       disabledReason: documentReason,
+      keywords: ['zoom'],
       run: () => host.setZoom(nextZoomStop(host.zoom(), 'out')),
     },
     {
@@ -433,6 +444,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       shortcut: shortcutHint('view.zoom-reset'),
       disabled: noDocument,
       disabledReason: documentReason,
+      keywords: ['zoom'],
       run: () => host.setZoom(1),
     },
     {
@@ -458,6 +470,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'view',
       disabled: noDocument,
       disabledReason: documentReason,
+      keywords: ['one page', 'tekli'],
       run: () => host.setSpread('single'),
     },
     {
@@ -466,7 +479,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'view',
       disabled: noDocument,
       disabledReason: documentReason,
-      keywords: ['spread', 'kitap'],
+      keywords: ['two-page', 'facing', 'side by side', 'spread', 'kitap', 'iki sayfa', 'yan yana'],
       run: () => host.setSpread('book'),
     },
     {
@@ -475,6 +488,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'view',
       disabled: noDocument,
       disabledReason: documentReason,
+      keywords: ['fullscreen', 'presentation', 'sunum'],
       run: host.toggleFullscreen,
     },
     {
@@ -485,6 +499,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       disabled: noDocument,
       disabledReason: documentReason,
       checked: host.reading,
+      keywords: ['read', 'oku'],
       run: host.toggleReading,
     },
     {
@@ -494,6 +509,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       disabled: noDocument,
       disabledReason: documentReason,
       checked: host.magnifier,
+      keywords: ['loupe', 'mercek'],
       run: host.toggleMagnifier,
     },
     {
@@ -522,7 +538,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'view',
       disabled: noDocument,
       disabledReason: documentReason,
-      keywords: ['outline', 'bookmark', 'icindekiler'],
+      keywords: ['bookmark', 'bookmarks', 'contents', 'table of contents', 'yer imi', 'yer imleri'],
       run: () => host.openLeftTab('outline'),
     },
     {
@@ -540,7 +556,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'view',
       disabled: noDocument,
       disabledReason: documentReason,
-      keywords: ['signature', 'certificate', 'imza', 'sertifika', 'dogrula'],
+      keywords: ['certificate', 'verify', 'sertifika', 'dogrula'],
       run: () => host.openLeftTab('signatures'),
     },
     {
@@ -551,6 +567,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       checked: host.leftDock,
       disabled: noDocument,
       disabledReason: documentReason,
+      keywords: ['sidebar', 'kenar cubugu'],
       run: host.toggleLeftDock,
     },
     {
@@ -561,6 +578,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       checked: host.rightPanel,
       disabled: noDocument,
       disabledReason: documentReason,
+      keywords: ['sidebar', 'kenar cubugu'],
       run: host.toggleRightPanel,
     },
   ];
@@ -574,7 +592,17 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'page',
       disabled: noDocument,
       disabledReason: documentReason,
-      keywords: ['organize', 'reorder', 'thumbnails', 'duzenle', 'sirala', 'kucuk resim'],
+      keywords: [
+        'organize',
+        'reorder',
+        'move pages',
+        'sort pages',
+        'thumbnails',
+        'duzenle',
+        'sirala',
+        'sayfa tasi',
+        'kucuk resim',
+      ],
       run: host.openOrganize,
     },
     {
@@ -583,6 +611,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'page',
       disabled: noEdit,
       disabledReason: editReason,
+      keywords: ['rotate pages', 'turn', 'counterclockwise', 'sayfa dondur', 'cevir'],
       run: action({ kind: 'rotate', direction: 'left' }),
     },
     {
@@ -591,6 +620,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'page',
       disabled: noEdit,
       disabledReason: editReason,
+      keywords: ['rotate pages', 'turn', 'clockwise', 'sayfa dondur', 'cevir'],
       run: action({ kind: 'rotate', direction: 'right' }),
     },
     {
@@ -599,15 +629,17 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'page',
       disabled: noEdit,
       disabledReason: editReason,
+      keywords: ['duplicate pages', 'copy page', 'kopyala', 'sayfa kopyala'],
       run: action({ kind: 'duplicate' }),
     },
     {
       id: 'page.delete',
       labelKey: 'ann.remove',
       group: 'page',
-      danger: true,
+      removes: true,
       disabled: noEdit || everyPage,
       disabledReason: editReason ?? (everyPage ? 'cmd.reason.everyPage' : undefined),
+      keywords: ['delete pages', 'remove page', 'sayfa sil', 'cikar'],
       run: action({ kind: 'delete' }),
     },
     {
@@ -616,6 +648,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'page',
       disabled: noEdit,
       disabledReason: editReason,
+      keywords: ['extract pages', 'take out', 'sayfa ayikla', 'sayfa cikar', 'ayir'],
       run: dialog('extract-pages'),
     },
     {
@@ -624,6 +657,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'page',
       disabled: noEdit,
       disabledReason: editReason,
+      keywords: ['separate', 'divide', 'ayir', 'parcala'],
       run: dialog('split'),
     },
     {
@@ -662,7 +696,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'page',
       disabled: noEdit,
       disabledReason: editReason,
-      keywords: ['add', 'blank', 'image'],
+      keywords: ['add page', 'insert', 'blank page', 'image', 'sayfa ekle', 'bos sayfa'],
       run: dialog('insert-pages'),
     },
     {
@@ -671,6 +705,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'page',
       disabled: noEdit,
       disabledReason: editReason,
+      keywords: ['swap pages'],
       run: dialog('replace-pages'),
     },
     {
@@ -679,7 +714,18 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'page',
       disabled: noEdit,
       disabledReason: editReason,
-      keywords: ['crop', 'media', 'trim', 'bleed', 'art', 'resize'],
+      keywords: [
+        'page boxes',
+        'page size',
+        'crop',
+        'resize',
+        'media',
+        'trim',
+        'bleed',
+        'art',
+        'sayfa boyutu',
+        'sayfa kutulari',
+      ],
       run: dialog('page-boxes'),
     },
     {
@@ -697,7 +743,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'page',
       disabled: noEdit,
       disabledReason: editReason,
-      keywords: ['numbering', 'roman', 'prefix'],
+      keywords: ['numbering', 'roman', 'prefix', 'romen'],
       run: dialog('page-labels'),
     },
   );
@@ -709,8 +755,8 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'tools',
       disabled: noEdit,
       // Search aliases: how people look for it when the label does not come to mind.
-      keywords: ['header', 'footer', 'page number', 'bates', 'ustbilgi', 'altbilgi', 'sayfa numarasi'],
       disabledReason: editReason,
+      keywords: ['header', 'footer', 'page number', 'bates', 'ustbilgi', 'altbilgi', 'sayfa numarasi'],
       run: dialog('page-numbers'),
     },
     {
@@ -719,6 +765,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'tools',
       disabled: noEdit,
       disabledReason: editReason,
+      keywords: ['background', 'arka plan'],
       run: dialog('watermark'),
     },
     {
@@ -726,8 +773,8 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       labelKey: 'optimize.title',
       group: 'tools',
       disabled: noEdit,
-      keywords: ['optimize', 'compress', 'shrink', 'optimize et', 'sikistir', 'kucult'],
       disabledReason: editReason,
+      keywords: ['optimize', 'compress', 'shrink', 'smaller', 'optimize et', 'sikistir', 'boyut'],
       run: dialog('compress'),
     },
     {
@@ -745,6 +792,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'tools',
       disabled: noEdit,
       disabledReason: editReason,
+      keywords: ['scan', 'searchable', 'recognize', 'tarama', 'aranabilir', 'yazi tanima'],
       run: dialog('ocr'),
     },
     {
@@ -752,11 +800,10 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       labelKey: 'tool.tools.redact.label',
       group: 'tools',
       shortcut: shortcutHint('tools.redact-area'),
-      danger: true,
       disabled: noEdit,
       disabledReason: editReason,
       checked: host.activeTool === 'redact',
-      keywords: ['redaction', 'black out', 'sansur', 'gizle'],
+      keywords: ['redaction', 'black out', 'censor', 'karartma', 'sansur', 'gizle'],
       run: tool('redact'),
     },
     {
@@ -765,7 +812,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'tools',
       disabled: noEdit,
       disabledReason: editReason,
-      keywords: ['protect', 'encrypt', 'sifrele'],
+      keywords: ['password', 'protect', 'encrypt', 'lock', 'sifre', 'sifrele', 'kilitle'],
       run: dialog('protect'),
     },
     {
@@ -774,6 +821,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'tools',
       disabled: host.protection === 'none' || (host.protection === 'permissions' && noEdit),
       disabledReason: documentReason ?? (host.protection === 'none' ? 'cmd.reason.notProtected' : editReason),
+      keywords: ['unlock', 'decrypt', 'remove protection', 'sifreyi kaldir', 'kilidi ac', 'korumayi kaldir'],
       run: host.protection === 'password' ? host.unlockCopy : dialog('unlock'),
     },
     {
@@ -792,6 +840,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       shortcut: shortcutHint('tools.properties'),
       disabled: noDocument,
       disabledReason: documentReason,
+      keywords: ['file info', 'fonts', 'permissions', 'bilgi', 'yazi tipi', 'izinler'],
       run: dialog('properties'),
     },
     {
@@ -800,7 +849,17 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'tools',
       disabled: noEdit,
       disabledReason: editReason,
-      keywords: ['export', 'disa aktar', 'png', 'jpg', 'jpeg', 'resim'],
+      keywords: [
+        'export',
+        'export images',
+        'pdf to jpg',
+        'pdf to image',
+        'disa aktar',
+        'png',
+        'jpg',
+        'jpeg',
+        'resim',
+      ],
       run: dialog('export-images'),
     },
     {
@@ -809,7 +868,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'tools',
       disabled: noEdit,
       disabledReason: editReason,
-      keywords: ['export', 'disa aktar', 'txt'],
+      keywords: ['export', 'export text', 'pdf to text', 'disa aktar', 'txt'],
       run: dialog('export-text'),
     },
     {
@@ -818,7 +877,23 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'tools',
       disabled: noEdit,
       disabledReason: editReason,
-      keywords: ['word', 'excel', 'docx', 'xlsx', 'csv', 'office', 'tablo', 'table', 'export', 'disa aktar'],
+      keywords: [
+        'word',
+        'excel',
+        'docx',
+        'xlsx',
+        'csv',
+        'office',
+        'pdf to word',
+        'pdf to excel',
+        'convert pdf to word',
+        'convert to word',
+        'worde donustur',
+        'tablo',
+        'table',
+        'export',
+        'disa aktar',
+      ],
       run: dialog('export-office'),
     },
     {
@@ -846,7 +921,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'tools',
       disabled: noEdit,
       disabledReason: editReason,
-      keywords: ['outline', 'bookmark', 'contents', 'icindekiler'],
+      keywords: ['bookmark', 'edit bookmarks', 'contents', 'yer imi', 'yer imlerini duzenle'],
       run: dialog('outline-edit'),
     },
   ];
@@ -871,7 +946,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       disabled: noDocument,
       disabledReason: documentReason,
       checked: host.activeTool === 'hand',
-      keywords: ['hand', 'el araci'],
+      keywords: ['hand', 'scroll', 'el araci'],
       run: tool('hand'),
     },
     {
@@ -882,7 +957,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       disabled: noEdit,
       disabledReason: editReason,
       checked: host.activeTool === 'highlight',
-      keywords: ['marker', 'markup'],
+      keywords: ['marker', 'markup', 'fosforlu', 'isaretle'],
       run: tool('highlight'),
     },
     {
@@ -914,6 +989,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       disabled: noEdit,
       disabledReason: editReason,
       checked: host.activeTool === 'underline',
+      keywords: ['alti cizili'],
       run: tool('underline'),
     },
     {
@@ -955,6 +1031,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       disabled: noEdit,
       disabledReason: editReason,
       checked: host.activeTool === 'shapes',
+      keywords: ['square', 'rectangle', 'circle', 'line', 'kare', 'dikdortgen', 'daire', 'cizgi'],
       run: tool('shapes'),
     },
     {
@@ -965,6 +1042,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       disabled: noEdit,
       disabledReason: editReason,
       checked: host.activeTool === 'note',
+      keywords: ['sticky note', 'comment', 'yapiskan not', 'yorum'],
       run: tool('note'),
     },
     {
@@ -973,7 +1051,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'tools',
       disabled: noEdit,
       disabledReason: editReason,
-      keywords: ['image', 'resim', 'gorsel', 'replace'],
+      keywords: ['image', 'crop image', 'resim', 'gorsel', 'replace'],
       run: dialog('image-edit'),
     },
     {
@@ -1035,7 +1113,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       // the signed bytes arrive as a session version like any other result.
       disabled: noDocument,
       disabledReason: documentReason,
-      keywords: ['sign', 'imza', 'pades', 'pkcs12', 'p12', 'sertifika'],
+      keywords: ['digital signature', 'pades', 'pkcs12', 'p12', 'dijital imza', 'sertifika'],
       run: dialog('sign'),
     },
     {
@@ -1095,6 +1173,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'tools',
       disabled: noEdit,
       disabledReason: editReason,
+      keywords: ['create form', 'check box', 'text box', 'form olustur', 'onay kutusu'],
       run: dialog('form-create-field'),
     },
     {
@@ -1120,7 +1199,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'tools',
       disabled: noDocument || !host.hasXfa,
       disabledReason: documentReason ?? xfaReason,
-      keywords: ['xfa', 'dynamic form', 'livecycle', 'dinamik form', 'doldur', 'fill'],
+      keywords: ['dynamic form', 'livecycle', 'dinamik form'],
       run: () => host.openXfaForm?.(),
     },
     {
@@ -1129,7 +1208,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'tools',
       disabled: noEdit || !host.hasXfa,
       disabledReason: documentReason ?? xfaReason ?? editReason,
-      keywords: ['xfa', 'acroform', 'static form', 'statik form', 'kaldir', 'remove'],
+      keywords: ['acroform', 'static form', 'statik form'],
       run: dialog('xfa-remove'),
     },
     {
@@ -1147,7 +1226,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'tools',
       disabled: noDocument || !host.hasXfa,
       disabledReason: documentReason ?? xfaReason,
-      keywords: ['xfa', 'data', 'xml', 'datasets', 'import', 'export', 'veri'],
+      keywords: ['xml', 'datasets', 'import xfa', 'export xfa', 'xfa aktar'],
       run: dialog('xfa-data'),
     },
     {
@@ -1171,6 +1250,15 @@ export function buildCommands(host: CommandHost): readonly Command[] {
         'yorumlari disa aktar',
       ],
       run: () => host.openPanel('panel.comments'),
+    },
+    {
+      id: 'panel.history',
+      labelKey: 'doc.history',
+      group: 'tools',
+      disabled: noDocument,
+      disabledReason: documentReason,
+      keywords: ['history', 'steps', 'gecmis', 'adimlar'],
+      run: () => host.openPanel('panel.history'),
     },
     {
       id: 'tools.redaction-audit',
@@ -1230,6 +1318,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       id: 'settings.sensitive-session',
       labelKey: 'settings.sensitive',
       group: 'settings',
+      removes: true,
       disabled: noDocument,
       disabledReason: documentReason,
       checked: host.sensitiveSession,
@@ -1240,6 +1329,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       id: 'settings.purge-document',
       labelKey: 'tool.settings.purge-document.label',
       group: 'settings',
+      removes: true,
       disabled: noDocument,
       disabledReason: documentReason,
       keywords: ['purge', 'delete', 'draft', 'vault', 'sil', 'temizle', 'taslak', 'gizlilik', 'mahremiyet'],
@@ -1260,6 +1350,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       labelKey: 'shell.shortcuts.title',
       group: 'help',
       // No `disabled`: the list is a property of the build, not of what is open.
+      keywords: ['hotkeys', 'keys', 'tuslar', 'help', 'yardim'],
       run: host.showShortcuts,
     },
     {

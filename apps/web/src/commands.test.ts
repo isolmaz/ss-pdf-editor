@@ -125,6 +125,7 @@ const EXPECTED: Readonly<Record<string, Call>> = {
   'panel.attachments': ['openLeftTab', 'attachments'],
   'panel.signatures': ['openLeftTab', 'signatures'],
   'panel.comments': ['openPanel', 'panel.comments'],
+  'panel.history': ['openPanel', 'panel.history'],
   'tools.freetext': tool('freetext'),
 };
 
@@ -438,12 +439,13 @@ describe('buildCommands', () => {
     );
   });
 
-  it('says why a file cannot be written: no document, not ready yet, or a browser without file access', () => {
+  it('says why a file cannot be written: no document, protected, not ready yet, or a browser without file access', () => {
     const save = (overrides: Partial<CommandHost>) =>
       byId(buildCommands(recordingHost(overrides).host), 'file.save').disabledReason;
     expect(save({})).toBeUndefined();
     expect(save({ canSave: false })).toBe('cmd.reason.noSaveInPlace');
     expect(save({ canSave: false, canExport: false })).toBe('cmd.reason.notReady');
+    expect(save({ canSave: false, canExport: false, protection: 'password' })).toBe('cmd.reason.locked');
     expect(save({ canSave: false, canExport: false, hasDocument: false })).toBe('cmd.reason.noDocument');
   });
 

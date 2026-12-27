@@ -269,6 +269,7 @@ const PLACE_TABLE = [
   { id: 'edit.select-all-pages', place: 'pages', library: 'typed' },
   { id: 'edit.clear-selection', place: 'pages', library: 'typed' },
   { id: 'edit.rename', place: 'documentMenu', library: 'typed' },
+  { id: 'panel.history', place: 'documentMenu', library: 'typed' },
   { id: 'file.close', place: 'documentMenu', library: 'typed' },
   { id: 'view.zoom-in', place: 'statusBar', library: 'typed' },
   { id: 'view.zoom-out', place: 'statusBar', library: 'typed' },

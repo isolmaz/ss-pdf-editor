@@ -32,6 +32,7 @@ export const libraryPart = {
   'place.rightPanel': 'Right panel',
   'place.documentMenu': 'Document name',
   'cmd.reason.notReady': 'The document is still being prepared, or another operation is running.',
+  'cmd.reason.locked': 'This document is password-protected. Create an unlocked copy to edit or download it.',
   'cmd.reason.noSaveInPlace': 'This browser cannot save over a file. Download the PDF instead.',
   'tool.tools.text-edit.desc': 'Click a paragraph and change its text on the page.',
   'tool.tools.text-edit.hint': 'Click a paragraph to edit it',

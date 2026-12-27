@@ -165,6 +165,32 @@ describe('a tool that cannot be used now', () => {
   });
 });
 
+describe('a tool that removes something', () => {
+  const groups = [
+    {
+      id: 'pages',
+      label: 'Pages',
+      tools: [tool('delete', 'Delete', { keywords: ['erase'], removes: true })],
+    },
+  ];
+
+  it('runs on Enter when its name is typed', async () => {
+    const { onChoose } = show({ groups });
+    await userEvent.type(field(), 'delete{Enter}');
+    expect(onChoose.mock.calls).toEqual([['delete']]);
+  });
+
+  it('waits for an arrow key when another word found it', async () => {
+    const { onChoose } = show({ groups });
+    await userEvent.type(field(), 'erase{Enter}');
+    expect(names()).toEqual(['Delete']);
+    expect(active()).toBeNull();
+    expect(onChoose).not.toHaveBeenCalled();
+    await userEvent.type(field(), '{ArrowDown}{Enter}');
+    expect(onChoose.mock.calls).toEqual([['delete']]);
+  });
+});
+
 describe('a word that names no tool', () => {
   it('offers to look for it in the document, and does so only when asked', async () => {
     const { onChoose, onFindInDocument } = show();

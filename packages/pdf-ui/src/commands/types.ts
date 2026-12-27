@@ -35,8 +35,8 @@ export interface Command {
   /** Why the command is unavailable: shown on its entry while it is disabled, and only then. */
   readonly disabledReason?: MessageKey;
   readonly checked?: boolean;
-  /** Rendered with the danger role; reserved for irreversible operations. */
-  readonly danger?: boolean;
+  /** Running it removes something at once: a search does not offer it for Enter on part of its name. */
+  readonly removes?: boolean;
   readonly keywords?: readonly string[];
   readonly run: () => void;
 }

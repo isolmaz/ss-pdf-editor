@@ -65,7 +65,9 @@ export function LibrarySurface({ t, commands, onClose, onChoose, onFindInDocumen
         description: descriptionKey === undefined ? undefined : t(descriptionKey),
         place,
         shortcut: command.shortcut,
-        keywords: [...(command.keywords ?? []), ...others.map((other) => other(command.labelKey))],
+        otherNames: others.map((other) => other(command.labelKey)),
+        keywords: command.keywords ?? [],
+        removes: command.removes,
         unavailable: blocked ? t(command.disabledReason ?? 'cmd.reason.notReady') : undefined,
       };
     };
