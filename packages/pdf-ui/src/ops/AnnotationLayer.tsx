@@ -355,7 +355,7 @@ export function AnnotationLayer({
     if (field !== null && field.value !== '') fitToText(field);
   }, []);
   /** Commits the open box, if there is one; whether nothing stands in the way of writing the document. */
-  const commitRef = useRef<() => boolean>(() => true);
+  const commitRef = useRef<(() => boolean) | null>(null);
   const refusalId = useId();
   const dragRef = useRef<DragState | null>(null);
   /**
@@ -525,7 +525,7 @@ export function AnnotationLayer({
         // starts only once the current one is gone.
         if (draftRef.current !== null) {
           // Letting go of the focus above committed a box that had it; one without it is committed here.
-          if (!typing) commitRef.current();
+          if (!typing) commitRef.current?.();
           return;
         }
         openDraft(point.pageIndex, point);
@@ -695,7 +695,7 @@ export function AnnotationLayer({
         // As with a press, the open box is dealt with first, and the next Enter opens a new one.
         if (boxRef.current !== null) {
           event.preventDefault();
-          commitRef.current();
+          commitRef.current?.();
           return;
         }
         place(
@@ -865,7 +865,7 @@ export function AnnotationLayer({
       return commitDraft(draft, draftRef.current, false);
     };
   });
-  useImperativeHandle(openText, () => ({ commit: () => commitRef.current() }), []);
+  useImperativeHandle(openText, () => ({ commit: () => commitRef.current?.() !== false }), []);
 
   // One reading of the pages per layout: three marks on a page are measured once, and a
   // new layout revision measures them again.
