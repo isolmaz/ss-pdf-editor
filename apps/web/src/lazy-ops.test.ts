@@ -11,7 +11,7 @@ import {
   convertToPdf,
   fillFormFields,
   imagesToPdf,
-  readPageText,
+  readDocumentText,
   resizeImageStamp,
 } from './lazy-ops';
 
@@ -97,7 +97,7 @@ describe('convertToPdf through lazy-ops', () => {
   });
 });
 
-describe('readPageText through lazy-ops', () => {
+describe('readDocumentText through lazy-ops', () => {
   it('reads the characters of a page in the order they are written', async () => {
     const pdf = await convertToPdf(
       {
@@ -109,11 +109,11 @@ describe('readPageText through lazy-ops', () => {
       },
       run,
     );
-    const page = await readPageText(pdf.bytes, 0, run);
-    const text = page.blocks
+    const [page] = await readDocumentText(pdf.bytes, [0], run);
+    const text = page?.blocks
       .flatMap((block) => block.lines.map((line) => line.chars.map((char) => char.ch).join('')))
       .join('\n');
-    expect(page.pageIndex).toBe(0);
+    expect(page?.pageIndex).toBe(0);
     expect(text).toContain('Çalışma notları');
   });
 });

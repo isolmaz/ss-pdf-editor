@@ -5,7 +5,7 @@
  * a notice rather than an unhandled rejection.
  */
 
-import { ToolError, type Translator } from 'pdf-shared';
+import { failureLine, type Translator } from 'pdf-shared';
 import {
   beginOperation,
   endOperation,
@@ -15,12 +15,6 @@ import {
   setBusy,
   showNotice,
 } from './core-store';
-
-/** A failure as the status line words it: what happened, then what to do; anything unexpected is `internal`. */
-export function failureLine(error: unknown, t: Translator): string {
-  const toolError = error instanceof ToolError ? error : new ToolError('internal', { engine: 'model' });
-  return `${t(toolError.messageKey)} ${t(toolError.hintKey)}`;
-}
 
 /**
  * Run `work` holding the busy gate with a Cancel the user can press. `work` receives the signal

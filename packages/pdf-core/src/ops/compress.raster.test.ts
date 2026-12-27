@@ -1,14 +1,15 @@
 /**
  * The raster compression path against real PDFs. A Node run has no canvas and pdf.js has nothing
  * to paint on, so the two things that need one are replaced at their own boundary: the handle's
- * `renderPage` (it only sizes the canvas) and the canvas the operation creates (a stand-in that
- * answers `getContext`, `toDataURL` and the pixel buffer). The PDF, the page sizes pdf.js reports,
+ * `renderPage` (it only sizes the canvas, up to the adapter's pixel cap) and the canvas the
+ * operation creates (a stand-in that answers `getContext`, `toDataURL` and the pixel buffer). The PDF, the page sizes pdf.js reports,
  * the JPEG that is embedded, the assembled file and the report are real.
  */
 
 import { ColorSpace, Font, PDFDocument, Pixmap } from 'mupdf';
-import { isToolError, type ToolError } from 'pdf-shared';
+import { isToolError, ToolError } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MAX_RENDER_PIXELS } from '../engines/render-limit';
 import type { OperationProgress } from './types';
 
 vi.mock('../engines/pdfjs-handle', async (importOriginal) => {
@@ -27,6 +28,9 @@ vi.mock('../engines/pdfjs-handle', async (importOriginal) => {
           const size = await handle.getPageSize(pageIndex, renderOptions.scale);
           canvas.width = Math.floor(size.width);
           canvas.height = Math.floor(size.height);
+          if (canvas.width * canvas.height > MAX_RENDER_PIXELS) {
+            throw new ToolError('out-of-memory', { engine: 'pdfjs' });
+          }
         },
       };
     },
@@ -192,6 +196,35 @@ describe('compressDocument raster mode', () => {
     expect(progress.filter((entry) => entry.phase === 'render').map((entry) => entry.done)).toEqual([1, 2]);
   });
 
+  it('draws a page too large for the asked resolution at a lower one, at its own size, and says so', async () => {
+    const doc = new PDFDocument();
+    for (const [index, box] of (
+      [
+        [1684, 2384],
+        [595, 842],
+      ] as const
+    ).entries()) {
+      doc.insertPage(index, doc.addPage([0, 0, ...box], 0, {}, 'BT ET'));
+    }
+    const input = new Uint8Array(doc.saveToBuffer('').asUint8Array());
+    doc.destroy();
+
+    const out = await compressDocument(input, raster({ pages: [0, 1], dpi: 300 }), run);
+
+    expect(pages(out.bytes).map((page) => page.size)).toEqual([
+      [1684, 2384],
+      [595, 842],
+    ]);
+    // sqrt(40 MiP / (1684 x 2384 pt)) is 3.23 pixels per point.
+    expect(out.report.notes).toContainEqual({
+      kind: 'warning',
+      key: 'op.note.compress.dpiReduced',
+      params: { count: 1, dpi: 300, lowest: 232 },
+    });
+    const fits = await compressDocument(input, raster({ pages: [1], dpi: 300 }), run);
+    expect(fits.report.notes.map((entry) => entry.key)).not.toContain('op.note.compress.dpiReduced');
+  });
+
   it('keeps the physical size of a page with /UserUnit: the box is in user units, the key stays', async () => {
     const doc = new PDFDocument();
     const page = doc.addPage([0, 0, 300, 400], 0, {}, 'BT ET');
@@ -243,6 +276,33 @@ describe('compressDocument raster mode', () => {
     expect(failure.code).toBe('internal');
     expect(failure.details.engineMessage).toBe('render canvas has no 2d context');
     expect(made[0]?.width).toBe(0);
+  });
+
+  it('says how many form fields went with the pages it turned into pictures', async () => {
+    const doc = PDFDocument.openDocument(fixture().slice(), 'application/pdf').asPDF();
+    if (doc === null) throw new Error('not a PDF');
+    const page = doc.findPage(0);
+    const field = doc.addObject({
+      Type: 'Annot',
+      Subtype: 'Widget',
+      FT: 'Tx',
+      T: doc.newString('ad'),
+      Rect: [10, 10, 50, 30],
+      P: page,
+    });
+    page.put('Annots', [field]);
+    doc
+      .getTrailer()
+      .get('Root')
+      .put('AcroForm', { Fields: [field] });
+    const bytes = new Uint8Array(doc.saveToBuffer('').asUint8Array());
+    doc.destroy();
+    const removedNote = async (pageIndex: number) =>
+      (await compressDocument(bytes, raster({ pages: [pageIndex] }), run)).report.notes.find(
+        (entry) => entry.key === 'op.note.compress.fieldsRemoved',
+      );
+    expect(await removedNote(0)).toMatchObject({ kind: 'lost', params: { count: 1 } });
+    expect(await removedNote(2)).toBeUndefined();
   });
 
   it('has no note about untouched pages when every page was rasterised', async () => {

@@ -92,7 +92,7 @@ test('a number field keeps the decimal the reader types, key by key', async ({ p
   await form.getByRole('radio', { name: 'Convert pages to image (lossy)' }).check();
   const quality = form.getByRole('spinbutton', { name: 'Image quality' });
   // Typed one key at a time, as a person types: `0.` is a half-typed number the input
-  // reports as empty, and the field once snapped it to the minimum, so `0.5` became 0.35.
+  // reports as empty, and a field that snapped it to the minimum would turn `0.5` into 0.35.
   for (const typed of ['0.5', '0.85']) {
     await quality.selectText();
     await quality.press('Backspace');
@@ -703,14 +703,15 @@ test('batch: Bates numbers run across a queue of files and every finished file d
   expect(alpha.map((text) => text.includes('Alpha'))).toEqual([true, true]);
   expect(alpha[0]).toContain('CASE-0001');
   expect(alpha[1]).toContain('CASE-0002');
-  expect(beta[0]).toContain('CASE-0001');
+  // The numbers go on from file to file, so none repeats across the set.
+  expect(beta[0]).toContain('CASE-0003');
 });
 
 test('every operation dialog speaks English in the English interface, defaults included', async ({
   page,
 }) => {
-  // `openForm` fails on a Turkish letter in the form's text or in any field's value: the
-  // watermark's default text was the Turkish "TASLAK".
+  // `openForm` fails on a Turkish letter in the form's text or in any field's value, so the
+  // watermark's default text must follow the interface language.
   await open(page);
   for (const [command, region] of [
     ['Add watermark', 'Add watermark'],

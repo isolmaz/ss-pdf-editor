@@ -321,7 +321,7 @@ test('view and settings commands from the menu bar act and are named in the inte
   await menu('View', 'Fit page');
   await expect.poll(pageWidth).toBeLessThan(wide);
 
-  // The magnifier's lens control is in the interface language (it was Turkish).
+  // The magnifier's lens control is in the interface language.
   await menu('View', 'Magnifier', 'menuitemcheckbox');
   await expect(page.getByText('Magnifier', { exact: true })).toBeVisible();
   await menu('View', 'Magnifier', 'menuitemcheckbox');

@@ -8,9 +8,9 @@
  * the product code calls. A test that only asked the repository's own verifier would pass
  * for a wrong conversion that the same conversion produced.
  *
- * The first block is the reproduced defect: a DER `ECDSA-Sig-Value` handed straight to
- * `SubtleCrypto.verify` is not the fixed-width pair that API takes, so a valid P-256
- * certificate chain came back `untrusted`.
+ * The first block covers the DER conversion: a DER `ECDSA-Sig-Value` is not the fixed-width pair
+ * `SubtleCrypto.verify` takes, so handing it over unconverted would make a valid P-256 certificate
+ * chain read `untrusted`.
  */
 
 import { createPublicKey, X509Certificate } from 'node:crypto';
@@ -767,8 +767,8 @@ describe('the path search is bounded', () => {
   });
 
   it('knows without searching that same-named certificates lead to no imported root', async () => {
-    // Nine, not 32: before the fix this walk is pure microtasks with no root in sight, so
-    // 32 would freeze the runner for good. Nine is ~6·10⁵ paths — slow enough to fail the
+    // Nine, not 32: an unbounded walk here is pure microtasks with no root in sight, so 32 would
+    // freeze the runner for good. Nine is ~6·10⁵ paths — slow enough to fail the
     // limit below, finite enough to fail rather than hang.
     const unrelated = await makeCa('Unrelated Root');
     const { decoys, leaf } = await hostilePool(9);

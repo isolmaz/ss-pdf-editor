@@ -20,9 +20,10 @@
  *    answers “what does this document own”, and a sensitive document owns nothing.
  * 2. **Uncertain references retain.** A key is deletable only when the whole inventory
  *    was read and it is referenced by nothing: no manifest, no other open document, and
- *    no other window that said so. A failed enumeration or one unreadable manifest makes
- *    the plan *refuse* rather than sweep — the alternative deletes a live document's only
- *    copy to reclaim space.
+ *    no other window that said so. A manifest that holds no readable draft still protects
+ *    every key its text names. A failed enumeration, or a manifest whose very text cannot
+ *    be read, makes the plan *refuse* rather than sweep — the alternative deletes a live
+ *    document's only copy to reclaim space.
  * 3. **Deletion is logical, not physical.** Removing a row from the origin-private file
  *    system does not overwrite the bytes underneath, and it cannot reach a copy the user
  *    downloaded, opened from disk, or that the browser put in a backup. The UI must not
@@ -73,30 +74,40 @@ export type VaultCleanupPlan =
   | { readonly ok: false; readonly reason: 'incomplete-inventory' };
 
 /**
- * Which stored blobs may be deleted, or a refusal.
+ * The keys among `keys` that nothing references, `manifestId`'s own draft aside, or `null`.
  *
- * The refusal is the important half. `enumerationFailed` means the directory could not be
- * listed and `unreadable` means a manifest exists that this run could not understand —
- * either way the reference graph is unknown, so *nothing* is deleted and the caller says
+ * The `null` is the important half. `enumerationFailed` means the directory could not be
+ * listed and an unreadable manifest without a text means one exists that says nothing at all —
+ * either way the reference graph is unknown, so *nothing* may be deleted and the caller says
  * so. Orphan bytes cost space; deleted live bytes cost the user a document.
  */
-export function planVaultCleanup(input: VaultCleanupInput): VaultCleanupPlan {
-  if (input.inventory.enumerationFailed === true || input.inventory.unreadable.length > 0) {
-    return { ok: false, reason: 'incomplete-inventory' };
-  }
+function unreferenced(
+  keys: readonly string[],
+  input: VaultCleanupInput,
+  manifestId?: string,
+): readonly string[] | null {
+  const { drafts, unreadable, unreadableText = {}, enumerationFailed } = input.inventory;
+  const texts = Object.values(unreadableText);
+  if (enumerationFailed === true || unreadable.length > texts.length) return null;
   const referenced = new Set<string>();
   for (const document of input.open) {
     referenced.add(document.source);
     for (const key of document.snapshots) referenced.add(key);
   }
-  for (const draft of input.inventory.drafts) {
+  for (const draft of drafts) {
+    if (draft.id === manifestId) continue;
     for (const key of keysForDraft(draft)) referenced.add(key);
   }
   for (const key of input.peerReferences) referenced.add(key);
+  return keys.filter((key) => !referenced.has(key) && !texts.some((text) => text.includes(key)));
+}
 
-  const stored = new Set(input.storedSources);
-  const deleteKeys = [...stored].filter((key) => !referenced.has(key));
-  return { ok: true, deleteKeys, retained: stored.size - deleteKeys.length };
+/** Which stored blobs may be deleted, or a refusal. */
+export function planVaultCleanup(input: VaultCleanupInput): VaultCleanupPlan {
+  const stored = [...new Set(input.storedSources)];
+  const deleteKeys = unreferenced(stored, input);
+  if (deleteKeys === null) return { ok: false, reason: 'incomplete-inventory' };
+  return { ok: true, deleteKeys, retained: stored.length - deleteKeys.length };
 }
 
 /**
@@ -110,16 +121,5 @@ export function planDocumentCleanup(
   target: DocumentRetention,
   input: VaultCleanupInput,
 ): readonly string[] | null {
-  if (input.inventory.enumerationFailed === true || input.inventory.unreadable.length > 0) return null;
-  const referenced = new Set<string>();
-  for (const document of input.open) {
-    referenced.add(document.source);
-    for (const key of document.snapshots) referenced.add(key);
-  }
-  for (const draft of input.inventory.drafts) {
-    if (draft.id === target.manifestId) continue;
-    for (const key of keysForDraft(draft)) referenced.add(key);
-  }
-  for (const key of input.peerReferences) referenced.add(key);
-  return target.keys.filter((key) => !referenced.has(key));
+  return unreferenced(target.keys, input, target.manifestId);
 }

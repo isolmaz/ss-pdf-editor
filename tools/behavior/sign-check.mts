@@ -209,8 +209,8 @@ await check('verify: the product’s own verifier reports the signature valid', 
     throw new Error(`a self-signed certificate must read self-signed, got "${verdict.trust}"`);
   if (verdict.changesAfterSigning !== 0)
     throw new Error(`${verdict.changesAfterSigning} change(s) after signing`);
-  // The name and the date are read from the *file's* own strings: writing them as PDF names
-  // is a defect this check missed once, and the two assertions are what would have caught it.
+  // The name and the date are read from the *file's* own strings: writing them as PDF names is a
+  // defect these two assertions catch.
   if (verdict.fieldName !== 'Imza1') throw new Error(`field name reads "${verdict.fieldName}"`);
   if (verdict.signedAt === null || !verdict.signedAt.startsWith('2026-09-16T')) {
     throw new Error(`/M reads as "${String(verdict.signedAt)}"`);

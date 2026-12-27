@@ -1,4 +1,7 @@
-# Forbid host-injected analytics without weakening the browser CSP.
+# `no-transform` forbids host-injected analytics in the pages without weakening the browser CSP. The
+# host takes it as "do not compress" as well, so every rule below for a script, an engine, a font or
+# a data file detaches it (`! Cache-Control`) and sets its own policy: a page is what can be injected
+# into, and the large files are what compression is for.
 /*
   Cache-Control: no-transform
   Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; frame-src 'self' blob:; manifest-src 'self'; media-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
@@ -21,23 +24,29 @@
 # Vite names every file under /editor/assets/ after a digest of its content, so a URL's
 # bytes never change: a year, immutable, no revalidation round trip per load. `/editor/*`
 # above sets Cache-Control too and Cloudflare joins same-name headers from every matching
-# rule, so this rule detaches that one first — which also drops the `no-transform` that `/*`
-# sets, hence it is repeated here. COOP/COEP still come from `/editor/*`.
+# rule, so this rule detaches that one first. COOP/COEP still come from `/editor/*`.
 /editor/assets/*
   ! Cache-Control
-  Cache-Control: public, max-age=31536000, immutable, no-transform
+  Cache-Control: public, max-age=31536000, immutable
 
 # Every engine URL carries the version of its pins (`/engines/<engine>/v<digest>/<file>`,
 # packages/pdf-core/src/assets.ts), so a rebuilt engine is a new URL and immutable is true.
 /engines/*
+  ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
   Cross-Origin-Embedder-Policy: require-corp
 
 # Fonts keep their path when a pinned font changes: not immutable, the browser revalidates.
 /fonts/*
+  ! Cache-Control
+  Cache-Control: public, max-age=0, must-revalidate
+
+/theme-boot.js
+  ! Cache-Control
   Cache-Control: public, max-age=0, must-revalidate
 
 /sw.js
+  ! Cache-Control
   Cache-Control: public, max-age=0, must-revalidate
   Service-Worker-Allowed: /editor/
 
@@ -45,4 +54,5 @@
 # must never be served stale — a cached manifest from a previous release would make a new
 # shell believe the old engine bytes are its own.
 /offline-manifest.json
+  ! Cache-Control
   Cache-Control: no-cache, no-store, must-revalidate

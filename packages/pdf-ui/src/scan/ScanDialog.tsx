@@ -36,7 +36,7 @@ import { paintRaster } from 'pdf-core/ops/scan-browser';
 import { isConvexQuad, type Quad, type QuarterTurns, type RasterImage } from 'pdf-core/ops/scan-geometry';
 import { PREVIEW_LONG_SIDE, type ScanFilter } from 'pdf-core/ops/scan-image';
 import type { OperationReport } from 'pdf-core/ops/types';
-import { type MessageKey, type Translator, toToolError } from 'pdf-shared';
+import { failureLine, type MessageKey, type Translator } from 'pdf-shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '../components/Button';
 import { CameraView } from './CameraView';
@@ -389,8 +389,7 @@ export function ScanDialog(props: ScanDialogProps) {
       if (refusal !== undefined) setError(refusal);
     } catch (cause) {
       if (controller.signal.aborted) return;
-      const failure = toToolError(cause, 'ui');
-      setError(`${t(failure.messageKey)} ${t(failure.hintKey)}`);
+      setError(failureLine(cause, t));
     } finally {
       setBuilding(null);
     }

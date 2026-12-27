@@ -24,13 +24,12 @@ import { toolShortcutHint, withShortcut } from '../useShortcuts';
 /**
  * The tool rail: **every** canvas tool, in one column beside the document.
  *
- * Two things changed against the floating seven-button rail it replaces, and both were
- * measured defects rather than taste:
+ * Two properties are deliberate:
  *
- * - It sits **in the layout**, not over the sheet. Floating at the viewer's left edge it
- *   covered the page's own text below 1024 px and took presses meant for the page.
- * - It shows every tool the menus can arm. Underline, strike-through, measure, link and
- *   redaction were menu-only, so arming one from a menu left no pressed button anywhere
+ * - It sits **in the layout**, not over the sheet. A rail floating at the viewer's left edge
+ *   would cover the page's own text below 1024 px and take presses meant for the page.
+ * - It shows every tool the menus can arm. A tool without a button here (underline,
+ *   strike-through, measure, link, redaction) would leave no pressed button when armed from a menu,
  *   and the user could not see which tool owned the pointer.
  *
  * The four text-markup kinds share one button: they are one gesture (select text,

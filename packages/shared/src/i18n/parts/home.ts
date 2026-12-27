@@ -82,7 +82,7 @@ export const homePart = {
   'home.starredTab': 'Yıldızlı',
   'home.recent.about': 'Bu liste neleri saklar?',
   'home.recent.stores':
-    'Bu liste yalnızca dosya adını, boyutunu, sayfa sayısını, son açılma zamanını ve yıldızlı olup olmadığını saklar.',
+    'Bu liste yalnızca dosya adını, boyutunu, sayfa sayısını, son açılma zamanını, yıldızlı olup olmadığını ve içeriğinin parmak izini saklar.',
   'home.recent.search': 'Son kullanılanlarda ara…',
   'home.recent.sort': 'Sırala',
   'home.recent.sort.date': 'Son açılma',

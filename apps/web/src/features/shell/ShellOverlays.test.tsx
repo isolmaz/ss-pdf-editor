@@ -16,7 +16,7 @@ import { coreStore, initialCoreState } from '../core/core-store';
 import { adoptHandle } from '../core/handles';
 import { hideStartScreen, initialOpenState, openStore } from '../open/open-store';
 import { PaletteHost, SettingsHost, type SettingsHostProps } from './ShellOverlays';
-import { initialShellState, openPalette, openSettings, shellStore } from './shell-store';
+import { initialShellState, openPalette, openSettings, shellStore, summonPalette } from './shell-store';
 
 vi.mock('pdf-ui/palette', async () => {
   const { createElement } = await import('react');
@@ -60,7 +60,8 @@ vi.mock('pdf-ui/dialog', async () => {
       onModeChange: (mode: string) => void;
       onToggleSensitive: () => void;
       onPurgeDocument: () => void;
-      onPrepareOffline: () => void;
+      onDeleteLocalData: () => void;
+      onPrepareOffline: (extra?: string) => void;
       onCheckOffline: () => void;
       onShowShortcuts: () => void;
     }) =>
@@ -77,7 +78,12 @@ vi.mock('pdf-ui/dialog', async () => {
         createElement('button', { type: 'button', onClick: () => props.onModeChange('advanced') }, 'mode'),
         createElement('button', { type: 'button', onClick: props.onToggleSensitive }, 'sensitive'),
         createElement('button', { type: 'button', onClick: props.onPurgeDocument }, 'purge'),
-        createElement('button', { type: 'button', onClick: props.onPrepareOffline }, 'prepare offline'),
+        createElement('button', { type: 'button', onClick: props.onDeleteLocalData }, 'delete all'),
+        createElement(
+          'button',
+          { type: 'button', onClick: () => props.onPrepareOffline('pdfa') },
+          'prepare offline',
+        ),
         createElement('button', { type: 'button', onClick: props.onCheckOffline }, 'check offline'),
         createElement('button', { type: 'button', onClick: props.onShowShortcuts }, 'shortcuts'),
       ),
@@ -157,6 +163,51 @@ describe('PaletteHost', () => {
     expect(shellStore.get().paletteOpen).toBe(false);
   });
 
+  it('gives the focus back to where the user was before the chosen command runs', async () => {
+    const user = userEvent.setup();
+    coreStore.set({ mode: 'advanced' });
+    // A dialog the command opens takes what has the focus now as the place to return it to.
+    let returnTo: Element | null = null;
+    const run = () => {
+      returnTo = document.activeElement;
+    };
+    render(
+      <>
+        <button type="button" onKeyDown={openPalette}>
+          thumbnail
+        </button>
+        <PaletteHost t={t} commands={[command('file.new', run)]} changeMode={vi.fn()} />
+      </>,
+    );
+    const thumbnail = screen.getByRole('button', { name: 'thumbnail' });
+    thumbnail.focus();
+    await user.keyboard('k');
+    await user.click(await screen.findByRole('button', { name: 'file.new' }));
+    expect(returnTo).toBe(thumbnail);
+  });
+
+  it('gives the focus back to where the user was when its shortcut is pressed inside it', async () => {
+    const user = userEvent.setup();
+    coreStore.set({ mode: 'simple' });
+    let returnTo: Element | null = null;
+    const run = () => {
+      returnTo = document.activeElement;
+    };
+    render(
+      <>
+        <button type="button">thumbnail</button>
+        <PaletteHost t={t} commands={[command('file.new', run)]} changeMode={vi.fn()} />
+      </>,
+    );
+    const thumbnail = screen.getByRole('button', { name: 'thumbnail' });
+    thumbnail.focus();
+    act(() => summonPalette());
+    (await screen.findByRole('button', { name: 'use advanced' })).focus();
+    act(() => summonPalette());
+    await user.click(screen.getByRole('button', { name: 'file.new' }));
+    expect(returnTo).toBe(thumbnail);
+  });
+
   it('switches to the advanced mode from the hint', async () => {
     const user = userEvent.setup();
     const changeMode = vi.fn();
@@ -174,6 +225,7 @@ describe('SettingsHost', () => {
       changeMode: vi.fn(),
       toggleSensitiveSession: vi.fn(),
       purgeActiveDocument: vi.fn(async () => undefined),
+      deleteLocalData: vi.fn(async () => undefined),
       prepareOfflinePackages: vi.fn(async () => undefined),
       checkOffline: vi.fn(async () => undefined),
       showShortcuts: vi.fn(),
@@ -240,8 +292,10 @@ describe('SettingsHost', () => {
     expect(given.toggleSensitiveSession).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole('button', { name: 'purge' }));
     expect(given.purgeActiveDocument).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'delete all' }));
+    expect(given.deleteLocalData).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole('button', { name: 'prepare offline' }));
-    expect(given.prepareOfflinePackages).toHaveBeenCalledTimes(1);
+    expect(given.prepareOfflinePackages).toHaveBeenCalledExactlyOnceWith('pdfa');
     await user.click(screen.getByRole('button', { name: 'check offline' }));
     expect(given.checkOffline).toHaveBeenCalledTimes(1);
     expect(shellStore.get().settingsOpen).toBe(true);

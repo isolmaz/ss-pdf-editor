@@ -283,7 +283,7 @@ async function runMenuCommand(menu, pattern) {
 }
 
 async function openFixture(path) {
-  await page.setInputFiles('input[type="file"]', path);
+  await page.setInputFiles('input[type="file"][accept*="application/pdf"]', path);
   await page.waitForSelector('.pdfViewer .page', { timeout: 60_000 });
   await page.waitForFunction(
     (expected) => (document.querySelector('footer')?.textContent ?? '').includes(`/ ${expected}`),
@@ -356,7 +356,10 @@ try {
 
   await check('shell renders under the production policy', async () => {
     await page.goto(`${origin}/editor/`, { waitUntil: 'load' });
-    await page.waitForSelector('input[type="file"]', { state: 'attached', timeout: 30_000 });
+    await page.waitForSelector('input[type="file"][accept*="application/pdf"]', {
+      state: 'attached',
+      timeout: 30_000,
+    });
     await page.waitForSelector('footer', { timeout: 30_000 });
     const isolated = await page.evaluate(() => globalThis.crossOriginIsolated === true);
     if (!isolated) throw new Error('crossOriginIsolated is false: COOP/COEP are not in force');
@@ -523,8 +526,8 @@ try {
     },
   );
   /**
-   * The features added after the text engine (measurement, comparison,
-   * accessibility, batch). Each drives the app's own route — the palette or a menu — and
+   * Measurement, comparison, accessibility and batch. Each drives the app's own route — the palette
+   * or a menu — and
    * asserts the produced artefact, exactly like the checks above. Signing has its own
    * driver (`sign-check.mts`), because its acceptance is a cryptographic verdict
    * rather than a surface assertion.
@@ -533,8 +536,8 @@ try {
    * (`apps/web/src/interface-mode.ts`), and there the palette and the menus offer only
    * `SIMPLE_MODE_COMMANDS`, while all four of these commands — measure, compare,
    * accessibility, batch — are advanced. A run that never leaves the simple mode searches a
-   * UI that deliberately does not offer them, which is what the four failures before this
-   * check looked like. The way out is the user's own: the settings dialog's mode choice
+   * UI that deliberately does not offer them.
+   * The way out is the user's own: the settings dialog's mode choice
    * (`SettingsDialog.tsx`), which the shell stores and hands to every surface, so each one
    * re-filters. Seeding the storage key instead would
    * test a state the interface cannot reach; flipping the app's default would hide the
@@ -603,8 +606,7 @@ try {
         .catch(() => undefined);
     }
     // Two Escape presses end the tool: one clears the chain, the second disarms it — and the
-    // overlay has to be gone before the export menu is reachable (it is not, otherwise: that
-    // is the defect this check found).
+    // overlay has to be gone before the export menu is reachable (it is not, otherwise).
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await gesture.waitFor({ state: 'detached', timeout: 10_000 });

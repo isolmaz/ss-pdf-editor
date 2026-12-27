@@ -24,9 +24,12 @@ export const formsPart = {
   'form.note.appearance':
     'Appearance stream could not be regenerated; field values exist but rendered form may be stale.',
   'form.note.appearanceNoto': 'Appearances regenerated with embedded Noto Sans font.',
+  'form.note.glyphsMissing':
+    'The values are complete, but these characters show as boxes on the page: {chars}',
   'form.note.created': '{count} new form field(s) created.',
   'form.note.createdAppearance':
     'New fields rendered with embedded Noto Sans; remain editable in all PDF readers.',
+  'form.note.outsidePage': 'Not wholly on the visible page, so hard or impossible to use: {names}',
   'form.note.flagged': 'Lock / required status updated for {count} field(s).',
   'form.note.flattened': '{count} form field(s) flattened into page content.',
   'form.note.flattenFieldsGone': 'Flattening removes interactive fields: values become static page content.',
@@ -47,7 +50,8 @@ export const formsPart = {
   'form.dialog.validateOnlyHint':
     'When enabled, document is not modified: rules and required fields are checked and reported.',
   'form.dialog.create.title': 'Add form field',
-  'form.dialog.create.intro': 'Place field as rectangle on page (in points, bottom-left origin).',
+  'form.dialog.create.intro':
+    'Give the place in points, counted from the bottom-left corner of the page as you see it.',
   'form.dialog.kind': 'Field type',
   'form.dialog.name': 'Field name',
   'form.dialog.nameHint': 'If multiple pages selected, name is duplicated with page number suffix.',

@@ -9,8 +9,8 @@ import type { Locator, Page } from 'playwright/test';
 import { notice } from './app-helpers';
 import { expect, test } from './test';
 import { labelledPdf, readProducedEntry, readProducedPageTexts } from './tool-fixture';
+import { withPageLabels } from './ui-document-helpers';
 import { clickPage, exportBytes, openDockTab, openPdf, rail } from './ui-helpers';
-import { withPageLabels } from './ui-panels9-helpers';
 import { viewingOnlyFixture } from './ui-tags-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });

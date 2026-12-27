@@ -10,9 +10,10 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import type { MeasureMark, MeasureMode, MeasureScale } from 'pdf-core/ops/measure';
-import { parseScale, scaleForRatio } from 'pdf-core/ops/measure';
+import { parseScale, scaleForRatio, writeMeasureAnnotations } from 'pdf-core/ops/measure';
 import { createTranslator } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, type Mock, onTestFinished, vi } from 'vitest';
+import { textPdf } from '../pdf-fixtures';
 import type { ViewerApi } from '../viewer/PdfViewerPane';
 import { clientOf, type FakePage, type FakeViewerOptions, fakeViewer } from './layer-viewer.fixtures';
 import {
@@ -285,10 +286,10 @@ describe('measuring with the tool armed', () => {
     await moveTo(at(72, 0));
     expect(view.container.querySelector('polyline[stroke-dasharray]')).not.toBeNull();
     laidOut = false;
-    rerender({ viewer, opacity: 0.5 });
+    rerender({ viewer, layout: 1 });
     expect(view.container.querySelector('polyline[stroke-dasharray]')).toBeNull();
     laidOut = true;
-    rerender({ viewer, opacity: 0.6 });
+    rerender({ viewer, layout: 2 });
     expect(view.container.querySelector('polyline[stroke-dasharray]')).not.toBeNull();
   });
 
@@ -299,11 +300,12 @@ describe('measuring with the tool armed', () => {
       ...base,
       pageRect: (index: number) => (laidOut ? base.pageRect(index) : null),
     } as unknown as ViewerApi;
-    const { onReading } = show({ mode: 'perimeter', viewer });
+    const { onReading, rerender } = show({ mode: 'perimeter', viewer });
     await clickAt(at(0, 0));
     await clickAt(at(72, 0));
     expect(lastReading(onReading)?.primary).toBe('1.00 in');
     laidOut = false;
+    rerender({ mode: 'perimeter', viewer, layout: 1 });
     fireEvent.keyDown(window, { key: 'Backspace' });
     expect(lastReading(onReading)).toBeNull();
   });
@@ -426,7 +428,6 @@ describe('finishing', () => {
     const { onCreate, onReading } = show();
     await clickAt(at(0, 0));
     await clickAt(at(72, 0));
-    // Two clicks and the pointer's own place make three points, which a distance cannot be.
     await press('{Enter}');
     expect(onCreate).toHaveBeenCalledExactlyOnceWith(
       created([
@@ -511,7 +512,7 @@ describe('finishing', () => {
     );
   });
 
-  it('hands over an area the geometry cannot measure, for the writer to refuse, instead of throwing out of the key handler', async () => {
+  it('makes no mark of an area the geometry cannot measure, which the writer would refuse', async () => {
     const base = viewerOf();
     // Every point lands a million points off the page, beyond what a measurement accepts.
     const viewer = {
@@ -526,14 +527,86 @@ describe('finishing', () => {
     await clickAt(at(72, 0));
     await clickAt(at(72, 72));
     await press('{Enter}');
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+
+  /** The gestures that end a chain, on the two points of a distance. */
+  const GESTURES: readonly (readonly [string, () => Promise<void>])[] = [
+    ['two clicks', async () => undefined],
+    ['two clicks and Enter', () => press('{Enter}')],
+    [
+      'a double click on the end',
+      async () => {
+        await clickAt(at(172, 100));
+        fireEvent.doubleClick(surface());
+      },
+    ],
+    [
+      'three clicks and Enter',
+      async () => {
+        await clickAt(at(200, 200));
+        await press('{Enter}');
+      },
+    ],
+  ];
+
+  it.each(GESTURES)(
+    'makes one distance of two points that the writer accepts from %s',
+    async (_name, end) => {
+      const { onCreate } = show();
+      await clickAt(at(100, 100));
+      await clickAt(at(172, 100));
+      await end();
+      expect(onCreate).toHaveBeenCalledExactlyOnceWith(
+        created([
+          { x: 100, y: 100 },
+          { x: 172, y: 100 },
+        ]),
+      );
+      const marks = onCreate.mock.calls.map(([mark]) => mark as MeasureMark);
+      const { written } = await writeMeasureAnnotations(await textPdf([['one']]), marks, {
+        signal: new AbortController().signal,
+      });
+      expect(written).toHaveLength(1);
+    },
+  );
+
+  it('starts a new distance after a double click only with the next click', async () => {
+    const { onCreate, onReading } = show();
+    await clickAt(at(100, 100));
+    await clickAt(at(172, 100));
+    await clickAt(at(172, 100));
+    fireEvent.doubleClick(surface());
+    await moveTo(at(300, 300));
+    expect(lastReading(onReading)).toBeNull();
+    await clickAt(at(0, 0));
+    await clickAt(at(72, 0));
+    expect(onCreate).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the start of a distance that was double clicked', async () => {
+    const { onCreate } = show();
+    await clickAt(at(100, 100));
+    await clickAt(at(100, 100));
+    fireEvent.doubleClick(surface());
+    expect(onCreate).not.toHaveBeenCalled();
+    await clickAt(at(172, 100));
+    expect(onCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes a point clicked twice once', async () => {
+    const { onCreate } = show({ mode: 'perimeter' });
+    await clickAt(at(0, 0));
+    await clickAt(at(72, 0));
+    await clickAt(at(72, 0));
+    fireEvent.doubleClick(surface());
     expect(onCreate).toHaveBeenCalledExactlyOnceWith(
       created(
         [
-          { x: 1e6, y: 0 },
-          { x: 1e6 + 72, y: 0 },
-          { x: 1e6 + 72, y: 72 },
+          { x: 0, y: 0 },
+          { x: 72, y: 0 },
         ],
-        'area',
+        'perimeter',
       ),
     );
   });

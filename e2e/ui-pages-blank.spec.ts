@@ -9,7 +9,7 @@ import { notice } from './app-helpers';
 import { expect, test } from './test';
 import { tidyPdf } from './tidy-fixture';
 import { readProducedPageTexts } from './tool-fixture';
-import { exportBytes, openPdf, reviewHeading, runCommand } from './ui-helpers';
+import { closeEmptyReview, exportBytes, openPdf, reviewHeading, runCommand } from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 180_000 });
@@ -49,8 +49,7 @@ test('leaves a document with no blank page as it is and says so', async ({ page 
   await form(page).getByRole('button', { name: 'Find blank pages', exact: true }).click();
   await expect(reviewHeading(form(page))).toBeVisible({ timeout: 60_000 });
   await expect(form(page)).toContainText('No blank pages found. Nothing changed.');
-  await form(page).getByRole('button', { name: 'Apply to document', exact: true }).click();
-  await expect(notice(page, 'No blank pages found. Nothing changed.')).toBeVisible({ timeout: 30_000 });
+  await closeEmptyReview(form(page));
   await expect(thumbs(page)).toHaveCount(2);
   expect(await order(page, 'same.pdf')).toEqual(['One', 'Two']);
 });
@@ -61,6 +60,6 @@ test('does not empty the document when every page is blank', async ({ page }) =>
   await form(page).getByRole('button', { name: 'Find blank pages', exact: true }).click();
   await expect(reviewHeading(form(page))).toBeVisible({ timeout: 60_000 });
   await expect(form(page)).toContainText('Every page looks blank, so none were removed.');
-  await form(page).getByRole('button', { name: 'Apply to document', exact: true }).click();
+  await closeEmptyReview(form(page));
   await expect(thumbs(page)).toHaveCount(2);
 });

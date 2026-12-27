@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import {
   CANVAS,
   installPickers,
+  menu,
   notice,
   openApp,
   openStaged,
@@ -118,7 +119,9 @@ test('"Save as" in the file-changed dialog leaves the changed file alone and wri
 
   await stageFile(page, 'save', 'copy.pdf', new Uint8Array(0));
   await dialog.getByRole('button', { name: 'Save as…', exact: true }).click();
-  await expect(notice(page, 'Saved: shared.pdf')).toBeVisible({ timeout: 60_000 });
+  // The document goes on as the file it was saved to.
+  await expect(notice(page, 'Saved: copy.pdf')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('button', { name: 'copy.pdf', exact: true })).toBeVisible();
   expect(await readProducedEntry(await readFile(page, 'copy.pdf'), 0, 'Rotate')).toBe('90');
   expect(sha(await readFile(page, 'shared.pdf'))).toBe(sha(elsewhere));
 });
@@ -139,7 +142,7 @@ test('Save as: a cancelled picker writes nothing and says nothing; a chosen file
 
   await stageFile(page, 'save', 'destination.pdf', new Uint8Array(0));
   await page.keyboard.press('Control+s');
-  await expect(notice(page, 'Saved: fresh.pdf')).toBeVisible({ timeout: 60_000 });
+  await expect(notice(page, 'Saved: destination.pdf')).toBeVisible({ timeout: 60_000 });
   const written = await readFile(page, 'destination.pdf');
   expect(await readProducedEntry(written, 0, 'Rotate')).toBe('90');
 
@@ -190,28 +193,16 @@ test('a file whose write permission is refused is reported, and nothing is writt
   expect(sha(await readFile(page, 'refused.pdf'))).toBe(sha(original));
 });
 
-test('Ctrl+Shift+S asks how to export; the plain PDF choice downloads the edited document', async ({
-  page,
-}) => {
+test('Ctrl+Shift+S downloads the edited document, as the menu item that shows it does', async ({ page }) => {
   await openApp(page, 'exp.pdf', labelledPdf('Exp', 2), { advanced: false });
   await rotateCurrentPage(page);
   await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeEnabled({ timeout: 30_000 });
-  await page.keyboard.press('Control+Shift+S');
-  const dialog = page.getByRole('dialog', { name: 'Export options' });
-  await expect(dialog).toBeVisible();
-  // Escape puts the dialog away without exporting.
-  await page.keyboard.press('Escape');
-  await expect(dialog).toBeHidden();
-
-  await page.keyboard.press('Control+Shift+S');
-  await expect(dialog).toBeVisible();
-  const download = page.waitForEvent('download', { timeout: 60_000 });
-  await dialog
-    .getByRole('button', { name: /Download|Export/ })
-    .last()
-    .click();
-  const file = await download;
-  expect(file.suggestedFilename()).toBe('exp.pdf');
+  for (const start of [() => page.keyboard.press('Control+Shift+S'), () => menu(page, 'File', /^Export/)]) {
+    const download = page.waitForEvent('download', { timeout: 60_000 });
+    await start();
+    expect((await download).suggestedFilename()).toBe('exp.pdf');
+    await expect(page.getByRole('dialog', { name: 'Export options' })).toBeHidden();
+  }
   await expect(notice(page, 'No in-place saving here')).toBeVisible({ timeout: 60_000 });
 });
 

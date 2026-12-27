@@ -6,9 +6,10 @@
  */
 
 import JSZip from 'jszip';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { loadMupdf } from '../engines/mupdf';
 import { type ConvertRequest, convertToPdf, MAX_CONVERT_INPUT, MAX_CONVERT_PAGES } from './convert';
+import { pptx } from './ooxml-fixtures';
 
 const run = { signal: new AbortController().signal };
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
@@ -82,6 +83,27 @@ async function firstCharacterX(bytes: Uint8Array): Promise<number> {
     doc.destroy();
   }
 }
+
+describe('the memory a deck takes', () => {
+  it('encodes one slide at a time, as each is laid out', async () => {
+    const encoded = vi.spyOn(TextEncoder.prototype, 'encode');
+    const slides = () => encoded.mock.calls.filter(([html]) => html?.includes('class="slide"')).length;
+    const seen: number[] = [];
+    const single = await JSZip.loadAsync(await pptx());
+    const presentation = (await single.file('ppt/presentation.xml')?.async('string')) as string;
+    const id = /<p:sldId [^>]*>/.exec(presentation)?.[0] as string;
+    single.file('ppt/presentation.xml', presentation.replace(id, id.repeat(3)));
+    const bytes = await single.generateAsync({ type: 'uint8array' });
+    await convertToPdf(request({ name: 'a.pptx', bytes }), {
+      ...run,
+      onProgress: (entry) => {
+        if (entry.phase === 'write') seen.push(slides());
+      },
+    });
+    encoded.mockRestore();
+    expect(seen).toEqual([1, 2, 3]);
+  });
+});
 
 describe('what is refused before anything is read', () => {
   it('refuses an input past the size limit by name', async () => {
@@ -157,6 +179,18 @@ describe('titles', () => {
     );
     // Past U+10FFFF, a surrogate, NUL and an absurd number are U+FFFD; the valid ones are read.
     expect(out.title).toBe('a\uFFFDb\uFFFDc\uFFFDd\uFFFDe\uFFFDf\uFFFDgA😀');
+  });
+
+  it.each([
+    ['in the title', '<title>İstanbul</title>', 'İstanbul'],
+    [
+      'before the title',
+      '<meta name="author" content="İİİİ"><TITLE lang="tr">Rapor İ 2</TITLE >',
+      'Rapor İ 2',
+    ],
+  ])('reads the whole title with a dotted capital İ %s', async (_where, head, title) => {
+    const out = await convertToPdf(request({ name: 'sayfa.html', bytes: encode(page('Metin', head)) }), run);
+    expect(out.title).toBe(title);
   });
 
   it('falls back to the file name for an HTML page with no title or an empty one', async () => {

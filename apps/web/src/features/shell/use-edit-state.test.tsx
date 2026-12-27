@@ -40,6 +40,7 @@ describe('useEditState', () => {
       activeTab: null,
       activeId: null,
       activeHandle: null,
+      reach: { undo: 0, redo: 0 },
       pageCount: 0,
       canEdit: false,
       canPrepareWrite: false,

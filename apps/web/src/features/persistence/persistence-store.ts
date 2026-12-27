@@ -12,6 +12,7 @@
 import type { DraftStorage, SessionSnapshot, SessionTab } from 'pdf-model';
 import { createOpfsDraftStorage } from '../../drafts';
 import type { VaultChannel } from '../../vault-channel';
+import { openTextOf } from '../annotations/open-text-boxes';
 import { createStore } from '../store';
 
 export interface PersistenceState {
@@ -79,6 +80,25 @@ export function persistedKeysRecorded(tabId: string, keys: readonly string[]): v
 export function persistedKeysForgotten(tabId: string): void {
   persistedKeys.delete(tabId);
   storedSources.delete(tabId);
+  purgedStates.delete(tabId);
+}
+
+/**
+ * The state each document was in when the user deleted its stored copies. The autosave runs for
+ * every open document whenever anything in the session changes; while a document is still in this
+ * state, writing it would bring back what the user has just deleted.
+ */
+const purgedStates = new Map<string, string>();
+
+/** The user deleted what the vault held of `tab`: nothing protects it now, and nothing is written until it changes. */
+export function copiesPurged(tab: SessionTab): void {
+  draftedTabs.delete(tab);
+  purgedStates.set(tab.id, tab.working.stateId);
+}
+
+/** Whether the vault may hold copies of `tab`: not of a sensitive document, nor of one purged and unchanged since. */
+export function keepsCopies(tab: SessionTab): boolean {
+  return !tab.sensitive && purgedStates.get(tab.id) !== tab.working.stateId;
 }
 
 /**
@@ -92,15 +112,19 @@ let draftedTabs = new WeakSet<SessionTab>();
 /** `tab` — exactly this state of it — was written to the vault as a draft. */
 export function draftWritten(tab: SessionTab): void {
   draftedTabs.add(tab);
+  purgedStates.delete(tab.id);
 }
 
 /**
  * Whether the window holds work that closing it now would lose: a document with unsaved changes
  * that no draft protects, because its session keeps none (sensitive) or the draft does not
- * have its current state (the autosave is still waiting or writing, or the write failed).
+ * have its current state (the autosave is still waiting or writing, or the write failed), or one
+ * with words in an open text box, which no draft has.
  */
 export function holdsUnprotectedWork(snapshot: SessionSnapshot): boolean {
-  return snapshot.tabs.some((tab) => tab.dirty && (tab.sensitive || !draftedTabs.has(tab)));
+  return snapshot.tabs.some(
+    (tab) => openTextOf(tab.id) !== null || (tab.dirty && (tab.sensitive || !draftedTabs.has(tab))),
+  );
 }
 
 /**
@@ -152,5 +176,6 @@ export function resetPersistence(): void {
   persistedKeys.clear();
   draftedTabs = new WeakSet();
   storedSources.clear();
+  purgedStates.clear();
   draftWrites.current = Promise.resolve();
 }

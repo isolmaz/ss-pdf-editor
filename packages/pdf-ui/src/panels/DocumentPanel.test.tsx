@@ -219,6 +219,24 @@ describe('DocumentPanel: outline', () => {
     expect(screen.queryByRole('navigation', { name: 'Outline' })).toBeNull();
   });
 
+  it('opens a web bookmark in a new tab, and says why one without a target does nothing', async () => {
+    const entries: OutlineEntry[] = [
+      { title: 'Our site', pageIndex: null, url: 'https://example.com/a', children: [] },
+      { title: 'Appendix', pageIndex: null, children: [] },
+    ];
+    show({ document: documentOf(entries), tab: 'outline' });
+    const link = await screen.findByRole('link', { name: 'Our site' });
+    expect(link.getAttribute('href')).toBe('https://example.com/a');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toContain('noopener');
+    // The address is shown before it is followed.
+    expect(link.getAttribute('title')).toBe('https://example.com/a');
+
+    const dead = screen.getByRole('button', { name: 'Appendix' }) as HTMLButtonElement;
+    expect(dead.disabled).toBe(true);
+    expect(dead.title).toBe(t('panel.outline.noTarget', { title: 'Appendix' }));
+  });
+
   it('drops a refusal that arrives after the document was replaced', async () => {
     const { promise: late, reject: refuse } = Promise.withResolvers<never>();
     const refusing = { ...documentOf(), getOutline: () => late } as unknown as PdfDocumentHandle;
@@ -427,14 +445,14 @@ describe('DocumentPanel: signatures and search', () => {
 
   it('goes to the page of a search result and asks the viewer to highlight the query', async () => {
     engine.searchPdfText.mockResolvedValue([
-      { pageIndex: 1, index: 0, length: 3, snippet: 'fox den', snippetOffset: 0 },
+      { pageIndex: 1, index: 0, length: 3, occurrence: 4, snippet: 'fox den', snippetOffset: 0 },
     ]);
     const onHighlightQuery = vi.fn();
     const { user, onGoToPage } = show({ tab: 'search', onHighlightQuery });
     await user.type(screen.getByRole('textbox', { name: 'Find in document' }), 'fox{Enter}');
     await user.click(await screen.findByRole('button', { name: /fox den/ }));
     expect(onGoToPage).toHaveBeenCalledExactlyOnceWith(1);
-    expect(onHighlightQuery).toHaveBeenCalledExactlyOnceWith('fox');
+    expect(onHighlightQuery).toHaveBeenCalledExactlyOnceWith('fox', 4);
   });
 
   it('puts a search failure on the shell notice line', async () => {

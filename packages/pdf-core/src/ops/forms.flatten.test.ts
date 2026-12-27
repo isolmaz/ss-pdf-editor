@@ -470,7 +470,7 @@ describe('the pages are walked once per operation', () => {
       rect: [10, 10 + index * 12, 100, 10] as const,
     });
     await expect(createFormFields(base, [spec('dup', 0), spec('dup', 1)], run)).rejects.toMatchObject({
-      code: 'value-out-of-range',
+      code: 'field-name-taken',
       details: { engine: 'mupdf', engineMessage: 'a field named dup already exists' },
     });
     const names = Array.from({ length: 30 }, (_, index) => `f${index}`);

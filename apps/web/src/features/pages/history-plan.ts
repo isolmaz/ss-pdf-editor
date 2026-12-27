@@ -5,7 +5,7 @@
  * function of the values it is handed.
  */
 
-import { ToolError, type Translator } from 'pdf-shared';
+import type { Translator } from 'pdf-shared';
 
 /** What a gate says about an operation the user just asked for. */
 export type Gate = 'ignore' | 'refuse' | 'run';
@@ -14,8 +14,6 @@ export type Gate = 'ignore' | 'refuse' | 'run';
 export interface GateInput {
   /** A document is open and has an engine handle. */
   readonly hasDocument: boolean;
-  /** The open document accepts edits. */
-  readonly canEdit: boolean;
   /** An operation already holds a cancel controller. */
   readonly running: boolean;
   /** The busy gate is held. */
@@ -23,13 +21,13 @@ export interface GateInput {
 }
 
 /**
- * Whether an operation on the open document may start. With no document, no right to edit or a
- * controller already registered, the press is not the operation's to answer (`ignore`); a busy
- * document is refused out loud (`refuse`).
+ * Whether an operation on the open document may start. With no document the press is not the
+ * operation's to answer (`ignore`); a document another operation holds is refused out loud
+ * (`refuse`).
  */
 export function operationGate(input: GateInput): Gate {
-  if (!input.hasDocument || !input.canEdit || input.running) return 'ignore';
-  return input.busy ? 'refuse' : 'run';
+  if (!input.hasDocument) return 'ignore';
+  return input.busy || input.running ? 'refuse' : 'run';
 }
 
 /**
@@ -79,12 +77,6 @@ export function stillCurrent(
   expected: unknown,
 ): boolean {
   return activeId === tabId && now !== undefined && now === expected;
-}
-
-/** The status line for a failure: the tool's own words, or the internal-error ones. */
-export function failureNotice(error: unknown, t: Translator): string {
-  const failure = error instanceof ToolError ? error : new ToolError('internal', { engine: 'model' });
-  return `${t(failure.messageKey)} ${t(failure.hintKey)}`;
 }
 
 /** The status line after an undo or redo moved the history. */

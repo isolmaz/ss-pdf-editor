@@ -19,10 +19,14 @@
  *    (a marker rectangle at PDF [100,200]-[250,300] lands at [220,440]-[520,640] after a
  *    translation of (10, 20) and a scale of 2) — the reverse order would apply the
  *    translation in already-scaled units.
- *  - Both transforms work in **unrotated user space** and scale about the user-space
- *    origin `(0, 0)`, which is also the origin the `/Annots` geometry is scaled about
- *    (`scaleAnnotations`) — so content and annotations stay aligned. A shift leaves
- *    annotations and links where they are, and the report says so.
+ *  - Both transforms work in **unrotated user space**. A scale without the boxes keeps the
+ *    visible box's lower-left corner in place, so the content stays on a page cropped away
+ *    from the origin; a scale with the boxes, and a resize, scale about `(0, 0)`. The
+ *    `/Annots` geometry gets the same matrix (`scaleAnnotations`), so content and
+ *    annotations stay aligned. A shift is given as the page is shown, so it is turned back
+ *    by `/Rotate`; it leaves annotations and links where they are, and the report says so.
+ *  - Millimetres and target sizes are lengths on the paper: on a page with `/UserUnit` they
+ *    are fewer user-space units.
  *  - Content rotation writes the page's `/Rotate`. That is the one mechanism that
  *    rotates content, annotations and boxes **together**, and the report states it
  *    instead of claiming a re-written content stream.
@@ -31,8 +35,8 @@
  *    page whose only ink is a 150×100 rectangle reports [0,0,400,600] — the page's own
  *    clip is part of the list), and the structured-text walk fires `beginTextBlock`
  *    but **no** `onVector` event for those same rectangles (measured: zero events), so
- *    a text+image union would crop away vector art (rules, charts, filled shapes). The
- *    brief's alternative, `page.getBounds(stroke)`, does not exist in 1.28.1: the
+ *    a text+image union would crop away vector art (rules, charts, filled shapes).
+ *    `page.getBounds(stroke)` does not exist in 1.28.1: the
  *    installed signature is `Page.getBounds(box?: PageBox): Rect` (`mupdf.d.ts:445`),
  *    i.e. a *page* box, which is the clamp bound here, not the measurement. So the
  *    measurement is `page.toPixmap(Matrix.scale(dpi/72, dpi/72), ColorSpace.DeviceRGB,
@@ -57,8 +61,10 @@ import {
   readNumbers,
   resolved,
   saveRewrite,
+  userUnitOf,
   wrapPageContent,
 } from '../engines/mupdf-write';
+import { quarterTurns } from './measure';
 import { type PageGeometry, pageGeometry } from './stamp';
 import {
   note,
@@ -248,12 +254,6 @@ function transformRect(
     Math.max(first.x, second.x),
     Math.max(first.y, second.y),
   ];
-}
-
-/** `/Rotate` values are multiples of 90; anything else is rounded to the nearest quarter turn. */
-function quarterTurns(angle: number): 0 | 90 | 180 | 270 {
-  const normalized = (((Math.round(angle / 90) * 90) % 360) + 360) % 360;
-  return normalized === 90 || normalized === 180 || normalized === 270 ? normalized : 0;
 }
 
 /** A four-number box entry as `[x0, y0, x1, y1]`, ascending; `null` when absent or malformed. */
@@ -540,9 +540,15 @@ function applyPlan(
       return applyScalePage(doc, page, plan, stats);
     case 'auto-crop':
       return applyAutoCropPage(page, measured, plan, stats);
-    case 'shift':
-      translateContent(doc, page, plan.dx, plan.dy);
+    case 'shift': {
+      const { rotation, box } = pageGeometry(page);
+      const unit = userUnitOf(page);
+      // Displayed space counts down, the offset counts up.
+      const from = pageSpaceToUser(rotation, box, 0, 0);
+      const to = pageSpaceToUser(rotation, box, plan.dx / unit, -plan.dy / unit);
+      translateContent(doc, page, to.x - from.x, to.y - from.y);
       return { box: null, changed: true };
+    }
     case 'rotate-content':
       return applyRotatePage(page, plan.degrees);
   }
@@ -552,39 +558,49 @@ function translateContent(doc: PDFDocument, page: PDFObject, x: number, y: numbe
   wrapPageContent(doc, page, `q 1 0 0 1 ${num(x)} ${num(y)} cm`, 'Q');
 }
 
-function scaleContent(doc: PDFDocument, page: PDFObject, x: number, y: number): void {
-  wrapPageContent(doc, page, `q ${num(x)} 0 0 ${num(y)} 0 0 cm`, 'Q');
+/** Scale the content by `x` and `y` about the user-space origin, then move it by `offset`. */
+function scaleContent(
+  doc: PDFDocument,
+  page: PDFObject,
+  x: number,
+  y: number,
+  offset: readonly [number, number] = [0, 0],
+): void {
+  wrapPageContent(doc, page, `q ${num(x)} 0 0 ${num(y)} ${num(offset[0])} ${num(offset[1])} cm`, 'Q');
 }
 
 /** The geometry keys of an annotation that are pairs of user-space coordinates. */
-const ANNOTATION_POINT_KEYS = ['RD', 'CL', 'Vertices', 'QuadPoints', 'L', 'Rect'] as const;
+const ANNOTATION_POINT_KEYS = ['CL', 'Vertices', 'QuadPoints', 'L', 'Rect'] as const;
 
-/** Multiply the x/y pairs of an array in place. */
-function scalePairs(array: PDFObject, x: number, y: number): void {
+/** Map the x/y pairs of an array in place: times `factor`, plus `offset`. */
+function scalePairs(array: PDFObject, factor: number, offset: readonly [number, number]): void {
   for (let index = 0; index < array.length; index += 1) {
     const value = resolved(array.get(index));
-    if (value?.isNumber() === true) array.put(index, value.asNumber() * (index % 2 === 0 ? x : y));
+    if (value?.isNumber() === true)
+      array.put(index, value.asNumber() * factor + (offset[index % 2] as number));
   }
 }
 
 /**
- * Scale every annotation's geometry about the user-space origin, the origin the content
- * scale uses: `/Rect`, `/QuadPoints`, `/Vertices`, `/L`, `/CL`, `/RD` and each `/InkList`
- * stroke.
+ * Give every annotation's geometry the matrix the content got: `/Rect`, `/QuadPoints`,
+ * `/Vertices`, `/L`, `/CL` and each `/InkList` stroke are places, `/RD` holds insets and only
+ * scales.
  */
-function scaleAnnotations(annots: PDFObject, x: number, y: number): void {
+function scaleAnnotations(annots: PDFObject, factor: number, offset: readonly [number, number]): void {
   for (let index = 0; index < annots.length; index += 1) {
     const annot = resolved(annots.get(index));
     if (annot === null || !annot.isDictionary()) continue;
     for (const key of ANNOTATION_POINT_KEYS) {
       const list = resolved(annot.get(key));
-      if (list?.isArray() === true) scalePairs(list, x, y);
+      if (list?.isArray() === true) scalePairs(list, factor, offset);
     }
+    const insets = resolved(annot.get('RD'));
+    if (insets?.isArray() === true) scalePairs(insets, factor, [0, 0]);
     const ink = resolved(annot.get('InkList'));
     if (ink?.isArray() !== true) continue;
     for (let stroke = 0; stroke < ink.length; stroke += 1) {
       const points = resolved(ink.get(stroke));
-      if (points?.isArray() === true) scalePairs(points, x, y);
+      if (points?.isArray() === true) scalePairs(points, factor, offset);
     }
   }
 }
@@ -676,8 +692,12 @@ function applyResizePage(
     });
   }
   const rotated = geometry.rotation === 90 || geometry.rotation === 270;
-  const innerWidth = plan.width - 2 * plan.margin;
-  const innerHeight = plan.height - 2 * plan.margin;
+  const unit = userUnitOf(page);
+  const width = plan.width / unit;
+  const height = plan.height / unit;
+  const margin = plan.margin / unit;
+  const innerWidth = width - 2 * margin;
+  const innerHeight = height - 2 * margin;
   const displayWidth = rotated ? source.height : source.width;
   const displayHeight = rotated ? source.width : source.height;
 
@@ -706,13 +726,13 @@ function applyResizePage(
 
   const scaleX = rotated ? displayScaleY : displayScaleX;
   const scaleY = rotated ? displayScaleX : displayScaleY;
-  const target: Rect = rotated ? [0, 0, plan.height, plan.width] : [0, 0, plan.width, plan.height];
+  const target: Rect = rotated ? [0, 0, height, width] : [0, 0, width, height];
   const contentWidth = source.width * scaleX;
   const contentHeight = source.height * scaleY;
-  const offsetX = (target[2] - 2 * plan.margin - contentWidth) / 2;
-  const offsetY = (target[3] - 2 * plan.margin - contentHeight) / 2;
-  const translateX = (plan.margin + offsetX) / scaleX - source.x;
-  const translateY = (plan.margin + offsetY) / scaleY - source.y;
+  const offsetX = (target[2] - 2 * margin - contentWidth) / 2;
+  const offsetY = (target[3] - 2 * margin - contentHeight) / 2;
+  const translateX = (margin + offsetX) / scaleX - source.x;
+  const translateY = (margin + offsetY) / scaleY - source.y;
 
   for (const kind of DERIVED_BOXES) {
     if (!hasBox(page, kind)) continue;
@@ -727,19 +747,25 @@ function applyResizePage(
   return { box: target, changed: true };
 }
 
-/** mode 'scale': multiply the content, and on request the boxes, about the user-space origin. */
+/**
+ * mode 'scale': multiply the content. With the boxes everything scales about the user-space
+ * origin; without them the visible box's lower-left corner stays where it is.
+ */
 function applyScalePage(
   doc: PDFDocument,
   page: PDFObject,
   plan: Extract<ValidatedPlan, { readonly mode: 'scale' }>,
   stats: ChangeStats,
 ): PagePlan {
-  scaleContent(doc, page, plan.factor, plan.factor);
+  const { box } = pageGeometry(page);
+  const kept = 1 - plan.factor;
+  const offset = plan.scaleBoxes ? ([0, 0] as const) : ([kept * box.x, kept * box.y] as const);
+  scaleContent(doc, page, plan.factor, plan.factor, offset);
   // Scaling the annotations keeps a highlight on the text it marks instead of leaving
   // it behind.
   const annots = resolved(page.get('Annots'));
   if (annots?.isArray() === true) {
-    scaleAnnotations(annots, plan.factor, plan.factor);
+    scaleAnnotations(annots, plan.factor, offset);
     stats.annotatedPages += 1;
   }
   if (!plan.scaleBoxes) return { box: null, changed: true };
@@ -766,15 +792,16 @@ function applyAutoCropPage(
     stats.emptyMeasurements += 1;
     return { box: null, changed: false };
   }
-  const padded = inflate(measured, plan.padding);
-  const enlarged = ensureMinimum(padded, MIN_CROP_POINTS);
+  const unit = userUnitOf(page);
+  const padded = inflate(measured, plan.padding / unit);
+  const enlarged = ensureMinimum(padded, MIN_CROP_POINTS / unit);
   if (!sameRect(enlarged, padded)) stats.minSizePages += 1;
   // Never outside the MediaBox: a CropBox larger than the page is invalid. The ink was measured
   // on the rendered page, which MuPDF clips to the MediaBox, so it lies inside it and the
   // intersection keeps at least the ink's own area.
   const next = intersect(enlarged, readBox(page, 'media'));
   const trimUpToDate = plan.alsoTrim ? sameRect(readBox(page, 'trim'), next) : true;
-  // The caller counts an unchanged page; counting it here too reported it twice.
+  // The caller counts an unchanged page; counting it here too would report it twice.
   if (sameRect(readBox(page, 'crop'), next) && trimUpToDate) return { box: null, changed: false };
   writeBox(page, 'crop', next);
   if (plan.alsoTrim) writeBox(page, 'trim', next);
@@ -858,12 +885,15 @@ async function measureInkBounds(
     for (const pageIndex of pages) {
       throwIfAborted(context.signal);
       // Every index was checked against the page count by the caller.
-      const geometry = pageGeometry(pageList[pageIndex] as PDFObject);
+      const dict = pageList[pageIndex] as PDFObject;
+      const geometry = pageGeometry(dict);
+      // MuPDF renders `/UserUnit` times user space; without it the pixels are user space times `scale`.
+      const rendered = scale / userUnitOf(dict);
       const page = doc.loadPage(pageIndex);
       let device: Rect | null;
       try {
         const pixmap = page.toPixmap(
-          mupdf.Matrix.scale(scale, scale),
+          mupdf.Matrix.scale(rendered, rendered),
           mupdf.ColorSpace.DeviceRGB,
           false,
           false,

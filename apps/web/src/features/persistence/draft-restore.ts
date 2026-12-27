@@ -19,16 +19,10 @@ import { adoptHandle } from '../core/handles';
 import {
   disownDraft,
   draftStorage,
-  ownsDraft,
   persistedKeysRecorded,
+  persistenceStore,
   sourceStored,
 } from './persistence-store';
-
-/** How often startup asks again for a draft another window seems to hold. */
-const CLAIM_RETRY_MS = 250;
-
-/** How many times it asks in all before it decides the draft is that window's. */
-const CLAIM_ATTEMPTS = 6;
 
 /** What a restore needs from the shell: the session, and the engine open that fingerprints beside it. */
 export interface RestoreHost {
@@ -60,16 +54,19 @@ export type RestoreOutcome =
   | { readonly kind: 'cancelled' };
 
 /**
- * Whether this window owns `draftId`, asking again for a moment when another window seems to:
- * a window that closed or reloaded a moment ago can still hold its locks while the next page
- * starts, and a draft skipped for that reason would wait for the next start to come back.
- * A live window never lets go, so this costs `CLAIM_RETRY_MS * (CLAIM_ATTEMPTS - 1)` at most.
+ * Whether this window owns `draftId`, once it is certain. A window that closed or reloaded a
+ * moment ago can hold its locks for a while after the next page started, and how long depends on
+ * the machine, so no fixed pause tells it from a window that is really there. A probe does: it
+ * completes when every open window has answered and every closed one has lost its locks. A claim
+ * refused after a complete probe is another window's; after an incomplete one (a window that is
+ * listed but silent) the question is asked again, until `giveUp` says to stop.
  */
-export async function claimWithPatience(draftId: string): Promise<boolean> {
-  for (let attempt = 1; ; attempt += 1) {
-    if (await ownsDraft(draftId)) return true;
-    if (attempt === CLAIM_ATTEMPTS) return false;
-    await new Promise<void>((resolve) => setTimeout(resolve, CLAIM_RETRY_MS));
+export async function claimWithPatience(draftId: string, giveUp: () => boolean): Promise<boolean> {
+  const { channel } = persistenceStore.get();
+  if (channel === null) return true;
+  for (;;) {
+    if (await channel.claimDraft(draftId)) return true;
+    if ((await channel.probe()) || giveUp()) return channel.claimDraft(draftId);
   }
 }
 
@@ -92,7 +89,8 @@ export async function restoreDraft(
   // tab's history with the stored one, and two windows doing that at once would race. The id is
   // the identity, so the check is exact.
   if (isOpen()) return { kind: 'open' };
-  if (!(await ownsDraft(draft.id))) return { kind: 'elsewhere' };
+  // One probe at most: whoever asked for this draft by name is waiting for an answer.
+  if (!(await claimWithPatience(draft.id, () => true))) return { kind: 'elsewhere' };
   try {
     const storage = draftStorage();
     const bytes = await storage.getSource(draft.sourceKey);
@@ -116,9 +114,9 @@ export async function restoreDraft(
       // without it a restored tab could only Export, never Save over its file.
       const fileHandle = await getRecentHandle(draft.id);
       // Nothing awaits from here to the tab being in: the check, the document in front and the
-      // opening all see one state. Read before the last await, "in front" was whatever was open
-      // then, and a document the user opened while the handle store answered lost the front to
-      // the restored one — whose export they then took for their own.
+      // opening all see one state. Read before the last await, "in front" would be stale: a
+      // document the user opens while the handle store answers would lose the front to the restored
+      // one, and its export would pass for theirs.
       if (options.cancelled?.() === true) {
         await handle.destroy();
         if (!isOpen()) disownDraft(draft.id);
@@ -158,6 +156,7 @@ export async function restoreDraft(
       id: tab.id,
       name: tab.name,
       sizeBytes: (working?.bytes ?? bytes).byteLength,
+      sha256: draft.lastWrittenSha256 ?? sha256,
       openedAt: Date.now(),
     });
     return { kind: 'restored', tab };

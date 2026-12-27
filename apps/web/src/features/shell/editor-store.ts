@@ -9,8 +9,7 @@
  * the store, and renders the editor in the same commit that finds it there.
  */
 
-import { type Translator, toToolError } from 'pdf-shared';
-import { failureNotices, noticeLine } from '../../notices';
+import { failureLine, type Translator } from 'pdf-shared';
 import { showNotice } from '../core/core-store';
 import { createStore, useStore } from '../store';
 import type * as EditorModule from './editor';
@@ -58,7 +57,7 @@ export function loadEditor(): Promise<EditorSurfaces> {
  */
 export function requestEditor(t: Translator): void {
   loadEditor().catch((error: unknown) => {
-    showNotice(noticeLine(failureNotices(toToolError(error), 'error.internal.message'), t));
+    showNotice(failureLine(error, t));
   });
 }
 

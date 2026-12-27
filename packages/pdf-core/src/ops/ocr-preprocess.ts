@@ -10,8 +10,8 @@
  *
  * The gate is a measurement (projection profile of the ink), so a page that is level is not
  * touched: `uprightScan` returns `null` and the render is read as it is. Levelling the
- * background, a median filter against speckle and a Sauvola retry were measured (A/B, one step at
- * a time) and did not read better, so they are not part of the chain.
+ * background, a median filter against speckle and a Sauvola retry do not read better (measured A/B, one step
+ * at a time), so they are not part of the chain.
  */
 
 import type { TextBox } from './layout-scene';

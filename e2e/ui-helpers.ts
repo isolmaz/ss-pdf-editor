@@ -105,6 +105,19 @@ export async function applyForm(form: Locator, run: string | RegExp = 'Apply'): 
   return outcome;
 }
 
+/**
+ * Leave the review of a result that has no file. Nothing was written, so it offers no way to
+ * apply anything: Close is the one button under the report, and pressing it warns of no lost work.
+ */
+export async function closeEmptyReview(form: Locator): Promise<void> {
+  const page = form.page();
+  await expect(reviewHeading(form)).toBeVisible();
+  await expect(form.getByRole('button', { name: REVIEW_ACTION })).toHaveCount(0);
+  await form.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(form).toBeHidden();
+  await expect(page.getByText('The operation was not applied')).toHaveCount(0);
+}
+
 /** Pick an option of the page-scope select of an operation form, in either interface language. */
 export async function chooseScope(form: Locator, option: string | RegExp): Promise<void> {
   await form.getByRole('combobox', { name: /^(Page range|Sayfa aralığı)$/ }).click();
@@ -148,20 +161,28 @@ export interface PageFrame {
   readonly scale: number;
 }
 
-/** The first page's painted box, once the tool settings are not locked. */
+/**
+ * The first page's painted box, once the tool settings are not locked. An operation swaps the
+ * viewer for one with the new version: a page of the one that has just left measures as an empty
+ * box at the window's corner, so the box is measured until it has a width.
+ */
 export async function pageFrame(page: Page, size = FIXTURE_PAGE, index = 0): Promise<PageFrame> {
   await expect(page.locator(CANVAS).nth(index)).toBeVisible();
-  const box = await page
-    .locator('.pdfViewer[data-active-viewer] .page')
-    .nth(index)
-    .evaluate((element) => {
-      const bounds = element.getBoundingClientRect();
-      return {
-        x: bounds.x + element.clientLeft,
-        y: bounds.y + element.clientTop,
-        width: element.clientWidth,
-      };
-    });
+  const sheet = page.locator('.pdfViewer[data-active-viewer] .page').nth(index);
+  let box = { x: 0, y: 0, width: 0 };
+  await expect
+    .poll(async () => {
+      box = await sheet.evaluate((element) => {
+        const bounds = element.getBoundingClientRect();
+        return {
+          x: bounds.x + element.clientLeft,
+          y: bounds.y + element.clientTop,
+          width: element.clientWidth,
+        };
+      });
+      return box.width;
+    })
+    .toBeGreaterThan(0);
   return { box, scale: box.width / size.width };
 }
 

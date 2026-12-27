@@ -1,7 +1,7 @@
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Locator, Page } from 'playwright/test';
-import { exportBytes, notice, openApp, rotateCurrentPage } from './app-helpers';
+import { exportBytes, notice, openApp, palette, rotateCurrentPage } from './app-helpers';
 import { expect, test } from './test';
 import { readProducedEntry, readProducedPageTexts, scannedPdf, toolFixturePdf } from './tool-fixture';
 import { detailsButton, finishRun } from './ui-helpers';
@@ -24,10 +24,13 @@ async function openOfflineSettings(page: Page): Promise<Locator> {
   return settings;
 }
 
+/** What the status check says once everything offline editing needs is on the device. */
+const READY = /^The editor is ready for offline use\./;
+
 /** Settings → Prepare, as a first-visit user does: the worker fetches, then says how many files. */
-async function prepare(page: Page, settings: Locator): Promise<void> {
-  await settings.getByRole('button', { name: 'Prepare', exact: true }).click();
-  await expect(notice(page, /^\d+ file\(s\) prepared for offline use\.$/)).toBeVisible({ timeout: 180_000 });
+async function prepare(page: Page, settings: Locator, button = 'Prepare'): Promise<void> {
+  await settings.getByRole('button', { name: button, exact: true }).click();
+  await expect(notice(page, /^\d+ file\(s\) prepared for offline use\./)).toBeVisible({ timeout: 180_000 });
 }
 
 /**
@@ -160,7 +163,7 @@ test.describe('offline shell', { tag: '@service-worker' }, () => {
     const settings = await openOfflineSettings(page);
     await prepare(page, settings);
     await settings.getByRole('button', { name: 'Check status', exact: true }).click();
-    await expect(notice(page, 'Every package offline use needs is ready.')).toBeVisible({ timeout: 60_000 });
+    await expect(notice(page, READY)).toBeVisible({ timeout: 60_000 });
     await page.keyboard.press('Escape');
     await expect(settings).toBeHidden();
 
@@ -189,11 +192,9 @@ test.describe('offline shell', { tag: '@service-worker' }, () => {
     expect(unserved).toEqual([]);
   });
 
-  // OCR is the one package Prepare leaves out (it is cached when first used), but the manifest lists it
-  // as the `tesseract` capability and a device can hold it. Whether OCR then runs with the network off
-  // is decided before the first page: the run starts by asking whether the language pack is there.
-  // That question used to be a HEAD request, which the worker does not answer (it answers GETs only), so
-  // a device holding the whole package was told the pack was missing.
+  // Text recognition is fetched by its own Prepare button. Whether OCR then runs with the network off
+  // is decided before the first page: the run starts by asking whether the language pack is there,
+  // with a GET, the one kind of request the worker answers.
   test('a device that holds the OCR package recognises a scanned page with the network off', async ({
     page,
     context,
@@ -201,12 +202,7 @@ test.describe('offline shell', { tag: '@service-worker' }, () => {
     test.setTimeout(900_000);
     await page.goto('/editor/');
     const settings = await openOfflineSettings(page);
-    await prepare(page, settings);
-    const prepared = await askWorker<{ type: string; failed: string[] }>(page, {
-      type: 'PREPARE_PACKAGE',
-      capabilities: ['tesseract'],
-    });
-    expect(prepared).toMatchObject({ type: 'PREPARE_DONE', failed: [] });
+    await prepare(page, settings, 'Prepare: Text recognition offline');
     const readiness = await askWorker<Readiness>(page, { type: 'CHECK_READINESS' });
     expect(readiness.capabilities.tesseract).toEqual({ ready: true, missing: [] });
     await page.keyboard.press('Escape');
@@ -256,6 +252,50 @@ test.describe('offline shell', { tag: '@service-worker' }, () => {
     expect(unserved).toEqual([]);
   });
 
+  test('with the network off the status check names what a device that never prepared is missing', async ({
+    page,
+    context,
+  }) => {
+    await page.goto('/editor/');
+    const settings = await openOfflineSettings(page);
+    await context.setOffline(true);
+    try {
+      await settings.getByRole('button', { name: 'Check status', exact: true }).click();
+      const missing = notice(page, /^Not on this device yet \(\d\): /);
+      await expect(missing).toBeVisible({ timeout: 60_000 });
+      await expect(missing).toContainText('text recognition, PDF/A conversion');
+      await expect(notice(page, READY)).toBeHidden();
+    } finally {
+      await context.setOffline(false);
+    }
+  });
+
+  test('PDF/A conversion runs with the network off once its own button prepared it', async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(600_000);
+    await page.goto('/editor/');
+    const settings = await openOfflineSettings(page);
+    await prepare(page, settings, 'Prepare: PDF/A conversion offline');
+    const readiness = await askWorker<Readiness>(page, { type: 'CHECK_READINESS' });
+    expect(readiness.capabilities.pdfa).toEqual({ ready: true, missing: [] });
+    await page.keyboard.press('Escape');
+    await expect(settings).toBeHidden();
+    await context.setOffline(true);
+    try {
+      await page.reload();
+      await expect(page.getByRole('tab', { name: 'Start', exact: true })).toBeVisible({ timeout: 30_000 });
+      await openApp(page, 'archive.pdf', toolFixturePdf(), { navigate: false });
+      await palette(page, 'Save as PDF/A');
+      const form = page.getByRole('region', { name: 'Save as PDF/A' });
+      await form.getByRole('button', { name: 'Open in new tab', exact: true }).click();
+      await expect(form).toContainText('The document was converted to PDF/A-2b', { timeout: 180_000 });
+    } finally {
+      await context.setOffline(false);
+    }
+  });
+
   test('Prepare caches every chunk the build ships, and the readiness check names one the cache lost', async ({
     page,
   }) => {
@@ -273,12 +313,14 @@ test.describe('offline shell', { tag: '@service-worker' }, () => {
       for (const name of await caches.keys()) await (await caches.open(name)).delete(path);
     }, lost);
     await settings.getByRole('button', { name: 'Check status', exact: true }).click();
-    await expect(notice(page, /^Missing capabilities \(1\): app\.$/)).toBeVisible({ timeout: 60_000 });
+    await expect(
+      notice(page, /^Not on this device yet \(3\): editor tools, text recognition, PDF\/A conversion\.$/),
+    ).toBeVisible({ timeout: 60_000 });
 
     // And Prepare puts it back.
     await prepare(page, settings);
     await settings.getByRole('button', { name: 'Check status', exact: true }).click();
-    await expect(notice(page, 'Every package offline use needs is ready.')).toBeVisible({ timeout: 60_000 });
+    await expect(notice(page, READY)).toBeVisible({ timeout: 60_000 });
     expect(await cachedPaths(page)).toContain(lost);
   });
 

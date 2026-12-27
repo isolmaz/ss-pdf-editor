@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 /**
- * The redaction layer: a drag over the page becomes one rectangle in unrotated page points,
- * both corners converted by the viewer's own mapping; a click, a stray drag, a drag the
- * viewer cannot place, a drag another pointer interrupts or one the browser cancels produces none.
+ * The redaction layer: a drag over the page, or a click on each of two corners, becomes one
+ * rectangle in unrotated page points, both corners converted by the viewer's own mapping; a single
+ * click, a drag the viewer cannot place, a drag another pointer interrupts or one the browser
+ * cancels produces none.
  */
 
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -14,21 +15,73 @@ import { RedactionLayer } from './RedactionLayer';
 
 afterEach(cleanup);
 
-/** Pages sit side by side: client x < 500 is page 0, x ≥ 500 page 1, and y > 900 is off every page. */
-const viewer = {
-  pointToPage: (clientX: number, clientY: number) =>
-    clientY > 900 ? null : { pageIndex: clientX >= 500 ? 1 : 0, x: clientX - 100, y: clientY - 50 },
-} as unknown as ViewerApi;
+/**
+ * Pages sit side by side: client x < 500 is page 0, x ≥ 500 page 1, and y > 900 is off every page.
+ * The scrolled content, which the layer covers, starts 30 px right of and 20 px below the client
+ * origin; `scale` is the zoom and `scrolled` how far the pages have moved up since.
+ */
+function pagesAt({ scale = 1, scrolled = 0 } = {}) {
+  return {
+    pointToPage: (clientX: number, clientY: number) =>
+      clientY > 900
+        ? null
+        : {
+            pageIndex: clientX >= 500 ? 1 : 0,
+            x: (clientX - 100) / scale,
+            y: (clientY + scrolled - 50) / scale,
+          },
+    pageGeometry: () => ({ x: 0, y: 0, width: 400, height: 850, rotation: 0 }),
+    pageRect: () => ({ x: 100, y: 50 - scrolled, width: 400 * scale, height: 850 * scale }),
+    containerRect: () => ({ x: 30, y: 20 - scrolled, width: 1000, height: 1000 }),
+  } as unknown as ViewerApi;
+}
 
 function show(onDone?: () => void) {
   const onMark = vi.fn();
-  const { container } = render(
-    <RedactionLayer t={createTranslator('en')} viewer={viewer} onMark={onMark} onDone={onDone} />,
+  const viewer = pagesAt();
+  const ui = (shown: ViewerApi, layout: number) => (
+    <div data-testid="pane">
+      <div data-viewer-overlay="">
+        <RedactionLayer
+          t={createTranslator('en')}
+          viewer={shown}
+          layout={layout}
+          currentPage={0}
+          onMark={onMark}
+          onDone={onDone}
+        />
+      </div>
+    </div>
   );
+  const { container, rerender } = render(ui(viewer, 0));
   const layer = container.querySelector<HTMLElement>('[data-redaction-layer]') as HTMLElement;
-  // The layer starts 30 px right of and 20 px below the client origin.
-  layer.getBoundingClientRect = () => new DOMRect(30, 20, 800, 600);
-  return { layer, onMark };
+  return {
+    layer,
+    onMark,
+    /** The same viewer lays its pages out again: a zoom or a scroll. */
+    relayout: (view: Parameters<typeof pagesAt>[0]) => {
+      Object.assign(viewer, pagesAt(view));
+      rerender(ui(viewer, 1));
+    },
+    /** The viewer has no page to measure: its document is being replaced. */
+    closePages: () =>
+      Object.assign(viewer, { pointToPage: () => null, pageGeometry: () => null, pageRect: () => null }),
+    /** The viewer of another document takes its place. */
+    replaceViewer: () => rerender(ui(pagesAt(), 0)),
+  };
+}
+
+/** The part of the scrolled content the pane shows. */
+function paneShows(top: number, height: number) {
+  const pane = screen.getByTestId('pane');
+  for (const [name, value] of Object.entries({
+    scrollLeft: 0,
+    scrollTop: top,
+    clientWidth: 970,
+    clientHeight: height,
+  })) {
+    Object.defineProperty(pane, name, { value });
+  }
 }
 
 const drag = async (
@@ -76,6 +129,19 @@ describe('RedactionLayer', () => {
     expect(box?.style.cssText).toBe('left: 170px; top: 80px; width: 100px; height: 150px;');
     await user.pointer({ keys: '[/MouseLeft]', target: layer, coords: { clientX: 200, clientY: 100 } });
     expect(previewOf(layer)).toBeNull();
+  });
+
+  it('drops the box, and marks nothing, when the page goes away under the drag', () => {
+    const { layer, onMark, closePages } = show();
+    const at = (clientX: number, clientY: number) => ({ pointerId: 1, button: 0, clientX, clientY });
+    fireEvent.pointerDown(layer, at(200, 100));
+    fireEvent.pointerMove(layer, at(300, 250));
+    expect(previewOf(layer)).not.toBeNull();
+    closePages();
+    fireEvent.pointerMove(layer, at(320, 260));
+    expect(previewOf(layer)).toBeNull();
+    fireEvent.pointerUp(layer, at(320, 260));
+    expect(onMark).not.toHaveBeenCalled();
   });
 
   it('draws nothing while the pointer moves without a press', async () => {
@@ -214,5 +280,149 @@ describe('RedactionLayer', () => {
   it('keeps a finger that draws from scrolling the page', () => {
     const { layer } = show();
     expect(layer.classList.contains('touch-none')).toBe(true);
+  });
+});
+
+describe('without dragging', () => {
+  const click = (layer: HTMLElement, clientX: number, clientY: number, pointerId = 1) => {
+    fireEvent.pointerDown(layer, { button: 0, pointerId, clientX, clientY });
+    fireEvent.pointerUp(layer, { button: 0, pointerId, clientX, clientY });
+  };
+
+  it('marks the area between two clicked corners, and shows the box between the clicks', () => {
+    const onDone = vi.fn();
+    const { layer, onMark } = show(onDone);
+    click(layer, 200, 150);
+    expect(onDone).not.toHaveBeenCalled();
+    fireEvent.pointerMove(layer, { pointerId: 1, clientX: 260, clientY: 180 });
+    expect(previewOf(layer)?.style.cssText).toBe('left: 170px; top: 130px; width: 60px; height: 30px;');
+    click(layer, 300, 250);
+    expect(onMark).toHaveBeenCalledExactlyOnceWith({
+      pageIndex: 0,
+      space: 'app-v1',
+      rect: [100, 100, 200, 200],
+    });
+    expect(onDone).toHaveBeenCalledOnce();
+    expect(previewOf(layer)).toBeNull();
+  });
+
+  const pressAndMove = (layer: HTMLElement, from: [number, number], to: [number, number]) => {
+    fireEvent.pointerDown(layer, { button: 0, pointerId: 1, clientX: from[0], clientY: from[1] });
+    fireEvent.pointerMove(layer, { pointerId: 1, clientX: to[0], clientY: to[1] });
+  };
+  const dragOver = (layer: HTMLElement, from: [number, number], to: [number, number]) => {
+    pressAndMove(layer, from, to);
+    fireEvent.pointerUp(layer, { button: 0, pointerId: 1, clientX: to[0], clientY: to[1] });
+  };
+  const rects = (onMark: ReturnType<typeof show>['onMark']) => onMark.mock.calls.map(([mark]) => mark.rect);
+
+  it.each<[string, (layer: HTMLElement) => void]>([
+    ['a stray click', (layer) => click(layer, 450, 600)],
+    ['a drag too flat to be a mark', (layer) => dragOver(layer, [200, 300], [400, 304])],
+    [
+      'a click and Escape',
+      (layer) => {
+        click(layer, 450, 600);
+        fireEvent.keyDown(window, { key: 'Escape' });
+      },
+    ],
+  ])('marks exactly the dragged area after %s', (_title, before) => {
+    const { layer, onMark } = show();
+    before(layer);
+    pressAndMove(layer, [200, 290], [400, 312]);
+    expect(previewOf(layer)?.style.cssText).toBe('left: 170px; top: 270px; width: 200px; height: 22px;');
+    fireEvent.pointerUp(layer, { button: 0, pointerId: 1, clientX: 400, clientY: 312 });
+    expect(rects(onMark)).toEqual([[100, 240, 300, 262]]);
+  });
+
+  it('drops a waiting corner with a drag too flat to be a mark', () => {
+    const { layer, onMark } = show();
+    click(layer, 200, 150);
+    dragOver(layer, [200, 300], [400, 304]);
+    expect(previewOf(layer)).toBeNull();
+    click(layer, 300, 250);
+    expect(onMark).not.toHaveBeenCalled();
+  });
+
+  it('places the opposite corner with a press that trembles', () => {
+    const { layer, onMark } = show();
+    click(layer, 200, 150);
+    dragOver(layer, [300, 250], [303, 252]);
+    expect(rects(onMark)).toEqual([[100, 100, 203, 202]]);
+  });
+
+  it.each([
+    ['zoom', { scale: 0.5 }, 'left: 120px; top: 80px;', [100, 100, 400, 400]],
+    ['scroll', { scrolled: 40 }, 'left: 170px; top: 130px;', [100, 100, 200, 240]],
+  ])('keeps the first corner on its place in the page through a %s', (_title, view, corner, rect) => {
+    const { layer, onMark, relayout } = show();
+    click(layer, 200, 150);
+    relayout(view);
+    expect(previewOf(layer)?.style.cssText).toContain(corner);
+    click(layer, 300, 250);
+    expect(rects(onMark)).toEqual([rect]);
+  });
+
+  it('drops the first corner when the viewer shows another document', () => {
+    const { layer, onMark, replaceViewer } = show();
+    click(layer, 200, 150);
+    replaceViewer();
+    expect(previewOf(layer)).toBeNull();
+    click(layer, 300, 250);
+    expect(onMark).not.toHaveBeenCalled();
+  });
+
+  it('takes two taps, each a pointer of its own', () => {
+    const { layer, onMark } = show();
+    click(layer, 200, 150, 4);
+    click(layer, 300, 250, 5);
+    expect(onMark).toHaveBeenCalledOnce();
+  });
+
+  it('starts again on another page, and drops the first corner on Escape', () => {
+    const { layer, onMark } = show();
+    click(layer, 200, 150);
+    click(layer, 600, 250);
+    expect(onMark).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(previewOf(layer)).toBeNull();
+    click(layer, 700, 350);
+    expect(onMark).not.toHaveBeenCalled();
+    click(layer, 750, 400);
+    expect(onMark).toHaveBeenCalledExactlyOnceWith({
+      pageIndex: 1,
+      space: 'app-v1',
+      rect: [600, 300, 650, 350],
+    });
+  });
+
+  it('marks an area in the middle of the visible part of the page on Enter', async () => {
+    const onDone = vi.fn();
+    const { onMark } = show(onDone);
+    // The page covers 30…880 of the scrolled content's height; the pane shows it down to 430, and
+    // its scrollbar is outside what it shows.
+    paneShows(0, 430);
+    screen.getByTestId('pane').getBoundingClientRect = () => new DOMRect(30, 20, 987, 447);
+    await userEvent.setup().keyboard('{Enter}');
+    expect(onMark).toHaveBeenCalledExactlyOnceWith({
+      pageIndex: 0,
+      space: 'app-v1',
+      rect: [128, 164, 272, 236],
+    });
+    expect(onDone).toHaveBeenCalledOnce();
+  });
+
+  it('marks nothing on another key, or when none of the page shows', async () => {
+    const { onMark } = show();
+    paneShows(930, 50);
+    await userEvent.setup().keyboard('a{Enter}');
+    expect(onMark).not.toHaveBeenCalled();
+  });
+
+  it('marks from the keyboard when the app asks for nothing afterwards', async () => {
+    const { onMark } = show();
+    paneShows(0, 980);
+    await userEvent.setup().keyboard('{Enter}');
+    expect(onMark).toHaveBeenCalledOnce();
   });
 });

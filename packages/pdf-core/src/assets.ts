@@ -129,6 +129,3 @@ export const NOTO_ASSETS = {
   regular: '/fonts/noto/NotoSans-Regular.ttf',
   semiBold: '/fonts/noto/NotoSans-SemiBold.ttf',
 } as const;
-
-/** Languages whose traineddata is pinned for offline use. */
-export const OCR_LANGUAGE_CODES = ['tur', 'eng'] as const;

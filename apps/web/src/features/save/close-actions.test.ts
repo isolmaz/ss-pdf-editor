@@ -9,6 +9,7 @@ import { SessionStore, type SessionTab } from 'pdf-model';
 import type { Translator } from 'pdf-shared';
 import type { OperationDialogSpec } from 'pdf-ui/ui';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
+import { keepOpenText, openTextOf } from '../annotations/open-text-boxes';
 import { coreStore, initialCoreState, operationRunning } from '../core/core-store';
 import { dialogsStore, initialDialogsState } from '../dialogs/dialogs-store';
 import { initialOpenState, lockTab, openStore } from '../open/open-store';
@@ -135,13 +136,13 @@ describe('discardDocument', () => {
     expect(coreStore.get().notice).toBe('notice.engineReleaseFailed');
   });
 
-  it('says so when the vault inventory was incomplete and nothing was deleted', async () => {
+  it('says that a copy may stay when the vault inventory was incomplete', async () => {
     const tab = open();
     forgetTabDraft.mockResolvedValue(null);
     discardDocument(host, tab.id);
     const { draftWrites } = await import('../persistence/persistence-store');
     await draftWrites.current;
-    expect(coreStore.get().notice).toBe('vault.incomplete');
+    expect(coreStore.get().notice).toBe('vault.copyUnchecked');
   });
 
   it('says so when forgetting the draft failed', async () => {
@@ -165,10 +166,7 @@ describe('closeTab', () => {
   it.each([
     ['an operation is running', () => coreStore.set({ busy: true })],
     ['a save holds the controller', () => coreStore.set({ operation: new AbortController() })],
-    [
-      'an operation dialog is open',
-      () => dialogsStore.set({ dialogSpec: { id: 'compress' } as unknown as OperationDialogSpec }),
-    ],
+    ['the operation in the tools panel is running', () => dialogsStore.set({ dialogRunning: true })],
   ])('is refused while %s', (_what, arrange) => {
     const tab = open();
     arrange();
@@ -176,6 +174,14 @@ describe('closeTab', () => {
     expect(coreStore.get().notice).toBe('op.busy');
     expect(discardTab).not.toHaveBeenCalled();
     expect(saveStore.get().closeRequest).toBeNull();
+  });
+
+  it('closes the tab while an operation form is open and idle', () => {
+    const tab = open();
+    dialogsStore.set({ dialogSpec: { id: 'compress' } as unknown as OperationDialogSpec });
+    closeTab(host(), tab.id);
+    expect(discardTab).toHaveBeenCalledWith(tab.id);
+    expect(coreStore.get().notice).toBeNull();
   });
 
   it('ignores a tab that is gone', () => {
@@ -222,6 +228,16 @@ describe('closeTab', () => {
     expect(session.active?.id).toBe(first.id);
     expect(coreStore.get().notice).toBeNull();
     expect(saveStore.get()).toMatchObject({ closeRequest: first.id, closeTrigger: button });
+  });
+
+  it('asks first when a text box still has words in it, and forgets them with the document', () => {
+    const tab = open();
+    keepOpenText(tab.id, { text: '10 → 20', pageIndex: 0, x: 1, y: 1, width: 220, refused: null });
+    closeTab(host(), tab.id);
+    expect(discardTab).not.toHaveBeenCalled();
+    expect(saveStore.get().closeRequest).toBe(tab.id);
+    discardDocument({ session, translator: { current: t }, forgetTabDraft: async () => [] }, tab.id);
+    expect(openTextOf(tab.id)).toBeNull();
   });
 
   it('asks first when only the engine holds unsaved edits', () => {

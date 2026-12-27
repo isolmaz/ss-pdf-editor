@@ -172,3 +172,37 @@ describe('planDocumentCleanup', () => {
     ).toBeNull();
   });
 });
+
+describe('a manifest nobody can read', () => {
+  const damaged = (text: string) =>
+    inventory([], { unreadable: ['bad.json'], unreadableText: { 'bad.json': text } });
+  const input = (text: string) => ({
+    open: [],
+    storedSources: ['src-named', 'src-orphan'],
+    inventory: damaged(text),
+    peerReferences: [],
+  });
+
+  it('protects the blobs its text names, and does not stop the others from being deleted', () => {
+    expect(planVaultCleanup(input('{"id":"bad","sourceKey":"src-named", broken'))).toEqual({
+      ok: true,
+      deleteKeys: ['src-orphan'],
+      retained: 1,
+    });
+    expect(
+      planDocumentCleanup({ manifestId: 'a', keys: ['src-named', 'src-orphan'] }, input('"src-named"')),
+    ).toEqual(['src-orphan']);
+  });
+
+  it('stops every deletion when not even its text could be read', () => {
+    const unread = {
+      ...input(''),
+      inventory: inventory([], {
+        unreadable: ['bad.json', 'locked.json'],
+        unreadableText: { 'bad.json': '' },
+      }),
+    };
+    expect(planVaultCleanup(unread)).toEqual({ ok: false, reason: 'incomplete-inventory' });
+    expect(planDocumentCleanup({ manifestId: 'a', keys: ['src-orphan'] }, unread)).toBeNull();
+  });
+});

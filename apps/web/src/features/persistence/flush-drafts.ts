@@ -4,6 +4,26 @@ import { persistDraft } from './draft-persist';
 import { queueVaultWrite } from './persistence-store';
 
 /**
+ * Write the draft of every open tab with `persist`. A tab whose draft cannot be written (its
+ * storage is refused, say) must not keep the tabs after it from being saved: every tab is tried,
+ * and the first failure is thrown at the end.
+ */
+export async function persistOpenTabs(
+  session: SessionStore,
+  persist: (tabId: string) => Promise<unknown>,
+): Promise<void> {
+  const failures: unknown[] = [];
+  for (const tab of session.getSnapshot().tabs) {
+    try {
+      await persist(tab.id);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length > 0) throw failures[0];
+}
+
+/**
  * Write every open tab's draft now, like the autosave does: under the cross-window vault lock
  * and on the vault's own write queue (after the writes already queued, so it cannot race the
  * debounced one). `persistDraft` writes only a draft this window owns, so a tab another window
@@ -16,9 +36,7 @@ import { queueVaultWrite } from './persistence-store';
  */
 export async function flushDrafts(session: SessionStore, tier: DeviceTier): Promise<void> {
   try {
-    await queueVaultWrite(async () => {
-      for (const tab of session.getSnapshot().tabs) await persistDraft(session, tab.id, tier);
-    });
+    await queueVaultWrite(() => persistOpenTabs(session, (tabId) => persistDraft(session, tabId, tier)));
   } catch {
     // The previous draft stands; see above.
   }

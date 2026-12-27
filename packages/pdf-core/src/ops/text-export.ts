@@ -1,5 +1,5 @@
 /**
- * Text extraction (defect: "transparent engine choice").
+ * Text extraction.
  *
  * The engine is chosen by measurement, not by hope: pages whose text layer is
  * empty are reported so the UI can say "this looks scanned — OCR first" instead

@@ -13,10 +13,8 @@
  * exposes none: measuring a match means calling MuPDF's `page.search` and taking
  * the union of the hit's quads, which is engine work that belongs in a core
  * operation (`searchTextRects`), not in a dialog (the dialog layer never touches
- * MuPDF, `dialogs/types.ts`). Until that operation exists a search field here
- * could not produce a single mark, so the dialog ships without it and the page
- * scope that would have scoped the search is absent for the same reason — the
- * marks carry their own page, and `RedactOptions` has no page set to fill.
+ * MuPDF, `dialogs/types.ts`). No such operation exists, so the dialog has no search field and no
+ * page scope: the marks carry their own page, and `RedactOptions` has no page set to fill.
  */
 
 import { note, redactDocument } from 'pdf-core';
@@ -57,7 +55,7 @@ export const redactDialog: OperationDialogSpec = {
       kind: 'radio',
       labelKey: 'redact.imageMethod',
       hintKey: 'redact.imageMethodHint',
-      defaultValue: 'none',
+      defaultValue: 'pixels',
       options: [
         { value: 'none', labelKey: 'redact.imageMethod.none' },
         { value: 'remove', labelKey: 'redact.imageMethod.remove' },
@@ -83,7 +81,7 @@ export const redactDialog: OperationDialogSpec = {
       // covers page scopes and number ranges, `dialogs/fields.tsx`), so the guard
       // sits at the top of the run, before any engine work: an empty mark list
       // would otherwise be a full write that erases nothing.
-      throw new ToolError('selection-empty', {
+      throw new ToolError('redaction-no-marks', {
         engine: 'ui',
         engineMessage: 'redact: no marks were drawn',
       });
@@ -95,20 +93,21 @@ export const redactDialog: OperationDialogSpec = {
       context.bytes,
       {
         marks,
-        imageMethod: IMAGE_METHOD[String(params.imageMethod)] ?? 0,
+        imageMethod: IMAGE_METHOD[String(params.imageMethod)] ?? 2,
         textMethod: TEXT_METHOD,
         cleanMetadata: clean.includes('info'),
-        // "Attachments (all)": the attached files of the name tree, the `/AF` lists of the
-        // catalog, pages, annotations and structure elements, and the file-attachment annotations —
-        // the engine finds them in the file itself, not through a list this dialog would read first.
+        // "Attachments (all)": the attached files of the name tree, the `/AF` list of any object,
+        // and the file-attachment annotations — the engine finds them in the file itself, not through a list this dialog would read first.
         cleanAttachments: clean.includes('attachments'),
       },
       { signal: context.signal, onProgress: context.onProgress },
     );
 
-    // `redactDocument` throws `verification-failed` when a mark still holds text, an annotation or a
-    // form field, or when a pattern or soft mask of a marked page shows text, so a result that got
-    // here is a verified one: there is no failed or partial verification to report.
+    // `redactDocument` throws when a mark still holds text, an annotation, a form field or an image it
+    // was asked to erase. What can be left is an image the user chose to leave alone, and then the
+    // closing sentence is that one, not that the areas are empty.
+    const closing =
+      outcome.verification.imagesLeft.length === 0 ? 'redact.verify.done' : 'redact.verify.imagesLeft';
     return {
       files: [{ name: context.name, bytes: outcome.bytes, mime: 'application/pdf' }],
       report: {
@@ -119,12 +118,12 @@ export const redactDialog: OperationDialogSpec = {
           // The verification is the operation's measurement of the *produced* bytes; the
           // notice repeats it because it is the one sentence a redaction must not leave
           // to the report panel.
-          note('preserved', 'redact.verify.done'),
+          note(closing === 'redact.verify.done' ? 'preserved' : 'warning', closing),
           // A clean export does not imply the local traces are gone.
           note('warning', 'redact.warning.localTrace'),
         ],
       },
-      noticeKey: 'redact.verify.done',
+      noticeKey: closing,
     };
   },
 };

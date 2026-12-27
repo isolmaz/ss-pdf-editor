@@ -19,11 +19,12 @@
 
 import { type PageBoxReport, readPageBoxes } from 'pdf-core/ops/page-boxes';
 import { signPdf } from 'pdf-core/ops/sign';
+import { displayToUserRect, geometryOf, type PageGeometry } from 'pdf-core/ops/stamp';
 import { describeCertificate, importPkcs12 } from 'pdf-core/signature-pkcs12';
 import { ToolError } from 'pdf-shared';
 import type { OperationDialogSpec, OpRunContext } from '../dialogs/types';
 
-/** The four corners a visible stamp may take, as fractions of the page box. */
+/** The four corners a visible stamp may take, as fractions of the page as it is shown. */
 const CORNERS: Record<string, { readonly x: number; readonly y: number }> = {
   'bottom-right': { x: 1, y: 0 },
   'bottom-left': { x: 0, y: 0 },
@@ -41,37 +42,32 @@ function localDay(moment: Date): string {
 }
 
 /**
- * The page's own media box as a lower-left corner plus extents, for the page the stamp is
- * asked to sit on. The box is read, never assumed: a page whose `/MediaBox` starts at
- * `[0 -20 …]` puts a stamp at the margin *outside* the visible area if the corner is
- * ignored.
+ * The visible box and `/Rotate` of the page the stamp is asked to sit on. They are read, never
+ * assumed: on a page whose box starts at `[0 -20 …]`, is cropped or is turned, the corner a
+ * reader sees is not the corner of the sheet at the origin.
  */
-async function pageBox(bytes: Uint8Array, pageIndex: number, signal: AbortSignal) {
+async function shownPage(bytes: Uint8Array, pageIndex: number, signal: AbortSignal): Promise<PageGeometry> {
   const reports = await readPageBoxes(bytes, [pageIndex], signal);
   // One page was asked for: the reader answers with its report or refuses the index.
   const report = reports[0] as PageBoxReport;
-  const [left, bottom, right, top] = report.media;
-  return { x: left, y: bottom, width: right - left, height: top - bottom };
+  const [left, bottom, right, top] = report.crop;
+  return geometryOf(report.rotation, { x: left, y: bottom, width: right - left, height: top - bottom });
 }
 
 /**
- * Where the stamp goes, in the page's own user space: the chosen corner, inset by the
- * margin, inside the box the page really declares (a stamp drawn outside `/MediaBox`
- * is a signature no reader can see).
+ * Where the stamp goes, in the page's own user space: the chosen corner of the page as it is
+ * shown, inset by the margin (a stamp outside the visible box is a signature no reader can see).
  */
-function stampRect(
-  box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
-  corner: string,
-): { readonly x: number; readonly y: number; readonly width: number; readonly height: number } {
+function stampRect(page: PageGeometry, corner: string): PageGeometry['box'] {
   const anchor = CORNERS[corner] ?? { x: 1, y: 0 };
-  const width = Math.min(STAMP.width, Math.max(box.width - STAMP.margin * 2, 1));
-  const height = Math.min(STAMP.height, Math.max(box.height - STAMP.margin * 2, 1));
-  return {
-    x: box.x + STAMP.margin + (box.width - width - STAMP.margin * 2) * anchor.x,
-    y: box.y + STAMP.margin + (box.height - height - STAMP.margin * 2) * anchor.y,
+  const width = Math.min(STAMP.width, Math.max(page.display.width - STAMP.margin * 2, 1));
+  const height = Math.min(STAMP.height, Math.max(page.display.height - STAMP.margin * 2, 1));
+  return displayToUserRect(page, {
+    x: STAMP.margin + (page.display.width - width - STAMP.margin * 2) * anchor.x,
+    y: STAMP.margin + (page.display.height - height - STAMP.margin * 2) * anchor.y,
     width,
     height,
-  };
+  });
 }
 
 /** The PKCS#12 the user picked, or a refusal that says which of the two things is missing. */
@@ -82,9 +78,8 @@ async function identityFrom(params: Readonly<Record<string, unknown>>, context: 
     throw new ToolError('input-missing', { engine: 'ui', engineMessage: 'no PKCS#12 file was chosen' });
   }
   const bytes = new Uint8Array(await container.arrayBuffer());
-  // The password is read here and dropped with this call: a wrong one is the container's
-  // own integrity check failing (`refuse: a wrong password is reported, never silently
-  // skipped`), not a message this layer invents.
+  // The password is read here and dropped with this call; a wrong one is the import's own
+  // refusal (`certificate-unreadable`).
   const identity = await importPkcs12(
     bytes,
     String(params.password ?? ''),
@@ -101,6 +96,7 @@ export const signDialog: OperationDialogSpec = {
   introKey: 'sign.intro',
   confirmKey: 'sign.confirm',
   resultKind: 'replace',
+  refusalFields: { 'input-missing': 'file', 'certificate-unreadable': 'password' },
   // The stamp goes on the page the reader is looking at unless they say otherwise.
   initialValues: (context) => ({ page: context.currentPage + 1 }),
   fields: [
@@ -192,7 +188,7 @@ export const signDialog: OperationDialogSpec = {
 
     const rect = visible
       ? stampRect(
-          await pageBox(context.bytes, pageIndex, context.signal),
+          await shownPage(context.bytes, pageIndex, context.signal),
           String(params.place ?? 'bottom-right'),
         )
       : undefined;

@@ -81,12 +81,12 @@ describe('useMarkActions', () => {
     expect(pendingOverlays(world.session.active).redactions[0]?.mark.rect[0]).toBe(10);
   });
 
-  it('refuses a file-annotation write on a read-only document', () => {
+  it('refuses a file-annotation write on a document the viewer does not show yet', () => {
     setEditable(world, false);
     const { result } = renderHook(() => useMarkActions(world.host));
     const write = vi.fn();
     expect(result.current.writeFileAnnotation({ key: 'sig.placed' }, write, 'done')).toBe(false);
-    expect(coreStore.get().notice).toBe(t('op.busy'));
+    expect(coreStore.get().notice).toBe(t('open.progress'));
     expect(write).not.toHaveBeenCalled();
   });
 

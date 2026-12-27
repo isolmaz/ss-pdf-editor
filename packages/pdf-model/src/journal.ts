@@ -102,9 +102,9 @@ export class OperationJournal {
      *
      * `entries` hands the array out by reference — the draft writer reads it, a React
      * subscription may compare it, and `undo`/`redo` read it across an `await`. Truncating
-     * and pushing in place therefore rewrote history that callers already held: a snapshot
-     * taken before an append silently became a different array, and the branch's abandoned
-     * redo entries stayed visible in it.
+     * and pushing in place would rewrite history that callers already hold: a snapshot taken before
+     * an append would silently become a different array, with the branch's abandoned redo entries
+     * visible in it.
      */
     const kept = discarded.length > 0 ? this.#entries.slice(0, this.#cursor) : this.#entries;
     const entry: JournalEntry = {

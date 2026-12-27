@@ -8,7 +8,7 @@
  * in the panel, and the writer's report is the product's honesty contract
  * rather than decoration.
  *
- * Wired into `tr.ts` by the integration owner (the keys arrive with the ops).
+ * `tr.ts` includes this part.
  */
 
 export const annotationsPart = {
@@ -48,6 +48,8 @@ export const annotationsPart = {
   'ann.data.exported': '{count} yorum dışa aktarıldı: {name}',
   'ann.data.imported': '{count} yorum içe aktarıldı.',
   'ann.data.importSkipped': '{count} kayıt okunamadı ve atlandı.',
+  'ann.data.alreadyThere': 'Belgede zaten bulunan {count} yorum yeniden eklenmedi.',
+  'ann.data.otherDocument': 'Yorumlar içe aktarılmadı: dosya okunurken başka bir belgeye geçildi.',
   'ann.data.empty': 'Dışa aktarılacak yorum bulunmuyor.',
 
   // Annotation tools (the toolbar's armed state and the layer's own labels).
@@ -111,4 +113,8 @@ export const annotationsPart = {
   'ann.tool.markupKind': 'Görünüm',
   'ann.freetext.placeholder': 'Metni yazın…',
   'ann.freetext.editor': 'Sayfaya eklenecek metin',
+  'ann.freetext.unfinished':
+    'Yazdığınız metin henüz sayfada değil. Nedeni kutunun altında yazıyor. Metni düzeltin ya da Esc tuşuna basın, sonra yeniden deneyin.',
+  'ann.freetext.waiting':
+    '{page}. sayfadaki metin kutusunda henüz sayfaya eklenmemiş metin var. Metni tamamlayın ya da kutuda Esc tuşuna basın, sonra yeniden deneyin.',
 } as const;

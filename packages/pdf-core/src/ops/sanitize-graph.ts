@@ -11,15 +11,14 @@
  * a reference: each object is visited once, reached or not.
  *
  * **Never `resolve()` an object that may be a stream.** This is the one rule of the module,
- * and it was paid for: calling `resolve()` on the indirect reference of a tiling pattern's
- * content stream made MuPDF 1.28.1 save that object as a dictionary *without its stream*
- * (the picture the pattern drew was gone from the output; measured on a real file, one
- * object in 74). `isDictionary()`, `isArray()`, `get()`, `forEach()`, `put()` and `delete()`
+ * because calling `resolve()` on the indirect reference of a tiling pattern's content stream makes
+ * MuPDF 1.28.1 save that object as a dictionary *without its stream*, and the picture the
+ * pattern draws is gone from the output (measured on a real file, one object in 74). `isDictionary()`, `isArray()`, `get()`, `forEach()`, `put()` and `delete()`
  * called **on the reference itself** resolve internally and are safe — the same engine
  * calls, but not through the binding's `resolve()`, which hands out a kept pointer to the
  * object. So every object here is handled as the reference `newIndirect(n)` and never as its
- * resolved body. (The text editor's writer found the same fault from the other side: an
- * image XObject resolved before a redaction lost its stream.)
+ * resolved body. (The text editor's writer meets the same fault: an image XObject resolved before a
+ * redaction loses its stream.)
  *
  * Other MuPDF facts this relies on (`engines/mupdf-write.ts` has the rest):
  *  - `isDictionary()` / `isArray()` / `isStream()` resolve an indirect reference first, so
@@ -100,7 +99,8 @@ export function deref(entry: PDFObject | null | undefined): PDFObject | null {
  * Every dictionary of the document: each object's own (a stream's dictionary included) and
  * each one nested directly in an array or another dictionary. `holder` is the number of the
  * object the dictionary lives in, which is how a caller names an annotation or a field it
- * has to unlink later. For an object's own dictionary the argument is the reference.
+ * has to unlink later; it is -1 for a catalog written directly in the trailer (`/Root << … >>`),
+ * which has no number. For an object's own dictionary the argument is the reference.
  */
 export function forEachDictionary(
   doc: PDFDocument,
@@ -124,6 +124,10 @@ export function forEachDictionary(
       });
     }
   };
+
+  // A catalog written directly in the trailer has no object number, so the walk below never meets it.
+  const root = doc.getTrailer().get('Root');
+  if (!root.isIndirect()) descend(root, -1);
 
   for (let number = 1; number < total; number += 1) {
     if (signal !== undefined && number % 256 === 0) throwIfAborted(signal);

@@ -11,17 +11,18 @@
 
 import type { PdfImageInfo } from 'pdf-core/ops/image-edit';
 import { copyForEngine, type SessionStore, workingPageCount } from 'pdf-model';
-import { ToolError, type Translator } from 'pdf-shared';
+import { failureLine, ToolError, type Translator } from 'pdf-shared';
 import type { FieldValue } from 'pdf-ui';
 import {
   dialogById,
   hasDialog,
   isStandaloneDialog,
+  type OperationDialogSpec,
   type OperationRunContext,
   type OpRunResult,
 } from 'pdf-ui/ui';
 import { listPdfImages } from '../../lazy-ops';
-import { appendWarning, failureNotices, noticeLine } from '../../notices';
+import { appendWarning, warningLine } from '../../notices';
 import {
   applyProducedBytes,
   downloadFiles,
@@ -29,7 +30,8 @@ import {
   pendingOverlays,
   redactionNeedles,
 } from '../../operations';
-import { heldByPendingRedactions } from '../../save-plan';
+import { heldByPendingRedactions, type SaveStepDescription, stepWarnings } from '../../save-plan';
+import { openTextNotice, openTextOf } from '../annotations/open-text-boxes';
 import {
   beginOperation,
   clearNotice,
@@ -79,17 +81,25 @@ export function createDialogOpeners(deps: DialogOpenerDeps) {
       return;
     }
     clearNotice();
-    void dialogById(id).then((spec) => {
-      if (spec !== undefined) startDialogOpened(spec);
-    });
+    void dialogById(id).then(
+      (spec) => {
+        if (spec !== undefined) startDialogOpened(spec);
+      },
+      (error: unknown) => showNotice(failureLine(error, t)),
+    );
   }
 
   /**
    * Dialog opening materialises the base **first**: the dialog's `run` receives
    * frozen bytes, so a form value typed a second earlier cannot be lost between
-   * opening the panel and pressing Apply.
+   * opening the panel and pressing Apply. `adapt` changes the capability's spec for this one
+   * opening (the export dialog's compression downloads instead of replacing the document).
    */
-  function openDialog(id: string, presets?: Readonly<Record<string, FieldValue>>): void {
+  function openDialog(
+    id: string,
+    presets?: Readonly<Record<string, FieldValue>>,
+    adapt: (spec: OperationDialogSpec) => OperationDialogSpec = (spec) => spec,
+  ): void {
     // The camera scanner is a modal of its own, not an operation dialog.
     if (id === 'scan-camera') {
       clearNotice();
@@ -118,23 +128,30 @@ export function createDialogOpeners(deps: DialogOpenerDeps) {
      * switch, a close or an operation landing while this runs makes them an
      * input to a document that is no longer in front. The check runs after
      * every `await`, so the dialog either opens with a coherent input or does
-     * not open at all.
+     * not open at all, and says so. After a cancel whoever cancelled has said it.
      */
     const stale = () => {
       const current = deps.session.active;
-      return controller.signal.aborted || current?.id !== tab.id || current.working.id !== tab.working.id;
+      if (controller.signal.aborted) return true;
+      if (current?.id === tab.id && current.working.id === tab.working.id) return false;
+      showNotice(t('op.runDropped'));
+      return true;
     };
     void (async () => {
       try {
-        const bytes = await materializeBase(documentContext(deps.session, t, tab, handle), {
-          signal: controller.signal,
-        });
+        const executed: SaveStepDescription[] = [];
+        const bytes = await materializeBase(
+          documentContext(deps.session, t, tab, handle),
+          { signal: controller.signal },
+          executed,
+        );
         if (stale()) return;
         // The spec is a dynamic import: a capability's dialog code loads when the
         // capability is opened, which is what keeps fifteen dialogs out of the
         // first-paint bundle.
-        const spec = await dialogById(id);
-        if (spec === undefined || stale()) return;
+        const own = await dialogById(id);
+        if (own === undefined || stale()) return;
+        const spec = adapt(own);
         if (heldByPendingRedactions(spec) && pendingOverlays(tab).redactions.length > 0) {
           throw new ToolError('pending-redactions', { engine: 'model' });
         }
@@ -162,10 +179,12 @@ export function createDialogOpeners(deps: DialogOpenerDeps) {
         // one set of buttons. Modals are kept for the decisions that block (password,
         // close, signature warning, export choice, print).
         openRightPanel('tools');
+        // The run's own report knows only its input, not how the typed values got into it.
+        const warning = warningLine(stepWarnings(executed), t);
+        if (warning !== null) showNotice(warning);
       } catch (error) {
         if (controller.signal.aborted) return;
-        const toolError = error instanceof ToolError ? error : new ToolError('internal', { engine: 'model' });
-        showNotice(`${t(toolError.messageKey)} ${t(toolError.hintKey)}`);
+        showNotice(failureLine(error, t));
       } finally {
         if (endOperation(controller)) setBusy(false);
       }
@@ -269,6 +288,7 @@ export function createDialogRuns(deps: DialogRunDeps) {
       tab.working.id !== input.workingId ||
       deps.session.active?.id !== input.tabId
     ) {
+      showNotice(t('op.runDropped'));
       dismissOperationDialog();
       return;
     }
@@ -282,18 +302,23 @@ export function createDialogRuns(deps: DialogRunDeps) {
       refuseBusy(t);
       return;
     }
+    const kind = result.deliver ?? spec.resultKind;
+    // The result was made without the words of an open text box, and their page may be gone in it:
+    // it waits in its review, which the form shows when nothing took the result.
+    if (kind === 'replace' && openTextOf(tab.id) !== null) {
+      showNotice(openTextNotice(tab.id, true, t));
+      return;
+    }
     const controller = beginOperation();
     setBusy(true);
     /**
      * The dialog is done the moment its result action has been taken, and it closes
      * here rather than waiting for a "Kapat" press. Two reasons: the outcome is
      * already reported where the product says it belongs — the notice line, the
-     * History dock and the save report — and a dialog left mounted past its last
-     * action is what left an invisible Base UI backdrop over the shell, swallowing
-     * the next click anywhere in the app.
+     * History dock and the save report — and a dialog left mounted past its last action leaves an
+     * invisible Base UI backdrop over the shell, which swallows the next click anywhere in the app.
      */
     try {
-      const kind = result.deliver ?? spec.resultKind;
       if (kind === 'download') {
         downloadFiles(result.files);
         deliveredNotice(
@@ -341,7 +366,7 @@ export function createDialogRuns(deps: DialogRunDeps) {
          * already gone.
          */
         const marks = deps.dialogContext?.redactions ?? [];
-        void redactionNeedles(input.bytes, marks, { signal: new AbortController().signal })
+        void redactionNeedles(input.bytes, marks, { signal: controller.signal })
           .then((terms) => redactedWordsRead(tab.id, terms))
           .catch(() => undefined);
       }
@@ -356,8 +381,7 @@ export function createDialogRuns(deps: DialogRunDeps) {
       return;
     } catch (error) {
       if (controller.signal.aborted) return;
-      const toolError = error instanceof ToolError ? error : new ToolError('internal', { engine: 'model' });
-      showNotice(`${t(toolError.messageKey)} ${t(toolError.hintKey)}`);
+      showNotice(failureLine(error, t));
     } finally {
       if (endOperation(controller)) setBusy(false);
     }
@@ -398,7 +422,7 @@ export function createDialogRuns(deps: DialogRunDeps) {
       );
     } catch (error) {
       if (controller.signal.aborted) return;
-      showNotice(noticeLine(failureNotices(error, 'error.internal.message'), t));
+      showNotice(failureLine(error, t));
     } finally {
       if (endOperation(controller)) setBusy(false);
     }
@@ -435,8 +459,7 @@ export function createDialogRuns(deps: DialogRunDeps) {
         .join(' ');
       showNotice(appendWarning(appendWarning(t('locked.done'), lost === '' ? null : lost), warning));
     } catch (error) {
-      const toolError = error instanceof ToolError ? error : new ToolError('internal', { engine: 'mupdf' });
-      showNotice(`${t(toolError.messageKey)} ${t(toolError.hintKey)}`);
+      showNotice(failureLine(error, t));
     } finally {
       endOperation(controller);
       setProgress(null);

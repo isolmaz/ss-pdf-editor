@@ -3,19 +3,19 @@
  *
  * Ghostscript's PDF/A mode is a rewrite, and it is selective about what it carries into the
  * new file. Each step here exists because a fixture lost something, or kept something it
- * should not have, without it (`docs/architecture.md` §5.9):
+ * should not have, without it (`docs/architecture.md`, "PDF/A"):
  *
- *  - **Form fields.** `pdfwrite` drops every widget, field value and all, so a filled form
- *    came back blank. The fields are flattened first (`flattenForm`), which paints each
+ *  - **Form fields.** `pdfwrite` drops every widget, field value and all, so a filled form would
+ *    come back blank. The fields are flattened first (`flattenForm`), which paints each
  *    value into the page, and the leftover widgets (signature fields and push buttons the
  *    flattener refuses, widgets no field lists) are removed and counted, those that held a
  *    value separately. A form the flattener fails on stops the conversion with its error: the
  *    engine would drop the widgets, and the values with them, without a word.
- *  - **Script and actions.** An `OpenAction` that ran JavaScript was copied into the new
- *    catalog under a stray `/A` key. Forbidden actions are removed from the catalog, pages,
+ *  - **Script and actions.** An `OpenAction` that runs JavaScript is copied into the new catalog
+ *    under a stray `/A` key. Forbidden actions are removed from the catalog, pages,
  *    annotations and outline here, so nothing of them reaches the engine.
- *  - **Annotations.** An annotation without the Print flag was dropped (`Annotation set to
- *    non-printing`), which also took every link and sticky note that never printed. PDF/A
+ *  - **Annotations.** Ghostscript drops an annotation without the Print flag (`Annotation set
+ *    to non-printing`), every link and sticky note that never prints included. PDF/A
  *    requires the flag, so it is set on the ones that are visible; one that is hidden stays
  *    hidden and is reported as left out. An annotation with no appearance stream (a
  *    highlight some tools write bare) is given one, or removed when none can be drawn.
@@ -23,6 +23,8 @@
  *    `/ToUnicode`, Ghostscript re-embeds the font as a CID font and loses the character
  *    mapping: copy and search then returned U+FFFD for every letter of those fonts. A
  *    `/ToUnicode` built from the font's own encoding keeps the mapping through.
+ *  - **Layers.** A layer configuration without a name is refused by PDF/A although `/Name` is
+ *    optional elsewhere, so each one that has none is given one.
  *  - **Attachments.** Parts 1 and 2 cannot carry files; part 3 can, but each must name its
  *    relationship to the document and its media type.
  *  - **Encryption.** A PDF/A file cannot be encrypted; a file protected only by an owner
@@ -36,7 +38,7 @@ import { ToolError } from 'pdf-shared';
 import { pageFonts } from '../engines/doc-fonts';
 import type { PdfAPartNumber, PdfaDocumentInfo } from '../engines/ghostscript-run';
 import { loadMupdf, mapMupdfError, openPdf, savePdf } from '../engines/mupdf';
-import { readName, readText, resolved } from '../engines/mupdf-write';
+import { MUPDF_REWRITE_OPTIONS, readName, readText, resolved } from '../engines/mupdf-write';
 import { type FormFieldKind, flattenForm, readFormWidgets } from './forms';
 import { type OperationContext, throwIfAborted } from './types';
 
@@ -191,7 +193,7 @@ interface ToUnicodeWork {
 /**
  * Find the fonts that need a `/ToUnicode`. This reads **a document of its own**, never the one
  * that is written: reading a page's fonts resolves its XObjects, and MuPDF 1.28.1 saves an
- * image it has resolved as a dictionary without its stream (`doc-fonts.ts`), which turned
+ * image it has resolved as a dictionary without its stream (`doc-fonts.ts`), which would turn
  * every picture of a page into a render error. The ids are the same in both documents because
  * both are opened from the same bytes.
  */
@@ -321,6 +323,23 @@ function holdsEnteredValue(widget: PDFObject): boolean {
   return (readText(value) ?? '') !== '';
 }
 
+/** `/Name` is optional in a PDF's layer configurations, and PDF/A requires one that no other has. */
+function nameLayerConfigurations(doc: PDFDocument, catalog: PDFObject): void {
+  const properties = dictionaryAt(catalog, 'OCProperties');
+  if (properties === null) return;
+  const configs = [properties.get('D'), ...arrayEntries(properties.get('Configs'))]
+    .map((entry) => resolved(entry))
+    .filter((config) => config?.isDictionary() === true) as PDFObject[];
+  const taken = new Set(configs.map((config) => readText(config.get('Name'))));
+  let number = 1;
+  for (const config of configs) {
+    if (!config.get('Name').isNull()) continue;
+    while (taken.has(`Layers ${number}`)) number += 1;
+    config.put('Name', doc.newString(`Layers ${number}`));
+    number += 1;
+  }
+}
+
 function cleanCatalog(doc: PDFDocument, catalog: PDFObject, part: PdfAPartNumber, tally: Tally): void {
   if (hasForbiddenAction(catalog.get('OpenAction'))) {
     catalog.delete('OpenAction');
@@ -344,6 +363,7 @@ function cleanCatalog(doc: PDFDocument, catalog: PDFObject, part: PdfAPartNumber
     }
   }
   if (!catalog.get('AcroForm').isNull()) catalog.delete('AcroForm');
+  nameLayerConfigurations(doc, catalog);
 
   const embedded = filespecs(doc);
   if (part === 3) {
@@ -495,7 +515,7 @@ function drawMissingAppearances(doc: PDFDocument, tally: Tally): number {
       // An annotation written inline in `/Annots` becomes an object of its own first. Loading the
       // page synthesises appearances into a scratch copy of whatever it touches, so an inline
       // dictionary — and the page holding it — would be drawn, and deleted from, only in that
-      // copy: the file kept it without an appearance while the report counted it removed.
+      // copy: the file would keep it without an appearance while the report counts it removed.
       const entry = annotations.get(at);
       if (!entry.isIndirect()) annotations.put(at, doc.addObject(entry));
       needing.push(at);
@@ -624,7 +644,7 @@ export async function prepareForPdfA(
     addToUnicode(doc, missingToUnicode);
     let prepared: Uint8Array;
     try {
-      prepared = savePdf(doc, 'garbage=compact,compress,encrypt=none');
+      prepared = savePdf(doc, `${MUPDF_REWRITE_OPTIONS},encrypt=none`);
     } catch (error) {
       throw mapMupdfError(error, 'pdfa prepare');
     }

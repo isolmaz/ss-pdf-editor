@@ -7,6 +7,7 @@
 import { PDFDocument } from 'mupdf';
 import { isToolError, type ToolError } from 'pdf-shared';
 import { describe, expect, it } from 'vitest';
+import { handPdf } from './forms.fixtures';
 import { repairDocument } from './repair';
 
 const run = { signal: new AbortController().signal };
@@ -98,6 +99,89 @@ describe('repairDocument', () => {
         { kind: 'preserved', key: 'op.note.repair.verified', params: { pages: 3 } },
       ]),
     );
+  });
+
+  it('keeps the first pages of a file whose end is missing, and says how many are gone', async () => {
+    const source = latin1(clean(10));
+    const cut = bytesOf(source.slice(0, source.indexOf('(Page 7) Tj')));
+    const out = await repairDocument(cut, run);
+    expect(out.repaired).toBe(true);
+    const read = inspect(out.bytes);
+    expect(read.repaired).toBe(false);
+    expect(read.texts).toEqual(['Page 1', 'Page 2', 'Page 3', 'Page 4', 'Page 5', 'Page 6']);
+    expect(out.report.pageCount).toBe(6);
+    expect(out.report.notes).toContainEqual({
+      kind: 'lost',
+      key: 'op.note.repair.recovered',
+      params: { pages: 6, total: 10 },
+    });
+    expect(out.report.notes).toContainEqual({
+      kind: 'preserved',
+      key: 'op.note.repair.verified',
+      params: { pages: 6 },
+    });
+  });
+
+  /** Six pages in two branches of three: page `n` is object `10 + n`, its content object `20 + n`. */
+  function branched(lost: readonly number[]): Uint8Array {
+    const objects: Record<number, string> = {
+      1: '<</Type/Catalog/Pages 2 0 R>>',
+      2: '<</Type/Pages/Kids[3 0 R 4 0 R]/Count 6>>',
+      3: '<</Type/Pages/Parent 2 0 R/Kids[11 0 R 12 0 R 13 0 R]/Count 3>>',
+      4: '<</Type/Pages/Parent 2 0 R/Kids[14 0 R 15 0 R 16 0 R]/Count 3>>',
+      5: '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>',
+    };
+    for (const page of [1, 2, 3, 4, 5, 6]) {
+      const content = `BT /F1 12 Tf 20 100 Td (Page ${page}) Tj ET`;
+      objects[20 + page] = `<</Length ${content.length}>>\nstream\n${content}\nendstream`;
+      if (lost.includes(page)) continue;
+      objects[10 + page] =
+        `<</Type/Page/Parent ${page < 4 ? 3 : 4} 0 R/MediaBox[0 0 200 200]` +
+        `/Resources<</Font<</F1 5 0 R>>>>/Contents ${20 + page} 0 R>>`;
+    }
+    return handPdf(objects);
+  }
+
+  it('finds the pages left in the branches of a page tree, and drops a branch with none', async () => {
+    const all = ['Page 1', 'Page 2', 'Page 3', 'Page 4', 'Page 5', 'Page 6'];
+    expect(inspect((await repairDocument(branched([]), run)).bytes).texts).toEqual(all);
+    const one = await repairDocument(branched([2]), run);
+    expect(inspect(one.bytes).texts).toEqual(all.filter((text) => text !== 'Page 2'));
+    const branch = await repairDocument(branched([4, 5, 6]), run);
+    expect(inspect(branch.bytes).texts).toEqual(all.slice(0, 3));
+    expect(branch.report.notes).toContainEqual({
+      kind: 'lost',
+      key: 'op.note.repair.recovered',
+      params: { pages: 3, total: 6 },
+    });
+  });
+
+  it('keeps a page listed twice, leaves out a branch listed inside itself, and reads a branch written in place', async () => {
+    const page = '<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>';
+    const tree = (kids: string) =>
+      handPdf({
+        1: '<</Type/Catalog/Pages 2 0 R>>',
+        2: `<</Type/Pages/Kids[${kids}]/Count 2>>`,
+        3: page,
+        4: page,
+      });
+    for (const kids of [
+      '3 0 R 3 0 R',
+      '3 0 R 2 0 R 4 0 R',
+      '3 0 R<</Type/Pages/Parent 2 0 R/Kids[4 0 R]/Count 1>>',
+    ])
+      expect((await repairDocument(tree(kids), run)).report.pageCount, kids).toBe(2);
+  });
+
+  it('refuses a file whose catalog names no page tree', async () => {
+    const error = await refusal(repairDocument(handPdf({ 1: '<</Type/Catalog>>' }), run));
+    expect(error.code).toBe('corrupt-document');
+  });
+
+  it('refuses a file whose page tree is there and whose pages are all gone', async () => {
+    const error = await refusal(repairDocument(branched([1, 2, 3, 4, 5, 6]), run));
+    expect(error.code).toBe('corrupt-document');
+    expect(error.details.engineMessage).toBe('no page could be read from the file');
   });
 
   it('rewrites a sound file and says it needed no repair', async () => {

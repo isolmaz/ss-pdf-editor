@@ -485,6 +485,77 @@ describe('the default configuration of optional content', () => {
   });
 });
 
+describe('an optional-content property list written in place', () => {
+  it('reads its /OCGs, hides the block a group switches off, and leaves a /VE expression undecided', () => {
+    const doc = new mupdf.PDFDocument();
+    const font = doc.addObject({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica' });
+    const hidden = ocg(doc, 'Hidden');
+    const visible = ocg(doc, 'Visible');
+    const inline = (token: string, body: string): string =>
+      `/OC <<${body}>> BDC BT /F 12 Tf 10 10 Td (${token}) Tj ET EMC\n`;
+    onePage(
+      inline('INLINESECRET', ` /OCGs [${hidden.asIndirect()} 0 R]`) +
+        inline('INLINEVISIBLE', ` /OCGs [${visible.asIndirect()} 0 R]`) +
+        inline('INLINEVE', ' /VE [/And true false]'),
+      { Font: { F: font } },
+      { OCGs: [hidden, visible], D: { OFF: [hidden], ON: [visible] } },
+      doc,
+    );
+    try {
+      const sweep = sweepHiddenLayers(doc, true);
+      expect(sweep).toMatchObject({ groups: 1, found: 1, removed: 1, left: 0, undecided: 1 });
+      const content = contentOf(doc);
+      expect(content).not.toContain('INLINESECRET');
+      expect(content).toContain('INLINEVISIBLE');
+      // An expression is not evaluated: the block stays and the sweep says it could not decide.
+      expect(content).toContain('INLINEVE');
+    } finally {
+      doc.destroy();
+    }
+  });
+});
+
+describe('how an optional-content property list written in place is read', () => {
+  const cases: readonly (readonly [
+    string,
+    (hidden: string) => string,
+    'hidden' | 'visible' | 'undecided',
+  ])[] = [
+    ['an escaped key', (hidden) => `/Type /OCMD /O#43Gs [${hidden}]`, 'hidden'],
+    ['one group without an array', (hidden) => `/OCGs ${hidden}/Type /OCMD`, 'hidden'],
+    ['keys quoted in a string', (hidden) => `/Title (/P /AllOff /OCGs []) /OCGs [${hidden}]`, 'hidden'],
+    ['keys of a nested dictionary', (hidden) => `/X << /P /AllOff /Y [<< >>] >> /OCGs [${hidden}]`, 'hidden'],
+    ['a policy', (hidden) => `/P /AllOff /OCGs [${hidden}]`, 'visible'],
+    ['an escaped expression', (hidden) => `/V#45 [/Not ${hidden}] /OCGs [${hidden}]`, 'undecided'],
+    ['an unknown policy', (hidden) => `/P /Most /OCGs [${hidden}]`, 'undecided'],
+    ['a policy that is no name', (hidden) => `/P 1 /OCGs [${hidden}]`, 'undecided'],
+    ['a key given twice', (hidden) => `/OCGs [] /OCGs [${hidden}]`, 'undecided'],
+    ['a value without a key', (hidden) => `7 /OCGs [${hidden}]`, 'undecided'],
+    ['a list of something else', () => '/OCGs [/A]', 'undecided'],
+    ['a value that is no group', () => '/OCGs /A', 'undecided'],
+    ['a key without a value', () => '/OCGs', 'undecided'],
+    ['an empty list', () => '/OCGs []', 'visible'],
+    ['no groups at all', () => '/MCID 0', 'visible'],
+  ];
+  it.each(cases)('decides on %s', (_name, body, expected) => {
+    const doc = new mupdf.PDFDocument();
+    const hidden = ocg(doc, 'Hidden');
+    onePage(
+      `/OC <<${body(`${hidden.asIndirect()} 0 R`)}>> BDC BT 10 10 Td (THETEXT) Tj ET EMC\n`,
+      {},
+      { OCGs: [hidden], D: { OFF: [hidden] } },
+      doc,
+    );
+    try {
+      const sweep = sweepHiddenLayers(doc, true);
+      expect(sweep.undecided).toBe(expected === 'undecided' ? 1 : 0);
+      expect(contentOf(doc).includes('THETEXT')).toBe(expected !== 'hidden');
+    } finally {
+      doc.destroy();
+    }
+  });
+});
+
 describe('cutting a hidden region out of the content', () => {
   const hiddenPage = (content: string) => {
     const doc = new mupdf.PDFDocument();
@@ -1061,6 +1132,65 @@ describe('what a region the sweep cannot cut still names, and a catalog written 
       expect(contentOf(doc)).not.toContain('DIRECTROOT');
     } finally {
       doc.destroy();
+    }
+  });
+});
+
+describe('an optional-content property list written inline in the content', () => {
+  it('decides the shapes it can read, counts the ones it cannot, and cuts only a hidden one', () => {
+    const cases: readonly {
+      readonly label: string;
+      readonly body: (hidden: number, visible: number) => string;
+      readonly cut: boolean;
+      readonly undecided?: number;
+    }[] = [
+      { label: 'AllOn with an off group', body: (h) => `/OCGs [${h} 0 R] /P AllOn`, cut: true },
+      { label: 'AllOn with every group on', body: (_h, v) => `/OCGs [${v} 0 R] /P /AllOn`, cut: false },
+      { label: 'AnyOn with an off and an on group', body: (h, v) => `/OCGs [${h} 0 R ${v} 0 R]`, cut: false },
+      { label: 'AnyOff with no off group', body: (_h, v) => `/OCGs [${v} 0 R] /P /AnyOff`, cut: true },
+      {
+        label: 'AnyOff with an off and an on group',
+        body: (h, v) => `/OCGs [${h} 0 R ${v} 0 R] /P /AnyOff`,
+        cut: false,
+      },
+      {
+        label: 'AllOff with an off and an on group',
+        body: (h, v) => `/OCGs [${h} 0 R ${v} 0 R] /P /AllOff`,
+        cut: true,
+      },
+      { label: 'AllOff with every group off', body: (h) => `/OCGs [${h} 0 R] /P /AllOff`, cut: false },
+      { label: 'no OCGs names every group', body: () => '', cut: false },
+      { label: 'an empty OCGs array', body: () => '/OCGs []', cut: false },
+      { label: 'a single reference outside an array', body: (h) => `/OCGs ${h} 0 R`, cut: true },
+      {
+        label: 'strings, comments and a hex string before the policy',
+        body: (h) => `/OCGs [${h} 0 R] /Note (>>) % >>\n /Hex <3E3E> /P /AllOn`,
+        cut: true,
+      },
+      { label: 'an unknown policy', body: (h) => `/OCGs [${h} 0 R] /P /Sometimes`, cut: false, undecided: 1 },
+      { label: 'a visibility expression', body: (h) => `/OCGs [${h} 0 R] /VE /X`, cut: false, undecided: 1 },
+      { label: 'a value that is not references', body: () => '/OCGs 7', cut: false, undecided: 1 },
+    ];
+    for (const item of cases) {
+      const doc = new mupdf.PDFDocument();
+      const hidden = ocg(doc, 'Hidden');
+      const visible = ocg(doc, 'Visible');
+      const content = `/OC << ${item.body(hidden.asIndirect(), visible.asIndirect())} >> BDC BT /F 12 Tf 10 10 Td (INLINE) Tj ET EMC`;
+      onePage(content, {}, { OCGs: [hidden, visible], D: { OFF: [hidden], ON: [visible] } }, doc);
+      try {
+        const sweep = sweepHiddenLayers(doc, true);
+        expect({ label: item.label, found: sweep.found, undecided: sweep.undecided }).toEqual({
+          label: item.label,
+          found: item.cut ? 1 : 0,
+          undecided: item.undecided ?? 0,
+        });
+        expect({ label: item.label, text: contentOf(doc).includes('INLINE') }).toEqual({
+          label: item.label,
+          text: !item.cut,
+        });
+      } finally {
+        doc.destroy();
+      }
     }
   });
 });

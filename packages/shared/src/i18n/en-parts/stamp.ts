@@ -32,7 +32,7 @@ export const stampPart = {
   'watermark.intro':
     'Watermark is placed over page content; text remains selectable and document is rewritten (not incremental).',
   'watermark.text': 'Text',
-  'watermark.textHint': 'Single line; cannot draw watermark if left empty.',
+  'watermark.textHint': 'Each line is drawn below the one before it. The watermark needs at least one line.',
   'watermark.image': 'Image',
   'watermark.imageHint': 'PNG or JPEG; centered on page.',
   'watermark.type': 'Type',

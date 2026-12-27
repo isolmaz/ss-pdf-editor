@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { toAppSpace } from './annotation-data';
-import { isXfdf, parseXfdf, serializeXfdf } from './annotation-xfdf';
+import { parseXfdf, serializeXfdf } from './annotation-xfdf';
 import type { AnnotationMark, ExistingAnnotation } from './annotations';
 
 const TOP = 800;
@@ -72,7 +72,6 @@ describe('XFDF round trip of the session marks', () => {
     const out = serializeXfdf({ marks: session, existing: [], pageTop: () => TOP });
     expect(out.count).toBe(6);
     expect(out.skipped).toBe(0);
-    expect(isXfdf(out.bytes)).toBe(true);
 
     const parsed = await parseXfdf(out.bytes);
     expect(parsed.space).toBe('pdf-user');
@@ -252,7 +251,7 @@ describe('XFDF export of the file`s own annotations', () => {
   });
 });
 
-describe('parseXfdf and isXfdf', () => {
+describe('parseXfdf', () => {
   const wrap = (inner: string) =>
     `<?xml version="1.0" encoding="UTF-8"?><xfdf xmlns="http://ns.adobe.com/xfdf/"><annots>${inner}</annots></xfdf>`;
 
@@ -277,18 +276,11 @@ describe('parseXfdf and isXfdf', () => {
 
   it('refuses a document that is malformed or is not XFDF', async () => {
     await expect(parseXfdf(encode('<xfdf><annots><text></annots></xfdf>'))).rejects.toMatchObject({
-      code: 'unsupported-format',
+      code: 'data-file-invalid',
     });
     await expect(parseXfdf(encode('<html><body/></html>'))).rejects.toMatchObject({
-      code: 'unsupported-format',
+      code: 'data-file-invalid',
     });
-    await expect(parseXfdf(encode('{"marks": []}'))).rejects.toMatchObject({ code: 'unsupported-format' });
-  });
-
-  it('recognises XFDF by its root element, with a BOM or a comment first, and nothing else', () => {
-    expect(isXfdf(encode(wrap('')))).toBe(true);
-    expect(isXfdf(encode('﻿<!-- review --><xfdf xmlns="http://ns.adobe.com/xfdf/"/>'))).toBe(true);
-    expect(isXfdf(encode('<?xml version="1.0"?><html/>'))).toBe(false);
-    expect(isXfdf(encode('%FDF-1.2\n1 0 obj'))).toBe(false);
+    await expect(parseXfdf(encode('{"marks": []}'))).rejects.toMatchObject({ code: 'data-file-invalid' });
   });
 });

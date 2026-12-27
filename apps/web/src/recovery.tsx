@@ -5,9 +5,10 @@
  * leaves a white page. The commonest cause is not a bug: a `lazy()` chunk the browser cannot
  * fetch (offline with the chunk not cached, a release that replaced the hashed file) rejects
  * inside its `Suspense`, and nothing above catches it. `RootBoundary` catches it and shows a
- * recovery screen in the interface language: what happened (`toToolError`: "connect and
+ * recovery screen in the interface language: what happened (`failureLine`: "connect and
  * reload" offline, "the app was updated, reload" online, the generic sentence for a bug),
- * what happens to the open documents, and one button that reloads the page.
+ * what happens to the open documents, a button that downloads the ones no file holds, and one that
+ * reloads the page.
  *
  * This module is in the first-paint chunk, so it is deliberately small: no icons, no Kumo
  * components (a failing component library must not take the recovery screen with it), and it
@@ -15,9 +16,10 @@
  * memoise for no gain.
  */
 
-import { createTranslator, type Translator, toToolError } from 'pdf-shared';
+import { createTranslator, failureLine } from 'pdf-shared';
 import { getStoredLocale } from 'pdf-ui/ui';
-import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { Component, type ErrorInfo, type ReactNode, useState } from 'react';
+import type { UnsavedDocument } from './features/save/crash-save';
 
 export interface ErrorBoundaryProps {
   readonly children: ReactNode;
@@ -54,29 +56,55 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 }
 
-/** A failure as a sentence: what happened, then what to do (`error.<code>.message` and `.hint`). */
-export function failureText(error: unknown, t: Translator): string {
-  const failure = toToolError(error, 'ui');
-  return `${t(failure.messageKey)} ${t(failure.hintKey)}`;
-}
+const BUTTON = 'h-9 rounded-md bg-pdf-accent px-4 text-sm font-semibold text-pdf-on-accent hover:opacity-90';
 
 /**
  * The screen that replaces a shell that crashed. The words come from the stored interface
  * language, read here and not from the shell's own state, which is gone.
  */
-function RecoveryScreen({ error }: { readonly error: unknown }) {
+function RecoveryScreen({
+  error,
+  unsaved,
+}: {
+  readonly error: unknown;
+  readonly unsaved: RootBoundaryProps['unsaved'];
+}) {
   const t = createTranslator(getStoredLocale());
+  const [documents] = useState(unsaved);
+  const [saving, setSaving] = useState(false);
+  /** What became of each document, one line each; `null` until the user asked. */
+  const [outcome, setOutcome] = useState<string | null>(null);
+
+  const save = async () => {
+    if (saving) return;
+    setSaving(true);
+    const lines: string[] = [];
+    for (const { name, unappliedRedactions, download } of documents) {
+      try {
+        await download(t);
+        lines.push(t('recovery.saved', { name }));
+        if (unappliedRedactions) lines.push(t('recovery.redactions', { name }));
+      } catch (failure) {
+        lines.push(`${name}: ${failureLine(failure, t)}`);
+      }
+    }
+    setOutcome(lines.join('\n'));
+    setSaving(false);
+  };
+
   return (
     <main className="grid min-h-dvh place-items-center bg-kumo-base p-6 text-kumo-default">
       <div role="alert" className="flex max-w-lg flex-col items-start gap-3">
         <h1 className="text-lg font-semibold">{t('recovery.title')}</h1>
-        <p className="text-sm">{failureText(error, t)}</p>
+        <p className="text-sm">{failureLine(error, t)}</p>
         <p className="text-sm text-kumo-subtle">{t('recovery.drafts')}</p>
-        <button
-          type="button"
-          onClick={() => window.location.reload()}
-          className="h-9 rounded-md bg-pdf-accent px-4 text-sm font-semibold text-pdf-on-accent hover:opacity-90"
-        >
+        {documents.length === 0 ? null : (
+          <button type="button" aria-disabled={saving} onClick={() => void save()} className={BUTTON}>
+            {t('recovery.save')}
+          </button>
+        )}
+        {outcome === null ? null : <p className="whitespace-pre-line text-sm">{outcome}</p>}
+        <button type="button" onClick={() => window.location.reload()} className={BUTTON}>
           {t('recovery.reload')}
         </button>
       </div>
@@ -91,12 +119,14 @@ export interface RootBoundaryProps {
    * screen promises (the open documents' drafts), since the shell's own autosave went with it.
    */
   readonly onCrash: () => void;
+  /** The open documents with changes no file holds, for the screen to offer a download of. */
+  readonly unsaved: () => readonly UnsavedDocument[];
 }
 
 /** The boundary around the whole app: the recovery screen instead of a white page. */
-export function RootBoundary({ children, onCrash }: RootBoundaryProps) {
+export function RootBoundary({ children, onCrash, unsaved }: RootBoundaryProps) {
   return (
-    <ErrorBoundary onCatch={onCrash} fallback={(error) => <RecoveryScreen error={error} />}>
+    <ErrorBoundary onCatch={onCrash} fallback={(error) => <RecoveryScreen error={error} unsaved={unsaved} />}>
       {children}
     </ErrorBoundary>
   );

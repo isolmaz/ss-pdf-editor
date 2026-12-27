@@ -16,7 +16,7 @@
 import type { OperationProgress, OperationReport, OutputFile, RedactRect } from 'pdf-core';
 import type { PdfImageInfo } from 'pdf-core/ops/image-edit';
 import type { LinkTargetRect } from 'pdf-core/ops/link-edit';
-import type { MessageKey, Translator } from 'pdf-shared';
+import type { MessageKey, ToolErrorCode, Translator } from 'pdf-shared';
 import type { FontCatalog, FontMetrics, TextBlock, TextPage } from 'pdf-text-engine';
 
 export type FieldValue = string | number | boolean | readonly string[] | readonly File[];
@@ -242,6 +242,11 @@ export interface OperationDialogSpec {
   readonly standalone?: boolean;
   /** Irreversible content loss: run shows a blocking confirmation. */
   readonly destructive?: boolean;
+  /**
+   * The field each refusal of the operation is about, for the codes that always mean the same
+   * one. A `ToolError` whose `path` is a field's id overrules it.
+   */
+  readonly refusalFields?: Readonly<Partial<Record<ToolErrorCode, string>>>;
   /** Page identities/coordinates change without a pending-mark mapping. Refuse before running. */
   readonly changesPageGeometry?: boolean;
   readonly fields: readonly FieldSpec[];

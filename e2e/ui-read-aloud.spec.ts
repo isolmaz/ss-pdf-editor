@@ -11,8 +11,8 @@
 import type { Locator, Page } from 'playwright/test';
 import { expect, test } from './test';
 import { labelledPdf, scannedPdf } from './tool-fixture';
+import { endUtterance, speechLog, stubSpeech, untilSpeaking } from './ui-document-helpers';
 import { menuItem, openPdf } from './ui-helpers';
-import { endUtterance, speechLog, stubSpeech, untilSpeaking } from './ui-panels9-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 180_000 });

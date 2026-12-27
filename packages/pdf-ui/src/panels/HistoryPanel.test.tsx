@@ -31,12 +31,25 @@ const entry = (seq: number, labelKey: string, labelParams?: JsonValue): JournalE
 function show(props: Partial<HistoryPanelProps> = {}) {
   const onUndo = vi.fn();
   const onRedo = vi.fn();
-  render(<HistoryPanel t={t} entries={[]} cursor={0} onUndo={onUndo} onRedo={onRedo} {...props} />);
+  const { entries = [], cursor = 0 } = props;
+  render(
+    <HistoryPanel
+      t={t}
+      entries={entries}
+      cursor={cursor}
+      undoable={cursor}
+      redoable={entries.length - cursor}
+      onUndo={onUndo}
+      onRedo={onRedo}
+      {...props}
+    />,
+  );
   return { onUndo, onRedo, user: userEvent.setup() };
 }
 
 const undo = () => screen.getByRole('button', { name: 'Undo' }) as HTMLButtonElement;
 const redo = () => screen.getByRole('button', { name: 'Redo' }) as HTMLButtonElement;
+const unavailable = (button: HTMLButtonElement) => button.getAttribute('aria-disabled') === 'true';
 
 describe('HistoryPanel', () => {
   it('says there is no history and offers neither undo nor redo for an empty journal', () => {
@@ -44,8 +57,8 @@ describe('HistoryPanel', () => {
     expect(screen.getByText('No operation history for this document.')).toBeTruthy();
     expect(screen.getByText('0 step(s) can be undone · 0 step(s) can be redone')).toBeTruthy();
     expect(screen.queryByRole('list')).toBeNull();
-    expect(undo().disabled).toBe(true);
-    expect(redo().disabled).toBe(true);
+    expect(unavailable(undo())).toBe(true);
+    expect(unavailable(redo())).toBe(true);
   });
 
   it('lists the steps in order, marks the cursor step as current and counts the redoable tail', async () => {
@@ -74,12 +87,51 @@ describe('HistoryPanel', () => {
 
   it('disables redo at the end of the journal and undo at its start', () => {
     show({ entries: [entry(1, 'op.undo')], cursor: 1 });
-    expect(undo().disabled).toBe(false);
-    expect(redo().disabled).toBe(true);
+    expect(unavailable(undo())).toBe(false);
+    expect(unavailable(redo())).toBe(true);
     cleanup();
     show({ entries: [entry(1, 'op.undo')], cursor: 0 });
-    expect(undo().disabled).toBe(true);
-    expect(redo().disabled).toBe(false);
+    expect(unavailable(undo())).toBe(true);
+    expect(unavailable(redo())).toBe(false);
+  });
+
+  it('keeps the focus on undo when it takes the last step back, and a press there does nothing', async () => {
+    const onUndo = vi.fn();
+    const at = (cursor: number) => (
+      <HistoryPanel
+        t={t}
+        entries={[entry(1, 'op.undo')]}
+        cursor={cursor}
+        undoable={cursor}
+        redoable={1 - cursor}
+        onUndo={onUndo}
+        onRedo={vi.fn()}
+      />
+    );
+    const user = userEvent.setup();
+    const { rerender } = render(at(1));
+    await user.click(undo());
+    rerender(at(0));
+    expect(undo().disabled).toBe(false);
+    expect(document.activeElement).toBe(undo());
+    await user.keyboard('{Enter}');
+    expect(onUndo).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts and offers only the steps that can still be undone, and names the others final', () => {
+    const entries = [entry(1, 'op.undo'), entry(2, 'op.redo'), entry(3, 'op.undo')];
+    show({ entries, cursor: 3, undoable: 1 });
+    expect(screen.getByText('1 step(s) can be undone · 0 step(s) can be redone')).toBeTruthy();
+    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      '1UndoCannot be undone',
+      '2RedoCannot be undone',
+      '3Undo',
+    ]);
+    expect(unavailable(undo())).toBe(false);
+    cleanup();
+    show({ entries, cursor: 1, undoable: 0, redoable: 0 });
+    expect(unavailable(undo())).toBe(true);
+    expect(unavailable(redo())).toBe(true);
   });
 
   it('keeps scalar params and drops anything nested, leaving its placeholder visible', () => {

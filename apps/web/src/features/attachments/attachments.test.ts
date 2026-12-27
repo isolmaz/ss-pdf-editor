@@ -109,6 +109,55 @@ describe('measuredAttachments', () => {
   });
 });
 
+describe('a typed form value with characters that show as boxes', () => {
+  const typed = t('form.note.glyphsMissing', { chars: '中' });
+  beforeEach(() => {
+    mocks.materializeBase.mockImplementation(async (_context, _options, executed: unknown[]) => {
+      executed.push({
+        id: 'pdfjs.saveDocument',
+        engine: 'pdfjs',
+        warnings: [{ kind: 'warning', key: 'form.note.glyphsMissing', params: { chars: '中' } }],
+      });
+      return base;
+    });
+  });
+
+  it('is named beside the embedded files', async () => {
+    mocks.addAttachments.mockResolvedValue({ bytes: new Uint8Array([9]), added: ['a'], report });
+    await actions().addToDocument([file('a.txt', 'hello', 'text/plain')]);
+    expect(notice()).toBe(`${t('props.attach.added', { count: 1 })} ${typed}`);
+  });
+
+  it('is named beside the removed file', async () => {
+    mocks.removeAttachments.mockResolvedValue({
+      bytes: new Uint8Array([9]),
+      removed: ['a'],
+      missing: [],
+      report,
+    });
+    await actions().removeFromDocument('a');
+    expect(notice()).toBe(`${t('props.attach.removed', { count: 1 })} ${typed}`);
+  });
+
+  it('is handed to the writer pipeline as a note of the outcome', async () => {
+    mocks.addAttachments.mockResolvedValue({ bytes: new Uint8Array([9]), added: ['a'], report });
+    await actions().write({ add: [file('a.txt', 'hi', '')] });
+    expect(applyWriterOutcome).toHaveBeenCalledWith(
+      tab,
+      handle,
+      expect.objectContaining({
+        report: expect.objectContaining({
+          notes: expect.arrayContaining([
+            { kind: 'warning', key: 'form.note.glyphsMissing', params: { chars: '中' } },
+          ]),
+        }),
+      }),
+      'panel.attachments',
+      expect.any(AbortSignal),
+    );
+  });
+});
+
 describe('adding files from the properties panel', () => {
   it('embeds the picked files, mounts the produced bytes and says how many were added', async () => {
     mocks.addAttachments.mockResolvedValue({ bytes: new Uint8Array([9]), added: ['a', 'b'], report });
@@ -118,6 +167,7 @@ describe('adding files from the properties panel', () => {
     expect(mocks.materializeBase).toHaveBeenCalledWith(
       { store: session, t, tab, handle },
       { signal: expect.any(AbortSignal) },
+      [],
     );
     expect(mocks.addAttachments).toHaveBeenCalledWith(
       base,
@@ -316,6 +366,7 @@ describe('the attachments panel’s write', () => {
     expect(mocks.materializeBase).toHaveBeenCalledWith(
       { store: session, t, tab, handle },
       { signal: expect.any(AbortSignal) },
+      [],
     );
     expect(mocks.addAttachments).toHaveBeenCalledWith(
       base,
@@ -407,7 +458,7 @@ describe('Cancel', () => {
     const running = actions().addToDocument([file('a.txt', 'x', 'text/plain')]);
     await vi.waitFor(() => expect(mocks.addAttachments).toHaveBeenCalled());
     expect(operationRunning()).toBe(true);
-    expect(mocks.materializeBase).toHaveBeenCalledWith(expect.anything(), { signal });
+    expect(mocks.materializeBase).toHaveBeenCalledWith(expect.anything(), { signal }, []);
     cancelOperation();
     await running;
 

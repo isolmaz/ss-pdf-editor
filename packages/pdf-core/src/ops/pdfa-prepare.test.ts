@@ -113,6 +113,33 @@ describe('prepareForPdfA', () => {
     }
   });
 
+  it('names the layer configurations that have no name, and leaves a name that is there', async () => {
+    const bytes = handPdf({
+      1:
+        '<</Type/Catalog/Pages 2 0 R/OCProperties<</OCGs[4 0 R]/D<</Order[4 0 R]>>' +
+        '/Configs[5 0 R<</Name(Print)>><</Name(Layers 1)>><<>> 7]>>>>',
+      2: '<</Type/Pages/Kids[3 0 R]/Count 1>>',
+      3: '<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]>>',
+      4: '<</Type/OCG/Name(Notes)>>',
+      5: '<</BaseState/ON>>',
+    });
+    const prepared = await prepareForPdfA(bytes, 2, run);
+    const mupdf = await loadMupdf();
+    const doc = openPdf(mupdf, prepared.bytes);
+    try {
+      const properties = doc.getTrailer().get('Root').get('OCProperties');
+      const configs = properties.get('Configs');
+      const names = [properties.get('D'), configs.get(0), configs.get(1), configs.get(3)].map((config) =>
+        config.get('Name').asString(),
+      );
+      expect(names[2]).toBe('Print');
+      expect(names.every((name) => name !== '')).toBe(true);
+      expect(new Set(names).size).toBe(4);
+    } finally {
+      doc.destroy();
+    }
+  });
+
   it('draws an annotation written inline in /Annots, and removes one it cannot draw from the file too', async () => {
     const bytes = handPdf({
       1: '<</Type/Catalog/Pages 2 0 R>>',
@@ -410,9 +437,9 @@ describe('prepareForPdfA on a file with everything PDF/A forbids', () => {
   });
 
   it('stops with the flattener’s error when a filled field cannot be flattened, instead of dropping its widget', async () => {
-    // The checked box's on-state appearance has an empty box: the flattener refuses it. Before,
-    // the error was swallowed and the page's widget, with its state, was removed and called a
-    // button. (A text field under an empty appearance is no longer such a case: the flattener
+    // The checked box's on-state appearance has an empty box: the flattener refuses it. Swallowing
+    // the error would remove the page's widget, with its state, and call it a button. (A text field
+    // under an empty appearance is not such a case: the flattener
     // draws its value again, see the field whose value sat under an empty appearance above.)
     const bytes = formPdf({
       fields: '[10 0 R]',

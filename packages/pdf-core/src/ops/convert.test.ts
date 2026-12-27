@@ -4,9 +4,10 @@
  * the outline, and a file the converter does not read is refused by name.
  */
 
+import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
 import { loadMupdf } from '../engines/mupdf';
-import { type ConvertRequest, convertToPdf } from './convert';
+import { type ConvertRequest, convertToPdf, MAX_CONVERT_PAGES } from './convert';
 import { docx, pptx, xlsx } from './ooxml-fixtures';
 
 const run = { signal: new AbortController().signal };
@@ -82,6 +83,67 @@ describe('convertToPdf', () => {
     for (const cell of ['Şehir', 'Nüfus', 'Iğdır', '42', 'Çorum']) expect(pdf.pages[0]?.text).toContain(cell);
     // The semicolon was the delimiter: the cells are not one run "Şehir;Nüfus".
     expect(pdf.pages[0]?.text).not.toContain('Şehir;Nüfus');
+  });
+
+  it('titles an HTML file with no <title> by its file name, and one whose title never closes', async () => {
+    for (const html of [
+      '<html><body><p>x</p></body></html>',
+      '<html><head><title>never closes</head><body>x</body></html>',
+    ]) {
+      const out = await convertToPdf({ ...base, name: 'adsiz.html', bytes: encode(html) }, run);
+      const pdf = await read(out.bytes);
+      expect(pdf.title).toBe('adsiz');
+    }
+  });
+
+  it('refuses a deck with more slides than the page cap before laying any of them out', async () => {
+    const ids = Array.from(
+      { length: MAX_CONVERT_PAGES + 1 },
+      (_value, index) => `<p:sldId id="${256 + index}" r:id="rId${index + 1}"/>`,
+    ).join('');
+    const relationships = Array.from(
+      { length: MAX_CONVERT_PAGES + 1 },
+      (_value, index) =>
+        `<Relationship Id="rId${index + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/>`,
+    ).join('');
+    const zip = new JSZip();
+    zip.file(
+      'ppt/presentation.xml',
+      `<?xml version="1.0" encoding="UTF-8"?><p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst>${ids}</p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>`,
+    );
+    zip.file(
+      'ppt/_rels/presentation.xml.rels',
+      `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${relationships}</Relationships>`,
+    );
+    zip.file(
+      'ppt/slides/slide1.xml',
+      '<?xml version="1.0" encoding="UTF-8"?><p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld><p:spTree/></p:cSld></p:sld>',
+    );
+    const bytes = await zip.generateAsync({ type: 'uint8array' });
+    await expect(convertToPdf({ ...base, name: 'büyük.pptx', bytes }, run)).rejects.toMatchObject({
+      code: 'page-limit',
+    });
+  });
+
+  it('titles an HTML file from its own <title> and notes the remote reference it will not fetch', async () => {
+    const html =
+      '<html><head><title>Rapor &amp; ekleri</title></head><body><h1>Bir başlık</h1>' +
+      '<img src="https://example.com/track.png"></body></html>';
+    const out = await convertToPdf({ ...base, name: 'rapor.html', bytes: encode(html) }, run);
+    const pdf = await read(out.bytes);
+    expect(pdf.title).toBe('Rapor & ekleri');
+    expect(pdf.pages[0]?.text).toContain('Bir başlık');
+    expect(out.report.notes).toContainEqual({ kind: 'lost', key: 'op.note.convert.remoteSkipped' });
+  });
+
+  it('scans a hostile run of <title with no closing bracket linearly', async () => {
+    // A `/<title[^>]*>/` regex rescans to the end of the head from every occurrence; this
+    // input is a megabyte of them and must return, not hang.
+    // No '>' anywhere after the first '<title': such a regex rescans from every occurrence to the
+    // end of the head and never finds a close.
+    const bytes = encode(`<html><head>${'<title'.repeat(80_000)}`);
+    const out = await convertToPdf({ ...base, name: 'hostile.html', bytes }, run);
+    expect(out.format).toBe('html');
   });
 
   it('converts a docx: text extracts and its heading becomes the outline', async () => {

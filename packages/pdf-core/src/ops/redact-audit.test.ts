@@ -233,6 +233,27 @@ describe('auditRedactedDocument', () => {
     ]);
   });
 
+  it('lets the browser in while it reads a large file, so a Cancel stops it', async () => {
+    const large = new Uint8Array(5 * 1024 * 1024).fill(0x20);
+    large.set(latin1(CLEAN));
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 0);
+    await expect(auditRedactedDocument(large, ['word'], controller.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+  });
+
+  it('finds the same strings in a file it reads in several goes', async () => {
+    const filler = ' '.repeat(3 * 1024 * 1024);
+    const text = `${CLEAN}\n4 0 obj\n<</A <534543524554>>>\nendobj${filler}\n5 0 obj\n<</B <534543524554>>>\nendobj`;
+    const audit = await auditRedactedDocument(latin1(text), ['SECRET']);
+    expect(audit.findings[0]).toMatchObject({
+      kind: 'residual-text',
+      params: { term: 1, count: 2 },
+      where: 'object 4 0 R',
+    });
+  });
+
   it('stops when the signal is already aborted, and between its passes', async () => {
     const aborted = new AbortController();
     aborted.abort();

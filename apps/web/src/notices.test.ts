@@ -17,7 +17,6 @@ import {
   appendWarning,
   auditNotice,
   engineValuesNotices,
-  failureNotices,
   noticeLine,
   storageReasonKey,
   storedCopyWarning,
@@ -58,25 +57,6 @@ describe('engineValuesNotices', () => {
   });
 });
 
-describe('failureNotices', () => {
-  it('keeps the real error of a rejected open', () => {
-    const rejection = new ToolError('file-too-large', { engine: 'model' });
-    expect(failureNotices(rejection, 'error.corrupt-document.message')).toEqual([
-      { key: rejection.messageKey },
-      { key: rejection.hintKey },
-    ]);
-  });
-
-  it('falls back only when the cause is not a ToolError', () => {
-    expect(failureNotices(new Error('kaboom'), 'notice.engineReleaseFailed')).toEqual([
-      { key: 'notice.engineReleaseFailed' },
-    ]);
-    expect(failureNotices(undefined, 'error.write-failed.message')).toEqual([
-      { key: 'error.write-failed.message' },
-    ]);
-  });
-});
-
 describe('verificationNotices', () => {
   const verified: FactCheck = { fact: 'pageOrder', verdict: 'verified' };
   const degraded: FactCheck = { fact: 'textContent', verdict: 'degraded', reason: 'budget' };
@@ -89,6 +69,11 @@ describe('verificationNotices', () => {
     expect(notices[1]?.facts).toEqual([
       { key: 'verify.fact.signatures', reason: 'verify.reason.trust-policy' },
     ]);
+  });
+
+  it('leaves the declared sentence out when the operation declared nothing', () => {
+    const notices = verificationNotices(verification([verified, degraded]));
+    expect(notices.map((notice) => notice.key)).toEqual(['verify.verified', 'verify.degraded']);
   });
 
   it('carries the reason of a shortcut and the declared changes once something is not clean', () => {

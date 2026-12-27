@@ -3,7 +3,7 @@
  *
  * This is a module of its own, and not part of `AnnotationLayer.tsx`, because the shell reaches it
  * from the first-paint chunk (the context menu's "annotate the selection" entries) while the layer
- * is an editor-chunk component: a function kept in the layer's module pulled the whole layer, with
+ * is an editor-chunk component: a function kept in the layer's module would pull the whole layer, with
  * the transforms it imports, into the first-paint JavaScript.
  */
 

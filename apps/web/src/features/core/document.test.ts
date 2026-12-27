@@ -11,7 +11,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { initialOpenState, lockTab, openStore } from '../open/open-store';
 import { initialSaveState, saveStore, viewerChanged } from '../save/save-store';
 import { coreStore, initialCoreState, setBusy } from './core-store';
-import { canEdit, deviceTier, documentContext, documentVerdict, isEditable } from './document';
+import {
+  canEdit,
+  deviceTier,
+  documentContext,
+  documentVerdict,
+  isEditable,
+  readOnlyReason,
+} from './document';
 import { adoptHandle, dropHandle } from './handles';
 
 const t = createTranslator('en');
@@ -109,5 +116,38 @@ describe('canEdit', () => {
     expect(canEdit(new SessionStore())).toBe(false);
     dropHandle(tab.id);
     expect(canEdit(session)).toBe(false);
+  });
+});
+
+describe('readOnlyReason', () => {
+  it('is null for a document that takes edits, also while an operation holds it', () => {
+    expect(readOnlyReason(session)).toBeNull();
+    setBusy(true);
+    expect(readOnlyReason(session)).toBeNull();
+  });
+
+  it('says a protected document is protected', () => {
+    lockTab(tab.id, 'pw');
+    expect(readOnlyReason(session)).toBe('locked.banner');
+  });
+
+  it.each([
+    ['too many pages', 400, 3, 'limit.viewingOnly.pages'],
+    ['too many bytes', 1, 65 * 1024 * 1024, 'limit.viewingOnly.bytes'],
+  ])('says a document with %s for the device is only for viewing', (_, pageCount, size, reason) => {
+    const heavy = session.openDocument({
+      name: 'b.pdf',
+      bytes: new Uint8Array(size),
+      sha256: 'b',
+      pageCount,
+    });
+    adoptHandle(heavy.id, handle);
+    expect(readOnlyReason(session, 'mobile')).toBe(reason);
+    dropHandle(heavy.id);
+  });
+
+  it('says a document the viewer does not show yet is still opening', () => {
+    viewerChanged(null);
+    expect(readOnlyReason(session)).toBe('open.progress');
   });
 });

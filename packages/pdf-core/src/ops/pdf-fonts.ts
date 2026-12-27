@@ -33,8 +33,10 @@
  */
 
 import type { PDFDocument, PDFObject } from 'mupdf';
-import { mapMupdfError } from '../engines/mupdf';
-import { openForWrite, readName, readText, resolved } from '../engines/mupdf-write';
+import { ToolError } from 'pdf-shared';
+import { loadMupdf, mapMupdfError } from '../engines/mupdf';
+import { openForReading } from '../engines/mupdf-read';
+import { readName, readText, resolved } from '../engines/mupdf-write';
 import { throwIfAborted } from './types';
 
 export interface PdfFontInfo {
@@ -178,10 +180,14 @@ function walkPages(doc: PDFDocument, signal: AbortSignal | undefined): readonly 
  * empty list, not an error.
  */
 export async function listPdfFonts(bytes: Uint8Array, signal?: AbortSignal): Promise<readonly PdfFontInfo[]> {
-  // `openForWrite` hands the engine a copy (never the app-owned master buffer);
-  // nothing is edited or saved here.
-  const { doc } = await openForWrite(bytes);
+  const { doc, close } = openForReading(await loadMupdf(), bytes);
   try {
+    if (doc.needsPassword()) {
+      throw new ToolError('encrypted-unsupported', {
+        engine: 'mupdf',
+        engineMessage: 'the document needs a password to be read',
+      });
+    }
     return walkPages(doc, signal);
   } catch (error) {
     // `throwIfAborted` raises a plain `Error` named `AbortError`; mapping it into a
@@ -189,6 +195,6 @@ export async function listPdfFonts(bytes: Uint8Array, signal?: AbortSignal): Pro
     if (error instanceof Error && error.name === 'AbortError') throw error;
     throw mapMupdfError(error, 'list fonts');
   } finally {
-    doc.destroy();
+    close();
   }
 }

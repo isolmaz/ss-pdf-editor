@@ -9,11 +9,11 @@
  *
  * Two measured constraints shape this module:
  *   - a font read back from a saved file answers `encodeCharacter(char) === 0` for
- *     **every** character (round-2 variant A), so the original programme is never
+ *     **every** character, so the original programme is never
  *     reused: each edit round embeds a fresh one. Matching is therefore about the
  *     *face*, never about reusing the original bytes;
- *   - the substitute must be subset before saving (675,382 → 157,570 B, 4.3×, round-2
- *     variant B) — that is the save pipeline's job (pdf-core), and it works only
+ *   - the substitute must be subset before saving (675,382 → 157,570 B, 4.3×, measured)
+ *     — that is the save pipeline's job (pdf-core), and it works only
  *     because this module hands over a complete font programme.
  */
 

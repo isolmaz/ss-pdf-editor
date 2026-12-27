@@ -345,7 +345,9 @@ test('Cancel stops a running batch: progress names the file, finished files are 
   await expect(dialog.getByRole('button', { name: 'Run batch' })).toHaveCount(0);
   await expect(dialog.getByText(/^(one|two|three)\.pdf$/).last()).toBeVisible({ timeout: 60_000 });
   await cancel.click();
-  await expect(dialog.getByText(/^Batch cancelled\. Completed files:/)).toBeVisible({ timeout: 60_000 });
+  await expect(dialog.getByText(/^Batch cancelled\. (Completed files:|No file was completed\.)/)).toBeVisible(
+    { timeout: 60_000 },
+  );
   await expect(dialog.getByText(/\d+ completed, \d+ failed, [1-9]\d* skipped/).first()).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Run batch' })).toBeEnabled();
   // The dialog stays open on its report, the progress is gone, and Close is back.

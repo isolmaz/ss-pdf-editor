@@ -284,6 +284,28 @@ describe('rasterizeXfaPages', () => {
     }
   });
 
+  it('refuses a page list past the raster cap before drawing anything', async () => {
+    const pdf = { numPages: 2001 } as PDFDocumentProxy;
+    await expect(
+      rasterizeXfaPages(pdf, { scale: 2, signal: new AbortController().signal }),
+    ).rejects.toMatchObject({ code: 'page-limit' });
+  });
+
+  it('refuses a page whose scaled picture is past the pixel cap before drawing it', async () => {
+    const pdf = {
+      numPages: 1,
+      annotationStorage: {},
+      getPage: async () => ({
+        view: [0, 0, 10_000_000, 10_000_000],
+        getViewport: () => ({ width: 10_000_000, height: 10_000_000 }),
+        getXfa: async () => ({}),
+      }),
+    } as unknown as PDFDocumentProxy;
+    await expect(
+      rasterizeXfaPages(pdf, { scale: 1, signal: new AbortController().signal }),
+    ).rejects.toMatchObject({ code: 'out-of-memory' });
+  });
+
   it('refuses a document whose page has no XFA layout, naming the page', async () => {
     const handle = await openWithPdfjs(await xfaFormPdf('static'));
     try {

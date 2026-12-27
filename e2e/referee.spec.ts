@@ -2,9 +2,9 @@ import { test } from './test';
 
 /**
  * The console referee (`e2e/test.ts`) itself. Each test here breaks a page the way a real
- * defect would and is marked `test.fail()`: it passes only when the referee fails it. A
- * referee that watched only the first page let the two-window specs and the print window
- * log errors unnoticed.
+ * defect would and is marked `test.fail()`: it passes only when the referee fails it. A referee
+ * that watched only the first page would let the two-window specs and the print window log errors
+ * unnoticed.
  */
 
 test('fails a test whose second page logs a console error', async ({ context }) => {

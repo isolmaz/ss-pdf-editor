@@ -103,7 +103,6 @@ const visualResult = (
 ): VisualComparison => ({
   method: 'pixels',
   dpi: 40,
-  thresholdPercent: 0.5,
   leftPageCount: pages.length,
   rightPageCount: pages.length,
   pageCountDelta: 0,

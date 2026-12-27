@@ -204,7 +204,7 @@ describe('applyLinkEdit', () => {
         },
         run,
       ),
-    ).rejects.toMatchObject({ code: 'unsupported' });
+    ).rejects.toMatchObject({ code: 'link-address-refused' });
   });
 
   it('removes a link by index, never the highlight a stale index points at, and deletes its object', async () => {
@@ -394,7 +394,7 @@ describe('applyLinkEdit refuses a request it cannot honour, before writing', () 
     const error = await refusal(
       applyLinkEdit(await fixture(), { add: [{ target: box, destination: { kind: 'uri', uri } }] }, run),
     );
-    expect(error.code).toBe('unsupported');
+    expect(error.code).toBe(uri.trim() === '' ? 'link-address-missing' : 'link-address-refused');
     expect(error.details.path).toBe('request.add[0].destination.uri');
     expect(error.details.engineMessage).toContain(message);
   });

@@ -22,7 +22,7 @@
  *    path needs a worker contract in the adapter first.
  */
 
-import type { PDFObject } from 'mupdf';
+import type { PDFDocument, PDFObject } from 'mupdf';
 import { ToolError } from 'pdf-shared';
 import { mapMupdfError } from '../engines/mupdf';
 import {
@@ -30,11 +30,14 @@ import {
   pageObjects,
   pdfNumber,
   producerKeptNote,
+  readName,
   removeXmpPacket,
   resolved,
   saveRewrite,
 } from '../engines/mupdf-write';
 import { openWithPdfjs, type PdfDocumentHandle } from '../engines/pdfjs-handle';
+import { fittingScale } from '../engines/render-limit';
+import { finishSweep, formHasXfa, newTally, sweepWhere } from './redact-annots';
 import {
   note,
   type OperationContext,
@@ -70,11 +73,58 @@ const RASTER_QUALITY = { min: 0.3, max: 0.95 };
  * duplicates merged, every stream, font and image compressed losslessly, and objects
  * packed into object streams. An unknown option is a hard error in MuPDF, so the string
  * is fixed here rather than assembled.
+ *
+ * Merging makes files of repeated fonts and states about a tenth smaller, and it renumbers the
+ * objects, which loses streams this process resolved ({@link MUPDF_REWRITE_OPTIONS}). It
+ * therefore runs on a document opened for it alone, in which nothing is resolved
+ * ({@link mergeEqualObjects}).
  */
 const STRUCTURE_SAVE_OPTIONS = 'garbage=deduplicate,compress,compress-fonts,compress-images,objstms';
 
-/** The same rewrite without the merging of equal objects, for the save that follows a split. */
-const SPLIT_SAVE_OPTIONS = 'garbage=compact,compress,compress-fonts,compress-images,objstms';
+/**
+ * The same rewrite without the merging of equal objects or the renumbering, for the save that
+ * follows a split. Measured: the unused numbers it leaves cost no bytes once the cross-reference
+ * table is a compressed stream.
+ */
+const SPLIT_SAVE_OPTIONS = 'garbage,compress,compress-fonts,compress-images,objstms';
+
+/** How many streams the file holds, its own object and cross-reference streams left out. */
+function countStreams(doc: PDFDocument): number {
+  let count = 0;
+  for (let number = 1; number < doc.countObjects(); number += 1) {
+    const object = doc.newIndirect(number);
+    if (!object.isStream()) continue;
+    const type = readName(object.get('Type'));
+    if (type !== 'ObjStm' && type !== 'XRef') count += 1;
+  }
+  return count;
+}
+
+/** The {@link STRUCTURE_SAVE_OPTIONS} pass over a finished file, refused if a stream went missing. */
+async function mergeEqualObjects(bytes: Uint8Array): Promise<Uint8Array> {
+  const source = await openForWrite(bytes);
+  let streams: number;
+  let out: Uint8Array;
+  try {
+    streams = countStreams(source.doc);
+    out = saveRewrite(source.doc, 'compress', STRUCTURE_SAVE_OPTIONS);
+  } finally {
+    source.doc.destroy();
+  }
+  const check = await openForWrite(out);
+  try {
+    const left = countStreams(check.doc);
+    if (left !== streams) {
+      throw new ToolError('verification-failed', {
+        engine: 'mupdf',
+        engineMessage: `compress: ${streams} streams became ${left}`,
+      });
+    }
+  } finally {
+    check.doc.destroy();
+  }
+  return out;
+}
 
 /**
  * An annotation belongs to one page, but the merging of equal objects makes one of two annotations
@@ -200,7 +250,7 @@ async function compressStructure(
     notes.push(note('preserved', 'op.note.compress.structureContent'));
 
     throwIfAborted(context.signal);
-    out = saveRewrite(doc, 'compress', STRUCTURE_SAVE_OPTIONS);
+    out = await mergeEqualObjects(saveRewrite(doc, 'compress'));
     throwIfAborted(context.signal);
     out = (await splitSharedAnnotations(out)) ?? out;
   } catch (error) {
@@ -235,17 +285,19 @@ export interface RasterPage {
 /**
  * Replace each listed page, in place, by an image of itself: the page keeps its place
  * in the page tree (outline destinations and links to it still land), and loses its
- * content, resources, annotations and every box but a MediaBox of the rendered size.
+ * content, resources, annotations and every box but a MediaBox of the rendered size. A form field
+ * whose last widget was on such a page leaves the form with its value, which no page shows any more.
  * `/Rotate` becomes 0, because the render already shows the page turned.
  */
 export async function assembleRaster(
   bytes: Uint8Array,
   rendered: ReadonlyMap<number, RasterPage>,
   context: OperationContext,
-): Promise<{ readonly bytes: Uint8Array; readonly pageCount: number }> {
+): Promise<{ readonly bytes: Uint8Array; readonly pageCount: number; readonly fieldsRemoved: number }> {
   const { mupdf, doc } = await openForWrite(bytes);
   try {
     const pages = pageObjects(doc);
+    const removed = newTally();
     for (const [done, [pageIndex, raster]] of [...rendered].sort((a, b) => a[0] - b[0]).entries()) {
       throwIfAborted(context.signal);
       const page = pages[pageIndex];
@@ -261,6 +313,7 @@ export async function assembleRaster(
       } catch (error) {
         throw mapMupdfError(error, 'embed rasterised page');
       }
+      sweepWhere(page, () => true, removed);
       for (const key of ['CropBox', 'TrimBox', 'BleedBox', 'ArtBox', 'Annots', 'Group']) {
         page.delete(key);
       }
@@ -277,7 +330,14 @@ export async function assembleRaster(
         total: rendered.size,
       });
     }
-    return { bytes: saveRewrite(doc, 'compress'), pageCount: pages.length };
+    finishSweep(doc, removed);
+    // An XFA form keeps every value a second time, and an XFA reader draws the field from there.
+    if (removed.widgets > 0 && formHasXfa(doc)) (await import('./xfa')).removeXfaEntries(doc);
+    return {
+      bytes: saveRewrite(doc, 'compress'),
+      pageCount: pages.length,
+      fieldsRemoved: removed.fields,
+    };
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') throw error;
     throw mapMupdfError(error, 'compress');
@@ -338,9 +398,11 @@ async function compressRaster(
 
   const notes: OperationNote[] = [];
   const steps: string[] = ['load', 'render'];
-  const scale = dpi / 72;
+  const askedScale = dpi / 72;
   const rendered = new Map<number, RasterPage>();
   const baked: number[] = [];
+  /** The scales of the pages too large for the asked resolution. */
+  const reduced: number[] = [];
   let pageCount: number;
   const handle: PdfDocumentHandle = await openWithPdfjs(bytes, { signal: context.signal });
 
@@ -361,6 +423,8 @@ async function compressRaster(
     for (const [index, pageIndex] of ordered.entries()) {
       throwIfAborted(context.signal);
       const size = await handle.getPageSize(pageIndex, 1);
+      const scale = fittingScale(size, askedScale);
+      if (scale < askedScale) reduced.push(scale);
       const canvas = document.createElement('canvas');
       try {
         await handle.renderPage(pageIndex, canvas, {
@@ -405,6 +469,18 @@ async function compressRaster(
 
   const untouchedCount = pageCount - rendered.size;
   notes.push(note('lost', 'op.note.compress.rasterized', { count: rendered.size }));
+  if (assembled.fieldsRemoved > 0) {
+    notes.push(note('lost', 'op.note.compress.fieldsRemoved', { count: assembled.fieldsRemoved }));
+  }
+  if (reduced.length > 0) {
+    notes.push(
+      note('warning', 'op.note.compress.dpiReduced', {
+        count: reduced.length,
+        dpi,
+        lowest: Math.floor(Math.min(...reduced) * 72),
+      }),
+    );
+  }
   if (options.greyscale) notes.push(note('changed', 'op.note.compress.greyscale'));
   if (baked.length > 0)
     notes.push(note('changed', 'op.note.compress.rotationBaked', { count: baked.length }));

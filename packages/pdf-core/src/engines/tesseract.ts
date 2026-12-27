@@ -130,6 +130,34 @@ type TesseractModule = typeof import('tesseract.js');
 let tesseractModule: Promise<TesseractModule> | null = null;
 
 /**
+ * Delete the models the worker's own IndexedDB store holds (`idb-keyval`'s defaults, one
+ * `./tur.traineddata` per language). No worker reads or writes it (`cacheMethod: 'none'` in
+ * `createWorkerEntry`), so a model in it is only 2–23 MB of the user's disk. Other pages of the
+ * origin may keep keys of their own there: only the models go, and no database is created.
+ */
+async function deleteStoredModels(): Promise<void> {
+  const databases = await indexedDB.databases();
+  if (!databases.some((database) => database.name === 'keyval-store')) return;
+  const database = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open('keyval-store');
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  try {
+    if (!database.objectStoreNames.contains('keyval')) return;
+    const transaction = database.transaction('keyval', 'readwrite');
+    const store = transaction.objectStore('keyval');
+    for (const code of OCR_LANGUAGE_CODES_ALL) store.delete(`./${code}.traineddata`);
+    await new Promise<void>((resolve, reject) => {
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error);
+    });
+  } finally {
+    database.close();
+  }
+}
+
+/**
  * The engine comes from our own pinned asset, not from the bundle. That is the
  * same rule the worker, the core and the language packs already follow, and it is
  * what keeps this module's module-scope order intact: bundled, tesseract's own
@@ -143,6 +171,8 @@ let tesseractModule: Promise<TesseractModule> | null = null;
  */
 export function loadTesseract(): Promise<TesseractModule> {
   if (tesseractModule !== null) return tesseractModule;
+  // Housekeeping: a browser that refuses it still recognizes text.
+  deleteStoredModels().catch(() => undefined);
   const attempt = import(/* @vite-ignore */ TESSERACT_ASSETS.module).then(
     (module: { readonly default?: TesseractModule }) => module.default ?? (module as TesseractModule),
   );
@@ -366,9 +396,8 @@ async function createWorkerEntry(
    * The entry exists *before* the worker is created, and its `worker` is filled in
    * afterwards. It has to: tesseract reports progress ("initializing tesseract",
    * "loading language traineddata") **while `createWorker` is still resolving**, so
-   * a `logger` that read the binding being initialised threw
-   * `Cannot access 'entry' before initialization` on every run — an error the user
-   * never saw, but one that made OCR log a page error each time.
+   * a `logger` that read the binding being initialised would throw `Cannot access 'entry' before
+   * initialization` on every run — a page error the user never sees.
    */
   const entry: WorkerEntry = { pool, onProgress: undefined, worker: undefined as unknown as TesseractWorker };
   entry.worker = await tesseract.createWorker([...languages], undefined, {
@@ -376,6 +405,10 @@ async function createWorkerEntry(
     corePath: TESSERACT_ASSETS.core,
     langPath: quality === 'fast' ? TESSERACT_ASSETS.fastLangPath : TESSERACT_ASSETS.bestLangPath,
     gzip: true,
+    // The worker's own cache names a model by its language alone, so one quality would answer for
+    // the other and a new pack would never be read. The packs' addresses carry quality and
+    // version, and the browser and the service worker cache them by address.
+    cacheMethod: 'none',
     logger: (message) => forwardProgress(message, entry.onProgress),
   });
   return entry;
@@ -454,10 +487,10 @@ async function releaseWorker(entry: WorkerEntry): Promise<void> {
   }
 }
 
-/** Close a pool whoever holds it: its waiting callers are sent away, its workers terminated and forgotten. */
+/** Close a pool nobody holds: its waiting callers are sent away, its workers terminated and forgotten. */
 async function closePool(pool: Pool): Promise<void> {
   pool.closed = true;
-  if (pools.get(pool.key) === pool) pools.delete(pool.key);
+  pools.delete(pool.key);
   for (const resume of pool.waiting.splice(0)) resume();
   // Workers still starting are waited for, then terminated with the rest.
   await Promise.allSettled(pool.starting);
@@ -465,21 +498,12 @@ async function closePool(pool: Pool): Promise<void> {
     [...pool.workers].map(async (entry) => {
       // Awaited, not fired and forgotten: `terminate()` resolves once the worker's wasm
       // heap is actually released, and an OCR operation's caller treats the resolution of
-      // its claim's `release` as “the memory is back”. Returning early made that a lie.
+      // its claim's `release` as “the memory is back”. Returning early would make that a lie.
       await entry.worker.terminate().catch(() => undefined);
     }),
   );
   pool.workers.clear();
   pool.idle.length = 0;
-}
-
-/**
- * Drop every pool, whatever claims it — the reset of a test run or a shutdown. An operation
- * does not call this: it lets go of its own share through its claim (`claimOcrWorkers`), which
- * leaves the pools other operations still hold alone.
- */
-export async function terminateOcrWorkers(): Promise<void> {
-  await Promise.all([...pools.values()].map(closePool));
 }
 
 /**
@@ -683,7 +707,7 @@ export function mapTesseractError(error: unknown, context: string): ToolError {
  *
  * It is a GET and not a HEAD because the service worker answers GETs only
  * (`public/sw.js` `isCacheable`): a HEAD goes straight to the network, so a pack the device
- * holds in the worker's cache was reported missing offline and the run was refused as
+ * holds in the worker's cache would be reported missing offline and the run refused as
  * `ocr-language-missing`. The pack is a multi-megabyte model the worker downloads for itself
  * when it starts, so the body is cancelled unread as soon as the status is known.
  */

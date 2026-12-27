@@ -20,6 +20,8 @@ import { writeStrokeHighlights } from './annotation-shapes';
 import {
   annotationBounds,
   type MarkTransform,
+  notePlace,
+  noteRect,
   transformAnnotationMark,
   transformPdfAnnotations,
   transformPoint,
@@ -125,6 +127,35 @@ describe('transformAnnotationMark', () => {
     });
     expect(ink.strokes).toEqual([[2, 3, 4, 5]]);
     expect(ink.quads).toEqual([]);
+  });
+
+  it('moves a line by its two ends, in the direction it was drawn', () => {
+    const line = highlightMark({ kind: 'shapes', shape: 'line', quads: [], rect: [10, 60, 50, 20] });
+    const moved = transformAnnotationMark(line, { dx: 5, dy: 1, rotation: 0 });
+    expect(moved.rect).toEqual([15, 61, 55, 21]);
+    // A box is its corners in ascending order, whichever way it was drawn.
+    const box = transformAnnotationMark({ ...line, shape: 'square' }, { dx: 5, dy: 1, rotation: 0 });
+    expect(box.rect).toEqual([15, 21, 55, 61]);
+  });
+});
+
+describe('a note icon on a turned page', () => {
+  /** Where the icon hangs: `/Rect`'s upper-left corner, and right and down as the reader sees the page. */
+  it.each([
+    [0, [10, 100, 34, 140]],
+    [90, [10, 76, 50, 100]],
+    [180, [10, 100, 34, 140]],
+    [270, [10, 76, 50, 100]],
+  ] as const)('keeps its place at /Rotate %i when its rect is written and read back', (rotation, place) => {
+    const rect = noteRect(place, rotation);
+    // The icon is upright for the reader, so on a page turned a quarter its sides change places.
+    const turned = rotation === 90 || rotation === 270;
+    expect([rect[2] - rect[0], rect[3] - rect[1]]).toEqual(
+      turned ? [place[3] - place[1], place[2] - place[0]] : [place[2] - place[0], place[3] - place[1]],
+    );
+    expect(notePlace(rect, rotation)).toEqual(place);
+    const corner = { 0: [10, 140], 90: [10, 76], 180: [34, 100], 270: [50, 100] }[rotation];
+    expect([rect[0], rect[3]]).toEqual(corner);
   });
 });
 

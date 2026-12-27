@@ -80,6 +80,33 @@ async function stampLines(bytes: Uint8Array): Promise<string[]> {
   }
 }
 
+/**
+ * The stamp as the first page shows it, in points from the page's upper left corner: its box, and
+ * the place and direction of each line of text in it (`[1, 0]` reads from left to right).
+ */
+async function shownStamp(bytes: Uint8Array) {
+  const mupdf = await mupdfForTests();
+  const doc = mupdf.PDFDocument.openDocument(bytes.slice(), 'application/pdf').asPDF();
+  if (doc === null) throw new Error('not a PDF');
+  try {
+    const page = doc.loadPage(0) as InstanceType<typeof mupdf.PDFPage>;
+    const box = page.getWidgets()[0]?.getBounds().map(Math.round);
+    doc.bake(true, true);
+    const lines: { readonly bbox: readonly number[]; readonly direction: readonly number[] }[] = [];
+    doc
+      .loadPage(0)
+      .toStructuredText('')
+      .walk({
+        beginLine: (bbox, _wmode, direction) => {
+          lines.push({ bbox: [...bbox], direction: direction.map(Math.round) });
+        },
+      });
+    return { box, lines };
+  } finally {
+    doc.destroy();
+  }
+}
+
 const base = (pages = 1, size: readonly [number, number] = [300, 400]) =>
   textPdf(
     Array.from({ length: pages }, (_unused, page) => [`page ${page + 1}`]),
@@ -147,6 +174,45 @@ describe('signDialog', () => {
     const [signed] = await signaturesOf(bytesOf(result));
     expect(signed?.rect).toEqual(rect);
   });
+
+  it.each([0, 90, 180, 270] as const)(
+    'puts the whole stamp, upright, in the corner a reader sees on a cropped page turned by %i',
+    async (rotation) => {
+      const mupdf = await mupdfForTests();
+      const doc = new mupdf.PDFDocument();
+      doc.insertPage(0, doc.addPage([0, 0, 600, 800], rotation, {}, ''));
+      doc.findPage(0).put('CropBox', [50, 70, 450, 670]);
+      const input = new Uint8Array(doc.saveToBuffer('').asUint8Array());
+      doc.destroy();
+      const [width, height] = rotation % 180 === 0 ? [400, 600] : [600, 400];
+      const identity = await p12File();
+      for (const [place, left, top] of [
+        ['bottom-right', width - 224, height - 84],
+        ['bottom-left', 24, height - 84],
+        ['top-right', width - 224, 24],
+        ['top-left', 24, 24],
+      ] as const) {
+        const signed = bytesOf(
+          await runDialog(signDialog, { file: [identity], password: PASSWORD, place, reason: 'Onay' }, input),
+        );
+        const { box, lines } = await shownStamp(signed);
+        expect(box, place).toEqual([left, top, left + 200, top + 60]);
+        expect(lines.map((line) => line.direction)).toEqual([
+          [1, 0],
+          [1, 0],
+          [1, 0],
+        ]);
+        for (const { bbox } of lines) {
+          expect(bbox[0]).toBeGreaterThan(left);
+          expect(bbox[1]).toBeGreaterThan(top);
+          expect(bbox[2]).toBeLessThan(left + 200);
+          expect(bbox[3]).toBeLessThan(top + 60);
+        }
+        expect((await verifySignatures(signed))[0]).toMatchObject({ integrity: 'valid' });
+      }
+    },
+    60_000,
+  );
 
   it('writes the calendar date of the signer’s own time zone into the stamp, not the one in Greenwich', async () => {
     const zone = process.env.TZ;
@@ -262,9 +328,12 @@ describe('signDialog', () => {
     expect((await verifySignatures(bytesOf(result)))[0]).toMatchObject({ integrity: 'valid' });
   });
 
-  it('refuses a wrong password as the container does, without signing', async () => {
+  it('says that the certificate could not be opened when the password is wrong, without signing', async () => {
     const run = runDialog(signDialog, { file: [await p12File()], password: 'yanlis' }, await base());
-    await expect(run).rejects.toThrow('Integrity for the PKCS#12 data is broken!');
+    await expect(run).rejects.toMatchObject({
+      code: 'certificate-unreadable',
+      details: { engineMessage: 'Integrity for the PKCS#12 data is broken!' },
+    });
   });
 
   it('asks for the identity file when none was picked', async () => {

@@ -2,9 +2,10 @@
 /**
  * Build-budget gate (`pnpm check:budgets`, after `pnpm --filter web build`).
  *
- * The first-paint JavaScript is the entry chunk plus every `<link rel="modulepreload">` script that
- * `apps/web/dist/index.html` names: the browser fetches all of them before the home screen can
- * render. This script gzips each (Node's `zlib.gzipSync`, default level, so the figure is
+ * The first-paint JavaScript is the entry chunk, every `<link rel="modulepreload">` script that
+ * `apps/web/dist/index.html` names, and the catalogue of the visitor's language: `main.tsx` renders
+ * nothing before it has loaded. One catalogue is fetched, so the largest one is counted. This
+ * script gzips each (Node's `zlib.gzipSync`, default level, so the figure is
  * reproducible; Vite's own reporter prints about 1-3% more) and fails when the sum is over
  * `BUILD_BUDGETS.firstPaintJsGzipBytes` in `packages/shared/src/limits.ts`, the one place the
  * number lives. It prints one line per file, so a regression shows which chunk grew.
@@ -15,6 +16,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
+import { catalogueChunks } from './catalogue-chunks.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const KIB = 1024;
@@ -43,7 +45,7 @@ export function firstPaintScripts(html) {
   return found;
 }
 
-/** Measure a built `index.html`: each script's gzip size and their total. */
+/** Measure a built `index.html`: the gzip size of each script and of the largest catalogue, and their total. */
 export function measureFirstPaint(indexPath, base = '/editor/') {
   const distDir = dirname(indexPath);
   const scripts = firstPaintScripts(readFileSync(indexPath, 'utf8')).map((script) => {
@@ -53,6 +55,12 @@ export function measureFirstPaint(indexPath, base = '/editor/') {
   });
   if (!scripts.some((script) => script.role === 'entry'))
     throw new Error(`${indexPath} names no module entry script`);
+  const catalogues = catalogueChunks(join(distDir, 'assets')).map((name) => ({
+    role: 'catalogue',
+    url: `${base}assets/${name}`,
+    gzip: gzipSync(readFileSync(join(distDir, 'assets', name))).length,
+  }));
+  scripts.push(catalogues.reduce((largest, next) => (next.gzip > largest.gzip ? next : largest)));
   return { scripts, total: scripts.reduce((sum, script) => sum + script.gzip, 0) };
 }
 

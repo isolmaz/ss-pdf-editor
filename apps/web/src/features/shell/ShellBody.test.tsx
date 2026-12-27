@@ -20,6 +20,7 @@ import { coreStore, initialCoreState, setBusy, showNotice } from '../core/core-s
 import { adoptHandle, dropHandle } from '../core/handles';
 import { dialogsStore, initialDialogsState } from '../dialogs/dialogs-store';
 import { exportStore, initialExportState } from '../export/export-store';
+import { fileInput } from '../open/open-actions';
 import { hideStartScreen, initialOpenState, openStore, showStartScreen } from '../open/open-store';
 import { initialResultsState, resultsStore, setProgress } from '../results/results-store';
 import { initialSaveState, saveStore, viewerChanged, viewerRef } from '../save/save-store';
@@ -54,9 +55,7 @@ vi.mock('../../components/HomeScreen', async () => {
           'data-open-ids': [...(props.openIds as ReadonlySet<string>)].join(','),
           'data-commands': String((props.commands as unknown[]).length),
         },
-        button('open files', () =>
-          (props.onOpenFiles as (files: File[]) => void)([new File(['x'], 'x.pdf')]),
-        ),
+        button('pick files', props.onPickFiles as () => void),
         button('start blank', () => onStart('blank')),
         button('start images', () => onStart('images')),
         button('start convert', () => onStart('convert')),
@@ -189,7 +188,7 @@ let tabIds: string[];
 let props: {
   runHomeCommand: Mock;
   dialogContext: ShellBodyProps['dialogContext'];
-  home: { openFilesFromSurface: Mock; openStart: Mock; selectRecent: Mock };
+  home: { openStart: Mock; selectRecent: Mock };
   dock: Record<string, unknown>;
   viewer: Record<string, unknown>;
   right: Record<string, unknown>;
@@ -243,7 +242,6 @@ beforeEach(() => {
     runHomeCommand: vi.fn(),
     dialogContext: { name: 'ctx' } as never,
     home: {
-      openFilesFromSurface: vi.fn(async () => undefined),
       openStart: vi.fn(),
       selectRecent: vi.fn(),
     },
@@ -294,13 +292,15 @@ describe('ShellBody home screen', () => {
     expect(screen.getByLabelText('home screen').dataset.busy).toBe('true');
   });
 
-  it('opens dropped files and a recent document through the shell', async () => {
+  it('asks for files with the hidden input and opens a recent document through the shell', async () => {
+    const input = document.createElement('input');
+    const click = vi.spyOn(input, 'click');
+    fileInput.current = input;
     renderBody();
-    await userEvent.click(screen.getByRole('button', { name: 'open files' }));
-    expect(props.home.openFilesFromSurface).toHaveBeenCalledTimes(1);
-    expect(props.home.openFilesFromSurface.mock.calls).toEqual([
-      [[expect.objectContaining({ name: 'x.pdf' })]],
-    ]);
+    await userEvent.click(screen.getByRole('button', { name: 'pick files' }));
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(input.multiple).toBe(true);
+    fileInput.current = null;
     await userEvent.click(screen.getByRole('button', { name: 'select recent' }));
     expect(props.home.selectRecent).toHaveBeenCalledWith({ id: 'recent-1' });
     await userEvent.click(screen.getByRole('button', { name: 'run command' }));

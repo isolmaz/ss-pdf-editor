@@ -13,12 +13,14 @@ import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import { SessionStore } from 'pdf-model';
 import { createTranslator } from 'pdf-shared';
 import { markTargetKey } from 'pdf-ui/tools';
+import type { OpenTextBox, OpenTextKeeper } from 'pdf-ui/ui';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import { Profiler, type ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { pendingOverlays } from '../../operations';
 import { defaultToolStyles } from '../annotations/annotation-style';
 import { annotationsStore, initialAnnotationsState } from '../annotations/annotations-store';
+import { keepOpenText, openTextOf } from '../annotations/open-text-boxes';
 import { coreStore, initialCoreState } from '../core/core-store';
 import { adoptHandle } from '../core/handles';
 import { writeOverlay } from '../core/overlays';
@@ -36,6 +38,7 @@ vi.mock('pdf-ui/viewer', async () => {
       document: { id: string };
       documentKey: string | undefined;
       handTool: boolean;
+      formsLocked: boolean;
       onReady: (api: unknown) => void;
       onDocumentReleased: (handle: unknown) => void;
       onCurrentPageChange: (page: number) => void;
@@ -52,6 +55,7 @@ vi.mock('pdf-ui/viewer', async () => {
           'data-document': props.document.id,
           'data-key': String(props.documentKey),
           'data-hand': String(props.handTool),
+          'data-forms-locked': String(props.formsLocked),
         },
         createElement('button', { type: 'button', onClick: () => props.onReady({ ready: true }) }, 'ready'),
         createElement('button', { type: 'button', onClick: () => props.onReady(null) }, 'unready'),
@@ -122,6 +126,7 @@ vi.mock('pdf-ui/ui', async (original) => {
     AnnotationLayer: (props: {
       layout: number;
       tool: string | null;
+      suspended: boolean;
       marks: readonly unknown[];
       color: string;
       opacity: number;
@@ -133,6 +138,7 @@ vi.mock('pdf-ui/ui', async (original) => {
       onCreate: (mark: unknown) => void;
       onDone: () => void;
       onRegion: (region: unknown) => void;
+      openTextKeeper: OpenTextKeeper;
     }) =>
       createElement(
         'section',
@@ -140,6 +146,7 @@ vi.mock('pdf-ui/ui', async (original) => {
           'aria-label': 'annotation layer',
           'data-layout': String(props.layout),
           'data-tool': String(props.tool),
+          'data-suspended': String(props.suspended),
           'data-marks': String(props.marks.length),
           'data-color': props.color,
           'data-opacity': String(props.opacity),
@@ -158,6 +165,14 @@ vi.mock('pdf-ui/ui', async (original) => {
           'button',
           { type: 'button', onClick: () => props.onCreate(markOf('note', 'n1')) },
           'create note',
+        ),
+        createElement(
+          'button',
+          {
+            type: 'button',
+            onClick: () => props.openTextKeeper.keep(box(props.openTextKeeper.read()?.text)),
+          },
+          'type on',
         ),
         createElement('button', { type: 'button', onClick: props.onDone }, 'done'),
         createElement('button', { type: 'button', onClick: () => props.onRegion(region) }, 'region'),
@@ -267,6 +282,11 @@ beforeAll(async () => {
 const t = createTranslator('en');
 const handle = { id: 'handle-1' } as unknown as PdfDocumentHandle;
 const viewer = { document: handle } as unknown as ViewerApi;
+/** A text box whose words go on from `before`. */
+function box(before = ''): OpenTextBox {
+  return { text: `${before}→`, pageIndex: 0, x: 1, y: 1, width: 220, refused: null };
+}
+
 let session: SessionStore;
 let actions: {
   openDialog: Mock;
@@ -430,12 +450,25 @@ describe('ViewerArea', () => {
     expect(attribute('redaction layer', 'data-enabled')).toBe('false');
   });
 
+  it('takes no input in the form fields of a document that cannot be saved, protected or viewing-only', () => {
+    const tab = openTab();
+    const first = mount();
+    expect(attribute('viewer pane', 'data-forms-locked')).toBe('false');
+    act(() => lockTab(tab.id, 'secret'));
+    expect(attribute('viewer pane', 'data-forms-locked')).toBe('true');
+    first.unmount();
+
+    openTab(301);
+    mount('mobile');
+    expect(attribute('viewer pane', 'data-forms-locked')).toBe('true');
+  });
+
   it('refuses redaction marks on a viewing-only document', () => {
     openTab(301);
     viewerChanged(viewer);
     mount('mobile');
     expect(attribute('redaction layer', 'data-enabled')).toBe('false');
-    expect(attribute('annotation layer', 'data-tool')).toBe('null');
+    expect(attribute('annotation layer', 'data-suspended')).toBe('true');
     expect(attribute('measure overlay', 'data-can-edit')).toBe('false');
   });
 
@@ -490,14 +523,15 @@ describe('ViewerArea', () => {
     expect(attribute('annotation layer', 'data-tool')).toBe(armed);
   });
 
-  it('disarms the annotation creator while an operation holds the document, but keeps the marks', () => {
+  it('suspends the annotation tool while an operation holds the document, and keeps it armed', () => {
     openTab();
     viewerChanged(viewer);
     coreStore.set({ canvasTool: 'highlight' });
     mount();
-    expect(attribute('annotation layer', 'data-tool')).toBe('highlight');
+    expect(attribute('annotation layer', 'data-suspended')).toBe('false');
     act(() => coreStore.set({ busy: true }));
-    expect(attribute('annotation layer', 'data-tool')).toBe('null');
+    expect(attribute('annotation layer', 'data-suspended')).toBe('true');
+    expect(attribute('annotation layer', 'data-tool')).toBe('highlight');
     expect(screen.getByLabelText('annotation layer')).toBeTruthy();
   });
 
@@ -650,5 +684,24 @@ describe('ViewerArea', () => {
     expect(revisions()).toEqual(labels.map(() => shown));
     await user.click(screen.getByRole('button', { name: 'layout' }));
     expect(revisions()).toEqual(labels.map(() => String(Number(shown) + 1)));
+  });
+
+  it('keeps an open text box with the document it is typed on', async () => {
+    const user = userEvent.setup();
+    const first = openTab();
+    viewerChanged({} as ViewerApi);
+    mount();
+    await user.click(screen.getByRole('button', { name: 'type on' }));
+    await user.click(screen.getByRole('button', { name: 'type on' }));
+    expect(openTextOf(first.id)?.text).toBe('→→');
+
+    let second = first;
+    act(() => {
+      second = openTab();
+    });
+    await user.click(screen.getByRole('button', { name: 'type on' }));
+    expect(openTextOf(second.id)?.text).toBe('→');
+    expect(openTextOf(first.id)?.text).toBe('→→');
+    for (const tab of [first, second]) keepOpenText(tab.id, null);
   });
 });

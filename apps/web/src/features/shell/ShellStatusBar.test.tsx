@@ -22,7 +22,7 @@ import {
 } from '../diagnostics/memory-store';
 import { factsRead, factsStore } from '../facts/facts-store';
 import { formsStore, initialFormsState } from '../forms/forms-store';
-import { hideStartScreen, initialOpenState, openStore } from '../open/open-store';
+import { hideStartScreen, initialOpenState, lockTab, openStore } from '../open/open-store';
 import { initialSaveState, saveStore, viewerChanged } from '../save/save-store';
 import { ShellStatusBar } from './ShellStatusBar';
 
@@ -74,6 +74,7 @@ vi.mock('../../components/PageNavigation', async () => {
       onGoToPage: (pageIndex: number) => void;
       onZoomChange: (zoom: number | 'page-width') => void;
       onRotate?: () => void;
+      rotateBusy?: boolean;
       onToggleFullscreen: () => void;
     }) =>
       createElement(
@@ -87,7 +88,11 @@ vi.mock('../../components/PageNavigation', async () => {
         createElement('button', { type: 'button', onClick: () => props.onZoomChange(2) }, 'zoom 2'),
         props.onRotate === undefined
           ? null
-          : createElement('button', { type: 'button', onClick: props.onRotate }, 'rotate'),
+          : createElement(
+              'button',
+              { type: 'button', 'aria-disabled': props.rotateBusy, onClick: props.onRotate },
+              'rotate',
+            ),
         createElement('button', { type: 'button', onClick: props.onToggleFullscreen }, 'fullscreen'),
       ),
   };
@@ -227,14 +232,18 @@ describe('ShellStatusBar', () => {
     expect(viewer.setZoom).not.toHaveBeenCalled();
   });
 
-  it('rotates the current page only while the document can be edited', async () => {
+  it('rotates the current page, keeps the button while an operation runs, and drops it for a locked document', async () => {
     const user = userEvent.setup();
-    openTab();
+    const tab = openTab();
     viewerChanged(viewer as unknown as ViewerApi);
     mount();
+    const unavailable = () => screen.getByRole('button', { name: 'rotate' }).getAttribute('aria-disabled');
+    expect(unavailable()).toBe('false');
     await user.click(screen.getByRole('button', { name: 'rotate' }));
     expect(runPageAction).toHaveBeenCalledWith({ kind: 'rotate', direction: 'right' });
     act(() => coreStore.set({ busy: true }));
+    expect(unavailable()).toBe('true');
+    act(() => lockTab(tab.id, 'pw'));
     expect(screen.queryByRole('button', { name: 'rotate' })).toBeNull();
   });
 });

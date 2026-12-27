@@ -1,11 +1,11 @@
 /**
  * The byte facts a save is planned on. The wrong answers that matter: a signed file
  * reported as "the signature will break" when the save writes exactly the signed bytes
- * (the warning every export of a just-signed document showed), and an appended revision
+ * (a warning every export of a just-signed document would show), and an appended revision
  * or a rewrite reported as harmless.
  */
 
-import { type JsonValue, SessionStore } from 'pdf-model';
+import { type JsonValue, SessionStore, sha256Hex } from 'pdf-model';
 import { describe, expect, it } from 'vitest';
 import {
   appliedVersionBytes,
@@ -70,8 +70,8 @@ describe('signatureWarning', () => {
   };
 
   it('warns when an edit already rewrote a signed opened file, even if the save writes that edit as is', async () => {
-    // The reviewed defect: the edited version is the output, so comparing with it alone
-    // said "unchanged" and the broken signature of the opened file went unannounced.
+    // The edited version is the output, so comparing with it alone would say "unchanged" and leave
+    // the broken signature of the opened file unannounced.
     const edited = bytes(37, 80, 68, 70, 9, 9);
     const { verify } = verifier([opened]);
     expect(await signatureWarning(edited.slice(), opened, edited, verify)).toEqual({
@@ -132,6 +132,30 @@ describe('signatureWarning', () => {
       fate: 'appended',
       signatures: ['opened'],
     });
+  });
+
+  it('judges a signed version known by its size and hash like one whose bytes are held', async () => {
+    const recorded = async (file: Uint8Array) => ({
+      size: file.length,
+      sha256: await sha256Hex(file),
+      signatures: [{ signer: 'Signer', fieldName: 'Signature1' }],
+    });
+    const { verify } = verifier([opened]);
+    const appended = bytes(...opened, 7);
+    // The opened file's append stands beside a second append, and yields to a rewrite.
+    const kept = [await recorded(opened)];
+    expect((await signatureWarning(appended, opened, null, verify, [], kept))?.signatures).toEqual([
+      'signature',
+    ]);
+    const lost = [await recorded(signedInSession)];
+    expect(await signatureWarning(appended, opened, null, verify, [], lost)).toEqual({
+      fate: 'rewritten',
+      signatures: [{ signer: 'Signer', fieldName: 'Signature1' }],
+    });
+    // Once a rewrite is certain the first finding is the one named.
+    expect((await signatureWarning(bytes(9), opened, null, verify, [], lost))?.signatures).toEqual([
+      'signature',
+    ]);
   });
 
   it('stops asking once a rewrite is certain', async () => {

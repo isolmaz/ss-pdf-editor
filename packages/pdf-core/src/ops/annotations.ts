@@ -46,8 +46,8 @@
  * annotations from the document's own; that marker is also what makes the
  * acceptance round trip checkable. The engine cannot write `/NM`, so its marks carry
  * the marker at the head of `/Contents` for one step, and `settleEngineMarks` moves it
- * into the name before the file leaves. Files written before kept the marker in
- * `/Contents`; `markerOf` and `commentText` still read those.
+ * into the name before the file leaves. Older files hold the marker in
+ * `/Contents`; `markerOf` and `commentText` read those too.
  *
  * ## Rotation
  *
@@ -261,7 +261,7 @@ export interface ExistingAnnotation {
   readonly contents: string;
   /**
    * The session mark id this app wrote the annotation for — its `/NM` marker, or the
-   * one at the head of `/Contents` in a file written before the name carried it —
+   * one at the head of `/Contents` in an older file —
    * and `null` for the document's own annotations.
    */
   readonly marker: string | null;
@@ -509,9 +509,9 @@ export interface StorageEntry {
 }
 
 /**
- * Marker prefix of the annotation name (`/NM`) this app gives its own writes. Files
- * written before the name was used carry the marker at the head of `/Contents` instead,
- * and are still read that way (`markerOf`, `commentText`).
+ * Marker prefix of the annotation name (`/NM`) this app gives its own writes. Older
+ * files carry the marker at the head of `/Contents` instead,
+ * and are read that way (`markerOf`, `commentText`).
  */
 const MARKER_PREFIX = 'pdf-editor-ann:';
 
@@ -633,8 +633,8 @@ export function storageEntriesFor(mark: AnnotationMark, pageHeight: number): Sto
         },
       ];
     }
-    // A note is a `/Text` with its own icon, written by `writeNoteAnnotations`: the engine's
-    // only writer for it was an empty `/FreeText`, which draws nothing.
+    // A note is a `/Text` with its own icon, written by `writeNoteAnnotations`: the engine's only
+    // writer for it is an empty `/FreeText`, which draws nothing.
     case 'note':
     case 'shapes':
     // Typed text needs a font that spells Turkish, which the engine's writer does not
@@ -1299,9 +1299,8 @@ export function marksFromEngineEntries(
       // A **free** highlight — the marker drawn over a scan — is a stroke, and its
       // `quadPoints` is `null`: `FreeHighlightOutline.serialize` hands over the
       // sampled runs (`outlines.points`) and the drawn path (`outlines.outline`).
-      // Reading that path as quads is what turned every free highlight into a row of
-      // disconnected boxes, so the strokes are taken
-      // first and the outline is only decoded when no sampled run survives.
+      // Reading that path as quads turns a free highlight into a row of disconnected boxes, so the
+      // strokes are taken first and the outline is only decoded when no sampled run survives.
       const sampled = outlinePoints(value.outlines, top);
       const drawnStrokes = sampled.length > 0 ? sampled : [drawnPath(value.outlines, top)];
       const strokes = drawnStrokes.filter((stroke): stroke is number[] => stroke !== null);
@@ -1364,7 +1363,7 @@ export function marksFromEngineEntries(
  * A **free** highlight — the marker drawn over a scan — is *not* this shape: its
  * `quadPoints` is `null` and its `outlines` is a path plus the sampled runs
  * (`outlines.points`), which the takeover reads as strokes. Reading that path as
- * quads is the mistake that made every marker stroke come back as a row of
+ * quads would bring every marker stroke back as a row of
  * disconnected boxes, so the first four numbers being skipped here is about a
  * different record: the outliner emits `[null, null, null, null, …]` for a path,
  * and a path is refused by `isDrawnPath` before this function ever sees it.

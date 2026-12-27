@@ -29,9 +29,9 @@
  * is drawn as) and a text box's font do not travel; JSON keeps them all.
  *
  * **The reader takes three shapes**, told apart by the file itself (`parseAnnotationData`):
- * JSON; an FDF with `/Annots` (what Acrobat and this app write now); and the FDF this app
- * wrote before it wrote Acrobat's, whose `/Fields` hold `ann.<index>.<field>` records. Those
- * older files are still read, through the same record reader JSON uses (`markFromRecords`).
+ * JSON; an FDF with `/Annots` (what Acrobat and this app write); and the FDF of this app's
+ * older files, whose `/Fields` hold `ann.<index>.<field>` records, read through the same record
+ * reader JSON uses (`markFromRecords`).
  *
  * XFDF, the XML form every review tool exchanges, is `annotation-xfdf.ts`: it carries
  * the file's own annotations as well as the session's, with their replies and states.
@@ -105,7 +105,7 @@ export interface AnnotationDataResult {
   /**
    * The space the geometry is in. This app's own JSON and its older FDF records are written
    * in the app's page space (top-left origin, y down). Acrobat's comment FDF (the one this
-   * app writes now too) and XFDF carry PDF **user space** (bottom-left origin, y up), and
+   * app writes too) and XFDF carry PDF **user space** (bottom-left origin, y up), and
    * only the importer, which knows each page's top edge, can turn it the right way up
    * ({@link toAppSpace}).
    */
@@ -115,8 +115,8 @@ export interface AnnotationDataResult {
 /**
  * One mark from PDF user space into the app's page space, given the page's top edge
  * (`viewBox[3]`): every y is mirrored and each box is re-ordered so y0 is its top.
- * An Acrobat import that skipped this landed every comment mirrored about the page's
- * middle — a note at the top of a page arrived at the bottom.
+ * An Acrobat import that skips this lands every comment mirrored about the page's
+ * middle — a note at the top of a page arrives at the bottom.
  */
 export function toAppSpace(mark: AnnotationMark, pageTop: number): AnnotationMark {
   const flip = (box: MarkBox): MarkBox => [
@@ -158,7 +158,7 @@ export function keepMarksOnPages(result: AnnotationDataResult, pageCount: number
 }
 
 // ---------------------------------------------------------------------------
-// The record model (JSON, and the FDF this app wrote before Acrobat's form)
+// The record model (JSON, and the FDF records of this app's older files)
 // ---------------------------------------------------------------------------
 
 /** A quad as one string: `x0 y0 x1 y1`, the form the JSON carries. */
@@ -360,20 +360,20 @@ export function parseAnnotationsJson(text: string): AnnotationDataResult {
     parsed = JSON.parse(text);
   } catch (error) {
     throw new ToolError(
-      'unsupported-format',
+      'data-file-invalid',
       { engine: 'model', engineMessage: `annotation JSON is not parseable: ${String(error)}` },
       { cause: error },
     );
   }
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new ToolError('unsupported-format', {
+    throw new ToolError('data-file-invalid', {
       engine: 'model',
       engineMessage: 'annotation JSON must be an object',
     });
   }
   const container = parsed as { readonly marks?: unknown; readonly pageCount?: unknown };
   if (!Array.isArray(container.marks)) {
-    throw new ToolError('unsupported-format', {
+    throw new ToolError('data-file-invalid', {
       engine: 'model',
       engineMessage: 'annotation JSON carries no marks array',
     });
@@ -696,8 +696,8 @@ export function serializeAnnotationsFdf(input: AnnotationFdfInput): AnnotationFd
 // ---------------------------------------------------------------------------
 
 /**
- * The FDF this app wrote before it wrote Acrobat's: `ann.<index>.<field>` form records.
- * Read for the files that are already out there; nothing writes it any more.
+ * The FDF of this app's older files: `ann.<index>.<field>` form records. Nothing writes it;
+ * existing files are read.
  */
 export function parseAnnotationsFdf(bytes: Uint8Array): AnnotationDataResult {
   const records = parseFdf(bytes);
@@ -730,7 +730,7 @@ function annotationsFromRecords(records: readonly FormDataRecord[], format: stri
   if (!sawAnnotation && records.length > 0) {
     // A valid FDF with different keys is **not** an annotation file: saying so is
     // more useful than importing nothing.
-    throw new ToolError('unsupported-format', {
+    throw new ToolError('data-file-invalid', {
       engine: 'model',
       engineMessage: `${format} file carries no ann.* records`,
     });
@@ -754,8 +754,8 @@ export function parseAnnotationData(file: Uint8Array): AnnotationDataResult {
   const bytes = file[0] === 0xef && file[1] === 0xbb && file[2] === 0xbf ? file.subarray(3) : file;
   const head = new TextDecoder('latin1').decode(bytes.slice(0, 16)).trimStart();
   if (head.startsWith('%FDF')) {
-    // Acrobat's comment file (and this app's now) holds `/Annots`; the one this app wrote
-    // before holds `ann.*` records under `/Fields`. The file itself says which it is.
+    // Acrobat's comment file (and this app's) holds `/Annots`; an older file of this app
+    // holds `ann.*` records under `/Fields`. The file itself says which it is.
     const file = readCommentFile(bytes);
     const annots = fdfAnnotsOf(file);
     if (annots !== null) return commentsFromFile(file, annots);
@@ -765,14 +765,14 @@ export function parseAnnotationData(file: Uint8Array): AnnotationDataResult {
       // The bytes were read as objects above, so what is left to refuse is a file with
       // neither kind of content: a form-data FDF, or one with nothing in it we know.
       throw new ToolError(
-        'unsupported-format',
+        'data-file-invalid',
         { engine: 'model', engineMessage: 'the FDF carries neither /Annots comments nor ann.* records' },
         { cause: error },
       );
     }
   }
   if (head.startsWith('{')) return parseAnnotationsJson(new TextDecoder('utf-8').decode(bytes));
-  throw new ToolError('unsupported-format', {
+  throw new ToolError('data-file-invalid', {
     engine: 'model',
     engineMessage: 'not an annotation data file (neither JSON nor FDF)',
   });
@@ -782,46 +782,9 @@ export function parseAnnotationData(file: Uint8Array): AnnotationDataResult {
 // Acrobat's comment FDF
 // ---------------------------------------------------------------------------
 
-/**
- * Acrobat's “export comments” container: `/FDF << /Annots [ 2 0 R 3 0 R … ] /F (file.pdf)
- * /ID [<…><…>] >>`, every annotation an indirect object (or, from another producer, a
- * dictionary in the array itself).
- *
- * **What is read.** `/Highlight`, `/Underline`, `/StrikeOut`, `/Squiggly`, `/Ink`, `/Square`,
- * `/Circle`, `/Line`, `/Text` and `/FreeText` become session marks in PDF user space (the
- * importer turns them through each page's top edge, `toAppSpace`), with the page from `/Page`
- * (0-based; ISO 32000-1 requires it in an FDF), the colour from `/C`, the words from
- * `/Contents`, the author from `/T` and the date from `/CreationDate` or `/M` (zone
- * applied). An annotation with `/IRT` is a reply — or, with `/State`, a review state — and is
- * attached to the comment its chain of `/IRT`s ends at. A `/Popup` is part of its comment and
- * is not counted.
- *
- * **What is counted instead of read.** An annotation of another subtype (a stamp, a polygon, a
- * file attachment…), one with nothing this model can draw, a reply to a comment that is not in
- * the file, a state of a model other than `/Review`: each adds one to `skipped`. A comment
- * without `/Page` goes to page 1 and is counted in `pageUnknown`. Appearance streams are
- * skipped over, not read — the writer builds a new one when the comment is saved — and a
- * file's names (`/NM`) only link a thread together: every mark and reply gets a fresh id.
- */
-export function parseAcrobatCommentsFdf(bytes: Uint8Array): AnnotationDataResult {
-  const file = readCommentFile(bytes);
-  const annots = fdfAnnotsOf(file);
-  if (annots === null) {
-    throw new ToolError('unsupported-format', {
-      engine: 'model',
-      engineMessage: 'the FDF carries no /FDF /Annots array',
-    });
-  }
-  return commentsFromFile(file, annots);
-}
-
 /** An FDF's objects, read as bytes (PDFDocEncoding strings, stream bodies skipped over). */
 function readCommentFile(bytes: Uint8Array): FdfFile {
-  const source = bytesAsCharacters(bytes);
-  if (!source.slice(0, 16).trimStart().startsWith('%FDF')) {
-    throw new ToolError('unsupported-format', { engine: 'model', engineMessage: 'not an FDF file' });
-  }
-  return readFdfFile(tokenizePdfSource(source, { bytes: true }));
+  return readFdfFile(tokenizePdfSource(bytesAsCharacters(bytes), { bytes: true }));
 }
 
 /** `/Annots` of the FDF dictionary: `/FDF` of a top-level dictionary, or the dictionary itself. */
@@ -843,7 +806,7 @@ interface AcrobatKind {
 
 /**
  * A `Map`, because the key is a name out of a file: `constructor` or `__proto__` is found on a
- * plain object's prototype and used to import as a mark of no kind at all.
+ * plain object's prototype and would import as a mark of no kind at all.
  */
 const ACROBAT_KINDS: ReadonlyMap<string, AcrobatKind> = new Map<string, AcrobatKind>([
   ['Highlight', { kind: 'highlight' }],
@@ -1079,8 +1042,27 @@ export function isoFromAcrobatDate(value: string): string {
 
 /**
  * The annotations of a comment file as marks, with the replies and the review state that
- * answer them. Everything that is not a mark, a reply or a popup is counted, never dropped
- * in silence.
+ * answer them.
+ *
+ * Acrobat's “export comments” container: `/FDF << /Annots [ 2 0 R 3 0 R … ] /F (file.pdf)
+ * /ID [<…><…>] >>`, every annotation an indirect object (or, from another producer, a
+ * dictionary in the array itself).
+ *
+ * **What is read.** `/Highlight`, `/Underline`, `/StrikeOut`, `/Squiggly`, `/Ink`, `/Square`,
+ * `/Circle`, `/Line`, `/Text` and `/FreeText` become session marks in PDF user space (the
+ * importer turns them through each page's top edge, `toAppSpace`), with the page from `/Page`
+ * (0-based; ISO 32000-1 requires it in an FDF), the colour from `/C`, the words from
+ * `/Contents`, the author from `/T` and the date from `/CreationDate` or `/M` (zone
+ * applied). An annotation with `/IRT` is a reply — or, with `/State`, a review state — and is
+ * attached to the comment its chain of `/IRT`s ends at. A `/Popup` is part of its comment and
+ * is not counted.
+ *
+ * **What is counted instead of read.** An annotation of another subtype (a stamp, a polygon, a
+ * file attachment…), one with nothing this model can draw, a reply to a comment that is not in
+ * the file, a state of a model other than `/Review`: each adds one to `skipped`. A comment
+ * without `/Page` goes to page 1 and is counted in `pageUnknown`. Appearance streams are
+ * skipped over, not read — the writer builds a new one when the comment is saved — and a
+ * file's names (`/NM`) only link a thread together: every mark and reply gets a fresh id.
  */
 function commentsFromFile(file: FdfFile, annots: readonly FdfObject[]): AnnotationDataResult {
   const values = commentValues(file);

@@ -11,8 +11,8 @@
  * MuPDF only loads when a redaction, box, layer or widget step actually runs
  * ("no redaction, no MuPDF touch").
  *
- * Engines work on a **disposable copy** of the bytes, never the app-owned
- * master buffer. The copy is made here, in `openPdf`.
+ * Engines work on a **copy** of the bytes, never the app-owned master buffer: MuPDF copies
+ * what it opens into its own heap and keeps no reference to the array it was given.
  *
  * Error vocabulary (measured on mupdf@1.28.1): the wasm layer throws plain
  * `Error`s whose message carries the MuPDF text ("cannot authenticate password",
@@ -211,20 +211,6 @@ export function rectToPageSpace(
   ];
 }
 
-/**
- * The full-rewrite save option string.
- *
- * `garbage=compact,compress,clean` is the option set that leaves a
- * **single revision** in the output (`/Prev` 0, one `startxref`), drops the object
- * that held the erased content stream, and renumbers the survivors (page-1 content
- * object 6 → 10 in a 2-page fixture). `incremental` is never an option here: after
- * `applyRedactions()`, `canBeSavedIncrementally()` turns
- * `false`, and the incremental write still succeeds *silently*, keeping the
- * pre-redaction revision alive behind a `/Prev` chain — the erased revision would
- * travel with the file.
- */
-export const MUPDF_FULL_SAVE_OPTIONS = 'garbage=compact,compress,clean';
-
 let mupdfModule: Promise<Mupdf> | null = null;
 let mupdfLoadAttempt = 0;
 
@@ -274,10 +260,9 @@ export function mapMupdfError(error: unknown, context: string): ToolError {
 }
 
 /**
- * Open a PDF from a **disposable copy** and hand back the PDF-specific
- * interface. The caller owns the returned document and must `destroy()` it —
- * `asPDF()` returns the same wrapper for a PDF, so one destroy releases the wasm
- * document exactly once.
+ * Open a PDF and hand back the PDF-specific interface; `bytes` are only read. The caller
+ * owns the returned document and must `destroy()` it — `asPDF()` returns the same wrapper
+ * for a PDF, so one destroy releases the wasm document exactly once.
  *
  * An encrypted document opens here; `needsPassword()`/`authenticatePassword()` stay
  * the caller's decision, because the security op has to distinguish "no password
@@ -286,7 +271,7 @@ export function mapMupdfError(error: unknown, context: string): ToolError {
 export function openPdf(mupdf: Mupdf, bytes: Uint8Array): PDFDocument {
   let document: MupdfDocument;
   try {
-    document = mupdf.PDFDocument.openDocument(bytes.slice(), 'application/pdf');
+    document = mupdf.PDFDocument.openDocument(bytes, 'application/pdf');
   } catch (error) {
     throw mapMupdfError(error, 'open');
   }
@@ -307,7 +292,7 @@ export function openPdf(mupdf: Mupdf, bytes: Uint8Array): PDFDocument {
  * document is destroyed.
  *
  * The option argument is a string (`'encrypt=…,permissions=…'`,
- * `MUPDF_FULL_SAVE_OPTIONS`, `'incremental'`); the object form exists only because
+ * `MUPDF_REWRITE_OPTIONS`, `'incremental'`); the object form exists only because
  * MuPDF's own typings accept `any`, and an unknown key is a hard error ("Unused pdf
  * arguments found"), so callers pass strings they have measured.
  */

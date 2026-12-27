@@ -38,6 +38,8 @@ export interface DialogsState {
    * silent mismatch.
    */
   readonly dialogInput: DialogInput | null;
+  /** The operation in the tools panel is running, or its result is being delivered. */
+  readonly dialogRunning: boolean;
   /** The standalone operation shown in its modal (`StartDialog`), or `null`. */
   readonly startSpec: OperationDialogSpec | null;
   /**
@@ -59,6 +61,7 @@ export const initialDialogsState = (): DialogsState => ({
   batchOpen: false,
   dialogSpec: null,
   dialogInput: null,
+  dialogRunning: false,
   startSpec: null,
   reportView: null,
   shortcutsOpen: false,
@@ -88,6 +91,11 @@ export function operationDialogOpened(input: DialogInput, spec: OperationDialogS
 /** The operation dialog is done, or was dismissed: nothing stays frozen. */
 export function dismissOperationDialog(): void {
   dialogsStore.set({ dialogInput: null, dialogSpec: null });
+}
+
+/** The operation in the tools panel started or stopped running. */
+export function dialogRunChanged(running: boolean): void {
+  dialogsStore.set({ dialogRunning: running });
 }
 
 export function startDialogOpened(spec: OperationDialogSpec): void {

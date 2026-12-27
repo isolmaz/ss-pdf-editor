@@ -51,7 +51,7 @@ import { applyImageOpacity, type ImageOpacityRequest } from './image-opacity';
 import { type MetadataWriteOptions, writeMetadata } from './metadata';
 import { type OcrOptions, ocrDocument } from './ocr';
 import { type PageLabelRange, writePageLabels } from './page-labels';
-import { type ProtectOptions, protectDocument } from './security';
+import { type ProtectOptions, protectDocument, requireOpenPassword } from './security';
 import { type StampOptions, stampDocument } from './stamp';
 import { exportText, type TextExportOptions } from './text-export';
 import {
@@ -138,6 +138,11 @@ export type CompressStepParams =
 /** Stamps and Bates numbering, page-scoped per item. */
 export type StampStepParams = DistributiveOmit<StampOptions, 'pages'> & {
   readonly pages: BatchPageSelection;
+  /**
+   * Bates numbering only: each file starts after the last number of the file before it, so no
+   * number repeats across the queue. Without it every file starts at `startAt`.
+   */
+  readonly continueNumbers?: boolean;
 };
 
 /** OCR, page-scoped per item. */
@@ -315,15 +320,24 @@ function parseStep(entry: unknown, index: number): BatchStep {
  * user expects to be a small, editable rule sheet. The refusal names the step, so
  * the fix (keep the pixels in the session, save the rest of the rule set) is
  * obvious instead of a silently growing template.
+ *
+ * Passwords are left out: a template is a file to keep and to share, and they would stand in it as
+ * plain text. The step stays, with empty passwords the runner refuses until they are filled in.
  */
 export function serializeRuleSet(ruleSet: BatchRuleSet): string {
   const validated = validateRuleSet(ruleSet);
   assertSerialisable(validated.steps);
   return `${JSON.stringify(
-    { version: BATCH_TEMPLATE_VERSION, name: validated.name, steps: validated.steps },
+    { version: BATCH_TEMPLATE_VERSION, name: validated.name, steps: validated.steps.map(withoutPasswords) },
     null,
     2,
   )}\n`;
+}
+
+function withoutPasswords(step: BatchStep): BatchStep {
+  return step.kind === 'protect'
+    ? { kind: step.kind, params: { ...step.params, userPassword: '', ownerPassword: '' } }
+    : step;
 }
 
 /**
@@ -532,6 +546,8 @@ export interface BatchItemFailure {
   readonly code: ToolErrorCode;
   readonly messageKey: MessageKey;
   readonly hintKey: MessageKey;
+  /** What the two messages interpolate, when the failure names something (`{chars}`). */
+  readonly params?: ToolError['details']['params'] | undefined;
   readonly detail: string | null;
   readonly inputBytes: number;
   /** The step that failed; `null` when the item failed before any step ran. */
@@ -588,6 +604,8 @@ export async function runBatch(
   const steps = plan.steps;
   // In bounds by construction: `validateRuleSet` refuses a rule set without steps.
   const firstStep = steps[0] as BatchStep;
+  // Known before any file is read, and the same for every one of them.
+  for (const step of steps) if (step.kind === 'protect') requireOpenPassword(step.params);
   if (items.length === 0) {
     throw new ToolError('input-missing', {
       engine: 'model',
@@ -613,6 +631,8 @@ export async function runBatch(
   }
 
   const results: BatchItemResult[] = [];
+  /** How many Bates numbers each continuing step has used in the files finished so far. */
+  const numbered = new Map<BatchStep, number>();
   let cancelled = false;
 
   for (const [itemIndex, item] of items.entries()) {
@@ -642,6 +662,7 @@ export async function runBatch(
       itemIndex,
       itemName: item.name,
       totalItems: items.length,
+      numbered,
       options,
     });
     if (result.kind === 'failed') {
@@ -653,6 +674,8 @@ export async function runBatch(
       results.push({ status: 'skipped', name: item.name, reason: 'cancelled' });
       continue;
     }
+    // Only a finished file uses its numbers up: one that failed leaves no gap.
+    for (const [step, count] of result.numbered) numbered.set(step, (numbered.get(step) ?? 0) + count);
     results.push(result.item);
   }
 
@@ -682,11 +705,17 @@ interface ItemRunContext {
   readonly itemIndex: number;
   readonly itemName: string;
   readonly totalItems: number;
+  readonly numbered: ReadonlyMap<BatchStep, number>;
   readonly options: BatchRunOptions;
 }
 
 type ItemOutcome =
-  | { readonly kind: 'done'; readonly item: BatchItemDone }
+  | {
+      readonly kind: 'done';
+      readonly item: BatchItemDone;
+      /** How many Bates numbers each continuing step used in this item. */
+      readonly numbered: ReadonlyMap<BatchStep, number>;
+    }
   | { readonly kind: 'failed'; readonly item: BatchItemFailure }
   | { readonly kind: 'cancelled' };
 
@@ -721,6 +750,7 @@ async function runItem(
   let measured: number | null = null;
   const stepResults: BatchStepResult[] = [];
   const extras: OutputFile[] = [];
+  const numbered = new Map<BatchStep, number>();
 
   for (const [stepIndex, step] of steps.entries()) {
     try {
@@ -745,7 +775,13 @@ async function runItem(
         return measured;
       };
       const resolve: PageResolver = async (selection, path) => resolvePages(selection, await count(), path);
-      const result = await applyStep(bytes, step, operation, resolve);
+      let applied = step;
+      if (step.kind === 'stamp' && step.params.kind === 'bates' && step.params.continueNumbers === true) {
+        const startAt = step.params.startAt + (context.numbered.get(step) ?? 0);
+        applied = { kind: step.kind, params: { ...step.params, startAt } };
+        numbered.set(step, (await resolve(step.params.pages, 'stamp.pages')).length);
+      }
+      const result = await applyStep(bytes, applied, operation, resolve);
       stepResults.push(result);
       // A step that produces a file (the text export) names it after **this item**:
       // one rule set runs over many documents, and two exports sharing one name
@@ -771,6 +807,7 @@ async function runItem(
           code: failure.code,
           messageKey: failure.messageKey,
           hintKey: failure.hintKey,
+          params: failure.details.params,
           detail: failure.details.engineMessage ?? null,
           step: step.kind,
           stepIndex,
@@ -781,6 +818,7 @@ async function runItem(
 
   return {
     kind: 'done',
+    numbered,
     item: {
       status: 'done',
       name: item.name,

@@ -190,7 +190,59 @@ describe('vault channel over BroadcastChannel', () => {
   });
 });
 
+describe('a window that has closed', () => {
+  it('stops counting as using its documents once its lock is gone, while an open one keeps counting', async () => {
+    const locks = fakeLocks();
+    vi.stubGlobal('navigator', { locks });
+    const asker = channel();
+    const closing = channel();
+    const staying = channel();
+    closing.announce(['src-closed']);
+    staying.announce(['src-open']);
+    await vi.waitFor(() => expect(locks.held.size).toBe(3));
+    await settle();
+    await asker.forgetClosedWindows();
+    expect([...asker.peerReferences()].sort()).toEqual(['src-closed', 'src-open']);
+    expect(await asker.otherWindowsOpen()).toBe(true);
+    closing.close();
+    await vi.waitFor(() => expect(locks.held.size).toBe(2));
+    await asker.forgetClosedWindows();
+    expect(asker.peerReferences()).toEqual(['src-open']);
+    staying.close();
+    await vi.waitFor(() => expect(locks.held.size).toBe(1));
+    expect(await asker.otherWindowsOpen()).toBe(false);
+  });
+
+  it('keeps counting where no lock manager can say that it closed', async () => {
+    vi.stubGlobal('navigator', { locks: fakeLocks({ failQuery: true }) });
+    const asker = channel();
+    const other = channel();
+    other.announce(['src-a']);
+    await settle();
+    other.close();
+    await asker.forgetClosedWindows();
+    expect(asker.peerReferences()).toEqual(['src-a']);
+    expect(await asker.otherWindowsOpen()).toBeNull();
+    vi.stubGlobal('navigator', {});
+    expect(await asker.otherWindowsOpen()).toBeNull();
+  });
+});
+
 describe('a probe waits for every window the lock manager lists, not for a timer', () => {
+  it('answers everybody who asks while it runs', async () => {
+    const locks = fakeLocks();
+    vi.stubGlobal('navigator', { locks });
+    locks.held.set(Symbol('slow'), `${WINDOW_LOCK}slow`);
+    const slow = bareWindow('slow');
+    const asker = channel();
+    const first = asker.probe();
+    const probe = await slow.nextProbe();
+    const second = asker.probe();
+    slow.answer(['src-slow'], probe.probeId);
+    expect(await Promise.all([first, second])).toEqual([true, true]);
+    slow.close();
+  });
+
   it('holds a window lock while open and gives it up on close', async () => {
     const locks = fakeLocks();
     vi.stubGlobal('navigator', { locks });
@@ -222,7 +274,7 @@ describe('a probe waits for every window the lock manager lists, not for a timer
     expect(locks.names()).toEqual([]);
   });
 
-  it('keeps waiting for a live window that answers long after the old 250 ms window, then learns its keys', async () => {
+  it('keeps waiting for a live window that answers long after the fixed 250 ms window, then learns its keys', async () => {
     const locks = fakeLocks();
     vi.stubGlobal('navigator', { locks });
     locks.held.set(Symbol('slow'), `${WINDOW_LOCK}slow`);

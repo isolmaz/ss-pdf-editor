@@ -113,8 +113,8 @@ function applyHeaders(sections, relaxDevCsp) {
  * Serve `<repo>/public/**` at the URL root (dev): `/engines/**`, `/favicon.svg`, …
  *
  * Also under the editor's base: the dev server rewrites the root-absolute URLs of
- * `index.html` (`/theme-boot.js`, `/favicon.svg`, the font preloads) to `/editor/…`, where
- * the SPA fallback answered with HTML — so the theme bootstrap never ran in dev. The build
+ * `index.html` (`/theme-boot.js`, `/favicon.svg`, the font preloads) to `/editor/…`, where the SPA
+ * fallback would answer with HTML and the theme bootstrap would not run. The build
  * leaves those URLs alone and the assembled `dist/` serves them at the root.
  */
 function servePublicDir(publicDir) {
@@ -150,7 +150,7 @@ export function hosting({ repoRoot, relaxDevCsp = false }) {
       name: 'pdf-editor:hosting-headers',
       // Braces matter: connect's `use()` returns the app, and Vite treats a
       // function returned from `configureServer` as a post-hook and calls it
-      // with no arguments — which crashed every dev/preview start.
+      // with no arguments — which crashes the dev and preview start.
       configureServer: (server) => {
         server.middlewares.use(applyHeaders(sections, relaxDevCsp));
       },

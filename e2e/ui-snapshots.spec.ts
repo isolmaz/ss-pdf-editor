@@ -10,9 +10,9 @@ import { readFileSync } from 'node:fs';
 import type { Locator, Page } from 'playwright/test';
 import { notice } from './app-helpers';
 import { expect, test } from './test';
+import { revokedUrls, trackRevocations } from './ui-document-helpers';
 import { CANVAS, menuItem, openPdf, rail, runCommand } from './ui-helpers';
 import { clickAt, framed } from './ui-layers-helpers';
-import { revokedUrls, trackRevocations } from './ui-panels9-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 180_000 });

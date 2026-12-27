@@ -23,6 +23,7 @@ import {
   figureClaims,
   intOf,
   matchBlocks,
+  nameToken,
   nestingOf,
   numbersOf,
   type PagePlan,
@@ -111,6 +112,35 @@ describe('accessibility', () => {
     expect(report.images).toHaveLength(1);
     expect(report.images[0]).toMatchObject({ pageIndex: 0, name: 'Im1', pages: [0, 1], alt: null, width: 4 });
     expect(report.fields).toEqual([{ name: 'ad', tooltip: null, pageIndex: 0 }]);
+  });
+
+  it('lets the event loop run between pages, so an abort from outside stops the tagging', async () => {
+    const doc = new mupdf.PDFDocument();
+    const font = doc.addObject({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica' });
+    const lines = Array.from({ length: 60 }, (_unused, at) => `(Line ${at} of the page) Tj 0 -12 Td`);
+    const content = `BT /F 10 Tf 40 780 Td ${lines.join(' ')} ET`;
+    for (let index = 0; index < 60; index += 1)
+      doc.insertPage(-1, doc.addPage([0, 0, 595, 842], 0, { Font: { F: font } }, content));
+    const bytes = new Uint8Array(doc.saveToBuffer('').asUint8Array());
+    doc.destroy();
+    // The abort comes from a timer, as a press of Cancel does, at each stage of the work.
+    const stopAt = async (step: number) => {
+      const controller = new AbortController();
+      let steps = 0;
+      const onProgress = () => {
+        steps += 1;
+        if (steps === step) setTimeout(() => controller.abort(), 0);
+      };
+      const failure = await tagDocument(bytes, { signal: controller.signal, onProgress }).catch(
+        (error: unknown) => error,
+      );
+      return { failure, steps };
+    };
+    const reading = await stopAt(1);
+    expect(reading.failure).toMatchObject({ name: 'AbortError' });
+    expect(reading.steps).toBeLessThan(60);
+    // From the 61st step on the pages' text is placed in their content.
+    expect((await stopAt(61)).failure).toMatchObject({ name: 'AbortError' });
   });
 
   it('tags headings, paragraphs and figures over real marked content, then the check sees them', async () => {
@@ -262,6 +292,16 @@ describe('readInstructions', () => {
       { kind: 'name', name: 'A#zz' },
       { kind: 'name', name: 'BA' },
     ]);
+  });
+
+  it('reads a name beyond ASCII as its dictionary key is spelled, and writes every name back', () => {
+    const names = readInstructions(bytesOf('/#C3#96l#20#28a#29 /\xd6l op'))?.[0]?.operands;
+    expect(names).toEqual([
+      { kind: 'name', name: 'Öl (a)' },
+      { kind: 'name', name: 'Öl' },
+    ]);
+    expect(nameToken('Öl (a)')).toBe('/#c3#96l#20#28a#29');
+    expect(nameToken('F1#/x')).toBe('/F1#23#2fx');
   });
 
   it('skips comments up to the end of a line or of the stream', () => {

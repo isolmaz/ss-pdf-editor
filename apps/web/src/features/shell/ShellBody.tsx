@@ -19,6 +19,7 @@ import type { RecentDocumentItem } from '../../recent';
 import { clearNotice, useCore } from '../core/core-store';
 import { BatchDialogHost, ReportDialogHost, StartDialogHost } from '../dialogs/DialogSurfaces';
 import { openBatchDialog } from '../dialogs/dialogs-store';
+import { pickWithInput } from '../open/open-actions';
 import { useOpen } from '../open/open-store';
 import { requestCancel } from '../pages/page-actions';
 import { ScanDialogHost } from '../results/ResultsSurfaces';
@@ -38,7 +39,6 @@ export interface ShellBodyProps {
   readonly runHomeCommand: (commandId: string) => void;
   readonly dialogContext: RightDockProps['dialogContext'];
   readonly home: {
-    readonly openFilesFromSurface: (files: readonly File[]) => Promise<void>;
     readonly openStart: (id: string) => void;
     readonly selectRecent: (item: RecentDocumentItem) => void;
   };
@@ -70,7 +70,7 @@ export function ShellBody(props: ShellBodyProps) {
       {isHome || activeTab === null || editor === null ? (
         <HomeScreen
           t={t}
-          onOpenFiles={(files) => void props.home.openFilesFromSurface(files)}
+          onPickFiles={() => pickWithInput({ multiple: true })}
           onStart={(action) => {
             if (action === 'batch') openBatchDialog();
             else if (action === 'scan') openScanDialog();
@@ -108,8 +108,8 @@ export function ShellBody(props: ShellBodyProps) {
         />
       )}
       {/* Mounted outside the home/editor split: the batch dialog starts from files on disk, so it
-          has to open with no document too. Each host mounts only while its dialog is open: a
-          static import here is what put Kumo's dialog primitives on the first-paint graph, and a
+          has to open with no document too. Each host mounts only while its dialog is open: a static
+          import here would put Kumo's dialog primitives on the first-paint graph, and a
           `lazy` boundary that is mounted unconditionally still fetches immediately. */}
       <StartDialogHost t={t} onResult={props.startResult} />
       <ReportDialogHost t={t} />

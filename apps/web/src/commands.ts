@@ -43,6 +43,13 @@ export interface CommandHost {
   readonly hasDocument: boolean;
   /** Editing is allowed: a document is open, the tier is not viewing-only and no operation is running. */
   readonly canEdit: boolean;
+  /**
+   * How the open document is protected: with a `password` it was opened with, which makes it
+   * read-only here, or with `permissions` alone, which it opens without. `none` with no document.
+   */
+  readonly protection: 'none' | 'password' | 'permissions';
+  /** Open an unlocked copy of a document that was opened with its password. */
+  readonly unlockCopy: () => void;
   readonly canUndo: boolean;
   readonly canRedo: boolean;
   readonly canSave: boolean;
@@ -115,9 +122,8 @@ export interface CommandHost {
    * The canvas tools. The arming state is the shell's **one**
    * canonical tool (`CanvasToolId`) rather than a set of per-feature flags: one value
    * per surface means the menu's check mark, the rail's pressed button and the layer
-   * that actually owns the pointer cannot disagree, which is what five parallel
-   * booleans (`annotationTool`/`textTool`/`redactionActive`/`measureMode`/`leftTool`)
-   * could not promise.
+   * that actually owns the pointer cannot disagree, which parallel per-feature booleans cannot
+   * promise.
    */
   readonly activeTool: CanvasToolId;
   readonly armTool: (tool: CanvasToolId) => void;
@@ -909,7 +915,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       labelKey: 'stamp.title',
       group: 'tools',
       disabled: noEdit,
-      // The names it had before the label said what it stamps: still how people search for it.
+      // Search aliases: how people look for it when the label does not come to mind.
       keywords: ['header', 'footer', 'page number', 'bates', 'ustbilgi', 'altbilgi', 'sayfa numarasi'],
       disabledReason: editReason,
       run: dialog('page-numbers'),
@@ -968,9 +974,9 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       id: 'tools.unlock',
       labelKey: 'security.unlock.title',
       group: 'tools',
-      disabled: noEdit,
-      disabledReason: editReason,
-      run: dialog('unlock'),
+      disabled: host.protection === 'none' || (host.protection === 'permissions' && noEdit),
+      disabledReason: documentReason ?? (host.protection === 'none' ? 'cmd.reason.notProtected' : editReason),
+      run: host.protection === 'password' ? host.unlockCopy : dialog('unlock'),
     },
     {
       id: 'tools.sanitize',
@@ -1432,9 +1438,4 @@ export function buildCommands(host: CommandHost): readonly Command[] {
   ];
 
   return laidOut([...file, ...edit, ...view, ...page, ...tools, ...settings, ...help]);
-}
-
-/** Palette keywords: search by the Turkish label plus the id's English words. */
-export function commandKeywords(command: Command): readonly string[] {
-  return [command.id.split('.').join(' '), ...(command.keywords ?? [])];
 }

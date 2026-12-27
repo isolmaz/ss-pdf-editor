@@ -85,6 +85,7 @@ import {
   type OperationNote,
   type OperationOutcome,
   throwIfAborted,
+  turnTaker,
 } from './types';
 
 /* ------------------------------------------------------------------ *
@@ -324,7 +325,7 @@ export interface TagDocumentOptions {
    * What the reading-order editor decided for an untagged file: the order of the
    * elements in the tree, the role of each block and the alt text of each figure.
    * Without a plan the order is the content stream's and the roles are the size-based
-   * guess, exactly as before.
+   * guess.
    */
   readonly plan?: TagPlan;
 }
@@ -540,13 +541,31 @@ function skipArray(buffer: Uint8Array, from: number, level = 0): number {
   return buffer.length;
 }
 
-/** `/Name#20With#28escapes` → `Name With(escapes)` (§7.3.5). */
+const NAME_BYTES = new TextDecoder('utf-8', { fatal: true });
+
+/**
+ * `/Name#20With#28escapes` → `Name With(escapes)` (§7.3.5). Bytes beyond ASCII are read as UTF-8, the
+ * way MuPDF spells a dictionary key, so the name finds its resource; bytes that are none stay single.
+ */
 function decodeNameEscapes(name: string): string {
-  if (!name.includes('#')) return name;
-  return name.replace(/#([0-9a-fA-F]{2})/g, (_match, hex: string) =>
+  const bytes = name.replace(/#([0-9a-fA-F]{2})/g, (_match, hex: string) =>
     String.fromCharCode(Number.parseInt(hex, 16)),
   );
+  if (!/[\x80-\xff]/.test(bytes)) return bytes;
+  try {
+    return NAME_BYTES.decode(Uint8Array.from(bytes, (char) => char.charCodeAt(0)));
+  } catch {
+    return bytes;
+  }
 }
+
+/** The operand that names `name` in a content stream: the reverse of what `readInstructions` returns. */
+export const nameToken = (name: string): string =>
+  `/${Array.from(new TextEncoder().encode(name), (byte) =>
+    byte > 0x20 && byte < 0x7f && byte !== 0x23 && isRegular(byte)
+      ? String.fromCharCode(byte)
+      : `#${byte.toString(16).padStart(2, '0')}`,
+  ).join('')}`;
 
 /**
  * The content stream as instructions. `null` means the buffer is not a content stream
@@ -2297,6 +2316,7 @@ export async function planPages(
   const pages = pageObjects(doc);
   const pageCount = pages.length;
   const span = pageCount + 2;
+  const turn = turnTaker(context.signal);
 
   /* ---- pass 1: the text model of every page (no content streams retained) ---- */
   const regions: (readonly BlockRegion[])[] = [];
@@ -2312,7 +2332,7 @@ export async function planPages(
     regions.length = 0;
     failedPages.length = 0;
     for (let pageIndex = 0; pageIndex < pageCount; pageIndex += 1) {
-      throwIfAborted(context.signal);
+      await turn();
       progress(pageIndex);
       try {
         regions.push(toRegions(await reader(bytes, pageIndex, context)));
@@ -2327,17 +2347,20 @@ export async function planPages(
   };
   if (readPage !== undefined) await readEach(readPage);
   else {
-    // The engine's own reader walks pages through **one** MuPDF document per batch. Reading
-    // page by page re-opened (and copied) the file once per page, and went to pdf.js for a text
-    // colour that tagging never looks at. A batch bounds what is held at once: the glyphs of a
-    // batch are reduced to regions before the next one is read, as they were page by page.
+    // The engine's own reader walks pages through **one** MuPDF document per batch. Reading page by
+    // page would re-open (and copy) the file once per page, and go to pdf.js for a text colour that
+    // tagging never looks at. A batch bounds what is held at once: the glyphs of a
+    // batch are reduced to regions before the next one is read.
     try {
       for (let first = 0; first < pageCount; first += PAGE_READ_BATCH) {
         const batch = Array.from(
           { length: Math.min(PAGE_READ_BATCH, pageCount - first) },
           (_, offset) => first + offset,
         );
-        const inputs = await readDocumentText(bytes, batch, context, (done) => progress(first + done - 1));
+        const inputs = await readDocumentText(bytes, batch, context, (done) => {
+          progress(first + done - 1);
+          return turn();
+        });
         for (const input of inputs) regions.push(toRegions(input));
       }
     } catch (error) {
@@ -2355,7 +2378,7 @@ export async function planPages(
   const plans: PagePlan[] = [];
   let elementBudget = TAG_ELEMENT_LIMIT;
   for (const [pageIndex, page] of pages.entries()) {
-    throwIfAborted(context.signal);
+    await turn();
     context.onProgress?.({
       phase: 'a11y',
       labelKey: A11Y_KEYS.progressTag,
@@ -2443,7 +2466,9 @@ async function tagOpened(
   /* ---- splice: marked content first, structure tree second ---- */
   const tagged: TaggedPage[] = [];
   let figuresWithoutAlt = 0;
+  const turn = turnTaker(context.signal);
   for (const plan of plans) {
+    await turn();
     const pagePlan = options.plan?.pages[plan.pageIndex];
     const claims = claimsFor(plan, roles, pagePlan);
     if (claims.claims.length === 0) {

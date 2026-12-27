@@ -42,8 +42,6 @@ export interface DssData {
   readonly ocsps: readonly Uint8Array[];
 }
 
-export const NO_DSS: DssData = { certs: [], crls: [], ocsps: [] };
-
 export interface EvidenceInput {
   /** The signature's `/Contents`. */
   readonly contents: Uint8Array;

@@ -74,7 +74,9 @@ describe('splitTwoUpDialog', () => {
     const result = await runDialog(splitTwoUpDialog, {}, await textPdf([['one']]));
     expect(result.files).toEqual([]);
     expect(result.noticeKey).toBe('tidy.split.none');
+    // The report is all the user gets to read, so the outcome stands in it, before the reasons.
     expect(result.report.notes).toEqual([
+      { kind: 'preserved', key: 'tidy.split.none' },
       { kind: 'preserved', key: 'tidy.split.portrait', params: { count: 1 } },
     ]);
   });

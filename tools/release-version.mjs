@@ -11,8 +11,9 @@
  *    build — and the interface catalogues).
  *
  * The package version alone is `0.0.0` for every release, and the pins change only when an
- * engine does, so a deploy that changed nothing but code used to keep the worker's bytes —
- * and the browser never saw an update. Hashed chunk names change with their content, so a
+ * engine does, so without the digest a deploy that changes nothing but code would keep the worker's
+ * bytes, and the browser would never see an update. Hashed chunk names change with their content,
+ * so a
  * code change reaches the identity through the manifest and the entry page.
  */
 import { createHash } from 'node:crypto';

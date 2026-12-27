@@ -8,8 +8,8 @@ import { test as base, expect, type Page } from 'playwright/test';
 /**
  * The one `test` every spec uses: Playwright's, with an automatic referee that fails a
  * test whose page logged a console error or threw an uncaught exception. A flow that
- * "works" while the console burns is not working, and most of what QA found by hand
- * first showed up there (a 404 icon, a render that threw on a turned page).
+ * "works" while the console burns is not working, and many defects show up only there (a 404 icon,
+ * a render that throws on a turned page).
  *
  * The referee listens on the test's browser context, not on its first page: a test that
  * opens its own pages (two windows on one vault, the print window) is refereed on every

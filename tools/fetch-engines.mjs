@@ -127,8 +127,8 @@ const ENGINES = [
       { from: 'standard_fonts', to: 'standard_fonts' },
       { from: 'wasm', to: 'wasm' },
       // The icon of a `/Text` note (and its kin) that carries no appearance of its own: the
-      // annotation layer requests `annotation-<name>.svg` from `imageResourcesPath`, and a
-      // missing file showed as a broken image over the page.
+      // annotation layer requests `annotation-<name>.svg` from `imageResourcesPath`, and a missing
+      // file shows as a broken image over the page.
       { from: 'web/images/annotation-check.svg', to: 'images/annotation-check.svg' },
       { from: 'web/images/annotation-comment.svg', to: 'images/annotation-comment.svg' },
       { from: 'web/images/annotation-help.svg', to: 'images/annotation-help.svg' },
@@ -147,9 +147,9 @@ const ENGINES = [
     package: 'mupdf',
     target: 'engines/mupdf',
     // `dist/mupdf.js` is the build `pnpm install` makes with `patches/mupdf@1.28.1.patch`
-    // (root `package.json` > `pnpm.patchedDependencies`): the walker read every character with
-    // `String.fromCharCode`, which keeps 16 bits of a code point, so an emoji or a mathematical
-    // letter came back as another character. The patched package sits in the store as
+    // (root `package.json` > `pnpm.patchedDependencies`): the unpatched walker reads every
+    // character with `String.fromCharCode`, which keeps 16 bits of a code point, so an emoji or a
+    // mathematical letter comes back as another character. The patched package sits in the store as
     // `mupdf@1.28.1_patch_hash=<hash>`, which `resolvePackage` finds by its prefix, so the file the
     // browser loads and the file the unit suite imports are the same bytes, and the pin below is
     // theirs. After a change to the patch, `pnpm install` and `pnpm fetch:engines --update` renew
@@ -259,8 +259,8 @@ const ENGINES = [
   },
   // The open families of that catalog (all OFL-1.1; each package's LICENSE_FONT is the
   // licence of its font files). Static TTFs only; every regular face covers the Turkish
-  // letters Ğ/ğ, İ/ı, Ş/ş, Ç/ç, Ö/ö, Ü/ü (checked with MuPDF). Lato was left out: its
-  // package's faces have no Ğ/ğ, İ or Ş/ş.
+  // letters Ğ/ğ, İ/ı, Ş/ş, Ç/ç, Ö/ö, Ü/ü (checked with MuPDF). Lato is not listed: its package's
+  // faces have no Ğ/ğ, İ or Ş/ş.
   {
     id: 'roboto',
     package: '@expo-google-fonts/roboto',

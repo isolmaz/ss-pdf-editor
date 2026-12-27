@@ -8,9 +8,11 @@
 import type { OperationOutcome } from 'pdf-core';
 import { fieldValueText } from 'pdf-core/ops/form-value';
 import { type SessionStore, workingPageCount } from 'pdf-model';
-import { ToolError, type Translator } from 'pdf-shared';
+import { failureLine, ToolError, type Translator } from 'pdf-shared';
 import { fillFormFields, inspectXfa } from '../../lazy-ops';
+import { appendWarning, warningLine } from '../../notices';
 import { applyProducedBytes, materializeBase } from '../../operations';
+import { type SaveStepDescription, withStepWarnings } from '../../save-plan';
 import {
   clearNotice,
   isBusy,
@@ -22,7 +24,7 @@ import {
   showNotice,
 } from '../core/core-store';
 import { documentContext } from '../core/document';
-import { failureLine, runGatedOperation } from '../core/gated-operation';
+import { runGatedOperation } from '../core/gated-operation';
 import { handleFor, swapHandle } from '../core/handles';
 import type { WriteFileAnnotation } from '../marks/host';
 import {
@@ -101,9 +103,8 @@ export async function saveXfaForm(
  *
  * A write that would repeat the value the document already holds is dropped here, at the
  * single point every fill goes through. The inline control commits on blur as well as on
- * submit, so one edit arrived as **six identical writes** — six working versions, six journal
- * entries and six inventory reloads — and that churn is what a real press cannot survive:
- * measured, the same click that deletes two pages on a quiet panel does nothing after a fill.
+ * submit, so without this one edit arrives as several identical writes, each a working version, a
+ * journal entry and an inventory reload, and a press that lands during that churn does nothing.
  * The operation is the same one the dialog uses; only a no-op is skipped.
  */
 export async function fillField(name: string, value: string | boolean, host: FormsHost): Promise<void> {
@@ -114,8 +115,9 @@ export async function fillField(name: string, value: string | boolean, host: For
   const current = currentForms(tab)?.fields?.find((field) => field.name === name);
   if (current !== undefined && fieldValueText(current.value) === String(value)) return;
   await runGatedOperation(t, async (signal) => {
-    const base = await materializeBase(documentContext(store, t, tab, handle), { signal });
-    const outcome = await fillFormFields(base, [{ name, value }], { signal });
+    const executed: SaveStepDescription[] = [];
+    const base = await materializeBase(documentContext(store, t, tab, handle), { signal }, executed);
+    const outcome = withStepWarnings(await fillFormFields(base, [{ name, value }], { signal }), executed);
     const next = await applyProducedBytes(
       documentContext(store, t, tab, handle),
       outcome.bytes,
@@ -126,7 +128,8 @@ export async function fillField(name: string, value: string | boolean, host: For
       { signal },
     );
     swapHandle(t, tab.id, next);
-    showNotice(t('op.result.applied', { label: t('panel.forms') }));
+    const warnings = outcome.report.notes.filter((entry) => entry.kind === 'warning');
+    showNotice(appendWarning(t('op.result.applied', { label: t('panel.forms') }), warningLine(warnings, t)));
   });
 }
 

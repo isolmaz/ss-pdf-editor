@@ -114,11 +114,8 @@ export const ocrDialog: OperationDialogSpec = {
   run: async (params, context) => {
     const pages = resolveScope(params.scope, context);
     const languages = Array.isArray(params.languages) ? (params.languages as readonly OcrLanguage[]) : [];
-    // A run with no language pack cannot recognise anything; the failure belongs to
-    // the dictionary's own "language missing" contract rather than to a silent
-    // pass that produces a document with no text layer.
     if (languages.length === 0) {
-      throw new ToolError('ocr-language-missing', {
+      throw new ToolError('ocr-language-empty', {
         engine: 'ui',
         engineMessage: 'ocr: no language was selected',
       });
@@ -133,6 +130,13 @@ export const ocrDialog: OperationDialogSpec = {
       existingText === 'skip' ? await detectScannedPages(context.bytes, operationContext) : [],
     );
     const skipped = existingText === 'skip' ? pages.filter((page) => !scanned.has(page)) : [];
+    // A result in which every page was left alone has nothing to apply.
+    if (skipped.length === pages.length) {
+      throw new ToolError('text-present', {
+        engine: 'ui',
+        engineMessage: `ocr: all ${pages.length} selected pages have text`,
+      });
+    }
 
     const outcome = await ocrDocument(
       context.bytes,
@@ -147,9 +151,6 @@ export const ocrDialog: OperationDialogSpec = {
     );
 
     const recognised = outcome.pages.filter((page) => !page.skipped).length;
-    // Nothing recognised means the operation left every selected page alone because it already
-    // had text (reading pages that yield no words throws instead), so say that rather than
-    // "no text found".
     return {
       files: [{ name: context.name, bytes: outcome.bytes, mime: 'application/pdf' }],
       report: {
@@ -159,9 +160,8 @@ export const ocrDialog: OperationDialogSpec = {
           ...(skipped.length === 0 ? [] : [note('preserved', 'ocr.skipped', { count: skipped.length })]),
         ],
       },
-      ...(recognised > 0
-        ? { noticeKey: 'ocr.done', noticeParams: { count: recognised } }
-        : { noticeKey: 'ocr.skipped', noticeParams: { count: skipped.length } }),
+      noticeKey: 'ocr.done',
+      noticeParams: { count: recognised },
     };
   },
 };

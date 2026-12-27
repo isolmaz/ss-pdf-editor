@@ -41,8 +41,8 @@ test('Ctrl+= , Ctrl+-, Ctrl+1 and Ctrl+0 step the zoom through the standard stop
       return Math.round(((factor * 72) / 96) * 100);
     });
   // A document opens at fit width, and the status bar reports the scale it is drawn at.
-  // On a 1440 px window that is not 100%: before, the open reset the report to 100% after
-  // the viewer had already applied fit width.
+  // On a 1440 px window that is not 100%: an open must not reset the report to 100% after the
+  // viewer has applied fit width.
   const fit = await drawn();
   expect(fit).not.toBe(100);
   await expect(zoom(new RegExp(`^Zoom level \\(${fit}%\\)$`))).toBeVisible();
@@ -307,6 +307,28 @@ test('with a mark drawn, select-all selects it and Delete removes it with one un
   await expect(notice(page, '1 mark(s) removed.')).toBeVisible({ timeout: 30_000 });
   await page.keyboard.press('Control+z');
   await expect(notice(page, 'Undone:')).toBeVisible({ timeout: 30_000 });
+});
+
+test('an open dialog keeps the keys from the document behind it', async ({ page }) => {
+  await openApp(page, 'behind.pdf', labelledPdf('Behind', 3), { advanced: false });
+  await rail(page, 'Draw shape').click();
+  await dragOnPage(page, [100, 600], [260, 700]);
+  await expect(rail(page, 'Selection tool')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('.pdfViewer[data-active-viewer]').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('Control+a');
+  await expect(page.getByText('1 mark(s) selected')).toBeVisible({ timeout: 30_000 });
+
+  await page.keyboard.press('Control+p');
+  const print = page.getByRole('dialog', { name: 'Print' });
+  await expect(print).toBeVisible({ timeout: 30_000 });
+  for (const key of ['Delete', 'Backspace', 'Control+z', 'PageDown', 'F9']) await page.keyboard.press(key);
+  await page.keyboard.press('Escape');
+  await expect(print).toBeHidden();
+
+  await expect(page.getByText('1 mark(s) selected')).toBeVisible();
+  await expect(notice(page, 'removed')).toHaveCount(0);
+  await expect(notice(page, 'Undone:')).toHaveCount(0);
+  await expect(pageField(page)).toHaveValue('1');
 });
 
 test('End on a focused menu trigger moves along the menu bar and does not turn the page', async ({

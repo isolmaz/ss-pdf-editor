@@ -3,7 +3,7 @@
  * exported to Word under that face's name; the more faces the app ships, the likelier one matches
  * the scan. Every family here is SIL OFL-1.1 (the licence file of each `@expo-google-fonts/*`
  * package ends up in `dist/licenses/`), static TrueType, and covers the Turkish letters
- * (`ğ Ğ ı İ ş Ş ç Ç ö Ö ü Ü`) — a family that lacked one was left out (Lato).
+ * (`ğ Ğ ı İ ş Ş ç Ç ö Ö ü Ü`) — a family that lacks one is not listed (Lato).
  *
  * The files are fetched by `pnpm fetch:engines` into `public/fonts/<dir>/` (`tools/fetch-engines.mjs`
  * names each one, `tools/asset-pins.json` pins its size and hash) and served from our own origin,
@@ -76,7 +76,7 @@ const faceCache = new Map<string, Promise<Uint8Array | null>>();
 /**
  * The bytes of one face, fetched from our own origin once and kept for the session; `null` when
  * the family ships no such face, the asset is missing (any non-2xx answer) or the fetch fails
- * (offline) — the caller then sets the page in the stand-ins, as before.
+ * (offline) — the caller then sets the page in the stand-ins.
  */
 export function loadOpenFace(family: OpenFamily, style: OpenFaceStyle): Promise<Uint8Array | null> {
   const url = family.files[style];

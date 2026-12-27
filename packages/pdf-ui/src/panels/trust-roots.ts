@@ -3,7 +3,7 @@
  *
  * It lives beside the panel that offers the action, not in the shell: reading a certificate
  * needs `pkijs` (through `pdf-core/signature-pkcs12`), and the shell is the one place the
- * ASN.1 stack must not be (it would put the first paint over its locked ≤ 250 KiB gzip
+ * ASN.1 stack must not be (it would put the first paint over its
  * budget). Everything here is therefore inside the dock-panels chunk, which loads when the
  * properties panel opens.
  *

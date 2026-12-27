@@ -78,8 +78,7 @@ const ORIENTATION_COS_LIMIT = 0.98;
  *
  * MuPDF's blocks are *layout* blocks: a three-line paragraph can arrive as three of
  * them, and a model that keeps them apart makes "edit the paragraph" edit one line —
- * which is what the first acceptance run measured (46 prefilled characters for a
- * 140-character paragraph). Consecutive blocks are therefore merged when all four
+ * prefilling only a fraction of the paragraph. Consecutive blocks are therefore merged when all four
  * hold, and every one of them is a deliberately conservative test:
  *
  *   1. both are horizontal (a rotated run is never joined to a horizontal one);
@@ -134,7 +133,7 @@ interface StyleFacts {
  * block in the result has at least one line and a non-empty rect.
  */
 export function buildTextPage(input: PageTextInput): TextPage {
-  const { pageIndex, width, height, rotation, blocks } = input;
+  const { pageIndex, x = 0, width, height, rotation, blocks } = input;
   if (!Number.isInteger(pageIndex) || pageIndex < 0) {
     throw new ToolError('range-invalid', { engine: ENGINE, engineMessage: `pageIndex ${pageIndex}` });
   }
@@ -156,6 +155,7 @@ export function buildTextPage(input: PageTextInput): TextPage {
   const merged = mergeParagraphBlocks(built);
   return {
     pageIndex,
+    x,
     width,
     height,
     rotation,
@@ -241,9 +241,9 @@ function buildLine(source: LineInput): TextLine | null {
   const positioned: PositionedGlyph[] = [];
   // A whitespace character the extractor reported is a word boundary **by itself**.
   // The ink-gap test below is the fallback for producers that position words without
-  // any space glyph; relying on it alone glued words together wherever the glyph boxes
-  // abut across the gap (measured on a LaTeX page: "Thisisasampledocumentto"), and an
-  // edit then wrote the whole paragraph back without its spaces.
+  // any space glyph; relying on it alone glues words together wherever the glyph boxes
+  // abut across the gap (measured on a LaTeX page: "Thisisasampledocumentto"), and an edit then
+  // writes the whole paragraph back without its spaces.
   let sawGap = false;
   for (const char of source.chars) {
     if (WORD_GAP_CHAR.test(char.ch)) {

@@ -55,9 +55,8 @@ export function PageThumbnail({
 
   /**
    * Each attempt owns a **fresh canvas**. Reusing the element across tab switches
-   * let a superseded render task (aborted, or still finishing after the panel
-   * remounted) write into the same node as its replacement: the result was a
-   * page drawn upside down.
+   * would let a superseded render task (aborted, or still finishing after the panel remounted)
+   * write into the same node as its replacement and draw the page upside down.
    */
   const draw = useCallback(
     async (holder: HTMLElement, signal: AbortSignal) => {
@@ -111,8 +110,8 @@ export function PageThumbnail({
     // `draw` changes exactly when the handle, the page or the size does, so what is painted is
     // stale from here on. The item keeps its key across a document swap of the same
     // length (two freshly opened files are both state `source`) and across a write
-    // whose new handle lands after its new state id — a flag that survived either kept
-    // the previous document's picture on screen.
+    // whose new handle lands after its new state id — a flag that survived either would keep the
+    // previous document's picture on screen.
     paintedRef.current = false;
     setFrame(null);
     /** The render of the current visit; every visit has its own, so leaving stops exactly that one. */

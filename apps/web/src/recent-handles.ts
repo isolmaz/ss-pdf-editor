@@ -13,7 +13,7 @@
  * it forgets its handle; removing an entry or clearing the list forgets theirs at once.
  *
  * Every call tolerates a missing or failing IndexedDB (private windows, Firefox/Safari
- * without the API): the recent entry then falls back to the file picker, as it always did.
+ * without the API): the recent entry then falls back to the file picker.
  */
 
 const DB_NAME = 'pdf-editor-recent';
@@ -68,6 +68,16 @@ export async function putRecentHandle(id: string, handle: FileSystemFileHandle):
 export async function getRecentHandle(id: string): Promise<FileSystemFileHandle | null> {
   const value = await withStore('readonly', (store) => store.get(id) as IDBRequest<unknown>);
   return typeof FileSystemFileHandle !== 'undefined' && value instanceof FileSystemFileHandle ? value : null;
+}
+
+/** The ids `file` is stored under: every entry, listed or replaced since, that reopens this very file. */
+export async function recentHandlesOf(file: FileSystemFileHandle): Promise<readonly string[]> {
+  const ids: string[] = [];
+  for (const key of (await withStore('readonly', (store) => store.getAllKeys())) ?? []) {
+    const id = String(key);
+    if ((await (await getRecentHandle(id))?.isSameEntry(file)) === true) ids.push(id);
+  }
+  return ids;
 }
 
 /** Forget one entry's handle: its document turned sensitive or was purged from this device. */

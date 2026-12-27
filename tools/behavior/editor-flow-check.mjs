@@ -498,7 +498,10 @@ try {
 
   await check('shell renders under the production policy', async () => {
     await page.goto(`${origin}/editor/`, { waitUntil: 'load' });
-    await page.waitForSelector('input[type="file"]', { state: 'attached', timeout: 30_000 });
+    await page.waitForSelector('input[type="file"][accept*="application/pdf"]', {
+      state: 'attached',
+      timeout: 30_000,
+    });
     await page.waitForSelector('footer', { timeout: 30_000 });
     const isolated = await page.evaluate(() => globalThis.crossOriginIsolated === true);
     if (!isolated) throw new Error('crossOriginIsolated is false: COOP/COEP are not in force');
@@ -506,7 +509,7 @@ try {
   });
 
   await check(`open: status bar reads "Sayfa 1 / ${FIXTURE_PAGES}"`, async () => {
-    await page.setInputFiles('input[type="file"]', fixture);
+    await page.setInputFiles('input[type="file"][accept*="application/pdf"]', fixture);
     await page.waitForSelector('.pdfViewer .page', { timeout: 60_000 });
     // The status bar's navigation: the page-number field and the "/ total" beside it.
     const expected = `Sayfa 1 / ${FIXTURE_PAGES}`;
@@ -717,9 +720,8 @@ try {
     /**
      * Deterministic, because the editor's appearance is not instant: the row marks itself
      * selected at once, and the inline control arrives with the inventory reload after it.
-     * Waiting for the input alone made this step pass or fail by timing — the same build
-     * measured 10/16 and 12/16 on consecutive runs. So: select, wait for
-     * the selection to be *visible*, give the control a bounded window to arrive, and retry
+     * Waiting for the input alone makes this step pass or fail by timing — the result varies between
+     * runs of one build. So: select, wait for the selection to be *visible*, give the control a bounded window to arrive, and retry
      * like a user would instead of guessing a delay.
      */
     for (let attempt = 0; attempt < 3 && (await input.count()) === 0; attempt += 1) {
@@ -929,8 +931,7 @@ try {
     await file.saveAs(path);
 
     // Read the file the way a reader does. A writer may put objects in compressed
-    // object streams, so a raw-byte `/Subtype` search proves nothing either way — the
-    // first version of this check "failed" a file that carried the annotation.
+    // object streams, so a raw-byte `/Subtype` search proves nothing either way.
     const reopened = readFixture(mupdf, readFileSync(path));
     const found = [];
     for (let index = 0; index < reopened.pageCount; index += 1) {
@@ -980,7 +981,7 @@ try {
 
   await check('reopen: the exported file opens with its page count and its form value', async () => {
     const path = join(fixtureDir, 'saved.pdf');
-    await page.setInputFiles('input[type="file"]', path);
+    await page.setInputFiles('input[type="file"][accept*="application/pdf"]', path);
     await page.waitForSelector('.pdfViewer .page', { timeout: 60_000 });
     await page.waitForFunction(
       (expected) => (document.querySelector('footer')?.textContent ?? '').includes(`/ ${expected}`),

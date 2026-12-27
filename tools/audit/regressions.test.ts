@@ -76,7 +76,7 @@ describe('regressions.cjs', () => {
       PREVIEW_CHECK,
     ]);
     const passed = new Set(report.results.filter((result) => result.ok).map((result) => result.name));
-    // One check for each binding the shell used to be read for: save, draft write, prepare, discard.
+    // One check for each shell binding: save, draft write, prepare, discard.
     for (const name of [
       'save commits the prepared state rather than an obsolete captured state',
       'a queued draft write persists the exact source key referenced by the draft',

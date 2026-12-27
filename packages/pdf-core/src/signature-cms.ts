@@ -77,8 +77,8 @@ function derInteger(magnitude: Uint8Array): Uint8Array {
  * Why this is not pkijs's `createCMSECDSASignature`: that helper drops at most **one** leading
  * zero octet of each half, so a scalar with two or more (about 1 signature in 500 on P-521,
  * 1 in 65 536 on P-256) comes out as an `INTEGER` with a redundant `0x00` — not DER, and
- * refused by every strict reader, this repository's own verifier included. The signature was
- * right and the file still read as invalid, at random.
+ * refused by every strict reader, this repository's own verifier included. The signature would be
+ * right and the file would still read as invalid, at random.
  */
 export function ecdsaSignatureToDer(raw: Uint8Array): Uint8Array {
   if (raw.length === 0 || raw.length % 2 !== 0) {
@@ -281,8 +281,8 @@ export async function detachedCmsSignature(
    * attributes are a `SET OF Attribute`. Measured with `openssl cms -verify`: a set written
    * in the order the attributes happened to be added is re-encoded by the verifier, the
    * bytes it hashes differ from the bytes that were signed, and the answer is “bad
-   * signature” — while a digest-only check (this product's own verifier, before this change)
-   * still said “valid”. Sorting here is what makes the file correct by the standard.
+   * signature” — while a digest-only check would still say “valid”. Sorting here is what makes the
+   * file correct by the standard.
    */
   const attributes = new SignedAndUnsignedAttributes({
     // `type: 0` is the implicit `[0]` tag of `signedAttrs`; `1` would be `unsignedAttrs`.
@@ -356,8 +356,8 @@ export async function detachedCmsSignature(
    * A PDF's `/Contents` carries a **full `ContentInfo`**, not a bare `SignedData`:
    * `ContentInfo ::= SEQUENCE { contentType OID, content [0] EXPLICIT ANY }`, with the OID
    * naming `signedData` (RFC 5652 §5.2). pkijs's `SignedData.toSchema()` emits only the inner
-   * structure, and measured: without this wrapper the file's own verifier answered
-   * “unchecked: der”, because the first OID it reads was `pkcs7-data` where
+   * structure, and measured: without this wrapper a verifier answers “unchecked: der”, because the
+   * first OID it reads is `pkcs7-data` where
    * `pkcs7-signedData` has to be.
    */
   const wrapped = new Sequence({

@@ -6,7 +6,7 @@
  */
 
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
-import { type SessionStore, type SessionTab, workingPageCount } from 'pdf-model';
+import { type HistoryReach, type SessionStore, type SessionTab, workingPageCount } from 'pdf-model';
 import type { DeviceTier, LimitVerdict } from 'pdf-shared';
 import { useMemo, useSyncExternalStore } from 'react';
 import { useCore } from '../core/core-store';
@@ -21,6 +21,8 @@ export interface EditState {
   readonly activeTab: SessionTab | null;
   readonly activeId: string | null;
   readonly tabs: readonly SessionTab[];
+  /** How many steps undo and redo can take in the active tab. */
+  readonly reach: HistoryReach;
   readonly activeHandle: PdfDocumentHandle | null;
   readonly pageCount: number;
   readonly verdict: LimitVerdict;
@@ -83,6 +85,7 @@ export function useEditState(session: SessionStore, tier: DeviceTier): EditState
     activeTab,
     activeId: snapshot.activeId,
     tabs: snapshot.tabs,
+    reach: snapshot.reach,
     activeHandle,
     pageCount: activeTab === null ? 0 : workingPageCount(activeTab),
     verdict,

@@ -13,7 +13,6 @@ import { describe, expect, it } from 'vitest';
 import {
   isoFromAcrobatDate,
   keepMarksOnPages,
-  parseAcrobatCommentsFdf,
   parseAnnotationData,
   parseAnnotationsFdf,
   parseAnnotationsJson,
@@ -85,8 +84,8 @@ function roundTrip(marks: readonly AnnotationMark[]): readonly AnnotationMark[] 
 }
 
 /**
- * The FDF this app wrote before it wrote Acrobat's: one `ann.<index>.<field>` record per
- * field in a form-data FDF. Nothing writes it now; the files that are out there are read.
+ * The FDF of this app's older files: one `ann.<index>.<field>` record per field in a
+ * form-data FDF. Nothing writes it; existing files are read.
  */
 function legacyFdf(marks: readonly AnnotationMark[], pageCount: number): Uint8Array {
   const boxes = (list: readonly (readonly number[])[]) =>
@@ -866,11 +865,8 @@ describe('Acrobat comment FDF as Acrobat writes it', () => {
       ].join('\r'),
     );
 
-  it.each([
-    ['the Acrobat reader', () => parseAcrobatCommentsFdf(acrobat())],
-    ['the format dispatcher', () => parseAnnotationData(acrobat())],
-  ])('reads it through %s: comments, popups left alone, the thread by /IRT, zones applied', (_name, read) => {
-    const parsed = read();
+  it('reads its comments, leaves popups alone, threads by /IRT and applies zones', () => {
+    const parsed = parseAnnotationData(acrobat());
     expect(parsed.space).toBe('pdf-user');
     expect(parsed.pageCount).toBeNull();
     expect(parsed.pageUnknown).toBe(0);
@@ -907,12 +903,12 @@ describe('Acrobat comment FDF as Acrobat writes it', () => {
   });
 
   it('turns what it read the right way up with the page top, so a comment keeps its place', () => {
-    const [highlight] = parseAcrobatCommentsFdf(acrobat()).marks;
+    const [highlight] = parseAnnotationData(acrobat()).marks;
     expect(toAppSpace(highlight as AnnotationMark, 792).quads).toEqual([[72, 80, 200, 92]]);
   });
 
   it('counts a reply to nothing, a state of another model, a reply that loops and a state it does not know', () => {
-    const parsed = parseAcrobatCommentsFdf(
+    const parsed = parseAnnotationData(
       objectsFdf(
         '<< /Subtype /Text /Page 0 /Rect [1 2 3 4] /Contents (root) >>',
         '<< /Subtype /Text /Page 0 /Rect [1 2 3 4] /Contents (orphan) /IRT 99 0 R >>',
@@ -935,7 +931,7 @@ describe('Acrobat comment FDF as Acrobat writes it', () => {
   });
 
   it('keeps the newest of several review states', () => {
-    const [mark] = parseAcrobatCommentsFdf(
+    const [mark] = parseAnnotationData(
       objectsFdf(
         '<< /Subtype /Text /Page 0 /Rect [1 2 3 4] >>',
         '<< /Subtype /Text /Rect [1 2 3 4] /IRT 2 0 R /State (Accepted) /T (A) /M (D:20261001000000Z) >>',
@@ -951,17 +947,17 @@ describe('Acrobat comment FDF as Acrobat writes it', () => {
       '%FDF-1.2\n1 0 obj\n<< /FDF << /Annots [ 2 0 R 2 0 R << /Subtype /Text /Page 3 /Rect [1 2 3 4] >> ] >> >>\n' +
         'endobj\n2 0 obj\n<< /Subtype /Text /Page 2 /Rect [1 2 3 4] >>\nendobj\n',
     );
-    const parsed = parseAcrobatCommentsFdf(file);
+    const parsed = parseAnnotationData(file);
     expect(parsed.marks.map((mark) => mark.pageIndex)).toEqual([2, 3]);
     expect(parsed.skipped).toBe(0);
   });
 
   it('refuses a comment file with no /Annots at all, and reads an empty /Annots as an empty review', () => {
     const none = bytesOf('%FDF-1.2\n1 0 obj\n<< /FDF << /F (a.pdf) >> >>\nendobj\n%%EOF\n');
-    expect(refusal(() => parseAcrobatCommentsFdf(none))).toBe(
-      'unsupported-format: the FDF carries no /FDF /Annots array',
+    expect(refusal(() => parseAnnotationData(none))).toBe(
+      'data-file-invalid: the FDF carries neither /Annots comments nor ann.* records',
     );
-    const empty = parseAcrobatCommentsFdf(annotsFdf());
+    const empty = parseAnnotationData(annotsFdf());
     expect(empty).toMatchObject({ marks: [], skipped: 0, pageUnknown: 0, space: 'pdf-user' });
   });
 
@@ -970,15 +966,14 @@ describe('Acrobat comment FDF as Acrobat writes it', () => {
       '%FDF-1.2\n1 0 obj\n<</FDF<</Annots[<</Subtype/Text/Rect[1 2 3 4]/Page 1/Contents(hi)>>]' +
         '/ID[<0123ABCD><4567EF01>]>>>>\nendobj\ntrailer\n<</Root 1 0 R>>\n%%EOF\n',
     );
-    for (const parsed of [parseAcrobatCommentsFdf(file), parseAnnotationData(file)]) {
-      expect(parsed.marks).toHaveLength(1);
-      expect(parsed.marks[0]).toMatchObject({ kind: 'note', pageIndex: 1, contents: 'hi' });
-      expect(parsed.space).toBe('pdf-user');
-    }
+    const parsed = parseAnnotationData(file);
+    expect(parsed.marks).toHaveLength(1);
+    expect(parsed.marks[0]).toMatchObject({ kind: 'note', pageIndex: 1, contents: 'hi' });
+    expect(parsed.space).toBe('pdf-user');
   });
 
   it('counts a value that is not an annotation, a reference to nothing and an unknown subtype', () => {
-    const parsed = parseAcrobatCommentsFdf(
+    const parsed = parseAnnotationData(
       annotsFdf(
         '<< /Subtype /Text /Rect [1 2 3 4] /Page 2 /Contents (hi) >>',
         '(just words)',
@@ -995,7 +990,7 @@ describe('Acrobat comment FDF as Acrobat writes it', () => {
   });
 
   it('places a comment with a negative or fractional /Page on a real page, and one with none on page 1', () => {
-    const parsed = parseAcrobatCommentsFdf(
+    const parsed = parseAnnotationData(
       annotsFdf(
         '<< /Subtype /Text /Rect [1 2 3 4] /Page -3 >>',
         '<< /Subtype /Text /Rect [1 2 3 4] /Page 1.9 >>',
@@ -1007,7 +1002,7 @@ describe('Acrobat comment FDF as Acrobat writes it', () => {
   });
 
   it("takes a typed box's size and ink colour from /DA, and its opacity, words and colour from the rest", () => {
-    const [typedBox, plainBox, grey] = parseAcrobatCommentsFdf(
+    const [typedBox, plainBox, grey] = parseAnnotationData(
       annotsFdf(
         '<< /Subtype /FreeText /Rect [1 2 3 4] /DA (/Helv 12 Tf 0 0 1 rg) /CA 3 /Contents (a) /T (me) >>',
         '<< /Subtype /FreeText /Rect [1 2 3 4] /DA (/Helv Tf) /CA -1 /Contents (b) >>',
@@ -1028,7 +1023,7 @@ describe('Acrobat comment FDF as Acrobat writes it', () => {
   });
 
   it("reads quad points in any corner order, ink strokes, a shape's subtype and a missing colour", () => {
-    const [quad, ink, circle, none] = parseAcrobatCommentsFdf(
+    const [quad, ink, circle, none] = parseAnnotationData(
       annotsFdf(
         '<< /Subtype /Underline /QuadPoints [30 40 10 40 30 20 10 20 5 6 7 8 9 10 11 12] /C [] >>',
         '<< /Subtype /Ink /Rect [0 0 9 9] /InkList [[1 2 3 4 5 6] 7 [8]] >>',
@@ -1049,7 +1044,7 @@ describe('Acrobat comment FDF as Acrobat writes it', () => {
 
 describe('an Acrobat file cannot reach the prototype', () => {
   it('skips a /Subtype that is the name of something every object has, instead of importing a mark of no kind', () => {
-    const parsed = parseAcrobatCommentsFdf(
+    const parsed = parseAnnotationData(
       annotsFdf(
         '<< /Subtype /constructor /Rect [1 2 3 4] >>',
         '<< /Subtype /__proto__ /Rect [1 2 3 4] >>',
@@ -1064,7 +1059,7 @@ describe('an Acrobat file cannot reach the prototype', () => {
   });
 
   it('keeps /__proto__ as a key like any other: it neither sets a /Subtype nor changes the prototype', () => {
-    const parsed = parseAcrobatCommentsFdf(
+    const parsed = parseAnnotationData(
       annotsFdf(
         '<< /Subtype /Text /Rect [1 2 3 4] /__proto__ << /Subtype /Highlight /Contents (polluted) >> /Contents (own) >>',
         '<< /__proto__ << /Subtype /Highlight /Rect [1 2 3 4] >> >>',
@@ -1195,7 +1190,7 @@ describe('every field of a mark survives the records it was written as', () => {
 
   it.each([
     ['JSON', () => parseAnnotationsJson(decode(serializeAnnotationsJson([full()], 5)))],
-    ['the FDF records this app used to write', () => parseAnnotationsFdf(legacyFdf([full()], 5))],
+    ['FDF records with comment-shaped keys', () => parseAnnotationsFdf(legacyFdf([full()], 5))],
     ['the same, found by the dispatcher', () => parseAnnotationData(legacyFdf([full()], 5))],
   ])('through %s', (_name, read) => {
     const parsed = read();
@@ -1390,16 +1385,16 @@ describe('keepMarksOnPages', () => {
 describe('the record containers refuse what is not theirs', () => {
   it('refuses JSON that is not parseable, not an object or without a marks array', () => {
     expect(refusal(() => parseAnnotationsJson('{'))).toMatch(
-      /^unsupported-format: annotation JSON is not parseable: SyntaxError/,
+      /^data-file-invalid: annotation JSON is not parseable: SyntaxError/,
     );
     expect(refusal(() => parseAnnotationsJson('[]'))).toBe(
-      'unsupported-format: annotation JSON must be an object',
+      'data-file-invalid: annotation JSON must be an object',
     );
     expect(refusal(() => parseAnnotationsJson('null'))).toBe(
-      'unsupported-format: annotation JSON must be an object',
+      'data-file-invalid: annotation JSON must be an object',
     );
     expect(refusal(() => parseAnnotationsJson('{"marks":3}'))).toBe(
-      'unsupported-format: annotation JSON carries no marks array',
+      'data-file-invalid: annotation JSON carries no marks array',
     );
   });
 
@@ -1411,7 +1406,7 @@ describe('the record containers refuse what is not theirs', () => {
   it('refuses an FDF of other records and skips malformed record names and counts', () => {
     const foreign = serializeFdf([{ name: 'name', value: 'x' }]);
     expect(refusal(() => parseAnnotationsFdf(foreign))).toBe(
-      'unsupported-format: FDF file carries no ann.* records',
+      'data-file-invalid: FDF file carries no ann.* records',
     );
     const parsed = parseAnnotationsFdf(
       serializeFdf([
@@ -1431,15 +1426,12 @@ describe('the record containers refuse what is not theirs', () => {
     expect(parsed.skipped).toBe(2);
   });
 
-  it('refuses a file that is neither FDF nor JSON, and passes a non-FDF text to the Acrobat reader as refused', () => {
+  it('refuses a file that is neither FDF nor JSON, and JSON without marks', () => {
     expect(refusal(() => parseAnnotationData(bytesOf('hello')))).toBe(
-      'unsupported-format: not an annotation data file (neither JSON nor FDF)',
-    );
-    expect(refusal(() => parseAcrobatCommentsFdf(bytesOf('%PDF-1.7')))).toBe(
-      'unsupported-format: not an FDF file',
+      'data-file-invalid: not an annotation data file (neither JSON nor FDF)',
     );
     expect(refusal(() => parseAnnotationData(bytesOf('{"marks":"x"}')))).toBe(
-      'unsupported-format: annotation JSON carries no marks array',
+      'data-file-invalid: annotation JSON carries no marks array',
     );
   });
 });
@@ -1543,17 +1535,17 @@ describe('annotation data corners', () => {
 
   it("refuses an FDF that is neither this app's records nor Acrobat's comments", () => {
     expect(refusal(() => parseAnnotationData(serializeFdf([{ name: 'name', value: 'x' }])))).toBe(
-      'unsupported-format: the FDF carries neither /Annots comments nor ann.* records',
+      'data-file-invalid: the FDF carries neither /Annots comments nor ann.* records',
     );
     expect(
       refusal(() => parseAnnotationData(bytesOf('%FDF-1.2\n1 0 obj\n<< /FDF << /F (a.pdf) >> >>\nendobj\n'))),
-    ).toBe('unsupported-format: the FDF carries neither /Annots comments nor ann.* records');
+    ).toBe('data-file-invalid: the FDF carries neither /Annots comments nor ann.* records');
   });
 });
 
 describe('Acrobat comment FDF with unusual values', () => {
   it('reads numbers given as strings and a colour that is not numeric as black', () => {
-    const [mark, named, text] = parseAcrobatCommentsFdf(
+    const [mark, named, text] = parseAnnotationData(
       annotsFdf(
         '<< /Subtype /Text /Rect [1 2 3 4] /Page (2) /CA (0.5) /C (abc) /Contents 42 >>',
         '<< /Subtype /Text /Rect [1 2 3 4] /Page (x) /CA (abc) /C /Pink >>',
@@ -1566,7 +1558,7 @@ describe('Acrobat comment FDF with unusual values', () => {
   });
 
   it('keeps the dictionary it could read when a key has no value or a stray string sits in it', () => {
-    const parsed = parseAcrobatCommentsFdf(
+    const parsed = parseAnnotationData(
       annotsFdf(
         '<< /Subtype /Text /Rect [1 2 3 4] /Empty >>',
         '<< (stray) /Subtype /Text /Rect [1 2 3 4] >>',
@@ -1579,12 +1571,12 @@ describe('Acrobat comment FDF with unusual values', () => {
   });
 
   it('skips the items of a numeric array that are not numbers', () => {
-    const [mark] = parseAcrobatCommentsFdf(annotsFdf('<< /Subtype /Text /Rect [1 2 /Foo 3 4] >>')).marks;
+    const [mark] = parseAnnotationData(annotsFdf('<< /Subtype /Text /Rect [1 2 /Foo 3 4] >>')).marks;
     expect(mark?.rect).toEqual([1, 2, 3, 4]);
   });
 
   it('keeps what it could read when the file ends inside a dictionary', () => {
-    const parsed = parseAcrobatCommentsFdf(
+    const parsed = parseAnnotationData(
       bytesOf('%FDF-1.2\n1 0 obj\n<< /FDF << /Annots [ << /Subtype /Text /Rect [1 2 3 4] /Page'),
     );
     expect(parsed.marks).toHaveLength(1);
@@ -1594,8 +1586,8 @@ describe('Acrobat comment FDF with unusual values', () => {
 
   it('refuses a file that stops inside a string, as corrupt', () => {
     const cut = bytesOf('%FDF-1.2\n1 0 obj\n<< /FDF << /Annots [ << /Contents (cut');
-    expect(refusal(() => parseAcrobatCommentsFdf(cut))).toBe(
-      'corrupt-document: FDF string literal is not terminated',
+    expect(refusal(() => parseAnnotationData(cut))).toBe(
+      'data-file-invalid: FDF string literal is not terminated',
     );
   });
 });

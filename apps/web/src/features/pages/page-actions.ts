@@ -8,7 +8,7 @@
 
 import type { OperationProgress } from 'pdf-core/ops/types';
 import type { EngineValuesDraft, SessionStore } from 'pdf-model';
-import type { Translator } from 'pdf-shared';
+import { failureLine, type Translator } from 'pdf-shared';
 import { useCallback } from 'react';
 import {
   applyHistoryStep,
@@ -27,16 +27,9 @@ import {
   setBusy,
   showNotice,
 } from '../core/core-store';
-import { canEdit, documentContext } from '../core/document';
+import { documentContext, refuseEdit } from '../core/document';
 import { handleFor, swapHandle } from '../core/handles';
-import {
-  failureNotice,
-  historyNotice,
-  historyPress,
-  operationGate,
-  pageSelection,
-  stillCurrent,
-} from './history-plan';
+import { historyNotice, historyPress, operationGate, pageSelection, stillCurrent } from './history-plan';
 
 /** What a page action needs from the shell. */
 export interface ActionHost {
@@ -69,22 +62,12 @@ export interface PressHost extends StepHost {
   readonly checkpointEngineValues: () => Promise<boolean>;
 }
 
-/** Page-structure actions: journaled, cancellable. */
+/** Page-structure actions: journaled, cancellable. A document that cannot take one says why. */
 export function runPageAction(host: ActionHost, action: PageAction): void {
   const { session, t } = host;
   const tab = session.active;
   const handle = tab === null ? null : (handleFor(tab.id) ?? null);
-  const gate = operationGate({
-    hasDocument: tab !== null && handle !== null,
-    canEdit: canEdit(session),
-    running: operationRunning(),
-    busy: isBusy(),
-  });
-  if (gate === 'ignore' || tab === null || handle === null) return;
-  if (gate === 'refuse') {
-    refuseBusy(t);
-    return;
-  }
+  if (tab === null || handle === null || refuseEdit(session, t)) return;
   setBusy(true);
   const named = 'pages' in action ? action.pages : undefined;
   const selection = pageSelection(named, host.selectedPages.current, host.currentPage.current);
@@ -92,23 +75,28 @@ export function runPageAction(host: ActionHost, action: PageAction): void {
   host.setProgress({ phase: 'pages', labelKey: 'op.step.pages', total: 1, done: 0 });
   void (async () => {
     try {
-      const next = await applyPageAction(documentContext(session, t, tab, handle), selection, action, {
+      const applied = await applyPageAction(documentContext(session, t, tab, handle), selection, action, {
         signal: controller.signal,
         onProgress: host.setProgress,
       });
-      if (next !== null) {
-        swapHandle(t, tab.id, next);
+      if (applied !== null) {
+        swapHandle(t, tab.id, applied.handle);
         // The notice names what actually happened: a delete and a move are different journal
         // steps and the History panel shows both.
         const label = pageActionLabel(action, selection.length);
-        showNotice(t('op.result.applied', { label: t(label.key, label.params) }));
+        showNotice(
+          [
+            t('op.result.applied', { label: t(label.key, label.params) }),
+            ...applied.lost.map((entry) => t(entry.key, entry.params)),
+          ].join(' '),
+        );
       } else {
         // A page action that did nothing says so: an inert control and a refused action must
         // not look the same.
         showNotice(t('op.result.noChangePages'));
       }
     } catch (error) {
-      showNotice(failureNotice(error, t));
+      showNotice(failureLine(error, t));
     } finally {
       if (endOperation(controller)) {
         host.setProgress(null);
@@ -136,7 +124,6 @@ export async function stepHistory(host: StepHost, direction: 'undo' | 'redo'): P
   const handle = tab === null ? undefined : handleFor(tab.id);
   const gate = operationGate({
     hasDocument: tab !== null && handle !== undefined,
-    canEdit: true,
     running: operationRunning(),
     busy: isBusy(),
   });
@@ -165,7 +152,7 @@ export async function stepHistory(host: StepHost, direction: 'undo' | 'redo'): P
     showNotice(historyNotice(direction, result.entry, t));
   } catch (error) {
     if (session.active?.id !== tab.id || controller.signal.aborted) return;
-    showNotice(failureNotice(error, t));
+    showNotice(failureLine(error, t));
   } finally {
     if (endOperation(controller)) setBusy(false);
   }
@@ -240,7 +227,7 @@ export function stepHistoryNow(host: PressHost, direction: 'undo' | 'redo'): boo
     .then(run)
     .catch((error) => {
       if (session.active?.id !== tab.id) return;
-      showNotice(failureNotice(error, t));
+      showNotice(failureLine(error, t));
     })
     .finally(() => {
       historyPending -= 1;

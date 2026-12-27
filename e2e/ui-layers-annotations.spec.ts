@@ -120,14 +120,21 @@ test('rectangle, circle and line are drawn by a drag; a click, a tiny drag or a 
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 6 });
-  const preview = page.locator('span.pointer-events-none.border-kumo-focus');
+  const preview = page.locator('[data-shape-preview] rect');
   await expect(preview).toBeVisible();
   const live = await preview.boundingBox();
-  expectNear(live?.width, end.x - start.x, 2);
-  expectNear(live?.height, end.y - start.y, 2);
+  // Without its stroke, which lies half outside the dragged area.
+  const size = await preview.evaluate((node) => {
+    const { width, height } = (node as unknown as SVGRectElement).getBBox();
+    return { width, height };
+  });
+  expectNear(size.width, end.x - start.x, 2);
+  expectNear(size.height, end.y - start.y, 2);
   await page.mouse.up();
   await expect(page.locator('[data-ann]')).toHaveCount(1);
   await expect(preview).toHaveCount(0);
+  // What the drag showed is what stands.
+  expect(await page.locator('[data-ann] rect').boundingBox()).toEqual(live);
 
   await rail(page, SHAPE_TOOL).click();
   await shapeKind.selectOption('circle');
@@ -263,6 +270,66 @@ test('the markup looks mark selected words as underline, strikeout and squiggly,
   expect([x0 < 121, y0 < 301, x1 > 319, y1 > 319]).toEqual([true, true, true, true]);
   expect([x0 > 100, y0 > 280, x1 < 340, y1 < 340]).toEqual([true, true, true, true]);
   expect(marker[0]?.quadPoints.length).toBeGreaterThanOrEqual(8);
+});
+
+test('a text mark dragged from a link marks the words under it, and a click on the link still follows it', async ({
+  page,
+}) => {
+  await openPdf(page);
+  // The whole first line lies under a link to page 2.
+  const line = await page
+    .locator('.textLayer span')
+    .filter({ hasText: PAGE_ONE_LINES[0].text })
+    .first()
+    .boundingBox();
+  if (line === null) throw new Error('no first line');
+  const middle = line.y + line.height / 2;
+  const start = { x: line.x + 1, y: middle };
+  const end = { x: line.x + line.width - 1, y: middle };
+  const looks = [
+    ['Highlight', 'Highlight'],
+    ['Underline', 'Underline'],
+    ['Strikethrough', 'StrikeOut'],
+    ['Squiggly', 'Squiggly'],
+  ] as const;
+  // Pressing the tool while it is armed would put it away.
+  const arm = async () => {
+    const tool = rail(page, MARKUP_TOOL);
+    if ((await tool.getAttribute('aria-pressed')) !== 'true') await tool.click();
+    await expect(tool).toHaveAttribute('aria-pressed', 'true');
+  };
+  for (const [index, [look]] of looks.entries()) {
+    await arm();
+    await page
+      .getByRole('group', { name: 'Style', exact: true })
+      .getByRole('button', { name: look, exact: true })
+      .click();
+    // Forwards and backwards in turn.
+    await (index % 2 === 0 ? drag(page, start, end) : drag(page, end, start));
+    await expect(page.locator('[data-ann]')).toHaveCount(index + 1);
+  }
+  const pageNumber = page.getByRole('textbox', { name: 'Page number' });
+  await expect(pageNumber).toHaveValue('1');
+
+  const marks = await readAnnotations(await exportBytes(page, 'over-link.pdf'));
+  for (const [look, subtype] of looks) {
+    // The fixture's own highlight over this line has a comment; the new one has none.
+    const found = ofSubtype(marks, subtype).filter(
+      (annotation) => annotation.pageIndex === 0 && annotation.contents === '',
+    );
+    expect(found, look).toHaveLength(1);
+    // One band over the words from end to end, not a stroke along the pointer's path.
+    expect(found[0]?.quadPoints, look).toHaveLength(8);
+    expectNear(found[0]?.rect[0], 72, 3);
+    expectNear(found[0]?.rect[2], 72 + line.width / (await pageFrame(page)).scale, 3);
+    expect(found[0]?.rect[1]).toBeLessThan(770);
+    expect(found[0]?.rect[3]).toBeGreaterThan(770);
+  }
+
+  await arm();
+  await page.mouse.click(line.x + line.width / 2, middle);
+  await expect(pageNumber).toHaveValue('2');
+  await expect(page.locator('[data-ann]')).toHaveCount(4);
 });
 
 test.describe('with a touch screen', () => {

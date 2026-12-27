@@ -56,7 +56,7 @@ describe('repairDocument reads its output back', () => {
   it('refuses a file with fewer pages than the document had', async () => {
     written.bytes = pages(1);
     await expect(repairDocument(pages(3), run)).rejects.toMatchObject({
-      code: 'verification-failed',
+      code: 'repair-failed',
       details: {
         engineMessage: 'the repaired file has 1 pages (1 in the viewer) and opens as it is, expected 3',
       },
@@ -75,7 +75,7 @@ describe('repairDocument reads its output back', () => {
     const text = new TextDecoder('latin1').decode(source);
     written.bytes = Uint8Array.from(text.replace(/startxref\s+\d+/, 'startxref\n7'), (c) => c.charCodeAt(0));
     await expect(repairDocument(source, run)).rejects.toMatchObject({
-      code: 'verification-failed',
+      code: 'repair-failed',
       details: {
         engineMessage: 'the repaired file has 3 pages (3 in the viewer) and still needs a repair, expected 3',
       },

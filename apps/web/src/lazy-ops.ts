@@ -3,8 +3,7 @@
  *
  * Each export has the signature of the function it stands for, so a call site does not
  * change; the module behind it becomes its own chunk instead of part of the shell's first
- * paint (the first-paint JavaScript, the entry plus its modulepreloads, sits near its 250 KiB
- * budget). Only modules that nothing else in the entry graph imports by value are listed
+ * paint, which sits near its budget (`BUILD_BUDGETS`). Only modules that nothing else in the entry graph imports by value are listed
  * here — a module that is also imported statically stays in the entry chunk whatever this
  * file does.
  *
@@ -33,6 +32,10 @@ export const removeAttachments: Lazy<
 export const auditRedactedDocument: Lazy<
   typeof import('pdf-core/ops/redact-audit').auditRedactedDocument
 > = async (...args) => (await import('pdf-core/ops/redact-audit')).auditRedactedDocument(...args);
+
+export const withSharedDocument: typeof import('pdf-core/engines/mupdf-read').withSharedDocument = async (
+  ...args
+) => (await import('pdf-core/engines/mupdf-read')).withSharedDocument(...args);
 
 export const listPdfFonts: Lazy<typeof import('pdf-core/ops/pdf-fonts').listPdfFonts> = async (...args) =>
   (await import('pdf-core/ops/pdf-fonts')).listPdfFonts(...args);
@@ -65,8 +68,13 @@ export const inspectProtection: Lazy<typeof import('pdf-core/ops/security').insp
   ...args
 ) => (await import('pdf-core/ops/security')).inspectProtection(...args);
 
-export const readPageText: Lazy<typeof import('pdf-core/text-source').readPageText> = async (...args) =>
-  (await import('pdf-core/text-source')).readPageText(...args);
+export const readDocumentText: Lazy<typeof import('pdf-core/text-source').readDocumentText> = async (
+  ...args
+) => (await import('pdf-core/text-source')).readDocumentText(...args);
+
+export const drawSavedValues: Lazy<typeof import('pdf-core/ops/form-appearance').drawSavedValues> = async (
+  ...args
+) => (await import('pdf-core/ops/form-appearance')).drawSavedValues(...args);
 
 export const listPdfImages: Lazy<typeof import('pdf-core/ops/image-edit').listPdfImages> = async (...args) =>
   (await import('pdf-core/ops/image-edit')).listPdfImages(...args);

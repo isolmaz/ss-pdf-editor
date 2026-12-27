@@ -73,6 +73,7 @@ export function useMarkTargets({
               const geometry = viewer?.pageGeometry(pageIndex) ?? null;
               return geometry === null ? null : geometry.y + geometry.height;
             },
+            pageRotation: (pageIndex) => viewer?.pageGeometry(pageIndex)?.rotation ?? 0,
             labelFor: (family, messageKey, subtype) => {
               const name = t(messageKey);
               if (family !== 'existing') return name;

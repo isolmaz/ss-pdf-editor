@@ -51,7 +51,7 @@ import {
 } from 'pdf-core/ops/batch';
 import { parsePageRanges } from 'pdf-core/ops/page-ranges';
 import type { OperationProgress, OutputFile } from 'pdf-core/ops/types';
-import { type MessageKey, progressLabel, type Translator, toToolError } from 'pdf-shared';
+import { failureWords, type MessageKey, progressLabel, type Translator, toToolError } from 'pdf-shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button';
 import { FieldList, fieldErrors, initialParams } from './fields';
@@ -327,6 +327,13 @@ const STEP_FIELDS: Readonly<Record<BatchStepKind, readonly FieldSpec[]>> = {
       step: 1,
       visibleWhen: { field: 'mode', equals: ['bates'] },
     },
+    {
+      id: 'continueNumbers',
+      kind: 'checkbox',
+      labelKey: 'batch.bates.continue',
+      defaultValue: true,
+      visibleWhen: { field: 'mode', equals: ['bates'] },
+    },
     PAGE_FIELD,
   ],
   image: [],
@@ -385,12 +392,14 @@ const STEP_FIELDS: Readonly<Record<BatchStepKind, readonly FieldSpec[]>> = {
     PAGE_FIELD,
   ],
   protect: [
+    { id: 'permissionsOnly', kind: 'checkbox', labelKey: 'security.permissionsOnly', defaultValue: false },
     {
       id: 'userPassword',
       kind: 'password',
       labelKey: 'security.openPassword',
       hintKey: 'security.userPasswordHint',
       placeholderKey: 'security.openPassword',
+      visibleWhen: { field: 'permissionsOnly', equals: [false] },
     },
     {
       id: 'ownerPassword',
@@ -418,6 +427,9 @@ const STEP_FIELDS: Readonly<Record<BatchStepKind, readonly FieldSpec[]>> = {
     },
   ],
 };
+
+/** What a loaded rule set is asked for: a template holds no passwords (`serializeRuleSet`). */
+const PASSWORD_FIELDS = STEP_FIELDS.protect.filter((field) => field.kind === 'password');
 
 /**
  * The product's own page ceiling bounds a typed range (`pdf-shared` `LIMITS`): a
@@ -515,6 +527,7 @@ function stepParams(kind: OfferedStepKind, values: DialogParams): BatchStep['par
             digits: number(values.digits),
             fontSize,
             marginMm,
+            continueNumbers: flag(values.continueNumbers),
           }
         : {
             kind: 'header-footer',
@@ -549,8 +562,10 @@ function stepParams(kind: OfferedStepKind, values: DialogParams): BatchStep['par
     case 'protect': {
       const chosen = values.permissions as readonly string[];
       const allowed = (permission: string) => chosen.includes(permission);
+      const permissionsOnly = flag(values.permissionsOnly);
       return {
-        userPassword: text(values.userPassword),
+        userPassword: permissionsOnly ? '' : text(values.userPassword),
+        permissionsOnly,
         ownerPassword: text(values.ownerPassword),
         permissions: {
           print: allowed('print'),
@@ -612,6 +627,8 @@ export function BatchDialog({ open, onClose, t, onDownload, onNotice }: BatchDia
   // change and is never frozen in the language the dialog happened to open in.
   const [name, setName] = useState('');
   const [loaded, setLoaded] = useState<BatchRuleSet | null>(null);
+  /** The password fields of the loaded rule set's protection step; `null` when it has none. */
+  const [passwords, setPasswords] = useState<DialogParams | null>(null);
   const [status, setStatus] = useState<Status>('idle');
   const [progress, setProgress] = useState<{
     item: string;
@@ -734,13 +751,25 @@ export function BatchDialog({ open, onClose, t, onDownload, onNotice }: BatchDia
   const ruleSetName = name.trim() === '' ? t('batch.name.default') : name.trim();
 
   const ruleSet = useCallback((): BatchRuleSet => {
-    if (loaded !== null) return loaded;
+    if (loaded !== null) {
+      if (passwords === null) return loaded;
+      const userPassword = text(passwords.userPassword);
+      const ownerPassword = text(passwords.ownerPassword);
+      return {
+        ...loaded,
+        steps: loaded.steps.map((step) =>
+          step.kind === 'protect'
+            ? { kind: step.kind, params: { ...step.params, userPassword, ownerPassword } }
+            : step,
+        ),
+      };
+    }
     return {
       version: BATCH_TEMPLATE_VERSION,
       name: ruleSetName,
       steps: chosen.map((kind) => ({ kind, params: stepParams(kind, values[kind]) }) as BatchStep),
     };
-  }, [chosen, loaded, ruleSetName, values]);
+  }, [chosen, loaded, passwords, ruleSetName, values]);
 
   const start = useCallback(async () => {
     // The run owns the controller from the moment it starts, so a second press — before the first has
@@ -790,7 +819,7 @@ export function BatchDialog({ open, onClose, t, onDownload, onNotice }: BatchDia
               message: t('batch.error.total', { max: MAX_BATCH_BYTES / (1024 * 1024) }),
               hint: t('batch.error.total.hint'),
             }
-          : { message: t(mapped.messageKey), hint: t(mapped.hintKey) },
+          : failureWords(mapped, t),
       );
       setStatus('error');
     } finally {
@@ -813,8 +842,7 @@ export function BatchDialog({ open, onClose, t, onDownload, onNotice }: BatchDia
         },
       ]);
     } catch (error) {
-      const mapped = toToolError(error, 'ui');
-      setFailure({ message: t(mapped.messageKey), hint: t(mapped.hintKey) });
+      setFailure(failureWords(error, t));
     }
   }, [onDownload, ruleSet, ruleSetName, t]);
 
@@ -835,15 +863,23 @@ export function BatchDialog({ open, onClose, t, onDownload, onNotice }: BatchDia
     async (file: File) => {
       try {
         const parsed = parseRuleSet(await file.text());
+        const protection = parsed.steps.find((step) => step.kind === 'protect');
         setLoaded(parsed);
+        setPasswords(
+          protection === undefined
+            ? null
+            : // The form's defaults stand in for a key the file leaves out.
+              ({
+                ...initialParams(STEP_FIELDS.protect),
+                ...protection.params,
+              } as unknown as DialogParams),
+        );
         setName(parsed.name);
         setFailure(null);
       } catch (error) {
-        const mapped = toToolError(error, 'ui');
-        setFailure({
-          message: t(mapped.messageKey),
-          hint: [t(mapped.hintKey), mapped.details.engineMessage].filter(Boolean).join(' '),
-        });
+        const { message, hint } = failureWords(error, t);
+        const { engineMessage } = toToolError(error, 'ui').details;
+        setFailure({ message, hint: [hint, engineMessage].filter(Boolean).join(' ') });
       }
     },
     [t],
@@ -982,6 +1018,21 @@ export function BatchDialog({ open, onClose, t, onDownload, onNotice }: BatchDia
                 {t('batch.template.loaded', { count: loaded.steps.length })}
               </p>
             )}
+            {loaded === null || passwords === null ? null : (
+              <>
+                <p className="text-xs text-kumo-subtle">{t('batch.template.passwords')}</p>
+                <FieldList
+                  t={t}
+                  fields={PASSWORD_FIELDS}
+                  values={passwords}
+                  onChange={(id, value) => setPasswords({ ...passwords, [id]: value })}
+                  choices={{}}
+                  pageCount={RANGE_CEILING}
+                  currentPage={0}
+                  selectedCount={0}
+                />
+              </>
+            )}
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" disabled={running || !fieldsRead} onClick={saveTemplate}>
                 {t('batch.template.save')}
@@ -1079,7 +1130,9 @@ function BatchReportList({ t, report }: { readonly t: Translator; readonly repor
       </p>
       {report.cancelled ? (
         <p className="text-xs text-kumo-subtle">
-          {t('batch.report.cancelled', { names: report.completed.join(', ') })}
+          {report.completed.length === 0
+            ? t('batch.report.cancelledNone')
+            : t('batch.report.cancelled', { names: report.completed.join(', ') })}
         </p>
       ) : null}
       <ul className="flex flex-col gap-2">
@@ -1099,9 +1152,9 @@ function BatchReportList({ t, report }: { readonly t: Translator; readonly repor
               <div role="alert" className="flex flex-col gap-0.5">
                 <p className="text-xs text-kumo-danger">
                   {t('batch.report.failed', { step: t(STEP_LABEL_KEYS[result.step ?? 'metadata']) })}{' '}
-                  {t(result.messageKey)}
+                  {t(result.messageKey, result.params)}
                 </p>
-                <p className="text-xs text-kumo-subtle">{t(result.hintKey)}</p>
+                <p className="text-xs text-kumo-subtle">{t(result.hintKey, result.params)}</p>
                 {result.detail === null ? null : (
                   <p className="max-w-[60ch] break-words text-[11px] text-kumo-subtle/70">{result.detail}</p>
                 )}

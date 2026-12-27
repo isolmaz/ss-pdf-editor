@@ -98,9 +98,8 @@ export interface RedactionAudit {
 }
 
 /**
- * The audit's sentence keys. `parts/audit.ts` is folded into `tr.ts` by the
- * integration owner, so `MessageKey` cannot name these literals yet — `finding()` is
- * this file's single assertion seam, and every key below is a key of that part.
+ * The audit's sentence keys. Every key below is a key of `parts/audit.ts`, which `tr.ts` includes;
+ * `finding()` is this file's single assertion seam.
  */
 const KEYS = {
   residual: 'audit.residual',
@@ -159,6 +158,12 @@ const EMPTY_NAME_TREE = /\s*<<(?:\s*\/(?:Names|Kids)\s*\[\s*\])*\s*>>/y;
 const INDIRECT = /\s*(\d+) 0 R/y;
 /** What ends a name (§7.2.3): whitespace and the delimiters `()<>[]{}/%`. */
 const NAME_END = '\u0000\t\n\f\r ()<>[]{}/%';
+
+/**
+ * How many bytes are read between two pauses. The audit runs on the main thread, so a large file
+ * must let the browser draw and take a Cancel in between.
+ */
+const SLICE = 2 * 1024 * 1024;
 
 /** How many times something occurs in the raw text, and where the first one sits. */
 interface Occurrence {
@@ -233,8 +238,16 @@ export async function auditRedactedDocument(
   needles: readonly string[],
   signal?: AbortSignal,
 ): Promise<RedactionAudit> {
+  const pause = async (): Promise<void> => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (signal !== undefined) throwIfAborted(signal);
+  };
   if (signal !== undefined) throwIfAborted(signal);
-  const text = hexStringToLatin1(bytes);
+  let text = '';
+  for (let offset = 0; offset < bytes.length; offset += SLICE) {
+    text += hexStringToLatin1(bytes.subarray(offset, offset + SLICE));
+    await pause();
+  }
   const objects = scanObjects(text);
   const findings: AuditFinding[] = [];
 
@@ -246,7 +259,7 @@ export async function auditRedactedDocument(
     terms.push(makeTerm(index + 1, needle));
   }
   let found = 0;
-  for (const hit of searchTerms(text, objects, terms)) {
+  for (const hit of await searchTerms(text, objects, terms, pause)) {
     if (hit.count === 0) continue;
     found += 1;
     findings.push(
@@ -267,7 +280,7 @@ export async function auditRedactedDocument(
     findings.push(finding('clean', 'info', KEYS.cleanTextRest, { terms: checked.size - found }));
   }
 
-  if (signal !== undefined) throwIfAborted(signal);
+  await pause();
   const startxref = occurrences(text, 'startxref');
   const prev = occurrences(text, '/Prev');
   if (startxref.count > 1 || prev.count > 0) {
@@ -328,7 +341,7 @@ export async function auditRedactedDocument(
   }
 
   for (const check of MARKER_CHECKS) {
-    if (signal !== undefined) throwIfAborted(signal);
+    await pause();
     const marker = check.scan === undefined ? occurrences(text, check.marker) : check.scan(text, objects);
     if (marker.count === 0) {
       findings.push(finding(check.kind, 'info', check.cleanKey));
@@ -350,8 +363,7 @@ export async function auditRedactedDocument(
 
 /**
  * One finding. `key` is typed `string` and asserted here: the audit's sentences live in
- * `packages/shared/src/i18n/parts/audit.ts`, which is merged into `tr.ts` by the
- * integration owner, so `MessageKey` cannot name them in this file yet. `undefined`
+ * `packages/shared/src/i18n/parts/audit.ts`, which `tr.ts` includes. `undefined`
  * never lands in the object — a finding is data another layer may serialize.
  */
 function finding(
@@ -500,14 +512,28 @@ function makeTerm(number: number, needle: string): Term {
  *   UTF-8 text strings. A string the raw search already counted (an ASCII literal) adds
  *   only what the decoded text has *more* of than the raw bytes inside the string.
  */
-function searchTerms(text: string, objects: ObjectIndex, terms: readonly Term[]): TermHit[] {
+async function searchTerms(
+  text: string,
+  objects: ObjectIndex,
+  terms: readonly Term[],
+  pause: () => Promise<void>,
+): Promise<TermHit[]> {
   if (terms.length === 0) return [];
   // Starts as the raw search's answer; the string pass only adds to it.
-  const tally = terms.map((term) => ({ term, ...rawOccurrences(text, term) }));
+  const tally: TermHit[] = [];
+  for (const term of terms) {
+    tally.push({ term, ...rawOccurrences(text, term) });
+    await pause();
+  }
   const shortest = Math.min(...terms.map((term) => term.folded.length));
-  forEachString(text, objects, (start, end, bytes) => {
+  let paused = 0;
+  for (const { start, end, bytes } of stringsOf(text, objects)) {
+    if (start - paused > SLICE) {
+      paused = start;
+      await pause();
+    }
     // Decoding never makes a string longer than its bytes, so a shorter one holds no needle.
-    if (bytes.length < shortest) return;
+    if (bytes.length < shortest) continue;
     const decoded = decodeTextString(bytes);
     for (const slot of tally) {
       const total = occurrences(decoded, slot.term.folded).count;
@@ -517,7 +543,7 @@ function searchTerms(text: string, objects: ObjectIndex, terms: readonly Term[])
       slot.count += surplus;
       slot.first = earliest(slot.first, start);
     }
-  });
+  }
   return tally;
 }
 
@@ -568,49 +594,47 @@ const COMMENT_BODY = /[^\r\n]*/y;
 const DICTIONARY_WINDOW = 65536;
 
 /**
- * Calls `visit` with the offsets and the bytes of every string object in the text, in file
- * order. The text is walked as PDF syntax outside streams (so a `(` in a comment or a
- * `<` in a dictionary start is read as what it is) and inside the streams that carry no
+ * The offsets and the bytes of every string object in the text, in file order. The text is walked
+ * as PDF syntax outside streams (so a `(` in a comment or a `<` in a dictionary start is read as
+ * what it is) and inside the streams that carry no
  * `/Filter` (a content stream's `(…) Tj` and `<…> TJ` strings, an uncompressed object
  * stream); a *filtered* stream is skipped whole, because its bytes are not syntax. A
  * stream's data is its own region: a string inside it never runs past `endstream`.
  */
-function forEachString(
-  text: string,
+function* stringsOf(
+  source: string,
   objects: ObjectIndex,
-  visit: (start: number, end: number, bytes: number[]) => void,
-): void {
-  const scan = (source: string, base: number, inStream: boolean): void => {
-    const points = new RegExp(SCAN_POINTS);
-    for (let match = points.exec(source); match !== null; match = points.exec(source)) {
-      const at = match.index;
-      const code = source.charCodeAt(at);
-      if (code === PERCENT) {
-        COMMENT_BODY.lastIndex = at;
-        COMMENT_BODY.test(source);
-        points.lastIndex = COMMENT_BODY.lastIndex;
-      } else if (code === OPEN_PAREN) {
-        const token = readLiteral(source, at);
-        visit(base + at, base + token.end, token.bytes);
-        points.lastIndex = token.end;
-      } else if (code === LESS_THAN) {
-        if (source.charCodeAt(at + 1) === LESS_THAN) {
-          points.lastIndex = at + 2;
-          continue;
-        }
-        const token = readHex(source, at);
-        visit(base + at, base + token.end, token.bytes);
-        points.lastIndex = token.end;
-      } else if (!inStream && isStreamKeyword(source, at)) {
-        const data = streamDataStart(source, at);
-        const end = source.indexOf('endstream', data);
-        const limit = end < 0 ? source.length : end;
-        if (!hasFilter(source, objects, at)) scan(source.slice(data, limit), data, true);
-        points.lastIndex = limit;
+  base = 0,
+  inStream = false,
+): Generator<{ readonly start: number; readonly end: number; readonly bytes: number[] }> {
+  const points = new RegExp(SCAN_POINTS);
+  for (let match = points.exec(source); match !== null; match = points.exec(source)) {
+    const at = match.index;
+    const code = source.charCodeAt(at);
+    if (code === PERCENT) {
+      COMMENT_BODY.lastIndex = at;
+      COMMENT_BODY.test(source);
+      points.lastIndex = COMMENT_BODY.lastIndex;
+    } else if (code === OPEN_PAREN) {
+      const token = readLiteral(source, at);
+      yield { start: base + at, end: base + token.end, bytes: token.bytes };
+      points.lastIndex = token.end;
+    } else if (code === LESS_THAN) {
+      if (source.charCodeAt(at + 1) === LESS_THAN) {
+        points.lastIndex = at + 2;
+        continue;
       }
+      const token = readHex(source, at);
+      yield { start: base + at, end: base + token.end, bytes: token.bytes };
+      points.lastIndex = token.end;
+    } else if (!inStream && isStreamKeyword(source, at)) {
+      const data = streamDataStart(source, at);
+      const end = source.indexOf('endstream', data);
+      const limit = end < 0 ? source.length : end;
+      if (!hasFilter(source, objects, at)) yield* stringsOf(source.slice(data, limit), objects, data, true);
+      points.lastIndex = limit;
     }
-  };
-  scan(text, 0, false);
+  }
 }
 
 /** `stream` as a keyword: after whitespace or the `>>` closing the dictionary, not the end of `endstream`. */

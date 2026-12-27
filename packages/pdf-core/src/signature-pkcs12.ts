@@ -22,6 +22,7 @@
 
 import type { OctetString } from 'asn1js';
 import { fromBER, ObjectIdentifier } from 'asn1js';
+import { ToolError } from 'pdf-shared';
 import type {
   // Aliased: the DOM's own `AlgorithmIdentifier` is the WebCrypto one.
   AlgorithmIdentifier as Asn1AlgorithmIdentifier,
@@ -148,6 +149,32 @@ async function certificateOfKey(
 }
 
 /**
+ * The container's contents, once the password has proved itself.
+ *
+ * The MAC is that proof: one that does not verify means a wrong password or a damaged file. The
+ * format cannot tell the two apart, and neither may be signed with, so both — and a file that is
+ * no container at all — are one refusal (`certificate-unreadable`) that names both causes.
+ */
+async function openContainer(bytes: Uint8Array, password: ArrayBuffer): Promise<AuthenticatedSafe> {
+  try {
+    const parsed = fromBER(bytes.slice());
+    if (parsed.offset === -1) {
+      throw new Error('the file is not a PKCS#12 container: its ASN.1 does not parse');
+    }
+    const pfx = new PFX({ schema: parsed.result });
+    await pfx.parseInternalValues({ password, checkIntegrity: true });
+    // `parseInternalValues` resolved, so pkijs has set both (it throws otherwise).
+    return (pfx.parsedValue as { authenticatedSafe: AuthenticatedSafe }).authenticatedSafe;
+  } catch (error) {
+    throw new ToolError(
+      'certificate-unreadable',
+      { engine: 'model', engineMessage: (error as Error).message },
+      { cause: error },
+    );
+  }
+}
+
+/**
  * Parse a PKCS#12 container and import its key into WebCrypto.
  *
  * The password is required by the format; a container exported “without” one carries the
@@ -166,11 +193,6 @@ export async function importPkcs12(
    */
   setEngine('webcrypto', globalThis.crypto, globalThis.crypto.subtle);
 
-  const parsed = fromBER(bytes.slice());
-  if (parsed.offset === -1) {
-    throw new Error('the file is not a PKCS#12 container: its ASN.1 does not parse');
-  }
-  const pfx = new PFX({ schema: parsed.result });
   const passwordBytes = new TextEncoder().encode(password);
   const passwordBuffer = passwordBytes.buffer.slice(
     passwordBytes.byteOffset,
@@ -180,16 +202,11 @@ export async function importPkcs12(
   let plainKey: ArrayBuffer | null = null;
 
   try {
-    // The MAC is what proves the password: a container whose MAC does not verify is either the
-    // wrong password or a damaged file, and neither may be signed with.
-    await pfx.parseInternalValues({ password: passwordBuffer, checkIntegrity: true });
-
+    const authenticated = await openContainer(bytes, passwordBuffer);
     const certificates: Uint8Array[] = [];
     let rawKey: PrivateKeyInfo | null = null;
 
-    // `parseInternalValues` above resolved, so pkijs has set both (it throws otherwise).
-    const authenticated = pfx.parsedValue as { authenticatedSafe: AuthenticatedSafe };
-    for (const content of authenticated.authenticatedSafe.safeContents) {
+    for (const content of authenticated.safeContents) {
       for (const bag of await bagsOf(content, passwordBuffer)) {
         if (bag.bagId === BAG_CERT) {
           certificates.push(bagDer(bag));

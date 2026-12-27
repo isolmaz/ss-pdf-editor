@@ -1,5 +1,5 @@
 /**
- * Page insertion and replacement — page management v2 ("add page (from file/document/blank/image), replace").
+ * Page insertion and replacement — add a page (from a file, document, blank or image) or replace one.
  *
  * Both operations are **compositions**, not rebuilds: the output is produced by
  * pdf.js's own `extractPages` running on the *live* document that owns the
@@ -12,8 +12,8 @@
  * copies Info only for a single-document composition, and both operations have a
  * second source, so the Info dictionary is written back afterwards with MuPDF
  * (`copyDocumentInfo`) — exactly the step `mergeDocuments` performs, for the same reason.
- * The rest of the source catalog (viewer preferences, `Lang`, output intents,
- * OCG/`OCProperties`, `OpenAction`) is rebuilt by the engine; the report says so.
+ * `composeDocument` puts the rest of the source catalog back and reports what it cannot keep.
+ * The bookmarks and attachments of an added document stay with that document (`pagesOnly`).
  *
  * **Page labels** are the other thing the engine drops for a composition with a second
  * source (`#collectPageLabels` writes them for a single document only), so they are
@@ -71,9 +71,11 @@ import {
   pageAsForm,
   pageObjects,
   saveRewrite,
+  userUnitOf,
 } from '../engines/mupdf-write';
 import { openWithPdfjs } from '../engines/pdfjs-handle';
-import { composeDocument } from './compose';
+import { type ComposeSource, composeDocument } from './compose';
+import { stripDocumentParts } from './compose-restore';
 import { imagesToPdf } from './images';
 import {
   composedLabelRanges,
@@ -300,8 +302,8 @@ export function planReplace(
 }
 
 /**
- * The size a reader sees for the given pages, one entry per index
- * (`pageGeometry().display`). The dialog uses it to resolve `size: 'match'`
+ * The size a reader sees for the given pages, in points of the paper, one entry per index
+ * (`pageGeometry().display` times the page's `/UserUnit`). The dialog uses it to resolve `size: 'match'`
  * before an operation runs, and `insertPages` uses it for the matched page.
  */
 export async function pageSizesOf(
@@ -317,8 +319,10 @@ export async function pageSizesOf(
     return pageIndices.map((index) => {
       requireIndex(index, 0, pages.length - 1, 'page');
       // `requireIndex` bounded the index by the page count.
-      const display = pageGeometry(pages[index] as PDFObject).display;
-      return { width: display.width, height: display.height };
+      const page = pages[index] as PDFObject;
+      const { display } = pageGeometry(page);
+      const unit = userUnitOf(page);
+      return { width: display.width * unit, height: display.height * unit };
     });
   } catch (error) {
     throw mapMupdfError(error, 'pageSizesOf');
@@ -491,6 +495,17 @@ export async function buildInsertedPages(
   }
 }
 
+/** The added document without its bookmarks and attachments; the same bytes when it has none. */
+async function pagesOnly(bytes: Uint8Array): Promise<{ bytes: Uint8Array; stripped: boolean }> {
+  const { doc } = await openForWrite(bytes);
+  try {
+    const stripped = stripDocumentParts(doc);
+    return { bytes: stripped ? saveRewrite(doc, 'pagesOnly') : bytes, stripped };
+  } finally {
+    doc.destroy();
+  }
+}
+
 /**
  * Write what the engine does not carry for a composition with a second source into the
  * result — the base document's Info and the planned page labels — and stamp the product
@@ -556,6 +571,7 @@ export async function insertPages(
       : await pageSizesOf(options.bytes, [matchPage]).then((sizes) => [...sizes]);
 
   const built = await buildInsertedPages(options.source, matchSizes, context);
+  const { bytes: donor, stripped } = await pagesOnly(built.bytes);
   const plan = planInsert(pageCount, at, built.pageCount);
   const inserted = plan.filter((page) => page.source === 'inserted');
   const kept = plan.filter((page) => page.source === 'document');
@@ -585,6 +601,7 @@ export async function insertPages(
 
   const handle = await openWithPdfjs(options.bytes, { signal: context.signal });
   let composed: Uint8Array;
+  let findings: readonly OperationNote[];
   try {
     const outcome = await composeDocument(
       {
@@ -595,7 +612,7 @@ export async function insertPages(
             positions: kept.map((page) => page.position),
           },
           {
-            bytes: built.bytes,
+            bytes: donor,
             pages: insertedPages,
             positions: inserted.map((page) => page.position),
           },
@@ -609,6 +626,8 @@ export async function insertPages(
       },
     );
     composed = outcome.bytes;
+    // What it preserves is said below, for the insertion as a whole.
+    findings = outcome.report.notes.filter((entry) => entry.kind !== 'preserved');
   } finally {
     await handle.destroy();
   }
@@ -616,7 +635,7 @@ export async function insertPages(
   const bytes = await carryBaseInfo(composed, options.bytes, labels, context, 'insertPages.metadata');
   const notes: OperationNote[] = [
     note('preserved', 'insert.note.storage'),
-    note('lost', 'insert.note.catalog'),
+    ...findings,
     note('preserved', 'insert.note.info'),
     note('changed', 'insert.note.inserted', {
       count: built.pageCount,
@@ -624,6 +643,7 @@ export async function insertPages(
     }),
   ];
   if (labels.length > 0) notes.push(note('changed', 'insert.note.labels'));
+  if (stripped) notes.push(note('lost', 'insert.note.sourceParts'));
   if (options.source.kind === 'image' && built.pageCount < options.source.files.length) {
     notes.push(
       note('warning', 'insert.note.skipped', { count: options.source.files.length - built.pageCount }),
@@ -685,6 +705,14 @@ export async function replacePages(
     }
   }
 
+  let stripped = false;
+  const donors: ComposeSource[] = [];
+  for (const [bytes, group] of groups) {
+    const donor = await pagesOnly(bytes);
+    stripped ||= donor.stripped;
+    donors.push({ bytes: donor.bytes, pages: group.pages, positions: group.positions });
+  }
+
   const kept = plan.filter((page) => page.source === 'document');
   // Source 0 is the current document, source n the n-th replacement document (the order
   // the groups were first used in, which is the order they are composed in).
@@ -708,17 +736,14 @@ export async function replacePages(
 
   const handle = await openWithPdfjs(options.bytes, { signal: context.signal });
   let composed: Uint8Array;
+  let findings: readonly OperationNote[];
   try {
     const outcome = await composeDocument(
       {
         pageCount: options.pageCount,
         sources: [
           { pages: kept.map((page) => page.page), positions: kept.map((page) => page.position) },
-          ...[...groups].map(([bytes, group]) => ({
-            bytes,
-            pages: group.pages,
-            positions: group.positions,
-          })),
+          ...donors,
         ],
       },
       handle.raw,
@@ -729,6 +754,8 @@ export async function replacePages(
       },
     );
     composed = outcome.bytes;
+    // What it preserves is said below, for the insertion as a whole.
+    findings = outcome.report.notes.filter((entry) => entry.kind !== 'preserved');
   } finally {
     await handle.destroy();
   }
@@ -736,11 +763,12 @@ export async function replacePages(
   const bytes = await carryBaseInfo(composed, options.bytes, labels, context, 'replacePages.metadata');
   const notes: OperationNote[] = [
     note('preserved', 'insert.note.storage'),
-    note('lost', 'insert.note.catalog'),
+    ...findings,
     note('preserved', 'insert.note.info'),
     note('changed', 'replace.note.replaced', { count: options.pages.length }),
   ];
   if (labels.length > 0) notes.push(note('changed', 'insert.note.labels'));
+  if (stripped) notes.push(note('lost', 'insert.note.sourceParts'));
 
   return {
     bytes,

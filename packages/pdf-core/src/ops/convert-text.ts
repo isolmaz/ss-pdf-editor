@@ -28,7 +28,7 @@ import { note, type OperationNote } from './types';
 export const MAX_CSV_ROWS = 20_000;
 /**
  * A CSV with a row of more fields than this is refused. Every row is padded to the widest one, so
- * one row of 100 001 fields over 20 000 rows was two billion cells.
+ * one row of 100 001 fields over 20 000 rows would be two billion cells.
  */
 export const MAX_CSV_COLUMNS = 1_000;
 /** A CSV table (the kept rows × the widest row) of more cells than this is refused. */

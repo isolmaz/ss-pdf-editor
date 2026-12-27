@@ -11,7 +11,6 @@ import { handPdf } from './forms.fixtures';
 import {
   datasetsText,
   describeXfa,
-  hasDataElement,
   packetText,
   readXfaPackets,
   removeXfaEntries,
@@ -252,13 +251,5 @@ describe('syncXfaInDocument and removal', () => {
     expect(after).toBeNull();
     const staticBytes = await xfaPdf({ kind: 'static' });
     expect(await withPdf(staticBytes, (doc) => removeXfaEntries(doc))).toBe(true);
-  });
-});
-
-describe('hasDataElement', () => {
-  it('is true only for a datasets packet with an xfa:data element', () => {
-    expect(hasDataElement(DATASETS)).toBe(true);
-    expect(hasDataElement(`<xfa:datasets ${NS}/>`)).toBe(false);
-    expect(hasDataElement('not xml')).toBe(false);
   });
 });

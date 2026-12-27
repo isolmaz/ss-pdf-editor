@@ -15,7 +15,7 @@ import { chooseScope, detailsButton, finishRun } from './ui-helpers';
  *    come back in reading order.
  *  - **a text document** — three pages that carry text. The default `skip` mode must refuse
  *    to re-OCR them and say so, which is the guard that keeps a working document from
- *    being silently overwritten with a worse text layer.
+ *    being silently overwritten with a worse text layer, and it offers no result to apply.
  */
 
 const SCAN_LINES = [
@@ -94,6 +94,49 @@ async function runDialog(page: Page): Promise<void> {
 const report = (page: Page) => page.getByRole('region', { name: /İşlem raporu|Operation report/ });
 
 test.describe('OCR on a scanned document', () => {
+  test('reads with the served model, not one the browser stored under its language, and stores none', async ({
+    page,
+  }) => {
+    await openFixture(page, writeInput('scan.pdf', await scannedPdf(SCAN_LINES)), SCAN_LINES.length);
+    // The worker's own store names a model by language alone. A run that read this one could not start.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          const request = indexedDB.open('keyval-store', 1);
+          request.onupgradeneeded = () => request.result.createObjectStore('keyval');
+          request.onerror = () => reject(request.error);
+          request.onsuccess = () => {
+            const write = request.result.transaction('keyval', 'readwrite');
+            write.objectStore('keyval').put(new Uint8Array([1, 2, 3]), './tur.traineddata');
+            write.oncomplete = () => {
+              request.result.close();
+              resolve();
+            };
+          };
+        }),
+    );
+    await useAdvanced(page);
+    await openOcrDialog(page);
+    await scopeTo(page, '1');
+    await runDialog(page);
+    await finishRun(page, 240_000);
+    const stored = await page.evaluate(
+      () =>
+        new Promise<IDBValidKey[]>((resolve, reject) => {
+          const request = indexedDB.open('keyval-store', 1);
+          request.onerror = () => reject(request.error);
+          request.onsuccess = () => {
+            const keys = request.result.transaction('keyval').objectStore('keyval').getAllKeys();
+            keys.onsuccess = () => {
+              request.result.close();
+              resolve(keys.result);
+            };
+          };
+        }),
+    );
+    expect(stored).toEqual([]);
+  });
+
   test('recognises real pages and reports a word count', async ({ page }) => {
     const pages = SCAN_LINES.length;
     await openFixture(page, writeInput('scan.pdf', await scannedPdf(SCAN_LINES)), pages);
@@ -152,15 +195,15 @@ test.describe('OCR on a document that already has text', () => {
     await openOcrDialog(page);
     await scopeTo(page, '1-3');
     await runDialog(page);
-    expect(await finishRun(page)).toBe('review');
-    await detailsButton(page).click();
 
-    // Pages 1-3 of this fixture carry text, so the run must report them as skipped. This is
-    // the guard that stops a working text layer from being replaced by a worse one — and
-    // it is decided per page, from the page's own text, so it finishes in seconds.
-    await expect(report(page)).toBeVisible();
-    await expect(report(page).getByText('3 page(s) with text skipped.', { exact: true })).toBeVisible({
+    // Pages 1-3 of this fixture carry text, so the run says so and stops. This is the guard
+    // that stops a working text layer from being replaced by a worse one — and it is decided
+    // per page, from the page's own text, so it finishes in seconds.
+    const form = ocrForm(page);
+    await expect(form.getByRole('alert')).toContainText('All of the chosen pages already have text.', {
       timeout: 30_000,
     });
+    await expect(report(page)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Apply to document' })).toHaveCount(0);
   });
 });

@@ -80,6 +80,23 @@ describe('sampleMemory', () => {
     expect(sampleMemory(session, 'desktop').usedBytes).toBe(24 * MIB + 1000 + 500);
   });
 
+  it('counts every version the history retains, also the ones no document shows', () => {
+    const tab = openTab(1000);
+    for (const size of [500, 300, 200]) {
+      session.applyOperation({
+        tabId: tab.id,
+        bytes: new Uint8Array(size),
+        pageCount: 1,
+        labelKey: 'op.busy',
+        engine: 'test',
+        steps: [],
+        overlays: {},
+      });
+    }
+    session.undo(tab.id);
+    expect(sampleMemory(session, 'desktop').usedBytes).toBe(24 * MIB + 1000 + 500 + 300 + 200);
+  });
+
   it('ignores a heap figure of zero', () => {
     heap = 0;
     expect(sampleMemory(session, 'desktop').usedBytes).toBe(24 * MIB);

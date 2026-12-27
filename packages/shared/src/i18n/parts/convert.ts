@@ -34,6 +34,7 @@ export const convertPart = {
     'Dosyanın bazı bölümleri hasarlı ({parts}); okunabilen kısım dönüştürüldü, içerik eksik olabilir.',
   'op.note.convert.imagesSkipped':
     '{count} görsel, desteklenmeyen biçimde (EMF, WMF, SVG gibi) olduğu için aktarılamadı.',
+  'op.note.convert.imagesLinked': 'İnternetten bağlanan {count} görsel alınmadı: bu uygulama ağa bağlanmaz.',
   'op.note.convert.csvTruncated': 'Tablo {rows} satırla sınırlandı; dosyada {total} satır vardı.',
   'op.note.convert.encoding': 'Dosya UTF-8 değildi; {encoding} olarak okundu.',
   'op.note.convert.remoteSkipped':

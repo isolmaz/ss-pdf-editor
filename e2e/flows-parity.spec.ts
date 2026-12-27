@@ -6,7 +6,7 @@ import { authoredToolFixturePdf, readProducedEntry, readProducedPdf, toolFixture
 import { applyForm, reviewHeading } from './ui-helpers';
 
 /**
- * The flows the parity work added, driven in the built app: the command palette's empty
+ * Flows driven in the built app: the command palette's empty
  * state, comment threads and XFDF, form-field detection, sanitising, PDF/A, the PDF/UA and
  * tags views, the home screen, a missing-input error, and the language and direction
  * switches. Fixtures are made in the test (Chromium's own `page.pdf()` for flat and

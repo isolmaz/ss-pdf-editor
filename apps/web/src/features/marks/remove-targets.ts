@@ -15,15 +15,21 @@
  *    gesture leaves the original state exactly as it was.
  */
 
+import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
+import { type ExistingAnnotation, readAnnotations } from 'pdf-core/ops/annotations';
 import { type JsonValue, workingBytesKey } from 'pdf-model';
-import { ToolError } from 'pdf-shared';
+import { failureLine } from 'pdf-shared';
+import { markTargetKey } from 'pdf-ui/tools';
 import {
   isEmptyRemoval,
+  type MarkRemovalRequest,
   planMarkRemoval,
   removalCount,
   withThreadRecords,
 } from '../../annotation-interaction';
+import { appendWarning, warningLine } from '../../notices';
 import { applyProducedBytes, hasEngineEdits, pruneOverlays, removeMarkTargets } from '../../operations';
+import { type SaveStepDescription, stepWarnings } from '../../save-plan';
 import { knownExistingAnnotations, orphanSweepInFlight } from '../annotations/annotations-store';
 import {
   beginOperation,
@@ -34,11 +40,37 @@ import {
   setBusy,
   showNotice,
 } from '../core/core-store';
-import { canEdit, documentContext } from '../core/document';
+import { documentContext, readOnlyReason } from '../core/document';
 import { handleFor, swapHandle } from '../core/handles';
 import type { MarksHost } from './host';
 import { currentMarkTargets } from './marks-store';
 import { editableOverlays } from './overlays';
+
+/**
+ * `request` for the version an orphan sweep wrote. The sweep moves every pending mark but the
+ * redaction intents into the file, so the ones `request` names are annotations there now, with
+ * the replies and review states written beside them; those are found by the marker each carries.
+ */
+async function requestAfterSweep(
+  request: MarkRemovalRequest,
+  handle: PdfDocumentHandle,
+  signal: AbortSignal,
+): Promise<MarkRemovalRequest> {
+  const written = await readAnnotations(handle, { signal });
+  const keyOf = (item: ExistingAnnotation): string => markTargetKey('existing', item.id, item.pageIndex);
+  const pending = new Set<string | null>([...request.annotations, ...request.measures]);
+  const moved = written.filter((item) => pending.has(item.marker)).map(keyOf);
+  const keys = new Set(withThreadRecords(moved, written));
+  return {
+    annotations: [],
+    measures: [],
+    redactions: request.redactions,
+    existing: [
+      ...request.existing,
+      ...written.filter((item) => keys.has(keyOf(item))).map(({ pageIndex, id }) => ({ pageIndex, id })),
+    ],
+  };
+}
 
 /** Remove the marks named by `keys`; `false` means nothing was removed and nothing is in flight. */
 export function removeTargets(host: MarksHost, keys: readonly string[]): boolean {
@@ -50,7 +82,22 @@ export function removeTargets(host: MarksHost, keys: readonly string[]): boolean
   if (isEmptyRemoval(request)) return false;
   const tab = session.active;
   const handle = tab === null ? null : (handleFor(tab.id) ?? null);
-  if (tab === null || handle === null || !canEdit(session)) return false;
+  if (tab === null || handle === null) return false;
+  const blocked = readOnlyReason(session);
+  if (blocked !== null) {
+    showNotice(t(blocked));
+    return false;
+  }
+  /**
+   * A running orphan sweep holds the document too, but this gesture waits for it (it is about to
+   * replace the working version) instead of being refused because the shell is busy with its own
+   * housekeeping. The lock is taken inside the async block below for the same reason.
+   */
+  const inFlight = orphanSweepInFlight();
+  if (inFlight === null && (isBusy() || operationRunning())) {
+    refuseBusy(t);
+    return false;
+  }
   const count = removalCount(request);
 
   /**
@@ -59,7 +106,7 @@ export function removeTargets(host: MarksHost, keys: readonly string[]): boolean
    * through, and typed form values are not in a step yet. They are captured
    * first so the deletion's own `before` carries them.
    */
-  if (request.existing.length === 0 && !hasEngineEdits(handle)) {
+  if (inFlight === null && request.existing.length === 0 && !hasEngineEdits(handle)) {
     session.setOverlays(
       tab.id,
       pruneOverlays(editableOverlays(tab), request) as unknown as JsonValue,
@@ -69,17 +116,6 @@ export function removeTargets(host: MarksHost, keys: readonly string[]): boolean
     return true;
   }
 
-  /**
-   * The lock is taken inside the async block, not here: when the orphan sweep is
-   * running, this gesture waits for it (it is about to replace the working
-   * version) instead of being refused because the shell is busy with its own
-   * housekeeping.
-   */
-  const inFlight = orphanSweepInFlight();
-  if (inFlight === null && (isBusy() || operationRunning())) {
-    refuseBusy(t);
-    return false;
-  }
   void (async () => {
     let controller: AbortController | undefined;
     try {
@@ -90,6 +126,13 @@ export function removeTargets(host: MarksHost, keys: readonly string[]): boolean
       }
       controller = beginOperation();
       setBusy(true);
+      // The version the removal starts from: the one on screen, or the one the sweep left.
+      const start = session.active;
+      const shown = handleFor(tab.id);
+      if (start?.id !== tab.id || shown === undefined) {
+        showNotice(t('op.runDropped'));
+        return;
+      }
       await host.checkpointEngineValues();
       if (controller.signal.aborted) return;
       // Read the tab after the checkpoint: it journals a step of its own, so the
@@ -97,32 +140,43 @@ export function removeTargets(host: MarksHost, keys: readonly string[]): boolean
       // moved is the document the request was planned against — the tab and the
       // bytes behind it.
       const fresh = session.getSnapshot().tabs.find((item) => item.id === tab.id) ?? null;
-      if (fresh === null || session.active?.id !== tab.id || workingBytesKey(fresh) !== workingBytesKey(tab))
+      if (
+        fresh === null ||
+        session.active?.id !== tab.id ||
+        workingBytesKey(fresh) !== workingBytesKey(start)
+      ) {
+        showNotice(t('op.runDropped'));
         return;
-      if (request.existing.length === 0) {
+      }
+      const swept = workingBytesKey(start) !== workingBytesKey(tab);
+      const plan = swept ? await requestAfterSweep(request, shown, controller.signal) : request;
+      if (plan.existing.length === 0) {
         session.setOverlays(
           fresh.id,
-          pruneOverlays(editableOverlays(fresh), request) as unknown as JsonValue,
+          pruneOverlays(editableOverlays(fresh), plan) as unknown as JsonValue,
           'ann.remove',
         );
         showNotice(t('ann.removed', { count }));
         return;
       }
+      const executedSteps: SaveStepDescription[] = [];
       const outcome = await removeMarkTargets(
-        documentContext(session, t, fresh, handle),
-        request,
+        documentContext(session, t, fresh, shown),
+        plan,
         { signal: controller.signal },
-        [],
+        executedSteps,
         editableOverlays(fresh),
       );
+      if (controller.signal.aborted) return;
       if (
-        controller.signal.aborted ||
         session.active?.id !== tab.id ||
         session.getSnapshot().tabs.find((item) => item.id === tab.id)?.working.id !== fresh.working.id
-      )
+      ) {
+        showNotice(t('op.runDropped'));
         return;
+      }
       const next = await applyProducedBytes(
-        documentContext(session, t, fresh, handle),
+        documentContext(session, t, fresh, shown),
         outcome.bytes,
         outcome.pageCount,
         { key: 'ann.remove', params: { count } },
@@ -132,11 +186,10 @@ export function removeTargets(host: MarksHost, keys: readonly string[]): boolean
         outcome.overlays,
       );
       swapHandle(t, fresh.id, next);
-      showNotice(t('ann.removed', { count }));
+      showNotice(appendWarning(t('ann.removed', { count }), warningLine(stepWarnings(executedSteps), t)));
     } catch (error) {
       if (controller?.signal.aborted === true) return;
-      const toolError = error instanceof ToolError ? error : new ToolError('internal', { engine: 'model' });
-      showNotice(`${t(toolError.messageKey)} ${t(toolError.hintKey)}`);
+      showNotice(failureLine(error, t));
     } finally {
       if (controller !== undefined && endOperation(controller)) setBusy(false);
     }

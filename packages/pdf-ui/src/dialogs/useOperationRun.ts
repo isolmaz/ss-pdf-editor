@@ -11,7 +11,7 @@
  *                         └──▶ cancelled  (cancel(), or the dialog unmounted)
  * ```
  *
- * Three properties are the point of the hook:
+ * Four properties are the point of the hook:
  *
  *  - **The hook owns the `AbortController`.** The dialog's `context` arrives from
  *    the shell with a placeholder signal; `run` replaces it, so cancellation is
@@ -20,13 +20,16 @@
  *    once — the user gets an answer to the click — and every late write checks
  *    `signal.aborted`, so a slow engine that ignores the signal can never publish
  *    a result behind a cancellation.
+ *  - **A result waits for the clicks made before it.** An engine can hold the main thread, and
+ *    a Cancel pressed meanwhile is delivered only when it lets go. The result is published one
+ *    task later, so that press still finds a run to cancel.
  *  - **No controller outlives the component.** Unmounting (closing the dialog,
  *    switching document) aborts the work instead of leaving a job running with no
  *    surface able to cancel it.
  */
 
 import type { OperationProgress } from 'pdf-core';
-import { toToolError } from 'pdf-shared';
+import { failureWords, type ToolError, toToolError } from 'pdf-shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DialogParams, OperationDialogSpec, OperationRunContext, OpRunResult } from './types';
 
@@ -45,6 +48,8 @@ export interface OperationFailure {
    * a probe (or the user's local diagnostics copy) can read.
    */
   readonly diagnostic: string | null;
+  /** The id of the field the failure is about, `null` when it is about none. */
+  readonly field: string | null;
 }
 
 /** Re-exported so the hook's callers keep one import path (`types.ts` owns it). */
@@ -74,6 +79,12 @@ const CANCELLED: OperationRunSnapshot = {
   result: null,
   error: null,
 };
+
+/** The field of the dialog a failure is about: the one it names, else the one its code always means. */
+export function refusedField(spec: OperationDialogSpec, failure: ToolError): string | null {
+  const named = spec.fields.find((field) => field.id === failure.details.path);
+  return named?.id ?? spec.refusalFields?.[failure.code] ?? null;
+}
 
 export function useOperationRun(): OperationRunState {
   const [snapshot, setSnapshot] = useState<OperationRunSnapshot>(IDLE);
@@ -109,6 +120,7 @@ export function useOperationRun(): OperationRunState {
             setSnapshot((previous) => (previous.status === 'running' ? { ...previous, progress } : previous));
           },
         });
+        await new Promise((resolve) => setTimeout(resolve, 0));
         if (signal.aborted) return;
         setSnapshot({ status: 'done', progress: null, result, error: null });
       } catch (cause) {
@@ -121,9 +133,9 @@ export function useOperationRun(): OperationRunState {
           progress: null,
           result: null,
           error: {
-            message: context.t(failure.messageKey, failure.details.params),
-            hint: context.t(failure.hintKey, failure.details.params),
+            ...failureWords(failure, context.t),
             diagnostic: failure.details.engineMessage ?? null,
+            field: refusedField(spec, failure),
           },
         });
       } finally {
@@ -135,11 +147,12 @@ export function useOperationRun(): OperationRunState {
   }, []);
 
   const cancel = useCallback(() => {
-    const controller = controllerRef.current;
-    if (controller === null) return;
-    controller.abort();
+    controllerRef.current?.abort();
     controllerRef.current = null;
-    setSnapshot(CANCELLED);
+    // `done` too: the button that cancels a run is on screen until the result has replaced it.
+    setSnapshot((previous) =>
+      previous.status === 'running' || previous.status === 'done' ? CANCELLED : previous,
+    );
   }, []);
 
   return { ...snapshot, run, cancel };

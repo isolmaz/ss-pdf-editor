@@ -12,6 +12,8 @@ export const docopsPart = {
   'op.note.metadata.xmpCreated': 'New XMP metadata packet written.',
   'op.note.metadata.xmpMerged': 'XMP metadata packet updated; other packet entries untouched.',
   'op.note.metadata.xmpUntouched': 'XMP packet unchanged.',
+  'op.note.metadata.xmpTooLarge':
+    'The XMP packet is too large to edit and was left as it is; the document properties were updated.',
 
   'op.note.stamp.drawn': 'Stamp drawn on {count} page(s).',
   'op.note.stamp.fontEmbedded': 'Font embedded: {font} (required for proper character rendering).',
@@ -38,9 +40,13 @@ export const docopsPart = {
   'op.note.compress.structureContent': 'Content, links, annotations, bookmarks and form fields preserved.',
   'op.note.compress.rasterized':
     '{count} page(s) rasterized to image: text layer, links and annotations lost on these pages; bookmarks still lead to them.',
+  'op.note.compress.fieldsRemoved':
+    '{count} form field(s) on these pages were taken out of the form with their values.',
   'op.note.compress.greyscale': 'Pages converted to greyscale.',
   'op.note.compress.rotationBaked':
     'Rotation baked into image on {count} page(s); page size became visible dimensions.',
+  'op.note.compress.dpiReduced':
+    '{count} page(s) are too large for {dpi} DPI and were drawn at less, down to {lowest} DPI.',
   'op.note.compress.otherPages': '{count} unselected page(s) kept unchanged.',
   'op.note.compress.infoCopied': 'Document properties (Info) kept.',
 } as const;

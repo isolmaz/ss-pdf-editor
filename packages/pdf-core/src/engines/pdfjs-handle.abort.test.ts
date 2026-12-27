@@ -150,6 +150,24 @@ describe('text reads over marked-content items', () => {
   });
 });
 
+describe('renderPage bounds', () => {
+  it('refuses a page whose viewport would allocate more than the pixel cap', async () => {
+    state.document = fake({
+      getPage: async () => ({
+        getViewport: () => ({ width: 100_000, height: 100_000, rotation: 0, viewBox: [0, 0, 1, 1] }),
+        render: () => ({ cancel: () => undefined, promise: Promise.resolve() }),
+      }),
+    });
+    state.failLoad = undefined;
+    state.onSettled = undefined;
+    const handle = await openWithPdfjs(new Uint8Array([1]));
+    const canvas = { width: 1, height: 1, style: {}, getContext: () => null } as unknown as HTMLCanvasElement;
+    await expect(handle.renderPage(0, canvas, { scale: 1 })).rejects.toMatchObject({
+      code: 'out-of-memory',
+    });
+  });
+});
+
 describe('renderPage while the page is still being fetched', () => {
   it('settles as aborted without starting a render when the abort lands during getPage', async () => {
     const controller = new AbortController();

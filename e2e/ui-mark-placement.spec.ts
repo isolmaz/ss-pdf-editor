@@ -1,0 +1,150 @@
+/**
+ * Marks where the reader puts them: links and notes on pages the file turns, seen again in the
+ * exported file; the same tools without a drag (two clicks) and without a pointer (Enter); and a
+ * distance finished with a double click, which the export carries.
+ */
+
+import type { Page } from 'playwright/test';
+import { marksListed } from './app-helpers';
+import { expect, test } from './test';
+import { labelledPdf } from './tool-fixture';
+import { applyForm, exportBytes, menuItem, openDockTab, openPdf, rail, runCommand } from './ui-helpers';
+import { ofSubtype, readAnnotations } from './ui-layers-helpers';
+
+test.use({ viewport: { width: 1440, height: 1000 } });
+test.describe.configure({ timeout: 120_000 });
+
+const PAGE = '.pdfViewer[data-active-viewer] .page';
+
+interface Box {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** The first page's painted area in client pixels, without pdf.js's transparent border. */
+function sheet(page: Page): Promise<Box> {
+  return page
+    .locator(PAGE)
+    .first()
+    .evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      return {
+        x: bounds.x + element.clientLeft,
+        y: bounds.y + element.clientTop,
+        width: element.clientWidth,
+        height: element.clientHeight,
+      };
+    });
+}
+
+/** Each side of the two boxes is within two pixels of the other's. */
+function expectSamePlace(actual: Box | null, expected: Box): void {
+  if (actual === null) throw new Error('the mark has no box');
+  for (const side of ['x', 'y', 'width', 'height'] as const) {
+    expect(Math.abs(actual[side] - expected[side]), side).toBeLessThanOrEqual(2);
+  }
+}
+
+for (const rotation of [90, 180, 270]) {
+  test(`a note on a page turned ${rotation} degrees is drawn and selected where it was clicked, in the saved file too`, async ({
+    page,
+  }) => {
+    await openPdf(page, 'turned.pdf', labelledPdf('Turned', 1, { rotations: [rotation] }));
+    await rail(page, 'Add note').click();
+    const before = await sheet(page);
+    await page.mouse.click(before.x + before.width / 2, before.y + before.height / 2);
+    const drawn = await page.locator('[data-ann] > *').boundingBox();
+    if (drawn === null) throw new Error('the note is not drawn');
+    const bytes = await exportBytes(page, `note-${rotation}.pdf`);
+
+    await openPdf(page, `note-${rotation}.pdf`, bytes);
+    const after = await sheet(page);
+    const scale = after.width / before.width;
+    const expected = {
+      x: after.x + (drawn.x - before.x) * scale,
+      y: after.y + (drawn.y - before.y) * scale,
+      width: drawn.width * scale,
+      height: drawn.height * scale,
+    };
+    const icon = page.locator('.annotationLayer .textAnnotation').first();
+    await expect(icon).toBeVisible();
+    expectSamePlace(await icon.boundingBox(), expected);
+    await marksListed(page);
+    await page.mouse.click(expected.x + expected.width / 2, expected.y + expected.height / 2);
+    await expect(page.locator('[data-mark-selection="existing"]')).toHaveCount(1);
+  });
+
+  test(`a link area on a page turned ${rotation} degrees covers what was dragged`, async ({ page }) => {
+    await openPdf(page, 'turned.pdf', labelledPdf('Turned', 1, { rotations: [rotation] }));
+    await runCommand(page, 'Add link');
+    const box = await sheet(page);
+    const area = { x: box.x + 60, y: box.y + 90, width: 200, height: 40 };
+    await page.mouse.move(area.x, area.y);
+    await page.mouse.down();
+    await page.mouse.move(area.x + area.width, area.y + area.height, { steps: 6 });
+    await page.mouse.up();
+    const form = page.getByRole('region', { name: 'Add link' });
+    await form.getByRole('textbox', { name: 'Address' }).fill('https://example.com/docs');
+    await applyForm(form);
+    const link = page.locator('.annotationLayer .linkAnnotation').first();
+    await expect(link).toBeVisible({ timeout: 30_000 });
+    const now = await sheet(page);
+    expectSamePlace(await link.boundingBox(), {
+      ...area,
+      x: area.x - box.x + now.x,
+      y: area.y - box.y + now.y,
+    });
+  });
+}
+
+test('Enter places a text box in the middle of the visible page with the caret in it', async ({ page }) => {
+  await openPdf(page, 'keys.pdf', labelledPdf('Keys', 1));
+  await page.locator(`${PAGE} .textLayer`).first().focus();
+  await page.keyboard.press('t');
+  await page.keyboard.press('Enter');
+  const editor = page.getByRole('textbox', { name: 'Text to add to the page', exact: true });
+  await expect(editor).toBeFocused();
+  const visible = await page
+    .locator('[data-viewer-overlay]')
+    .evaluate((overlay) => (overlay.parentElement as HTMLElement).getBoundingClientRect().toJSON() as Box);
+  const box = await sheet(page);
+  const top = Math.max(box.y, visible.y);
+  const bottom = Math.min(box.y + box.height, visible.y + visible.height);
+  const field = await editor.boundingBox();
+  if (field === null) throw new Error('no text box');
+  expect(Math.abs(field.x + field.width / 2 - (box.x + box.width / 2))).toBeLessThanOrEqual(10);
+  expect(Math.abs(field.y + field.height / 2 - (top + bottom) / 2)).toBeLessThanOrEqual(10);
+  await page.keyboard.type('Typed without a pointer');
+  await page.keyboard.press('Control+Enter');
+  await expect(page.locator('[data-ann]')).toContainText('Typed without a pointer');
+});
+
+test('a shape and a redaction area are marked with two clicks', async ({ page }) => {
+  await openPdf(page, 'clicks.pdf', labelledPdf('Clicks', 1));
+  const box = await sheet(page);
+  await rail(page, 'Draw shape').click();
+  await page.mouse.click(box.x + 80, box.y + 120);
+  await expect(page.locator('[data-ann]')).toHaveCount(0);
+  await page.mouse.click(box.x + 220, box.y + 200);
+  await expect(page.locator('[data-ann]')).toHaveCount(1);
+
+  await openDockTab(page, 'Redaction');
+  await page.getByRole('button', { name: 'Open redaction tool', exact: true }).click();
+  await page.mouse.click(box.x + 80, box.y + 260);
+  await page.mouse.click(box.x + 220, box.y + 320);
+  await expect(page.locator('[data-mark-family="redaction"]')).toHaveCount(1);
+});
+
+test('a distance finished with a double click is in the exported file', async ({ page }) => {
+  await openPdf(page, 'measure.pdf', labelledPdf('Measure', 1));
+  const box = await sheet(page);
+  await menuItem(page, 'Tools', 'Distance');
+  await expect(page.getByRole('application', { name: 'Measure', exact: true })).toBeVisible();
+  await page.mouse.click(box.x + 80, box.y + 120);
+  await page.mouse.dblclick(box.x + 260, box.y + 120);
+  await expect(page.locator('button[data-measure]')).toHaveCount(1);
+  const marks = await readAnnotations(await exportBytes(page, 'measured.pdf'));
+  expect(ofSubtype(marks, 'Line')).toHaveLength(1);
+});

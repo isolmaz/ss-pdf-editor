@@ -12,6 +12,8 @@ import { Suspense } from 'react';
 import { useAnnotationMarks } from '../annotations/annotation-marks';
 import { styledToolOf } from '../annotations/annotation-style';
 import { useAnnotationAuthor, useToolStyle } from '../annotations/annotations-store';
+import { openText } from '../annotations/open-text';
+import { keepOpenText, openTextOf } from '../annotations/open-text-boxes';
 import { selectTool, showLeftDock, showRightDock, useCore } from '../core/core-store';
 import { FieldCandidateHost } from '../forms/FormsSurface';
 import { useExistingAnnotations } from '../forms/forms-store';
@@ -122,6 +124,7 @@ export function ViewerArea({ session, tier, t, actions }: ViewerAreaProps) {
         documentKey={activeTab?.id}
         t={t}
         handTool={canvasTool === 'hand'}
+        formsLocked={locked || viewingOnly}
         onReady={actions.onReady}
         onDocumentReleased={actions.onDocumentReleased}
         onCurrentPageChange={setCurrentPage}
@@ -130,8 +133,8 @@ export function ViewerArea({ session, tier, t, actions }: ViewerAreaProps) {
         onLayoutChange={layoutChanged}
         onReplace={canEdit ? (query) => actions.openDialog('find-replace', { find: query }) : undefined}
         // The mark layers live inside the viewer's scroll content, so the browser
-        // scrolls them with the pages; outside it they were re-placed only on the
-        // next render and slid over the text while the reader scrolled.
+        // scrolls them with the pages; outside it they would be re-placed only on the next render
+        // and slide over the text while the reader scrolls.
         overlay={
           viewer === null || activeTab === null ? null : (
             <>
@@ -154,12 +157,20 @@ export function ViewerArea({ session, tier, t, actions }: ViewerAreaProps) {
                 />
               </LayerBoundary>
               {/* The visual layer survives transient edit locks. Only its creator is
-                  disarmed: unmounting the marks during a checkpoint made them flash. */}
+                  disarmed: unmounting the marks during a checkpoint would make them flash. */}
               <AnnotationLayer
                 t={t}
                 viewer={viewer}
+                currentPage={currentPage}
                 layout={layout}
-                tool={canEdit ? annotationLayerTool : null}
+                tool={annotationLayerTool}
+                suspended={!canEdit}
+                openText={openText}
+                openTextKeeper={{
+                  documentId: activeTab.id,
+                  read: () => openTextOf(activeTab.id),
+                  keep: (box) => keepOpenText(activeTab.id, box),
+                }}
                 marks={visibleMarks.annotations}
                 color={color}
                 opacity={opacity}

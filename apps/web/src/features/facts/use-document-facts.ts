@@ -1,8 +1,9 @@
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
+import type { ProtectionPermissions } from 'pdf-core/ops/security';
 import { type SessionStore, type SessionTab, workingBytesKey } from 'pdf-model';
 import { ToolError, type Translator } from 'pdf-shared';
 import { useEffect } from 'react';
-import { inspectProtection, listPdfFonts, verifySignatures } from '../../lazy-ops';
+import { inspectProtection, listPdfFonts, verifySignatures, withSharedDocument } from '../../lazy-ops';
 import { EMPTY_OVERLAYS, materializeBase } from '../../operations';
 import { measuredAttachments } from '../attachments/attachments';
 import { factsFailed, factsRead, factsReading } from './facts-store';
@@ -52,12 +53,15 @@ export function useDocumentFacts({ store, t, tab, handle, revision }: DocumentFa
           undefined,
           EMPTY_OVERLAYS,
         );
-        const [fonts, signatures, attachments, protection] = await Promise.allSettled([
-          listPdfFonts(bytes, controller.signal),
-          verifySignatures(bytes, controller.signal, { roots: rootBytes, crls: listBytes }),
-          measuredAttachments(handle, controller.signal),
-          inspectProtection(bytes),
-        ]);
+        // The readers share one opened document: opening parses the whole file on the main thread.
+        const [fonts, signatures, attachments, protection] = await withSharedDocument(bytes, () =>
+          Promise.allSettled([
+            listPdfFonts(bytes, controller.signal),
+            verifySignatures(bytes, controller.signal, { roots: rootBytes, crls: listBytes }),
+            measuredAttachments(handle, controller.signal),
+            inspectProtection(bytes),
+          ]),
+        );
         if (controller.signal.aborted) return;
         // A write is judged by the signatures and the protection, so the read fails without
         // them. The fonts and the attachments are only shown: a document whose font table
@@ -77,9 +81,9 @@ export function useDocumentFacts({ store, t, tab, handle, revision }: DocumentFa
             encrypted: protection.value.encrypted,
             // Only the permissions the document actually **grants** are listed: a table of
             // every bit with a yes/no column would bury the one line the user is looking for.
-            permissions: Object.entries(protection.value.permissions)
-              .filter(([, granted]) => granted)
-              .map(([name]) => name),
+            permissions: (
+              Object.keys(protection.value.permissions) as (keyof ProtectionPermissions)[]
+            ).filter((name) => protection.value.permissions[name]),
           },
           unread: [
             ...(fonts.status === 'rejected' ? (['fonts'] as const) : []),

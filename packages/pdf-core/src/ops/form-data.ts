@@ -235,7 +235,7 @@ export function tokenizePdfSource(source: string, options: TokenizeOptions = {})
         index += 1;
       }
       if (depth !== 0) {
-        throw new ToolError('corrupt-document', {
+        throw new ToolError('data-file-invalid', {
           engine: 'model',
           engineMessage: 'FDF string literal is not terminated',
         });
@@ -258,7 +258,7 @@ export function tokenizePdfSource(source: string, options: TokenizeOptions = {})
       }
       const close = source.indexOf('>', index + 1);
       if (close === -1) {
-        throw new ToolError('corrupt-document', {
+        throw new ToolError('data-file-invalid', {
           engine: 'model',
           engineMessage: 'FDF hex string is not terminated',
         });
@@ -521,7 +521,7 @@ export function readFdfFile(tokens: readonly FdfToken[]): FdfFile {
 
   const read = (depth: number): FdfObject => {
     if (depth > MAX_FDF_DEPTH) {
-      throw new ToolError('corrupt-document', {
+      throw new ToolError('data-file-invalid', {
         engine: 'model',
         engineMessage: 'FDF objects are nested too deeply',
       });
@@ -681,7 +681,7 @@ export function bytesAsCharacters(bytes: Uint8Array): string {
 
 /**
  * Field records out of an FDF file. A file without the header is refused with
- * `unsupported-format` rather than parsed into empty results: "no fields found"
+ * `data-file-invalid` rather than parsed into empty results: "no fields found"
  * and "this is not a form-data file" are different answers and only one of them
  * is safe to act on. A file whose `/Fields` array carries no value at all reads as
  * no records — the caller decides what that means for an import.
@@ -692,7 +692,7 @@ export function bytesAsCharacters(bytes: Uint8Array): string {
 export function parseFdf(bytes: Uint8Array): readonly FormDataRecord[] {
   const source = bytesAsCharacters(bytes);
   if (!source.startsWith(FDF_HEADER)) {
-    throw new ToolError('unsupported-format', {
+    throw new ToolError('data-file-invalid', {
       engine: 'model',
       engineMessage: 'not an FDF file',
     });
@@ -700,7 +700,7 @@ export function parseFdf(bytes: Uint8Array): readonly FormDataRecord[] {
   const file = readFdfFile(tokenizePdfSource(source, { bytes: true }));
   const fields = fdfFieldsOf(file);
   if (fields === null) {
-    throw new ToolError('corrupt-document', {
+    throw new ToolError('data-file-invalid', {
       engine: 'model',
       engineMessage: 'FDF file carries no /Fields array',
     });
@@ -708,6 +708,13 @@ export function parseFdf(bytes: Uint8Array): readonly FormDataRecord[] {
   const records: FormDataRecord[] = [];
   collectFdfRecords(file, fields, '', 0, new Set(), records);
   return records;
+}
+
+/** Field records out of a form-data file of either format; its header tells an FDF file from JSON. */
+export function parseFormData(bytes: Uint8Array): readonly FormDataRecord[] {
+  return bytesAsCharacters(bytes.subarray(0, FDF_HEADER.length)) === FDF_HEADER
+    ? parseFdf(bytes)
+    : parseFormJson(new TextDecoder().decode(bytes));
 }
 
 // ---------------------------------------------------------------------------
@@ -721,13 +728,13 @@ export function parseFormJson(text: string): readonly FormDataRecord[] {
     parsed = JSON.parse(text);
   } catch (error) {
     throw new ToolError(
-      'unsupported-format',
+      'data-file-invalid',
       { engine: 'model', engineMessage: `form JSON is not parseable: ${String(error)}` },
       { cause: error },
     );
   }
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new ToolError('unsupported-format', {
+    throw new ToolError('data-file-invalid', {
       engine: 'model',
       engineMessage: 'form JSON must be an object',
     });

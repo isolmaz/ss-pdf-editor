@@ -15,19 +15,31 @@ export const enginesPart = {
   'op.note.redact.verified': 'Redaction verified: no content remains in marked areas.',
   'op.note.redact.singleRevision': 'Output is a single revision; prior version not retained in file.',
   'op.note.redact.imagesUntouched': 'Images untouched; only marked areas erased.',
+  'op.note.redact.imagesLeft':
+    'Images remain under the marks (page {pages}); what they show is still in the file.',
+  'op.note.redact.copies.bookmarks': 'The erased words also stand in {count} bookmark title(s).',
+  'op.note.redact.copies.destinations': 'The erased words also stand in the names of {count} link target(s).',
+  'op.note.redact.copies.labels': 'The erased words also stand in {count} page label(s).',
+  'op.note.redact.copies.articles': 'The erased words also stand in {count} article detail(s).',
+  'op.note.redact.copies.properties': 'The erased words also stand in {count} document propert(ies).',
+  'op.note.redact.copies.tags': 'The erased words also stand in the text of {count} accessibility tag(s).',
+  'op.note.redact.copies.comments':
+    'The erased words also stand in {count} comment or form field value(s) outside the marks.',
   'op.note.redact.emptyMarks':
-    'Warning: mark on page {pages} did not overlap any text; no content erased in those areas.',
+    'Warning: mark on page {pages} did not overlap any content; no content erased in those areas.',
   'op.note.redact.metadataCleared':
-    'Metadata cleared: title, author, subject, keywords, creator, the XMP packets and the private application data of the document, its pages and its objects. Custom properties are kept.',
+    'Metadata cleared: every document property, custom ones and dates included, the XMP packets and the private application data.',
   'op.note.redact.producerKept': 'Producer string preserved.',
   'op.note.redact.attachmentsRemoved': '{count} attachment(s) removed.',
   'op.note.redact.tagTextRemoved':
     '{count} alternative or replacement text(s) of the tags on the redacted pages removed; they repeated the page text.',
+  'op.note.redact.privateDataRemoved':
+    '{count} metadata packet(s) and private application record(s) of the redacted pages removed; they can repeat the page text.',
   'op.note.redact.fieldsRemoved': '{count} form field(s) under the marked areas removed.',
   'op.note.redact.xfaDropped':
     'The XFA form definition and data were dropped: they still held the values of the removed fields. The remaining form fields keep their values.',
   'op.note.redact.annotationsRemoved':
-    '{count} annotation(s) (comments, markup) under the marked areas removed.',
+    '{count} annotation(s) (comments, markup, links) under the marked areas removed.',
   'op.progress.encrypt': 'Encrypting document',
   'op.progress.decrypt': 'Removing password',
   'op.progress.redact': 'Erasing areas',

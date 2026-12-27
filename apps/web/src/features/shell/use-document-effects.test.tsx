@@ -3,12 +3,19 @@
 
 import { act, cleanup, render, renderHook } from '@testing-library/react';
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
-import { SessionStore, type SessionTab } from 'pdf-model';
+import { type Draft, JOURNAL_SCHEMA, SessionStore, type SessionTab } from 'pdf-model';
 import { createTranslator } from 'pdf-shared';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import { useEffect, useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { coreStore, initialCoreState, selectTool } from '../core/core-store';
+import {
+  clearNotice,
+  coreStore,
+  initialCoreState,
+  selectTool,
+  setBusy,
+  showNotice,
+} from '../core/core-store';
 import { adoptHandle, dropHandle } from '../core/handles';
 import { existingInventoryRead, formsStore, initialFormsState } from '../forms/forms-store';
 import { fileAnnotation } from '../marks/marks-fixtures';
@@ -63,6 +70,12 @@ describe('documentTitle', () => {
     expect(documentTitle({ ...tab, dirty: false }, t)).toBe('contract.pdf');
     expect(documentTitle({ ...tab, dirty: true }, t)).toBe(`contract.pdf — ${t('tab.dirty')}`);
   });
+
+  it('never names a sensitive document: the browser keeps window titles in its history', () => {
+    const tab = { ...open('contract.pdf'), sensitive: true };
+    expect(documentTitle({ ...tab, dirty: false }, t)).toBe(PRODUCT_TITLE);
+    expect(documentTitle({ ...tab, dirty: true }, t)).toBe(`${PRODUCT_TITLE} — ${t('tab.dirty')}`);
+  });
 });
 
 describe('useDocumentEffects', () => {
@@ -114,6 +127,71 @@ describe('useDocumentEffects', () => {
   });
 });
 
+describe('the notice about steps that cannot be undone', () => {
+  const apply = (tabId: string) =>
+    act(() => {
+      session.applyOperation({
+        tabId,
+        // The store only reads the length; two such versions already fill its budget.
+        bytes: { byteLength: 300 * 1024 * 1024 } as unknown as Uint8Array,
+        pageCount: 1,
+        labelKey: 'ann.engineEdit',
+        engine: 'mupdf',
+        steps: [],
+        overlays: null,
+      });
+    });
+  const limit = t('panel.history.limit');
+
+  it('follows the result of the operation that dropped the first step, once per document', () => {
+    const tab = open('big.pdf');
+    render(<DocumentEffects session={session} tier="desktop" t={t} />);
+    apply(tab.id);
+    apply(tab.id);
+    expect(coreStore.get().notice).toBeNull();
+
+    // The operation still holds the document: its own result has yet to be said.
+    act(() => setBusy(true));
+    apply(tab.id);
+    expect(coreStore.get().notice).toBeNull();
+    const action = { label: 'Details', run: vi.fn() };
+    act(() => {
+      showNotice('Applied.', action);
+      setBusy(false);
+    });
+    expect(coreStore.get().notice).toBe(`Applied. ${limit}`);
+    expect(coreStore.get().noticeAction).toBe(action);
+
+    act(() => clearNotice());
+    apply(tab.id);
+    expect(coreStore.get().notice).toBeNull();
+  });
+
+  it('says nothing about memory when a step of an unknown kind is what cannot be undone', () => {
+    const tab = open('foreign.pdf');
+    const entry = {
+      id: 'step-1',
+      seq: 0,
+      timestamp: 1,
+      labelKey: 'ann.engineEdit',
+      engine: 'model',
+      schema: JOURNAL_SCHEMA,
+      op: { kind: 'document.unknown', payload: null },
+    };
+    act(() => session.restoreHistory(tab.id, { journal: [entry], dirty: true } as unknown as Draft, []));
+    render(<DocumentEffects session={session} tier="desktop" t={t} />);
+    expect(session.getSnapshot().reach.undo).toBe(0);
+    expect(coreStore.get().notice).toBeNull();
+  });
+
+  it('stands alone on an empty line', () => {
+    const tab = open('big.pdf');
+    render(<DocumentEffects session={session} tier="desktop" t={t} />);
+    for (let step = 0; step < 3; step += 1) apply(tab.id);
+    expect(coreStore.get().notice).toBe(limit);
+  });
+});
+
 describe('the order the document effects run in', () => {
   /** Each mocked hook registers the effect it stands for, so the log is the commit's effect order. */
   function record(log: string[]): void {
@@ -140,7 +218,7 @@ describe('the order the document effects run in', () => {
     for (const hook of Object.values(hooks)) hook.mockReset();
   });
 
-  it('publishes the file annotations, then the targets, before any passive effect, and keeps the readers in their old order', () => {
+  it('publishes the file annotations, then the targets, before any passive effect, and runs the readers in a fixed order', () => {
     const log: string[] = [];
     record(log);
     marksStore.subscribe(() => log.push('targets'));

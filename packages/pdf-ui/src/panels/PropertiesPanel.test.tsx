@@ -162,9 +162,9 @@ describe('PropertiesPanel attachments', () => {
     const [report, notes, broken] = within(screen.getByRole('list', { name: 'Attachments' })).getAllByRole(
       'listitem',
     );
-    expect(report?.textContent).toBe('report.txt1,024 byteOpenRemove');
-    expect(notes?.textContent).toBe('notes.txt12 byte · Meeting notesOpenRemove');
-    expect(broken?.textContent).toBe('broken.binSize unreadableOpenRemove');
+    expect(report?.textContent).toBe('report.txt1,024 byteSaveRemove');
+    expect(notes?.textContent).toBe('notes.txt12 byte · Meeting notesSaveRemove');
+    expect(broken?.textContent).toBe('broken.binSize unreadableSaveRemove');
   });
 
   it('opens the attachment by its file name and removes it by its name-tree key', async () => {
@@ -179,7 +179,7 @@ describe('PropertiesPanel attachments', () => {
       onRemoveAttachment,
     });
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Open attachment b.txt' }));
+    await user.click(screen.getByRole('button', { name: 'Save attachment b.txt' }));
     await user.click(screen.getByRole('button', { name: 'Remove attachment a.txt' }));
     expect(onReadAttachment).toHaveBeenCalledExactlyOnceWith('b.txt');
     expect(onRemoveAttachment).toHaveBeenCalledExactlyOnceWith('key-a');
@@ -195,7 +195,7 @@ describe('PropertiesPanel attachments', () => {
     });
     const controls = () => [
       screen.getByRole('button', { name: 'Add file' }),
-      screen.getByRole('button', { name: 'Open attachment a.txt' }),
+      screen.getByRole('button', { name: 'Save attachment a.txt' }),
       screen.getByRole('button', { name: 'Remove attachment a.txt' }),
     ];
     expect(controls().map((button) => button.hasAttribute('disabled'))).toEqual([true, true, true]);
@@ -260,8 +260,28 @@ describe('PropertiesPanel security', () => {
     expect(within(regionOf('Security')).getByText('Security information could not be read.')).toBeTruthy();
   });
 
+  it('names every permission in the language of the interface', () => {
+    const permissions = [
+      'print',
+      'printHighQuality',
+      'copy',
+      'modify',
+      'annotate',
+      'form',
+      'assemble',
+      'accessibility',
+    ] as const;
+    show({ t: createTranslator('tr'), security: { encrypted: true, permissions } });
+    const names = within(regionOf('Güvenlik'))
+      .getAllByRole('listitem')
+      .map((item) => item.textContent);
+    expect(names).toHaveLength(permissions.length);
+    expect(names).toContain('Yüksek kaliteli yazdırma');
+    for (const id of permissions) expect(names).not.toContain(id);
+  });
+
   it('shows an encrypted document with its permissions and the note', () => {
-    show({ security: { encrypted: true, permissions: ['Printing', 'Copying'] } });
+    show({ security: { encrypted: true, permissions: ['print', 'copy'] } });
     const region = regionOf('Security');
     expect(within(region).getByText('Encrypted').className).toContain('text-kumo-success');
     expect(

@@ -3,7 +3,7 @@
  *
  * Every certificate and CRL is generated and signed here with WebCrypto/pkijs
  * (`signature-revocation.fixtures.ts`), so the real parser and verifier run over real
- * signatures. These tests protect the documented answers (docs/architecture.md §5.3.1): a verified
+ * signatures. These tests protect the documented answers (docs/architecture.md, "Signatures"): a verified
  * list names a certificate (`revoked`, with the date compared against the validation time) or
  * clears it (`good`); a list that did not issue the certificate, or that a PDF forged under a
  * real CA's name, can never clear or hide anything; and the CRL forms this build does not
@@ -593,6 +593,21 @@ describe('the chain and the summary', () => {
     expect(early[0]).toMatchObject({ status: 'good', stale: false, coversValidationTime: false });
     expect(summarizeRevocation(early, true)).toBe('not-revoked-outdated');
     expect(summarizeRevocation(early, false)).toBe('not-revoked-outdated');
+  });
+
+  it('does not let a list with no nextUpdate clear a time the signer only claimed', () => {
+    // An OCSP response without nextUpdate is legal, but it says nothing about how long its
+    // "good" answer stands. With no trusted timestamp, that leaves the answer outdated.
+    const open = {
+      status: 'good',
+      coversValidationTime: true,
+      nextUpdate: null,
+      stale: false,
+    } as RevocationCertCheck;
+    expect(summarizeRevocation([open], false)).toBe('not-revoked-outdated');
+    // A trusted timestamp is the time the list has to speak for; the missing nextUpdate does
+    // not weaken that.
+    expect(summarizeRevocation([open], true)).toBe('not-revoked');
   });
 
   it('summarises the empty and the all-unknown cases as indeterminate', () => {
@@ -1434,7 +1449,7 @@ describe('the certificate chain behind a check', () => {
     const leaf = await makeLeaf('Signer', a);
 
     const checks = await check(leaf, [a, b], []);
-    // Before the fix the loop was walked to the depth limit: Signer, A, B, A, B, A, B, A.
+    // A walk without loop detection would follow it to the depth limit: Signer, A, B, A, B, A, B, A.
     expect(checks.map((entry) => entry.subject)).toEqual(['Signer', 'A', 'B']);
   });
 

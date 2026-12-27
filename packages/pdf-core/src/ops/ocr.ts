@@ -93,8 +93,8 @@ export interface OcrOutcome extends OperationOutcome {
 /**
  * The documented working range of the pinned cores: below 150
  * the LSTM loses small glyphs, above 300 the render cost explodes with no measured
- * accuracy gain. Outside the range the operation **fails** — the source tool quietly
- * clamped values and produced text that did not match the page.
+ * accuracy gain. Outside the range the operation **fails** — quietly clamping the value would
+ * produce text that does not match the page.
  */
 const MIN_DPI = 150;
 const MAX_DPI = 300;
@@ -119,7 +119,7 @@ export async function ocrDocument(
     });
   }
   if (options.languages.length === 0) {
-    throw new ToolError('unsupported', {
+    throw new ToolError('ocr-language-empty', {
       engine: 'tesseract',
       engineMessage: 'no OCR language selected',
     });
@@ -239,7 +239,7 @@ export async function ocrDocument(
       });
     }
 
-    if (totalWords === 0 && skipped === 0) {
+    if (totalWords === 0 && skipped < targets.length) {
       throw new ToolError('unsupported', {
         engine: 'tesseract',
         engineMessage: 'no words recognized on the selected pages',
@@ -411,7 +411,7 @@ export interface OcrLayerPage {
  * in the glyph-less font (`engines/glyphless-font.ts`), whose CIDs are the word's UTF-16
  * code units. A right-to-left word is written in visual order (`visualOrder`), the order a
  * PDF producer draws glyphs in and the order extractors undo with the Unicode bidi
- * algorithm; written in logical order it came back reversed.
+ * algorithm; written in logical order it comes back reversed.
  */
 export async function writeOcrLayer(
   bytes: Uint8Array,
@@ -452,8 +452,11 @@ export async function writeOcrLayer(
         // per-word baseline).
         const start = layer.toPdfPoint(word.x0, word.y1);
         const end = layer.toPdfPoint(word.x1, word.y1);
+        const top = layer.toPdfPoint(word.x0, word.y0);
         const radians = Math.atan2(end[1] - start[1], end[0] - start[0]);
-        const size = Math.max(MIN_WORD_SIZE, word.y1 - word.y0);
+        // Measured between the mapped corners, in the units the page draws in: the viewport the
+        // box was read in is `/UserUnit` times larger.
+        const size = Math.max(MIN_WORD_SIZE, Math.hypot(top[0] - start[0], top[1] - start[1]));
         const native = font.covers(word.text);
         if (!native && glyphlessKey === null) {
           glyphless ??= embedGlyphless(doc);
@@ -462,7 +465,7 @@ export async function writeOcrLayer(
         const face = native || glyphless === null ? font : glyphless;
         const text = native ? word.text : visualOrder(word.text);
         const natural = face.widthOfTextAtSize(text, size);
-        const target = word.x1 - word.x0;
+        const target = Math.hypot(end[0] - start[0], end[1] - start[1]);
         // Squeeze the run to the measured box width: the glyph height stays the box
         // height, only the horizontal advance is scaled, which is what keeps a word
         // selection aligned with the pixels underneath instead of overflowing the cell.
@@ -499,8 +502,8 @@ const MEASURED = /^[ -\u052F\u1E00-\u1FFF\u2000-\u206F]*$/;
 /**
  * The word with a space beside it, where extraction needs one. MuPDF finds the gap
  * between two words from where their glyphs end, and in Devanagari, Arabic, Hebrew,
- * Korean and the glyph-less words those ends did not show a gap — `नमस्ते दुनिया` came
- * out as one word, which search then missed. A space drawn beside the word (outside its
+ * Korean and the glyph-less words those ends do not show a gap — `नमस्ते दुनिया` comes
+ * out as one word, which search then misses. A space drawn beside the word (outside its
  * box; nothing is visible) is read as the separator: after it, or before it in visual
  * order for a right-to-left word, which is after it once read. Latin, Greek and Cyrillic
  * need none, and Chinese and Japanese get none: they do not separate words with spaces.

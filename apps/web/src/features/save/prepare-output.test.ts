@@ -158,6 +158,17 @@ describe('prepareOutput: what stops it', () => {
     });
     expect(await prepare(controller)).toBeNull();
     expect(mocks.confirmSignature).toHaveBeenCalledWith(['sig'], true, t);
+    expect(coreStore.get().notice).toBe('op.cancelled');
+  });
+
+  it('hands over nothing when the run was cancelled while the output was checked', async () => {
+    const controller = new AbortController();
+    mocks.verifyForWrite.mockImplementation(async () => {
+      controller.abort();
+      return verification;
+    });
+    expect(await prepare(controller)).toBeNull();
+    expect(coreStore.get().notice).toBe('op.cancelled');
   });
 
   it('stops when the document moved on to another version while the user was asked', async () => {
@@ -168,6 +179,7 @@ describe('prepareOutput: what stops it', () => {
     });
     expect(await prepare()).toBeNull();
     expect(mocks.verifyForWrite).not.toHaveBeenCalled();
+    expect(coreStore.get().notice).toBe('save.changedMeanwhile');
   });
 });
 
@@ -232,6 +244,7 @@ describe('prepareOutput: the checked output', () => {
       null,
       expect.any(Function),
       new Uint8Array([4]),
+      [],
     );
     expect(mocks.verifySignatures).toHaveBeenCalledWith(new Uint8Array([5]), controller.signal, {
       roots: [],

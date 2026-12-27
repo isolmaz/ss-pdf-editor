@@ -1,10 +1,11 @@
 import type { SessionSnapshot, SessionStore } from 'pdf-model';
-import { ToolError, type Translator } from 'pdf-shared';
+import { failureLine, ToolError, type Translator } from 'pdf-shared';
 import { useEffect, useRef } from 'react';
 import { storedCopyWarning } from '../../notices';
 import { createVaultChannel } from '../../vault-channel';
 import { showNotice, showNoticeOnce } from '../core/core-store';
 import { announceOpenKeys, syncDraftClaims } from './draft-vault';
+import { persistOpenTabs } from './flush-drafts';
 import { queueVaultWrite, vaultChannelClosed, vaultChannelOpened } from './persistence-store';
 
 /** How long the document model sits still before its drafts are written. */
@@ -31,22 +32,10 @@ export function useDraftAutosave({ session, store, persist, translator }: Autosa
   useEffect(() => {
     if (session.tabs.length === 0) return undefined;
     const timer = setTimeout(() => {
-      void queueVaultWrite(async () => {
-        // A tab whose draft cannot be written (its storage is refused, say) must not keep the
-        // tabs after it from being saved: every tab is tried, and the first failure is the one said.
-        const failures: unknown[] = [];
-        for (const tab of store.getSnapshot().tabs) {
-          try {
-            await persist(tab.id);
-          } catch (error) {
-            failures.push(error);
-          }
-        }
-        if (failures.length > 0) throw failures[0];
-      }).catch((error) => {
+      void queueVaultWrite(() => persistOpenTabs(store, persist)).catch((error) => {
         const translate = translator.current;
         if (error instanceof ToolError) {
-          showNotice(`${translate(error.messageKey)} ${translate(error.hintKey)}`);
+          showNotice(failureLine(error, translate));
           return;
         }
         // The browser's storage refused the draft: the same sentence an open that could
@@ -60,8 +49,8 @@ export function useDraftAutosave({ session, store, persist, translator }: Autosa
 
 /**
  * Cross-window vault coordination (`vault-channel.ts`). The effect owns creation and disposal
- * together; a render-owned channel stayed closed after StrictMode's setup → cleanup → setup
- * cycle and crashed the next announcement.
+ * together; a render-owned channel stays closed after StrictMode's setup → cleanup → setup cycle
+ * and crashes the next announcement.
  *
  * Then it tells the other windows which vault keys this one is holding, so their sweeps treat
  * them as live, and keeps this window's claim on the draft of every tab it has open, so no other

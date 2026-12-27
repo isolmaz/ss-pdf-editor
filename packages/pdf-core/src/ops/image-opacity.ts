@@ -99,8 +99,8 @@ function contentBytes(page: PDFObject, pageIndex: number, path: string): Uint8Ar
  * The scan runs on **bytes**, never on a decoded string: a content stream can carry
  * binary inside an inline image, and any `latin1` round trip through JavaScript strings
  * maps the 0x80…0x9F range through windows-1252 and corrupts it. The browser also has no
- * `Buffer`, and a module that is nominally DOM-free must not need one (measured: the first
- * version threw `Buffer is not defined` in the browser and nowhere else).
+ * `Buffer`, and a module that is nominally DOM-free must not need one (`Buffer` is not defined in
+ * the browser, and Node tests do not show it).
  *
  * The match is deliberately narrow: a `Do` is only accepted when the token before it is
  * exactly the image's resource name, followed by a delimiter. A different image, a form

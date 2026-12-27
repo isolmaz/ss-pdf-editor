@@ -24,7 +24,7 @@ import {
   serializeRuleSet,
   validateRuleSet,
 } from './batch';
-import { ALL_PERMISSIONS } from './security';
+import { ALL_PERMISSIONS } from './security.fixtures';
 
 function notoRegular(): Uint8Array<ArrayBuffer> {
   const require = createRequire(import.meta.url);
@@ -277,6 +277,20 @@ describe('serializeRuleSet and parseRuleSet', () => {
     expect(json.endsWith('}\n')).toBe(true);
     expect(JSON.parse(json)).toMatchObject({ version: 1, name: 'rapor' });
     expect(parseRuleSet(json)).toEqual({ version: 1, name: 'rapor', steps: [metadata, bates([0, 2])] });
+  });
+
+  it('writes no password into the template, and reads one that has them', () => {
+    const protect: BatchStep = {
+      kind: 'protect',
+      params: { userPassword: 'hunter2', ownerPassword: 'sahip-3', permissions: ALL_PERMISSIONS },
+    };
+    const json = serializeRuleSet(ruleSetOf(protect));
+    expect(json).not.toContain('hunter2');
+    expect(json).not.toContain('sahip-3');
+    expect(parseRuleSet(json).steps).toEqual([
+      { kind: 'protect', params: { userPassword: '', ownerPassword: '', permissions: ALL_PERMISSIONS } },
+    ]);
+    expect(parseRuleSet(JSON.stringify(ruleSetOf(protect))).steps).toEqual([protect]);
   });
 
   it('refuses to write a step that carries raw pixels, naming the offending path', () => {
@@ -611,6 +625,15 @@ describe('runBatch', () => {
     expect(report.completed).toEqual(['long.pdf']);
   });
 
+  it('hands on the characters a failure names, for the message that shows them', async () => {
+    const step = bates('all');
+    const { result } = await runOne(await pages(1), {
+      ...step,
+      params: { ...step.params, prefix: '中文-' },
+    } as BatchStep);
+    expect(result).toMatchObject({ status: 'failed', code: 'glyph-missing', params: { chars: '中 文' } });
+  });
+
   it('reports a step failure that carries no engine message as a null detail', async () => {
     const report = await runBatch([queued('a.pdf', await pages(1))], numbering, {
       signal: run.signal,
@@ -727,12 +750,64 @@ describe('runBatch', () => {
       kind: 'ocr',
       params: { pages: 'all', languages: [], quality: 'fast', dpi: 200, existingText: 'skip' },
     });
-    expect(result).toMatchObject({ status: 'failed', step: 'ocr', code: 'unsupported' });
+    expect(result).toMatchObject({ status: 'failed', step: 'ocr', code: 'ocr-language-empty' });
     const wrongPage = await runOne(await pages(2), {
       kind: 'ocr',
       params: { pages: [4], languages: ['eng'], quality: 'fast', dpi: 200, existingText: 'skip' },
     });
     expect(wrongPage.result).toMatchObject({ status: 'failed', step: 'ocr', code: 'range-invalid' });
+  });
+
+  it('refuses a protection step without an open password before any file is read', async () => {
+    const read = vi.fn(async () => await pages(1));
+    const params = { userPassword: '', ownerPassword: 'sahip', permissions: ALL_PERMISSIONS };
+    const queue = [{ name: 'a.pdf', size: 10, read }];
+    await expect(runBatch(queue, ruleSetOf({ kind: 'protect', params }), run)).rejects.toMatchObject({
+      code: 'password-policy',
+    });
+    expect(read).not.toHaveBeenCalled();
+    const { result } = await runOne(await pages(1), {
+      kind: 'protect',
+      params: { ...params, permissionsOnly: true },
+    });
+    expect(done(result).steps.map((entry) => entry.kind)).toEqual(['protect']);
+  });
+
+  it('carries Bates numbers from file to file, past a file that failed, when asked to', async () => {
+    const step = (continueNumbers?: boolean): BatchStep => ({
+      kind: 'stamp',
+      params: {
+        kind: 'bates',
+        pages: 'all',
+        anchor: 'bottom-right',
+        prefix: 'ABC-',
+        startAt: 5,
+        digits: 4,
+        fontSize: 10,
+        marginMm: 10,
+        ...(continueNumbers === undefined ? {} : { continueNumbers }),
+      },
+    });
+    const queue = [
+      queued('b1.pdf', await pages(1)),
+      queued('locked.pdf', await pages(3, 'encrypt=aes-256,user-password=u,owner-password=o')),
+      queued('b2.pdf', await pages(2)),
+    ];
+    const numbers = async (asked?: boolean) => {
+      const report = await runBatch(queue, ruleSetOf(step(asked)), run);
+      expect(report.failed).toEqual(['locked.pdf']);
+      const mupdf = await import('mupdf');
+      return report.results.flatMap((result) => {
+        if (result.status !== 'done') return [];
+        const doc = mupdf.PDFDocument.openDocument(result.bytes.slice(), 'application/pdf');
+        return Array.from({ length: doc.countPages() }, (_unused, index) =>
+          doc.loadPage(index).toStructuredText('').asText().trim(),
+        );
+      });
+    };
+    expect(await numbers(true)).toEqual(['ABC-0005', 'ABC-0006', 'ABC-0007']);
+    expect(await numbers()).toEqual(['ABC-0005', 'ABC-0005', 'ABC-0006']);
+    expect(await numbers(false)).toEqual(['ABC-0005', 'ABC-0005', 'ABC-0006']);
   });
 
   it('writes page labels, metadata and protection as ordered steps on the same bytes', async () => {

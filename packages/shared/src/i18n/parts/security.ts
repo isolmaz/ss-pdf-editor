@@ -5,11 +5,12 @@
 export const securityPart = {
   'security.title': 'Parola ile koru',
   'security.intro':
-    'Belge AES-256 ile şifrelenir ve parola olmadan açılamaz. Parola kurtarılamaz, saklayın. Çıktı yeniden açılıp izinler doğrulandıktan sonra verilir.',
+    'Belge AES-256 ile şifrelenir ve açma parolası olmadan açılamaz. Parola kurtarılamaz, saklayın. Çıktı yeniden açılıp izinler doğrulandıktan sonra verilir.',
   'security.oldPassword': 'Mevcut parola',
   'security.oldPasswordHint': 'Belge hâlihazırda parolalıysa açma parolası; şifresiz belgelerde boş bırakın.',
   'security.openPassword': 'Açma parolası',
   'security.userPasswordHint': 'Belgeyi açmak için gereken parola; boş bırakılamaz.',
+  'security.permissionsOnly': 'Yalnızca izinleri kısıtla (parolasız açılır)',
   'security.ownerPassword': 'Sahip parolası',
   'security.ownerPasswordHint': 'Boş bırakılırsa rastgele üretilir.',
   'security.permissions': 'İzinler',

@@ -267,11 +267,11 @@ describe('importing what cannot be used', () => {
 
   it('refuses a file that is not XFDF, and one that is not XML', async () => {
     await expect(parseXfdf(encode('<html><body/></html>'))).rejects.toMatchObject({
-      code: 'unsupported-format',
+      code: 'data-file-invalid',
       details: { engine: 'model', engineMessage: 'not an XFDF document' },
     });
     await expect(parseXfdf(encode('<xfdf><annots></xfdf>'))).rejects.toMatchObject({
-      code: 'unsupported-format',
+      code: 'data-file-invalid',
       details: { engine: 'model' },
     });
   });

@@ -8,11 +8,10 @@
  * every key here is used by `packages/pdf-ui/src/dialogs/**`, `commands/**`,
  * `shell/Dock.tsx` or `panels/**`.
  *
- * The cross-cutting vocabulary (`op.*`, `progress.*`, `palette.*`, `dock.*`) was
- * already written by the shell owner; what is left are the four sentences the
- * framework alone says: the second half of a destructive confirmation, the
- * number-field range error, the two report groups that had no heading yet, and
- * the redaction mark's page line.
+ * The cross-cutting vocabulary (`op.*`, `progress.*`, `palette.*`, `dock.*`) lives in other parts;
+ * this one holds the sentences the framework alone says: the second half of a destructive
+ * confirmation, the number-field range error, the headings of two report groups, and the
+ * redaction mark's page line.
  */
 
 export const dialogsPart = {
@@ -36,7 +35,7 @@ export const dialogsPart = {
   'dialog.advanced': 'Gelişmiş seçenekler ({count})',
   'dialog.review': 'Sonucu gözden geçir',
 
-  /** Report groups `op.result.losses`/`op.result.preserved` did not name. */
+  /** Report groups `op.result.losses`/`op.result.preserved` do not name. */
   'dialog.result.changed': 'Değişenler',
   'dialog.result.warnings': 'Uyarılar',
 

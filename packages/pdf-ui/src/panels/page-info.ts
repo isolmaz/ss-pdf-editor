@@ -10,7 +10,7 @@ export function pageCaption(label: string | undefined, pageIndex: number): strin
 
 /**
  * The file's page labels. Written by the page-labels tool and shown by every other reader;
- * without them here the tool's result was visible everywhere but in the app.
+ * without them here the tool's result would be visible everywhere but in the app.
  */
 export function usePageLabels(document: PdfDocumentHandle): readonly string[] | null {
   const [labels, setLabels] = useState<readonly string[] | null>(null);
@@ -34,7 +34,7 @@ export const NO_MARKS: readonly AnnotationMark[] = [];
 
 /**
  * The session's marks the file does not hold yet, by page. The main view draws them over the
- * page; a thumbnail without them showed a page the reader had already marked as clean.
+ * page; a thumbnail without them would show a marked page as clean.
  */
 export function useMarksByPage(
   marks: readonly AnnotationMark[] | undefined,

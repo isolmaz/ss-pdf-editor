@@ -100,6 +100,13 @@ export const tr = {
   'open.pdfFilter': 'PDF belgesi',
   'open.progress': 'Belge açılıyor…',
   'open.pickerFailed': 'Dosya seçici açılamadı; dosyayı sürükleyip bırakabilirsiniz.',
+  'open.empty': 'Bu dosya boş.',
+  'open.notPdf': 'Bu dosya bir PDF değil.',
+  'open.unreadable':
+    'Dosya okunamadı: {name}. Taşınmış, silinmiş ya da başka bir program tarafından kilitlenmiş olabilir.',
+  'open.refusedBusy': 'Başka bir işlem sürdüğü için açılmadı: {name}. İşlem bitince yeniden açın.',
+  'open.indexDamaged':
+    'Bu dosya açıldı ama bozuk; başka okuyucular açamayabilir. Göndermeden önce Dosya menüsündeki “PDF’yi onar” komutunu kullanın.',
   'close.title': 'Değişiklikler kaydedilsin mi? — {name}',
   'close.body':
     'Kaydet ve kapat yalnızca dosyaya yazma tamamlandığında belgeyi kapatır. Vazgeç belgeyi ve taslağı korur.',
@@ -118,16 +125,19 @@ export const tr = {
     'Belgenin ek dosyaları okunamadı. Kaydetme ve dışa aktarma çalışır; yeniden deneyin.',
   'inspection.retry': 'Yeniden incele',
   'save.done': 'Kaydedildi: {name}',
+  'save.changedMeanwhile': 'Dosya yazılmadı: hazırlanırken belge değişti. Yeniden deneyin.',
   'export.explained': 'Yerinde kaydetme yok: belge yeni bir dosya olarak indirildi.',
   'panel.pages': 'Sayfalar',
   'panel.outline': 'İçindekiler',
   'panel.outline.loading': 'İçindekiler okunuyor…',
   'panel.outline.empty': 'Bu belgede içindekiler yok.',
+  'panel.outline.noTarget': '{title}: bu yer işareti bir sayfaya ya da web adresine gitmiyor.',
   'panel.goToPage': '{page}. sayfaya git',
   'draft.restored': '{count} taslak geri yüklendi; belge ve değişiklik günlüğü hazır.',
   'draft.restoredNoHistory':
     '{count} taslak kaydedilmemiş değişiklikleriyle geri yüklendi; {withoutHistory} tanesinde önceki adımlar geri alınamaz.',
-  'draft.corrupt': '{count} taslak dosyası bozulmuş ve okunamadı.',
+  'draft.corrupt':
+    '{count} taslak dosyası bozulmuş ve okunamadı. Ayarlar’daki “Tüm yerel verileri sil” onları kaldırır.',
   'draft.openElsewhere':
     '“{name}” düzenleyicinin başka bir penceresinde açık. Üzerinde çalışmaya devam etmek için o pencereye geçin.',
   'draft.engineValues': '{count} form/not düzenlemesi geri yüklendi. Kaydetmeden kapatırsanız kaybolur.',
@@ -149,6 +159,7 @@ export const tr = {
   'shell.menu.help': 'Yardım',
   'cmd.reason.noDocument': 'Önce bir belge açın.',
   'cmd.reason.cannotEdit': 'Bu belge şu anda düzenlenemiyor.',
+  'cmd.reason.notProtected': 'Bu belge parolayla korunmuyor.',
   'cmd.reason.noPages': 'Önce bir veya daha fazla sayfa seçin.',
   'cmd.reason.noMarks': 'Önce bir işaret seçin.',
   'cmd.reason.selectTool': 'Önce Seçim aracına geçin.',
@@ -165,7 +176,29 @@ export const tr = {
   'vault.purged':
     'Bu belgenin bu tarayıcıda saklanan {count} öğesi silindi. Bu güvenli silme değildir: diske yazılmış baytların üzerine yazılmaz. İndirdiğiniz kopyalara, açtığınız dosyaya ve yedeklere dokunulmadı.',
   'vault.incomplete':
-    'Saklanan kopyaların listesi eksiksiz okunamadı; hiçbir şey silinmedi. Yarım bir listeden silmek, başka bir belgenin tek kopyasını yok edebilir.',
+    'Saklanan kopyaların listesi eksiksiz okunamadı; hiçbir şey silinmedi. Ayarlar’daki “Tüm yerel verileri sil” okunamayan dosyaları da kaldırır.',
+  'vault.purgedClosedDrafts':
+    'Bu belgenin saklanan {count} öğesi ve kapanmış pencerelerden kalan {drafts} taslağı silindi. Bu güvenli silme değildir. İndirilen kopyalara, açtığınız dosyaya ve yedeklere dokunulmadı.',
+  'vault.copyKeptClosedDrafts':
+    'Bu belgenin taslağı ve kapanmış pencerelerden kalan {count} taslağı silindi. Saklanan kopyası duruyor: düzenleyicinin açık olan başka bir sekmesi veya penceresi onu kullanıyor.',
+  'vault.copyKept':
+    'Bu belgenin taslağı silindi, ancak saklanan kopyası duruyor: düzenleyicinin açık olan başka bir sekmesi veya penceresi onu kullanıyor.',
+  'vault.copyUnchecked':
+    'Bu belgenin taslağı silindi, ancak bir kopyası kalmış olabilir: diğer taslaklar ve pencereler denetlenemedi. Tarayıcıda bu sitenin verilerini temizlemek onu kaldırır.',
+  'vault.closedDrafts':
+    'Hassas oturum: kalıcı taslak kapalı. Kapanmış pencerelerden kalan {count} taslağı da silindi.',
+  'vault.allDeleted':
+    'Düzenleyicinin bu tarayıcıda sakladığı her şey silindi. İndirdiğiniz dosyalara, özgün dosyalara ve yedeklere dokunulmadı; diske yazılmış baytların üzerine yazılmaz.',
+  'vault.allDeletedPartly': 'Şunlar silinemedi ve hâlâ saklanıyor: {items}. Diğer her şey silindi.',
+  'vault.allOtherWindows':
+    'Hiçbir şey silinmedi: düzenleyici başka bir pencerede açık. Diğer pencereleri kapatıp yeniden deneyin.',
+  'vault.allWindowsUnknown':
+    'Hiçbir şey silinmedi: bu tarayıcı, düzenleyicinin başka bir pencerede açık olup olmadığını bildiremiyor. Tüm pencerelerini kapatın, sonra tarayıcı ayarlarından bu sitenin verilerini temizleyin.',
+  'vault.store.documents': 'taslaklar, belge kopyaları ve sertifikalar',
+  'vault.store.handles': 'son dosyaların bağlantıları',
+  'vault.store.models': 'dil modelleri',
+  'vault.store.settings': 'son dosyalar, imzalar ve ayarlar',
+  'vault.store.offline': 'çevrimdışı dosyalar',
   'vault.purgeNoChannel':
     'Bu tarayıcı diğer pencereleri denetleyemiyor, bu yüzden hiçbir şey silinmedi: başka bir pencerenin kullandığı bir kopya kaybolabilirdi.',
   'batch.folder.watch': 'Klasörü izle',
@@ -247,13 +280,30 @@ export const tr = {
     'Eski karartma işaretlerinin koordinatları güvenle yorumlanamıyor.',
   'error.redaction-geometry-unknown.hint':
     'İşaretleri temizleyip belge üzerinde yeniden çizin veya metni yeniden arayın. Belgeniz değiştirilmedi.',
+  'error.redaction-incomplete.message':
+    'Karartma uygulanmadı: işaretin altındaki bir görsel ya da çizim bu belgeden tam olarak silinemiyor.',
+  'error.redaction-incomplete.hint':
+    'Belgeniz değiştirilmedi. İşareti görselin tamamını kaplayacak biçimde büyütüp yeniden deneyin.',
+  'error.redaction-no-marks.message': 'Önce sayfada bir alan işaretleyin.',
+  'error.redaction-no-marks.hint':
+    'Kalıcı karartma aracıyla silinecek yerin üzerine kutu çizin, sonra uygulayın.',
+  'error.measurement-refused.message': '{page}. sayfadaki ölçüm kaydedilemiyor.',
+  'error.measurement-refused.hint': 'Ölçümü seçip silin ve yeniden ölçün.',
+  'error.typed-text-refused.message':
+    '{page}. sayfaya yazılan metinde hiçbir yazı tipinde bulunmayan karakterler var: {chars}',
+  'error.typed-text-refused.hint': 'Bu metni seçip silin ve bu karakterler olmadan yeniden yazın.',
+  'error.link-address-missing.message': 'Bağlantının açacağı adresi yazın.',
+  'error.link-address-missing.hint': 'Adres https://, http:// veya mailto: ile başlamalı.',
+  'error.link-address-refused.message': 'Bağlantı bu adresi açamaz.',
+  'error.link-address-refused.hint': 'https://, http:// veya mailto: ile başlayan bir adres girin.',
   'error.verification-failed.message': 'Kaydetme doğrulanamadı; özgün dosya korunuyor.',
   'error.verification-failed.hint': 'Belge kirli kaldı; Dışa aktar ile yeni dosya oluşturun.',
   'error.conflict.message': 'Dosya siz açtıktan sonra değişmiş.',
   'error.conflict.hint':
     'Dosyayı sizin sürümünüzle değiştirmek için Üzerine yaz’ı, yeni bir dosyaya yazmak için Farklı kaydet’i seçin ya da Vazgeç’e basın.',
   'error.asset-missing.message': 'Gerekli paket indirilmemiş.',
-  'error.asset-missing.hint': 'Çevrimdışı hazırlık ekranından paketi indirin.',
+  'error.asset-missing.hint':
+    'İnternete bağlanıp yeniden deneyin ya da Ayarlar, Çevrimdışı kullanım bölümünden indirin.',
   'error.asset-hash-mismatch.message': 'Paket doğrulanamadı.',
   'error.asset-hash-mismatch.hint': 'Paketi yeniden indirin.',
   'error.asset-offline.message': 'Düzenleyicinin bu parçası henüz bu cihazda yok.',
@@ -264,7 +314,8 @@ export const tr = {
   'error.font-missing.message': 'Gerekli yazı tipi bulunamadı.',
   'error.font-missing.hint': 'Yazı tipi paketini indirin veya başka bir yazı tipi seçin.',
   'error.ocr-language-missing.message': 'Seçilen OCR dili yüklü değil.',
-  'error.ocr-language-missing.hint': 'Dil paketini çevrimdışı hazırlık ekranından indirin.',
+  'error.ocr-language-missing.hint':
+    'İnternete bağlanıp yeniden deneyin. Türkçe ve İngilizce, Ayarlar, Çevrimdışı kullanım bölümünden önceden indirilebilir.',
   'error.voice-unavailable.message': 'Cihazda belgenin dilinde yerel bir ses bulunamadı.',
   'error.voice-unavailable.hint': 'İşletim sistemine o dil için yerel bir ses kurun.',
   'error.permission-denied.message': 'Dosya erişim izni verilmedi.',
@@ -317,6 +368,7 @@ export const tr = {
   'tools.snapshotCopy': 'Panoya kopyala',
   'tools.snapshotCopied': 'Görüntü panoya kopyalandı.',
   'tools.snapshotDownload': 'PNG indir',
+  'tools.snapshotReduced': 'Görünüm tam çözünürlük için fazla büyük, bu yüzden görüntü daha az ayrıntılı.',
   'tools.snapshotSaved': 'Görüntü kaydedildi: {name}',
   'tools.magnifier': 'Büyüteç',
   'lang.select': 'Dil',
@@ -373,6 +425,8 @@ export const tr = {
   'export.textFormat': 'Metin biçimi',
   'export.downloadPdf': 'PDF indir',
   'export.downloadCompressed': 'Sıkıştırılmış PDF indir',
+  'export.compressedDone':
+    'Sıkıştırılmış kopya indirildi: {name} ({before:bytes} → {after:bytes}). Açık belge değişmedi.',
   'export.downloadImages': 'Görselleri indir',
   'export.downloadText': 'Metin dosyasını indir',
   'export.levelHigh': 'Daha küçük dosya',

@@ -8,6 +8,7 @@ import { createTranslator } from 'pdf-shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { coreStore, initialCoreState } from '../core/core-store';
 import { persistDraft, retainedSnapshotsFor, toggleSensitiveSession } from './draft-persist';
+import { purgeActiveDocument } from './draft-vault';
 import {
   draftWrites,
   holdsUnprotectedWork,
@@ -23,7 +24,11 @@ const outside = vi.hoisted(() => ({
   deleteRecentHandle: vi.fn(),
 }));
 vi.mock('../core/handles', () => ({ handleFor: (id: string) => outside.handles.get(id) }));
-vi.mock('../../recent-handles', () => ({ deleteRecentHandle: outside.deleteRecentHandle }));
+vi.mock('../../recent-handles', () => ({
+  deleteRecentHandle: outside.deleteRecentHandle,
+  recentHandlesOf: async () => [],
+  pruneRecentHandles: async () => undefined,
+}));
 
 const t = createTranslator('en');
 let storage: MemoryStorage;
@@ -272,7 +277,65 @@ describe('persistDraft', () => {
   });
 });
 
+describe('a purged document', () => {
+  it('stays out of the vault until its next change', async () => {
+    const session = new SessionStore();
+    const tab = openRendered(session);
+    apply(session, tab.id, 1);
+    expect(await persistDraft(session, tab.id, 'desktop')).toBe('written');
+    await purgeActiveDocument(session, t);
+    expect(storage.sources.size).toBe(0);
+
+    // Switching tabs publishes a session, and the autosave then writes every open document.
+    openRendered(session, 'two');
+    expect(await persistDraft(session, tab.id, 'desktop')).toBe('skipped');
+    expect(storage.drafts.size).toBe(0);
+    expect(storage.sources.size).toBe(0);
+
+    apply(session, tab.id, 2);
+    expect(await persistDraft(session, tab.id, 'desktop')).toBe('written');
+    expect(storage.sources.has('src-one')).toBe(true);
+    session.undo(tab.id);
+    expect(await persistDraft(session, tab.id, 'desktop')).toBe('written');
+  });
+});
+
 describe('toggleSensitiveSession', () => {
+  it.each([
+    ['a copy another window uses', 'vault.copyKept', fakeChannel({ peerReferences: () => ['src-a'] })],
+    ['a copy nobody could ask about', 'vault.copyUnchecked', null],
+  ] as const)('says that %s stays', async (_name, key, channel) => {
+    persistenceStore.set({ channel });
+    const session = new SessionStore();
+    openTab(session);
+    storage.sources.set('src-a', new Uint8Array([1]));
+    toggleSensitiveSession(session, t);
+    await vi.waitFor(() => expect(notice()).toBe(t(key)));
+    expect(storage.sources.size).toBe(1);
+  });
+
+  it('says how many drafts of closed windows went when the copy itself stays', async () => {
+    persistenceStore.set({ channel: fakeChannel({ peerReferences: () => ['src-a'] }) });
+    const session = new SessionStore();
+    openTab(session);
+    storage.drafts.set('closed', manifest('closed', { sourceKey: 'src-a' }));
+    storage.sources.set('src-a', new Uint8Array([1]));
+    toggleSensitiveSession(session, t);
+    await vi.waitFor(() => expect(notice()).toBe(t('vault.copyKeptClosedDrafts', { count: 1 })));
+    expect(storage.drafts.size).toBe(0);
+  });
+
+  it('says how many drafts of closed windows went with it', async () => {
+    const session = new SessionStore();
+    openTab(session);
+    storage.drafts.set('closed', manifest('closed', { sourceKey: 'src-a' }));
+    storage.sources.set('src-a', new Uint8Array([1]));
+    toggleSensitiveSession(session, t);
+    await vi.waitFor(() => expect(notice()).toBe(t('vault.closedDrafts', { count: 1 })));
+    expect(storage.drafts.size).toBe(0);
+    expect(storage.sources.size).toBe(0);
+  });
+
   it('does nothing with no document open', () => {
     toggleSensitiveSession(new SessionStore(), t);
     expect(notice()).toBeNull();
@@ -305,12 +368,21 @@ describe('toggleSensitiveSession', () => {
     expect(outside.deleteRecentHandle).not.toHaveBeenCalled();
   });
 
-  it('says the cleanup was incomplete when the vault could not be read', async () => {
+  it('says a copy may still be stored when the vault could not be read', async () => {
     storage.failInventory = true;
     const session = new SessionStore();
     openTab(session);
     toggleSensitiveSession(session, t);
-    await vi.waitFor(() => expect(notice()).toBe(t('vault.incomplete')));
+    await vi.waitFor(() => expect(notice()).toBe(t('vault.copyUnchecked')));
+  });
+
+  it('has forgotten the reopening handle when the stored copies cannot be asked for, and says the write failed', async () => {
+    vi.spyOn(storage, 'hasSource').mockRejectedValue(new Error('locked'));
+    const session = new SessionStore();
+    const tab = openTab(session);
+    toggleSensitiveSession(session, t);
+    await vi.waitFor(() => expect(notice()).toBe(t('error.write-failed.message')));
+    expect(outside.deleteRecentHandle).toHaveBeenCalledWith(tab.id);
   });
 
   it('says the write failed when the cleanup throws', async () => {

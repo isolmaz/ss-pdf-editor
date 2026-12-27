@@ -8,7 +8,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { holdsKeyboard, pageGestureAt, releaseFocusHolder } from './mark-interaction';
+import { caretAt, holdsKeyboard, pageGestureAt, releaseFocusHolder } from './mark-interaction';
 
 let under: Element | null = null;
 
@@ -29,6 +29,32 @@ function pageWith(inner: string): HTMLElement {
   document.body.append(page);
   return page;
 }
+
+describe('caretAt', () => {
+  const answers = (name: 'caretPositionFromPoint' | 'caretRangeFromPoint', answer: unknown) =>
+    Object.defineProperty(document, name, { configurable: true, value: () => answer });
+  const node = document.createTextNode('words');
+
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'caretPositionFromPoint');
+    Reflect.deleteProperty(document, 'caretRangeFromPoint');
+  });
+
+  it('is the standard answer where there is one, and the older one otherwise', () => {
+    answers('caretRangeFromPoint', { startContainer: node, startOffset: 2 });
+    expect(caretAt(5, 5)).toEqual({ node, offset: 2 });
+    answers('caretPositionFromPoint', null);
+    expect(caretAt(5, 5)).toEqual({ node, offset: 2 });
+    answers('caretPositionFromPoint', { offsetNode: node, offset: 3 });
+    expect(caretAt(5, 5)).toEqual({ node, offset: 3 });
+  });
+
+  it('is nothing off the text, and in a browser that cannot say', () => {
+    expect(caretAt(5, 5)).toBeNull();
+    answers('caretRangeFromPoint', null);
+    expect(caretAt(5, 5)).toBeNull();
+  });
+});
 
 describe('pageGestureAt', () => {
   it('is not available where there is no element under the pointer', () => {

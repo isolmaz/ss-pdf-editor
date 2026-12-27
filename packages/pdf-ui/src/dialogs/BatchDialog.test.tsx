@@ -38,13 +38,15 @@ vi.mock('pdf-core/ops/batch', async (importOriginal) => {
 
 // Fault injection at the engine seam: the compressor can be made to fail the way mupdf does when it
 // names a page and carries no message of its own, which is the one failure a real file cannot cause.
-const engine = vi.hoisted(() => ({ failCompress: false }));
+const engine = vi.hoisted(() => ({ failCompress: false, missing: null as string | null }));
 vi.mock('pdf-core/ops/compress', async (importOriginal) => {
   const actual = await importOriginal<typeof import('pdf-core/ops/compress')>();
   const { ToolError } = await import('pdf-shared');
   return {
     ...actual,
     compressDocument: async (...args: Parameters<typeof actual.compressDocument>) => {
+      if (engine.missing !== null)
+        throw new ToolError('glyph-missing', { engine: 'mupdf', params: { chars: engine.missing } });
       if (engine.failCompress) throw new ToolError('range-invalid', { engine: 'mupdf', pageIndex: 0 });
       return await actual.compressDocument(...args);
     },
@@ -73,6 +75,7 @@ let user: ReturnType<typeof userEvent.setup>;
 beforeEach(() => {
   seam.before = null;
   engine.failCompress = false;
+  engine.missing = null;
   // No inter-action timer yield: each action is already awaited, and a macrotask per action is
   // pure scheduling cost on a loaded machine.
   user = userEvent.setup({ delay: null });
@@ -316,9 +319,13 @@ describe('BatchDialog step settings', () => {
           digits: 8,
           fontSize: 12,
           marginMm: 12,
+          continueNumbers: true,
         },
       },
     ]);
+
+    await user.click(screen.getByRole('checkbox', { name: 'Continue numbering from file to file' }));
+    expect(must((await savedRuleSet(onDownload)).steps[0]).params).toMatchObject({ continueNumbers: false });
   });
 
   it('writes only the properties that were filled in', async () => {
@@ -357,7 +364,7 @@ describe('BatchDialog step settings', () => {
     );
   });
 
-  it('writes the passwords and exactly the permissions that stay ticked', async () => {
+  it('writes exactly the permissions that stay ticked, and no password', async () => {
     const { onDownload } = show();
     await stepsOnly(STEPS.protect);
     replace(screen.getByLabelText('Open password') as HTMLInputElement, 'open');
@@ -368,8 +375,9 @@ describe('BatchDialog step settings', () => {
       {
         kind: 'protect',
         params: {
-          userPassword: 'open',
-          ownerPassword: 'owner',
+          userPassword: '',
+          ownerPassword: '',
+          permissionsOnly: false,
           permissions: {
             print: false,
             printHighQuality: false,
@@ -526,6 +534,14 @@ describe('BatchDialog running', () => {
     ]);
   });
 
+  it('names the characters a failure is about', async () => {
+    show();
+    engine.missing = '中 文';
+    await runQueue([await pdfFile('a.pdf')]);
+    const [message] = Array.from(screen.getByRole('alert').querySelectorAll('p'));
+    expect(message?.textContent).toContain('中 文');
+  });
+
   /** A file the dialog can size but must not read: `arrayBuffer` is the spy that proves it was not. */
   const sized = (name: string, size: number, arrayBuffer = vi.fn(async () => new ArrayBuffer(0))) =>
     ({ name, size, arrayBuffer }) as unknown as File;
@@ -661,10 +677,31 @@ describe('BatchDialog running', () => {
     await act(async () => release());
     await screen.findByRole('heading', { name: 'File report' });
     expect(summary()).toContain('0 completed, 0 failed, 2 skipped');
-    expect(screen.getByText(/^Batch cancelled\. Completed files:/)).toBeTruthy();
+    expect(screen.getByText('Batch cancelled. No file was completed.')).toBeTruthy();
     expect(screen.getAllByText('Skipped (run stopped).')).toHaveLength(2);
     // The run is over, cancelled included: no "Processing" line is left beside the report.
     expect(screen.queryByText('Processing')).toBeNull();
+  });
+
+  it('names the files a cancelled run completed', async () => {
+    const gate = Promise.withResolvers<void>();
+    const reached = Promise.withResolvers<void>();
+    const second = await pdfFile('b.pdf');
+    const read = second.arrayBuffer.bind(second);
+    second.arrayBuffer = async () => {
+      reached.resolve();
+      await gate.promise;
+      return await read();
+    };
+    show();
+    await user.upload(pdfInput(), [await pdfFile('a.pdf'), second]);
+    await run();
+    await reached.promise;
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await act(async () => gate.resolve());
+    await screen.findByRole('heading', { name: 'File report' });
+    expect(summary()).toContain('1 completed, 0 failed, 1 skipped');
+    expect(screen.getByText(t('batch.report.cancelled', { names: 'a.pdf' }))).toBeTruthy();
   });
 
   it('cancels through the one Cancel button: the run stops, the dialog stays open on its report, and Close returns', async () => {
@@ -779,6 +816,70 @@ describe('BatchDialog rulesets from a file', () => {
     await screen.findByText(/Loaded ruleset contains/);
     await user.click(screen.getByRole('checkbox', { name: 'Clear metadata' }));
     expect(screen.queryByText(/Loaded ruleset contains/)).toBeNull();
+  });
+
+  const protect = (params: object = {}) =>
+    template([
+      { kind: 'compress', params: { mode: 'structure', stripMetadata: false, keepProducer: true } },
+      {
+        kind: 'protect',
+        params: { userPassword: '', ownerPassword: '', permissions: { print: true }, ...params },
+      },
+    ]);
+  const openPassword = () => screen.getByLabelText('Open password') as HTMLInputElement;
+  /** The opened state of the one finished file. */
+  const finished = async (onDownload: ReturnType<typeof vi.fn>) => {
+    await user.click(screen.getByRole('button', { name: 'Download finished files' }));
+    const [file] = must(onDownload.mock.calls.at(-1))[0] as { bytes: Uint8Array }[];
+    const mupdf = await mupdfForTests();
+    return mupdf.PDFDocument.openDocument(must(file).bytes.slice(), 'application/pdf');
+  };
+
+  it('asks for the passwords of a loaded ruleset, and protects with them', async () => {
+    const { onDownload } = show();
+    await user.upload(templateInput(), protect());
+    await screen.findByText('Rulesets hold no passwords. Enter the ones for this run.');
+    await user.upload(pdfInput(), await pdfFile('a.pdf'));
+    await user.click(screen.getByRole('button', { name: 'Run batch' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('policy');
+
+    replace(openPassword(), 's3cret');
+    await user.click(screen.getByRole('button', { name: 'Run batch' }));
+    await screen.findByRole('heading', { name: 'File report' }, { timeout: 20000 });
+    expect(screen.getByText(/Loaded ruleset contains/)).toBeTruthy();
+    const doc = await finished(onDownload);
+    expect(doc.needsPassword()).toBe(true);
+    expect(doc.authenticatePassword('s3cret')).toBeGreaterThan(0);
+    expect(JSON.stringify(await savedRuleSet(onDownload))).not.toContain('s3cret');
+  });
+
+  it('offers the passwords a ruleset file does hold, and no open password for permissions only', async () => {
+    show();
+    await user.upload(templateInput(), protect({ userPassword: 'old', ownerPassword: 'boss' }));
+    await screen.findByText(/Loaded ruleset contains/);
+    expect(openPassword().value).toBe('old');
+    // JSON leaves an undefined key out: a hand-written file without the passwords.
+    await user.upload(templateInput(), protect({ userPassword: undefined, ownerPassword: undefined }));
+    await waitFor(() => expect(openPassword().value).toBe(''));
+    await user.upload(templateInput(), protect({ permissionsOnly: true }));
+    await waitFor(() => expect(screen.queryByLabelText('Open password')).toBeNull());
+    expect((screen.getByLabelText('Owner password') as HTMLInputElement).value).toBe('');
+  });
+
+  it('protects without an open password only when that is ticked', async () => {
+    const { onDownload } = show();
+    await stepsOnly(STEPS.protect);
+    await user.upload(pdfInput(), await pdfFile('a.pdf'));
+    await user.click(screen.getByRole('button', { name: 'Run batch' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('policy');
+    replace(openPassword(), 'typed before');
+    await user.click(
+      screen.getByRole('checkbox', { name: 'Restrict permissions only (opens without a password)' }),
+    );
+    expect(screen.queryByLabelText('Open password')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Run batch' }));
+    await screen.findByRole('heading', { name: 'File report' }, { timeout: 20000 });
+    expect((await finished(onDownload)).needsPassword()).toBe(false);
   });
 
   it('says why a ruleset file could not be read', async () => {

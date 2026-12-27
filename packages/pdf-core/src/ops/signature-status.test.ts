@@ -727,6 +727,7 @@ const REASON = {
 
 interface CmsOverrides {
   readonly digestOids?: readonly string[] | null;
+  readonly digestAlgorithm?: Uint8Array;
   readonly certificates?: readonly Uint8Array[] | null;
   readonly signerInfos?: readonly Uint8Array[] | null;
   readonly attributes?: Uint8Array | null;
@@ -758,6 +759,7 @@ async function cmsWith(
             // The SignerInfo names the first certificate the set carries, as the product signer does.
             sid: sidOf(over.certificates?.[0] ?? signer.der),
             attributes,
+            ...(over.digestAlgorithm === undefined ? {} : { digestAlgorithm: over.digestAlgorithm }),
             signatureAlgorithm:
               over.signatureAlgorithm === undefined
                 ? algorithmIdentifier(OID.ecdsaSha256, 'none')
@@ -836,8 +838,6 @@ describe('a CMS that is not what it should be never reads as valid', () => {
   });
 
   it.each([
-    ['a digest algorithm this build does not know', { digestOids: [OID.md5] }, REASON.digest],
-    ['an empty digestAlgorithms set', { digestOids: [] }, REASON.digest],
     ['neither a digestAlgorithms set nor signerInfos', { digestOids: null, signerInfos: null }, REASON.der],
     ['no SignerInfo', { signerInfos: [] }, REASON.der],
     ['a SignerInfo that is not a SEQUENCE', { signerInfos: [smallInteger(1)] }, REASON.der],
@@ -877,6 +877,21 @@ describe('a CMS that is not what it should be never reads as valid', () => {
       { attributes: contextual(0, attribute(OID.messageDigest, smallInteger(1))) },
       REASON.der,
     ],
+    [
+      'a digest algorithm this build cannot compute (MD5) beside a set that names SHA-256',
+      { digestAlgorithm: algorithmIdentifier(OID.md5) },
+      REASON.digest,
+    ],
+    [
+      'a digest algorithm that is not a SEQUENCE',
+      { digestAlgorithm: set(oid(OID.sha256)), digestOids: [] },
+      REASON.digest,
+    ],
+    [
+      'a digest algorithm that does not start with an OID',
+      { digestAlgorithm: sequence(octetString(oid(OID.sha256).slice(2))), digestOids: [] },
+      REASON.digest,
+    ],
     ['no signature algorithm', { signatureAlgorithm: null }, REASON.webcrypto],
     [
       'a signature algorithm that does not start with an OID',
@@ -900,6 +915,16 @@ describe('a CMS that is not what it should be never reads as valid', () => {
       expect(await onlyVerdict(bytes)).toMatchObject({ integrity: 'unchecked', reasonKey });
     },
   );
+
+  it('does not let the unprotected digestAlgorithms set change which hash is checked', async () => {
+    // Every one of these leaves the SignerInfo's own SHA-256 in place; the digest of the
+    // covered bytes is still right, so the junk signature is what fails — not the hash.
+    for (const digestOids of [[OID.md5], [OID.sha1], []] as const) {
+      const signer = await identity();
+      const bytes = await signedPdf(async (covered) => await cmsWith(covered, signer, { digestOids }));
+      expect(await onlyVerdict(bytes)).toMatchObject({ integrity: 'invalid' });
+    }
+  });
 
   it('reads a messageDigest that is not the digest of the covered bytes as invalid', async () => {
     const signer = await identity();
@@ -1134,6 +1159,16 @@ describe('the signature value itself', () => {
   it('hashes with SHA-1 when the CMS says the digest is SHA-1', async () => {
     const signer = await identity();
     const bytes = await signedPdf(async (covered) => await handSignedCms({ signer, covered, hash: 'SHA-1' }));
+    expect((await onlyVerdict(bytes)).integrity).toBe('valid');
+  });
+
+  it('uses the SignerInfo digestAlgorithm, not a decoy entry in the unprotected digestAlgorithms set', async () => {
+    const signer = await identity();
+    // A SHA-1 entry beside a SHA-256 SignerInfo: the SET is outside the signature, so it must
+    // not choose the hash the byte range and the signature are checked with.
+    const bytes = await signedPdf(
+      async (covered) => await handSignedCms({ signer, covered, digestOids: [OID.sha1] }),
+    );
     expect((await onlyVerdict(bytes)).integrity).toBe('valid');
   });
 
@@ -2068,7 +2103,7 @@ describe('the raw scan of a file', () => {
     return { view, reads: () => reads };
   }
 
-  it('finds the signature ranges and the last startxref in one pass over the bytes', async () => {
+  it('finds the signature ranges and the last startxref without walking the bytes one by one', async () => {
     const signer = await identity();
     const bytes = await signedPdf(cmsBy(signer), {
       extraObjects: [streamObject(6, new Uint8Array(128 * 1024))],
@@ -2079,8 +2114,8 @@ describe('the raw scan of a file', () => {
     expect(scan.ranges).toHaveLength(1);
     expect(scan.ranges[0]?.gapIsContents).toBe(true);
     expect(scan.lastStartxref).toBe(latin1(bytes).lastIndexOf('startxref'));
-    // One pass, plus the /Contents string the one signature's parse walks: never a second sweep.
-    expect(reads()).toBeLessThan(bytes.length * 1.2);
+    // Only the dictionary and the /Contents string of the one signature are walked, not the 128 KB beside it.
+    expect(reads()).toBeLessThan(bytes.length - 100 * 1024);
   });
 
   it('pairs at most 64 ranges however many a file names, and still sees the ones after them', () => {
@@ -2099,6 +2134,28 @@ describe('the raw scan of a file', () => {
     expect(scan.ranges).toHaveLength(64);
     expect(scan.ranges.every((entry) => entry.gapIsContents)).toBe(true);
     expect(scan.lastStartxref).toBe(text.indexOf('startxref'));
+  });
+
+  it('finds a key wherever it falls, also across the pieces a large file is read in', () => {
+    const piece = 4 * 1024 * 1024;
+    const file = (at: number, last: number) => {
+      const bytes = new Uint8Array(2 * piece + 64).fill(0x20);
+      bytes.set(fromLatin1('/ByteRange'), at);
+      bytes.set(fromLatin1('startxref'), 40);
+      bytes.set(fromLatin1('startxref'), last);
+      return bytes;
+    };
+    for (const at of [0, piece - 9, piece - 1, piece, 2 * piece + 10]) {
+      const last = at + 20;
+      expect(scanRaw(file(at, Math.max(last, 60))), String(at)).toEqual({
+        mentionsByteRange: true,
+        ranges: [],
+        lastStartxref: Math.max(last, 60),
+      });
+    }
+    for (const last of [piece - 8, piece - 1, piece]) {
+      expect(scanRaw(file(100, last)).lastStartxref, String(last)).toBe(last);
+    }
   });
 
   it('answers a file with no /ByteRange and no startxref with nothing', () => {

@@ -6,9 +6,10 @@
 
 import type { SessionStore } from 'pdf-model';
 import type { Translator } from 'pdf-shared';
-import { lazy, Suspense, useSyncExternalStore } from 'react';
+import { lazy, useSyncExternalStore } from 'react';
 import { useCore } from '../core/core-store';
 import { useSignaturePending } from '../facts/signature-prompt';
+import { DialogBoundary } from '../shell/SurfaceBoundaries';
 import { discardAndClose, keepOpen, saveAndClose } from './close-actions';
 import { keepFile, saveAfterConflict } from './conflict-actions';
 import type { SaveOptions } from './save-actions';
@@ -60,7 +61,7 @@ export function CloseDocumentHost({
   if (closeRequest === null || signaturePending || conflict !== null) return null;
   const tab = tabs.find((item) => item.id === closeRequest);
   return (
-    <Suspense fallback={null}>
+    <DialogBoundary t={t} onClose={() => keepOpen()}>
       <CloseDocumentDialog
         t={t}
         name={tab?.name ?? ''}
@@ -72,7 +73,7 @@ export function CloseDocumentHost({
         onExport={() => void exportActive(closeRequest)}
         onSave={() => void saveAndClose({ session, discardTab, saveActive }, closeRequest)}
       />
-    </Suspense>
+    </DialogBoundary>
   );
 }
 
@@ -98,7 +99,7 @@ export function SaveConflictHost({ t, session, discardTab, saveActive }: SaveCon
   const tab = tabs.find((item) => item.id === conflict.tabId);
   const host = { session, discardTab, saveActive };
   return (
-    <Suspense fallback={null}>
+    <DialogBoundary t={t} onClose={() => keepFile()}>
       <SaveConflictDialog
         t={t}
         name={tab?.name ?? ''}
@@ -107,6 +108,6 @@ export function SaveConflictHost({ t, session, discardTab, saveActive }: SaveCon
         onOverwrite={() => void saveAfterConflict(host, conflict.tabId, { overwrite: conflict.target })}
         onSaveAs={() => void saveAfterConflict(host, conflict.tabId, { saveAs: true })}
       />
-    </Suspense>
+    </DialogBoundary>
   );
 }

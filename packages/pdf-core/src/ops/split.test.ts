@@ -117,14 +117,6 @@ describe('planSplit', () => {
     expect(planSplit({ ...base, mode: 'everyN', chunkSize: 2 }).parts).toEqual([[0, 1], [2, 3], [4]]);
   });
 
-  it('plans booklet signatures of four pages unless told otherwise', () => {
-    expect(planSplit({ ...base, mode: 'booklet' }).parts).toEqual([[0, 1, 2, 3], [4]]);
-    expect(planSplit({ ...base, mode: 'booklet', chunkSize: 3 }).parts).toEqual([
-      [0, 1, 2],
-      [3, 4],
-    ]);
-  });
-
   it('plans by size from the page-count proportion, at least one page per part', () => {
     expect(planSplit({ ...base, mode: 'size', maxBytes: 250, totalBytes: 500 }).parts).toEqual([
       [0, 1],
@@ -220,11 +212,6 @@ describe('splitDocument', () => {
     ]);
   });
 
-  it('splits booklet signatures', async () => {
-    const result = await splitDocument(pages(5), { ...base, mode: 'booklet' }, run);
-    expect(result.files.map((file) => widths(file.bytes))).toEqual([[100, 101, 102, 103], [104]]);
-  });
-
   it('in size mode keeps every part under the limit and corrects an oversized estimate from its measured size', async () => {
     // Pages of very different weight: the first two are heavy (incompressible numbers), the
     // rest are empty, so the proportional estimate (two pages) is wrong for the first part
@@ -242,8 +229,8 @@ describe('splitDocument', () => {
     doc.destroy();
 
     // The limit sits halfway between the real size of one heavy page and of the two together
-    // (kilobytes apart: the same pages are not always produced at the same byte count, so a
-    // limit one byte under the pair was a coin toss on CI), and the size estimate is told the
+    // (kilobytes apart: the same pages are not always produced at the same byte count, so a limit
+    // one byte under the pair would be a coin toss), and the size estimate is told the
     // average page weighs 2/5 of the limit: two pages are estimated, produced, found too big,
     // and produced again as one.
     const sizeOf = async (chunkSize: number) =>

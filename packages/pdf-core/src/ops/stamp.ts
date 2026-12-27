@@ -42,9 +42,11 @@ import {
   text as pdfText,
   producerKeptNote,
   readText,
+  requireGlyphs,
   resolved,
   saveRewrite,
   subsetEmbeddedFaces,
+  userUnitOf,
   visibleBox,
 } from '../engines/mupdf-write';
 import {
@@ -112,7 +114,7 @@ const FURNITURE_COLOUR = 0.15;
 const WATERMARK_COLOUR = 0.5;
 
 /** The four values `/Rotate` can hold. */
-type PageRotation = 0 | 90 | 180 | 270;
+export type PageRotation = 0 | 90 | 180 | 270;
 
 /**
  * Displayed page geometry: the visible box (CropBox, falling back to MediaBox —
@@ -173,6 +175,18 @@ export function displayToUserPoint(
     default:
       return { x: x + displayX, y: y + displayY };
   }
+}
+
+/** A rectangle of the displayed page (lower-left corner and extents) in unrotated user space. */
+export function displayToUserRect(geometry: PageGeometry, rect: PageGeometry['box']): PageGeometry['box'] {
+  const from = displayToUserPoint(geometry, rect.x, rect.y);
+  const to = displayToUserPoint(geometry, rect.x + rect.width, rect.y + rect.height);
+  return {
+    x: Math.min(from.x, to.x),
+    y: Math.min(from.y, to.y),
+    width: Math.abs(to.x - from.x),
+    height: Math.abs(to.y - from.y),
+  };
 }
 
 /** Lower-left corner of a text/image block for an anchor, `margin` from the edges. */
@@ -241,7 +255,7 @@ function requireRange(value: number, min: number, max: number, field: string): n
   if (!Number.isFinite(value) || value < min || value > max) {
     // Its own code, not `range-invalid`: a numeric field out of bounds has nothing
     // to do with a page range, and the page-range hint ("type 1-3, 5 or 8-10")
-    // told the user to fix the wrong control.
+    // would tell the user to fix the wrong control.
     throw new ToolError('value-out-of-range', {
       engine: 'model',
       engineMessage: `${field} must be between ${min} and ${max}`,
@@ -382,14 +396,15 @@ function embedImage(mupdf: Mupdf, doc: PDFDocument, bytes: Uint8Array, name: str
   }
 }
 
-/** Every watermark tile/level's centre, in displayed page space. */
+/** Every watermark tile/level's centre, in displayed page space; `perMm` is one millimetre in it. */
 function watermarkCentres(
   geometry: PageGeometry,
   tile: boolean,
   spacingMm: number,
+  perMm: number,
 ): readonly { x: number; y: number }[] {
   if (!tile) return [{ x: geometry.display.width / 2, y: geometry.display.height / 2 }];
-  const pitch = requireRange(spacingMm, 5, 500, 'tileSpacing') * PT_PER_MM;
+  const pitch = requireRange(spacingMm, 5, 500, 'tileSpacing') * perMm;
   const columns = Math.max(1, Math.floor(geometry.display.width / pitch));
   const rows = Math.max(1, Math.floor(geometry.display.height / pitch));
   const centres: { x: number; y: number }[] = [];
@@ -427,6 +442,9 @@ function pageOperators(
   propertyKey: string | undefined,
 ): string {
   const geometry = pageGeometry(page);
+  // Margins and type sizes are real lengths: on a page with a `/UserUnit`, fewer of its units.
+  const userUnit = userUnitOf(page);
+  const perMm = PT_PER_MM / userUnit;
   const operators: string[] = [];
   if (propertyKey !== undefined) operators.push(`/OC /${propertyKey} BDC`);
 
@@ -437,7 +455,7 @@ function pageOperators(
     const userRotation = geometry.rotation + options.rotationDegrees;
     const state = opacityState(doc, page, options.opacity);
     const xObjectKey = addPageResource(doc, page, 'XObject', 'Watermark', image.ref);
-    for (const centre of watermarkCentres(geometry, options.tile, options.tileSpacing)) {
+    for (const centre of watermarkCentres(geometry, options.tile, options.tileSpacing, perMm)) {
       const userCentre = displayToUserPoint(geometry, centre.x, centre.y);
       const origin = rotatedFrameOrigin(userCentre, userRotation, width, height);
       const [a = 1, b = 0, c = 0, d = 1, e = 0, f = 0] = frameMatrix(userRotation, origin);
@@ -454,59 +472,67 @@ function pageOperators(
   }
 
   const { font, text, options } = subject;
+  const lines = text.split(/\r\n|[\n\r\u2028\u2029]/);
 
   /**
    * The size, by kind. A header/footer states its own point size; a watermark
    * states a *fraction of the page width* — the dialog's contract is "1 = as wide
-   * as the page" — so the size is whatever makes the drawn text that wide, which
-   * is also what the image branch does with the same word. The previous fallback
-   * (`'fontSize' in options ? options.fontSize : 0`) handed every text watermark a
-   * size of 0, and the 4–200 guard then refused it as out of range: no text
-   * watermark could be placed at all, and the refusal read as a page-range error.
+   * as the page" — so the size is whatever makes the longest line that wide, which
+   * is also what the image branch does with the same word.
    */
   const userRotation = geometry.rotation + (options.kind === 'watermark' ? options.rotationDegrees : 0);
   const state = options.kind === 'watermark' ? opacityState(doc, page, options.opacity) : undefined;
-  const widthPerPoint = font.widthOfTextAtSize(text, 1);
+  const widthPerPoint = Math.max(...lines.map((line) => font.widthOfTextAtSize(line, 1)));
   const size =
     options.kind === 'watermark'
       ? (requireRange(options.scale, 0.05, 5, 'scale') * geometry.display.width) / widthPerPoint
-      : requireRange(options.fontSize, 4, 200, 'fontSize');
+      : requireRange(options.fontSize, 4, 200, 'fontSize') / userUnit;
   if (!Number.isFinite(size) || size <= 0) {
-    throw new ToolError('unsupported', {
+    throw new ToolError('text-empty', {
       engine: 'model',
+      path: 'text',
       engineMessage: 'watermark text has no measurable width',
     });
   }
   const ascent = font.heightAtSize(size, { descender: false });
   const descent = font.heightAtSize(size) - ascent;
-  const encoded = font.encode(text);
-  const textWidth = font.widthOfTextAtSize(text, size);
+  const pitch = ascent + descent;
   const fontKey = addPageResource(doc, page, 'Font', 'NS', font.ref);
 
-  const origins: { readonly x: number; readonly y: number }[] = [];
+  const runs: { readonly line: string; readonly x: number; readonly y: number }[] = [];
   if (options.kind === 'watermark') {
-    for (const centre of watermarkCentres(geometry, options.tile, options.tileSpacing)) {
+    for (const centre of watermarkCentres(geometry, options.tile, options.tileSpacing, perMm)) {
       const userCentre = displayToUserPoint(geometry, centre.x, centre.y);
-      origins.push(rotatedFrameOrigin(userCentre, userRotation, textWidth, ascent - descent));
+      for (const [index, line] of lines.entries()) {
+        // The frame is centred on `userCentre`, so an extent changed by twice a line's distance
+        // from the middle line moves its baseline by that distance.
+        const across = ascent - descent - (lines.length - 1 - 2 * index) * pitch;
+        const width = font.widthOfTextAtSize(line, size);
+        runs.push({ line, ...rotatedFrameOrigin(userCentre, userRotation, width, across) });
+      }
     }
   } else {
-    const margin = requireRange(options.marginMm, 0, 100, 'marginMm') * PT_PER_MM;
-    const block = anchorBlock(geometry, options.anchor, textWidth, ascent + descent, margin);
-    origins.push(displayToUserPoint(geometry, block.x, block.y + descent));
+    const margin = requireRange(options.marginMm, 0, 100, 'marginMm') * perMm;
+    for (const [index, line] of lines.entries()) {
+      const width = font.widthOfTextAtSize(line, size);
+      const block = anchorBlock(geometry, options.anchor, width, lines.length * pitch, margin);
+      const baseline = block.y + descent + (lines.length - 1 - index) * pitch;
+      runs.push({ line, ...displayToUserPoint(geometry, block.x, baseline) });
+    }
   }
 
   // Both branches supply PDF user-space origins; watermark frames were already
   // positioned around their converted centres above.
   const grey = num(options.kind === 'watermark' ? WATERMARK_COLOUR : FURNITURE_COLOUR);
-  for (const userPoint of origins) {
+  for (const { line, ...origin } of runs) {
     operators.push('q');
     if (state !== undefined) operators.push(`/${state} gs`);
     operators.push(
       'BT',
       `${grey} g`,
       `/${fontKey} ${num(size)} Tf`,
-      `${frameMatrix(userRotation, userPoint).map(num).join(' ')} Tm`,
-      `${encoded} Tj`,
+      `${frameMatrix(userRotation, origin).map(num).join(' ')} Tm`,
+      `${font.encode(line)} Tj`,
       'ET',
       'Q',
     );
@@ -612,14 +638,16 @@ async function stampOpened(
     if (geometry.rotation !== 0) rotatedPages += 1;
 
     let text = '';
+    /** The option the text comes from, for a refusal to name. */
+    let path = 'text';
     if (options.kind === 'bates') {
+      path = 'prefix';
       text = batesText(options.prefix, options.startAt + index, options.digits);
     } else if (options.kind === 'header-footer') {
-      const template =
-        options.firstPageTemplate !== undefined && pageIndex === 0
-          ? options.firstPageTemplate
-          : options.template;
-      const filled = resolveTemplate(template, {
+      const { firstPageTemplate } = options;
+      const first = firstPageTemplate !== undefined && pageIndex === 0;
+      path = first ? 'firstPageTemplate' : 'template';
+      const filled = resolveTemplate(first ? firstPageTemplate : options.template, {
         // The first stamped page shows `startAt`; `{total}` is the document's page
         // count, so "Page 3 of 12" means the document, not the selection.
         page: options.startAt + index,
@@ -634,11 +662,15 @@ async function stampOpened(
       text = options.text ?? '';
     }
 
-    if (drawing.kind === 'text' && text.trim() === '') {
-      throw new ToolError('selection-empty', {
-        engine: 'model',
-        engineMessage: 'stamp text resolved to an empty string',
-      });
+    if (drawing.kind === 'text') {
+      if (text.trim() === '') {
+        throw new ToolError('text-empty', {
+          engine: 'model',
+          path,
+          engineMessage: 'stamp text resolved to an empty string',
+        });
+      }
+      requireGlyphs(drawing.font, text, pageIndex, path);
     }
 
     const propertyKey =

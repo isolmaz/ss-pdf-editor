@@ -9,6 +9,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { revocationListFrom, trustRootFrom } from 'pdf-model';
 import { createTranslator, type Translator } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { storageReasonKey } from '../../notices';
 import { clearNotice, coreStore } from '../core/core-store';
 import {
   importRevocationLists,
@@ -32,6 +33,18 @@ const summary = { thisUpdate: null, nextUpdate: null, revokedCount: 0, delta: fa
 const listA = await revocationListFrom(der(32, 7), 'CRL A', summary, 1);
 const listB = await revocationListFrom(der(32, 9), 'CRL B', summary, 2);
 const empty = trustStore.get();
+/** The settings directory, as every window of the origin shares it. */
+const stored = new Map<string, unknown>();
+
+/** One lock for the origin as `navigator.locks` grants it: first come first served, free after a failure. */
+let held: Promise<unknown> = Promise.resolve();
+const locks = {
+  request: (_name: string, work: () => Promise<unknown>) => {
+    const turn = held.then(work);
+    held = turn.catch(() => undefined);
+    return turn;
+  },
+};
 
 function Loader({ translator = t }: { translator?: Translator }) {
   useStoredTrust(translator);
@@ -51,9 +64,18 @@ beforeEach(() => {
   clearNotice();
   files.read.mockReset();
   files.write.mockReset();
-  files.write.mockResolvedValue(undefined);
+  stored.clear();
+  files.read.mockImplementation(async (name: string) => stored.get(name) ?? null);
+  files.write.mockImplementation(async (name: string, value: unknown) => {
+    stored.set(name, value);
+  });
+  held = Promise.resolve();
+  vi.stubGlobal('navigator', { locks });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe('stored trust', () => {
   it('reads the stored roots and CRLs when the shell mounts', async () => {
@@ -137,7 +159,7 @@ describe('stored trust', () => {
 
 describe('trust roots', () => {
   it('imports roots, replaces one imported twice, stores the file and says how many arrived', async () => {
-    trustStore.set({ roots: [rootA], rootBytes: [der(64, 1)] });
+    stored.set('trust-roots.json', { version: 1, roots: [rootA] });
 
     await importTrustRoots([rootB, rootA], t);
 
@@ -166,6 +188,51 @@ describe('trust roots', () => {
     expect(trustStore.get().rootBytes).toEqual([der(64, 2)]);
     expect(files.write).toHaveBeenCalledWith('trust-roots.json', { version: 1, roots: [rootB] });
     expect(coreStore.get().notice).toBeNull();
+  });
+});
+
+describe('two windows', () => {
+  it('keep each other’s changes: a change is made to what the file holds, one window at a time', async () => {
+    vi.resetModules();
+    const other = await import('./trust-store');
+
+    await Promise.all([importTrustRoots([rootA], t), other.importTrustRoots([rootB], t)]);
+    await Promise.all([importRevocationLists([listA], t), other.importRevocationLists([listB], t)]);
+
+    expect(stored.get('trust-roots.json')).toEqual({ version: 1, roots: [rootA, rootB] });
+    expect(stored.get('revocation-lists.json')).toEqual({ version: 1, lists: [listA, listB] });
+    expect(other.trustStore.get().roots).toEqual([rootA, rootB]);
+  });
+});
+
+describe('a browser without a lock manager', () => {
+  it.each([{}, { locks: null }])('stores the changes of this window one by one (%o)', async (navigator) => {
+    vi.stubGlobal('navigator', navigator);
+
+    await Promise.all([importTrustRoots([rootA], t), importTrustRoots([rootB], t)]);
+
+    expect(stored.get('trust-roots.json')).toEqual({ version: 1, roots: [rootA, rootB] });
+    expect(trustStore.get().roots).toEqual([rootA, rootB]);
+
+    files.write.mockRejectedValueOnce(new DOMException('full', 'QuotaExceededError'));
+    await removeTrustRootById(rootA.id, t);
+    expect(trustStore.get().roots).toEqual([rootA, rootB]);
+    expect(coreStore.get().notice).toBe(
+      t('props.sig.storeFailed', { reason: t(storageReasonKey(new DOMException('', 'QuotaExceededError'))) }),
+    );
+    await removeTrustRootById(rootA.id, t);
+    expect(trustStore.get().roots).toEqual([rootB]);
+  });
+
+  it('says so when the lock manager refuses, and changes nothing', async () => {
+    const refusal = new DOMException('denied', 'SecurityError');
+    vi.stubGlobal('navigator', { locks: { request: () => Promise.reject(refusal) } });
+
+    await importTrustRoots([rootA], t);
+
+    expect(trustStore.get().roots).toEqual([]);
+    expect(files.write).not.toHaveBeenCalled();
+    expect(coreStore.get().notice).toBe(t('props.sig.storeFailed', { reason: t(storageReasonKey(refusal)) }));
   });
 });
 
@@ -254,7 +321,10 @@ describe('a store the browser refuses to write', () => {
 describe('quick successive changes', () => {
   it('write one at a time, and each is derived from the state the one before it left', async () => {
     const first = Promise.withResolvers<void>();
-    files.write.mockReturnValueOnce(first.promise);
+    files.write.mockImplementationOnce(async (name: string, value: unknown) => {
+      await first.promise;
+      stored.set(name, value);
+    });
 
     const importing = importTrustRoots([rootA], t);
     const importingMore = importTrustRoots([rootB], t);

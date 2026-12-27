@@ -10,9 +10,10 @@
  * What the store holds is what the file holds. A change is written first and applied only when
  * the write succeeded: a root that is shown as removed but returns after a reload, or a root
  * that judges this session's signatures but is gone after it, is a trust decision the user never
- * made. A write the browser refuses says so and changes nothing. The writes go one at a time
- * (`createWritable` takes an exclusive lock in some browsers), and each change is derived from
- * the state its turn finds, so two quick imports both land.
+ * made. A write the browser refuses says so and changes nothing. The changes go one at a time
+ * across every window of this origin, each made to what the file holds at its turn, so two quick
+ * imports, or two windows, keep each other's entries. A browser without a lock manager still takes
+ * the changes of one window one at a time, but cannot keep two windows apart.
  */
 
 import {
@@ -33,6 +34,7 @@ import type { Translator } from 'pdf-shared';
 import { useEffect, useRef } from 'react';
 import { readAppFile, writeAppFile } from '../../drafts';
 import { storageReasonKey } from '../../notices';
+import { lockManager } from '../../vault-channel';
 import { showNotice } from '../core/core-store';
 import { createStore, type Equality, useStore } from '../store';
 
@@ -110,42 +112,52 @@ export function useStoredTrust(t: Translator): void {
   useStoredFile(LISTS_FILE, keepStoredLists, t);
 }
 
-/** The tail of the writes: the next change starts when the one before it has settled. */
-let writes: Promise<unknown> = Promise.resolve();
+/** Every window of this origin writes the same two files; this lock lets one change in at a time. */
+const TRUST_LOCK = 'pdf-editor.trust.v1';
 
-/**
- * Store one change, then apply it. `derive` runs when the change's turn comes, against the state
- * the earlier changes left. A write that fails changes nothing and says why; the returned promise
- * never rejects, and resolves to whether the change landed.
- */
-function change<File>(
-  name: string,
-  derive: () => File,
-  keep: (file: File) => void,
-  t: Translator,
-): Promise<boolean> {
-  const turn = writes.then(async () => {
-    const file = derive();
-    try {
-      await writeAppFile(name, file);
-    } catch (error) {
-      showNotice(t('props.sig.storeFailed', { reason: t(storageReasonKey(error)) }));
-      return false;
-    }
-    keep(file);
-    return true;
-  });
-  writes = turn;
+/** The last change of this window, settled or not: what the next one waits for without a lock manager. */
+let lastChange: Promise<unknown> = Promise.resolve();
+
+function inTurn(store: () => Promise<void>): Promise<void> {
+  const locks = lockManager();
+  if (locks !== undefined) return locks.request(TRUST_LOCK, store);
+  const turn = lastChange.then(store);
+  lastChange = turn.catch(() => undefined);
   return turn;
 }
 
-function rootsFile(derive: (file: TrustRootsFile) => TrustRootsFile): () => TrustRootsFile {
-  return () => derive({ version: 1, roots: trustStore.get().roots });
+/**
+ * Store one change, then apply it. The change is made to what the file holds when its turn comes,
+ * so what another window stored meanwhile stays. A read or a write that fails changes nothing and
+ * says why; the returned promise never rejects, and resolves to whether the change landed.
+ */
+async function change<File>(
+  name: string,
+  parse: (raw: unknown) => File,
+  derive: (file: File) => File,
+  keep: (file: File) => void,
+  t: Translator,
+): Promise<boolean> {
+  try {
+    await inTurn(async () => {
+      const file = derive(parse(await readAppFile(name)));
+      await writeAppFile(name, file);
+      keep(file);
+    });
+    return true;
+  } catch (error) {
+    showNotice(t('props.sig.storeFailed', { reason: t(storageReasonKey(error)) }));
+    return false;
+  }
 }
 
-function listsFile(derive: (file: RevocationListsFile) => RevocationListsFile): () => RevocationListsFile {
-  return () => derive({ version: 1, lists: trustStore.get().lists });
-}
+const changeRoots = (derive: (file: TrustRootsFile) => TrustRootsFile, t: Translator): Promise<boolean> =>
+  change(ROOTS_FILE, parseTrustRoots, derive, (file) => keepRoots(file.roots), t);
+
+const changeLists = (
+  derive: (file: RevocationListsFile) => RevocationListsFile,
+  t: Translator,
+): Promise<boolean> => change(LISTS_FILE, parseRevocationLists, derive, (file) => keepLists(file.lists), t);
 
 /**
  * Store the roots the panel parsed. The parsing lives in the panel's chunk — it needs pkijs, and
@@ -153,22 +165,12 @@ function listsFile(derive: (file: RevocationListsFile) => RevocationListsFile): 
  * are stored and in use, or the user was told they are not.
  */
 export async function importTrustRoots(imported: readonly TrustRoot[], t: Translator): Promise<void> {
-  const landed = await change(
-    ROOTS_FILE,
-    rootsFile((file) => imported.reduce(addTrustRoot, file)),
-    (file) => keepRoots(file.roots),
-    t,
-  );
+  const landed = await changeRoots((file) => imported.reduce(addTrustRoot, file), t);
   if (landed) showNotice(t('props.sig.roots.added', { count: imported.length }));
 }
 
 export async function removeTrustRootById(id: string, t: Translator): Promise<void> {
-  await change(
-    ROOTS_FILE,
-    rootsFile((file) => removeTrustRoot(file, id)),
-    (file) => keepRoots(file.roots),
-    t,
-  );
+  await changeRoots((file) => removeTrustRoot(file, id), t);
 }
 
 /** The CRLs the panel parsed; they are stored as imported and judged when a signature is checked. */
@@ -176,20 +178,10 @@ export async function importRevocationLists(
   imported: readonly RevocationList[],
   t: Translator,
 ): Promise<void> {
-  const landed = await change(
-    LISTS_FILE,
-    listsFile((file) => imported.reduce(addRevocationList, file)),
-    (file) => keepLists(file.lists),
-    t,
-  );
+  const landed = await changeLists((file) => imported.reduce(addRevocationList, file), t);
   if (landed) showNotice(t('props.sig.crls.added', { count: imported.length }));
 }
 
 export async function removeRevocationListById(id: string, t: Translator): Promise<void> {
-  await change(
-    LISTS_FILE,
-    listsFile((file) => removeRevocationList(file, id)),
-    (file) => keepLists(file.lists),
-    t,
-  );
+  await changeLists((file) => removeRevocationList(file, id), t);
 }

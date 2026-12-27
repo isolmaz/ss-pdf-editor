@@ -46,6 +46,8 @@ it('remembers a pick the review no longer holds and walks the viewer nowhere', a
     />,
   );
 
+  // The lazy panel comes from the test server, which a cold start keeps waiting.
+  await vi.dynamicImportSettled();
   await userEvent.setup().click(await screen.findByRole('button', { name: 'Pick a dropped candidate' }));
   expect(formsStore.get().formDetect?.selectedId).toBe('gone');
   expect(goToPage).not.toHaveBeenCalled();

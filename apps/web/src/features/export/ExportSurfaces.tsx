@@ -11,11 +11,12 @@ import type { ExportOptions } from 'pdf-ui/dialog';
 import { selectionBoxes } from 'pdf-ui/tools';
 import { ContextMenu } from 'pdf-ui/ui';
 import type { ViewerApi } from 'pdf-ui/viewer';
-import { lazy, Suspense } from 'react';
+import { lazy } from 'react';
 import type { MarkedRedaction } from '../../annotation-interaction';
 import type { PageAction } from '../../operations';
 import { pickTool, selectTool } from '../core/core-store';
 import type { OverlayChange } from '../core/overlays';
+import { DialogBoundary } from '../shell/SurfaceBoundaries';
 import { closeContextMenu, closeExportDialog, useExport } from './export-store';
 
 const ExportDialog = lazy(async () => {
@@ -36,7 +37,7 @@ export function ExportDialogHost({ t, tab, onExport }: ExportDialogHostProps) {
   const exportOpen = useExport((state) => state.exportOpen);
   if (!exportOpen || tab === null) return null;
   return (
-    <Suspense fallback={null}>
+    <DialogBoundary t={t} onClose={closeExportDialog}>
       <ExportDialog
         open={exportOpen}
         t={t}
@@ -45,7 +46,7 @@ export function ExportDialogHost({ t, tab, onExport }: ExportDialogHostProps) {
         onClose={closeExportDialog}
         onExport={onExport}
       />
-    </Suspense>
+    </DialogBoundary>
   );
 }
 

@@ -1,5 +1,5 @@
 import type { SessionTab } from 'pdf-model';
-import type { Translator } from 'pdf-shared';
+import { failureLine, type Translator } from 'pdf-shared';
 import { Button } from 'pdf-ui/ui';
 import { lazy, Suspense } from 'react';
 import { useCurrentFacts, useCurrentFactsError } from './facts-store';
@@ -14,7 +14,7 @@ import {
 /**
  * The properties panel is the only consumer of the font reader, the signature verifier and the
  * embedded-file writer; loading them with the shell would put a capability nobody has asked for
- * into the first paint. The budget is a locked decision, so the split is where it belongs: in
+ * into the first paint. The budget is fixed, so the split is where it belongs: in
  * the module graph.
  */
 const PropertiesPanel = lazy(async () => {
@@ -59,9 +59,7 @@ export function PropertiesFacts({
     >
       {error !== null ? (
         <div role="alert" className="flex flex-col gap-2 p-2 text-xs text-kumo-danger">
-          <p>
-            {t(error.messageKey)} {t(error.hintKey)}
-          </p>
+          <p>{failureLine(error, t)}</p>
           <Button variant="outline" onClick={onRetry}>
             {t('inspection.retry')}
           </Button>

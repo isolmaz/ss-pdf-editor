@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * The home screen's start tab: the file input, and the recent list read from `localStorage`
+ * The home screen's start tab: the drop zone, and the recent list read from `localStorage`
  * with its search, sort, star, remove and clear controls; and the "All tools" tab, which asks for
  * its chunk when the pointer reaches it and states that it is loading.
  */
@@ -10,6 +10,8 @@ import userEvent from '@testing-library/user-event';
 import { createTranslator } from 'pdf-shared';
 import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { OpenFileInput } from '../features/open/OpenSurfaces';
+import { pickWithInput } from '../features/open/open-actions';
 import { persistenceStore, resetPersistence } from '../features/persistence/persistence-store';
 import { manifest, memoryStorage } from '../features/persistence/vault.fixtures';
 import { loadRecentDocuments, type RecentDocumentItem, saveRecentDocuments } from '../recent';
@@ -58,7 +60,7 @@ function screenFor(overrides: Partial<ComponentProps<typeof HomeScreen>> = {}) {
   return (
     <HomeScreen
       t={t}
-      onOpenFiles={vi.fn()}
+      onPickFiles={vi.fn()}
       onSelectRecent={vi.fn()}
       onStart={vi.fn()}
       commands={[]}
@@ -87,30 +89,42 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe('HomeScreen file input', () => {
-  it('hands the chosen files over, and nothing when the browser reports no file list', () => {
-    const onOpenFiles = vi.fn();
-    const { container } = render(screenFor({ onOpenFiles }));
-    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+describe('HomeScreen drop zone', () => {
+  it('opens the file picked from it after a document has taken the place of the home screen', async () => {
+    const onFiles = vi.fn();
+    const shell = (home: boolean) => (
+      <>
+        {home ? screenFor({ onPickFiles: () => pickWithInput({ multiple: true }) }) : null}
+        <OpenFileInput onFiles={onFiles} />
+      </>
+    );
+    const { rerender } = render(shell(true));
+    // The browser hands the picked files to the input whose click opened its file dialog.
+    let picking: HTMLInputElement | null = null;
+    const opened = (event: Event) => {
+      if (event.target instanceof HTMLInputElement) picking = event.target;
+    };
+    window.addEventListener('click', opened);
+    await userEvent.click(screen.getByText(t('home.drop.title')));
+    window.removeEventListener('click', opened);
+
+    rerender(shell(false));
     const file = new File(['%PDF-'], 'a.pdf', { type: 'application/pdf' });
+    fireEvent.change(picking as unknown as HTMLInputElement, { target: { files: [file] } });
 
-    fireEvent.change(input, { target: { files: [file] } });
-    expect(onOpenFiles).toHaveBeenCalledExactlyOnceWith([file]);
-
-    fireEvent.change(input, { target: { files: null } });
-    expect(onOpenFiles).toHaveBeenCalledTimes(1);
+    expect(onFiles).toHaveBeenCalledExactlyOnceWith([file]);
   });
 });
 
 describe('HomeScreen entry points', () => {
   it('opens a file through the drop zone alone: no second open card, no palette button of its own', () => {
-    const { container } = render(screenFor());
-    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    render(screenFor());
+    // The one control named after opening a PDF.
+    const zone = screen.getByRole('button', { name: /open a pdf/i });
 
-    expect(input.labels?.[0]?.textContent).toContain(t('home.drop.title'));
+    expect(zone.textContent).toContain(t('home.drop.title'));
     // CSS shows the shorter wording where nothing can be dragged (a coarse pointer).
-    expect(input.labels?.[0]?.textContent).toContain(t('home.drop.titleTouch'));
-    expect(screen.queryByRole('button', { name: /open a pdf/i })).toBeNull();
+    expect(zone.textContent).toContain(t('home.drop.titleTouch'));
     expect(screen.queryByRole('button', { name: /command palette|ctrl+k/i })).toBeNull();
   });
 });
@@ -226,6 +240,16 @@ describe('HomeScreen recent list', () => {
     expect(screen.getByText(t('home.noStarred'))).toBeTruthy();
   });
 
+  it('follows a list that was emptied from Settings or another window', () => {
+    seed();
+    const { container, unmount } = render(screenFor());
+    expect(names(container)).toHaveLength(3);
+    saveRecentDocuments([]);
+    act(() => void window.dispatchEvent(new Event('storage')));
+    expect(names(container)).toEqual([]);
+    unmount();
+  });
+
   it('removes one entry and forgets its file handle', async () => {
     seed();
     const user = userEvent.setup();
@@ -236,6 +260,10 @@ describe('HomeScreen recent list', () => {
     expect(names(container)).toEqual(['Apple invoice.pdf', 'Mango notes.pdf']);
     expect(loadRecentDocuments().map((entry) => entry.id)).toEqual(['b', 'c']);
     expect(handles.deleteRecentHandle).toHaveBeenCalledExactlyOnceWith('a');
+    // An earlier opening of the same file left a handle no entry names: it goes as well.
+    await vi.waitFor(() =>
+      expect(handles.pruneRecentHandles).toHaveBeenCalledExactlyOnceWith(new Set(['b', 'c'])),
+    );
   });
 
   it('clears the list only after the confirmation, and prunes every handle nothing else needs', async () => {
@@ -272,13 +300,26 @@ describe('HomeScreen recent list', () => {
     expect(loadRecentDocuments()).toEqual([]);
   });
 
-  it.each([
-    ['an enumeration that failed', { drafts: [], unreadable: [], enumerationFailed: true }],
-    ['a manifest that could not be read', { drafts: [manifest('drafted')], unreadable: ['broken.json'] }],
-  ])('prunes no handle when the vault inventory is incomplete: %s', async (_name, inventory) => {
+  it('keeps the handle of a draft that cannot be read: its file name says whose it is', async () => {
     seed();
     const storage = memoryStorage();
-    storage.inventory = inventory;
+    storage.inventory = { drafts: [manifest('drafted')], unreadable: ['broken.json'] };
+    persistenceStore.set({ draftStorage: storage });
+    const user = userEvent.setup();
+    render(screenFor());
+
+    await user.click(screen.getByRole('button', { name: t('home.clearList') }));
+    await user.click(screen.getByRole('button', { name: t('home.clearYes') }));
+
+    await vi.waitFor(() =>
+      expect(handles.pruneRecentHandles).toHaveBeenCalledExactlyOnceWith(new Set(['drafted', 'broken'])),
+    );
+  });
+
+  it('prunes no handle when the drafts cannot be listed', async () => {
+    seed();
+    const storage = memoryStorage();
+    storage.inventory = { drafts: [], unreadable: [], enumerationFailed: true };
     persistenceStore.set({ draftStorage: storage });
     const user = userEvent.setup();
     render(screenFor());
@@ -317,5 +358,16 @@ describe('HomeScreen tools tab', () => {
     expect(await screen.findByText('the tool grid')).toBeTruthy();
     expect(screen.queryByRole('status')).toBeNull();
     expect(grid.loads).toBe(1);
+  });
+});
+
+describe('HomeScreen drop zone on the tools tab', () => {
+  it('leaves the tab order with the start tab, and never puts an unnamed file field in it', async () => {
+    const { container } = render(screenFor());
+    expect(screen.getByRole('button', { name: /open a pdf/i })).toBeTruthy();
+    expect(container.querySelector('input[type="file"]')).toBeNull();
+    await userEvent.click(screen.getByRole('tab', { name: t('home.tab.tools') }));
+    expect(screen.queryByRole('button', { name: /open a pdf/i })).toBeNull();
+    expect(container.querySelector('input[type="file"]')).toBeNull();
   });
 });

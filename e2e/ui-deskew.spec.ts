@@ -8,7 +8,7 @@
 import { renderPage, scanDocument, tiltedText } from '../packages/pdf-core/src/ops/deskew.fixtures';
 import { detectSkew } from '../packages/pdf-core/src/ops/ocr-preprocess';
 import { expect, test } from './test';
-import { exportBytes, menuItem, openDockTab, openPdf, runForm } from './ui-helpers';
+import { closeEmptyReview, exportBytes, menuItem, openDockTab, openPdf, runForm } from './ui-helpers';
 
 const TILT = 4.2;
 
@@ -72,8 +72,7 @@ test('a scan with nothing to straighten says why, page by page, and records no s
     form.getByText('There is nothing to straighten on the selected pages; no file was written.'),
   ).toBeVisible();
 
-  await form.getByRole('button', { name: 'Apply to document', exact: true }).click();
-  await expect(form).toBeHidden({ timeout: 60_000 });
+  await closeEmptyReview(form);
   // Nothing was applied, so there is nothing to undo.
   await openDockTab(page, 'History');
   await expect(page.getByText('0 step(s) can be undone · 0 step(s) can be redone')).toBeVisible();

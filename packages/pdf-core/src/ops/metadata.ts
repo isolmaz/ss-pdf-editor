@@ -1,5 +1,5 @@
 /**
- * Document properties: Info and XMP (defect: XMP absent).
+ * Document properties: Info and XMP.
  *
  * Written through MuPDF's object model (`engines/mupdf-write.ts`). The engine
  * edits Info but knows nothing about the XMP fields we own, so the packet is
@@ -50,7 +50,7 @@ export interface DocumentMetadata {
   readonly producer?: string;
   readonly creationDate?: string;
   readonly modificationDate?: string;
-  /** Raw XMP packet when the document carries one. */
+  /** Raw XMP packet when the document carries one of up to 8 MiB; a larger one is not read. */
   readonly xmp?: string;
 }
 
@@ -128,7 +128,7 @@ function codePointText(codePoint: number, fallback: string): string {
 }
 
 /** `&amp;` / `&#252;` / `&#xFC;`; an unknown entity is kept verbatim, never invented. */
-function decodeEntities(text: string): string {
+export function decodeEntities(text: string): string {
   if (!text.includes('&')) return text;
   return text.replace(/&(#x?[0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);/g, (match, body: string) => {
     // XML allows only the lower-case `x` in a character reference, and the pattern admits no other.
@@ -229,8 +229,14 @@ function scanAttributes(
   return { attributes, openEnd: index, selfClosing };
 }
 
+/** The most XMP this module reads; a larger packet is left alone, and Info is read without it. */
+const MAX_XMP_PACKET = 8 * 1024 * 1024;
+/** How deep an element may nest; a packet deeper than this is not an XMP description. */
+const MAX_XMP_DEPTH = 256;
+
 /** Read one element starting at `at` (which must be `<`). */
-function scanElement(packet: string, at: number): XmpNode | null {
+function scanElement(packet: string, at: number, depth = 0): XmpNode | null {
+  if (depth > MAX_XMP_DEPTH) return null;
   const nameEnd = scanName(packet, at + 1);
   if (nameEnd < 0) return null;
   const name = packet.slice(at + 1, nameEnd);
@@ -278,7 +284,7 @@ function scanElement(packet: string, at: number): XmpNode | null {
       position = close + 1;
       continue;
     }
-    const child = scanElement(packet, next);
+    const child = scanElement(packet, next, depth + 1);
     if (child === null) {
       position = next + 1;
       continue;
@@ -305,9 +311,20 @@ function parseXmp(packet: string): XmpNode | null {
   return null;
 }
 
+/**
+ * Every node below `root`, pre-order. Iterative: a wide packet's `push(...walk(child))`
+ * exceeds the engine's argument limit, and a deep one's recursion exceeds the stack.
+ */
 function walk(node: XmpNode): XmpNode[] {
-  const result: XmpNode[] = [node];
-  for (const child of node.children) result.push(...walk(child));
+  const result: XmpNode[] = [];
+  const stack: XmpNode[] = [node];
+  while (stack.length > 0) {
+    const current = stack.pop() as XmpNode;
+    result.push(current);
+    for (let index = current.children.length - 1; index >= 0; index -= 1) {
+      stack.push(current.children[index] as XmpNode);
+    }
+  }
   return result;
 }
 
@@ -588,14 +605,24 @@ function catalog(doc: PDFDocument): PDFObject {
   return root;
 }
 
-/** The raw `/Metadata` packet, inflated when the stream is compressed. */
-function readXmpStream(doc: PDFDocument): string | undefined {
+/**
+ * The raw `/Metadata` packet, inflated when the stream is compressed: `undefined` when there is
+ * none, `null` when it is over `MAX_XMP_PACKET`.
+ */
+function readXmpStream(doc: PDFDocument): string | null | undefined {
   // Tested on the reference: a resolved stream is only its dictionary (`engines/mupdf-write.ts`).
   const object = catalog(doc).get('Metadata');
   // A `/Metadata` entry that is not a stream cannot be an XMP packet; treating it
   // as absent is the honest reading, not a swallowed error.
   if (object.isNull() || !object.isStream()) return undefined;
-  return new TextDecoder().decode(object.readStream().asUint8Array());
+  const buffer = object.readStream();
+  try {
+    const bytes = buffer.asUint8Array();
+    if (bytes.byteLength > MAX_XMP_PACKET) return null;
+    return new TextDecoder().decode(bytes);
+  } finally {
+    buffer.destroy();
+  }
 }
 
 /**
@@ -629,15 +656,18 @@ export async function readMetadata(bytes: Uint8Array): Promise<DocumentMetadata>
   const { doc } = await openForWrite(bytes);
   let xmp: string | undefined;
   let info: DocumentMetadata;
+  let xmpFields: XmpFields = {};
   try {
-    xmp = readXmpStream(doc);
+    xmp = readXmpStream(doc) ?? undefined;
     info = readInfoValues(doc);
+    // The parser reads document bytes; keep its failure inside the mapping every other
+    // engine call gets instead of letting a raw exception escape the operation.
+    xmpFields = xmp === undefined ? {} : readXmpFields(xmp);
   } catch (error) {
     throw mapMupdfError(error, 'read metadata');
   } finally {
     doc.destroy();
   }
-  const xmpFields = xmp === undefined ? {} : readXmpFields(xmp);
   return {
     ...info,
     title: info.title ?? xmpFields.title,
@@ -778,14 +808,18 @@ export async function writeMetadata(
         }
       } else if (patch.writeXmp) {
         const existing = readXmpStream(doc);
-        const packet = existing === undefined ? buildXmpPacket(fields) : mergeXmpPacket(existing, fields);
-        writeXmp(doc, packet);
-        xmpTouched = true;
-        notes.push(
-          existing === undefined
-            ? note('changed', 'op.note.metadata.xmpCreated')
-            : note('preserved', 'op.note.metadata.xmpMerged'),
-        );
+        if (existing === null) {
+          notes.push(note('warning', 'op.note.metadata.xmpTooLarge'));
+        } else {
+          const packet = existing === undefined ? buildXmpPacket(fields) : mergeXmpPacket(existing, fields);
+          writeXmp(doc, packet);
+          xmpTouched = true;
+          notes.push(
+            existing === undefined
+              ? note('changed', 'op.note.metadata.xmpCreated')
+              : note('preserved', 'op.note.metadata.xmpMerged'),
+          );
+        }
       } else {
         notes.push(note('preserved', 'op.note.metadata.xmpUntouched'));
       }

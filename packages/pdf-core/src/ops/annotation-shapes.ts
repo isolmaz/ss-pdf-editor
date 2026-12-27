@@ -42,7 +42,7 @@ import {
 } from '../engines/mupdf-write';
 import { writeFreeTextAnnotations } from './annotation-freetext';
 import type { ReviewRecordRequest } from './annotation-review';
-import { type QuarterTurn, transformPdfAnnotations } from './annotation-transform';
+import { noteRect, type QuarterTurn, transformPdfAnnotations } from './annotation-transform';
 import {
   type AnnotationMark,
   type AnnotationWriteHandle,
@@ -58,6 +58,7 @@ import {
   settleEngineMarks,
   writeAnnotations,
 } from './annotations';
+import { measureGeometry } from './measure';
 import {
   note,
   type OperationContext,
@@ -68,8 +69,8 @@ import {
 
 /**
  * `/Subtype` for each shape kind this module builds. A `Map`: a shape named `constructor`
- * or `__proto__` (a damaged import used to carry one) is found on a plain object's prototype
- * and came out as a function written into `/Subtype`.
+ * or `__proto__` (a damaged import can carry one) is found on a plain object's prototype
+ * and comes out as a function written into `/Subtype`.
  */
 const SHAPE_SUBTYPES: ReadonlyMap<string, string> = new Map([
   ['square', 'Square'],
@@ -87,7 +88,7 @@ const KAPPA = 0.5523;
  * The PDF content-stream operators a shape appearance uses, spelled out.
  *
  * Spelled out as data rather than taken from an engine module: a value import from an
- * engine package would pull the engine into the first paint, far over its 250 KiB gzip
+ * engine package would pull the engine into the first paint, far over its
  * budget; engines load lazily.
  *
  * PDF 32000-1 Table A.1 is the source for each mnemonic.
@@ -249,10 +250,11 @@ export async function writeNoteAnnotations(
         if (page === undefined) {
           throw new ToolError('range-invalid', { engine: 'mupdf', pageIndex: mark.pageIndex });
         }
-        const crop = visibleBox(page);
-        const rect = markRect({ ...mark, thickness: 0 }, crop.y + crop.height);
-        const width = (rect[2] as number) - (rect[0] as number);
-        const height = (rect[3] as number) - (rect[1] as number);
+        const { box, rotation } = measureGeometry(page);
+        const place = markRect({ ...mark, thickness: 0 }, box.y + box.height) as unknown as MarkBox;
+        const rect = noteRect(place, rotation);
+        const width = rect[2] - rect[0];
+        const height = rect[3] - rect[1];
         const opacity = Math.max(mark.opacity, NOTE_MIN_OPACITY);
         const appearance = doc.addStream(noteAppearance(width, height, hexToRgb(mark.color)), {
           Type: 'XObject',
@@ -267,7 +269,7 @@ export async function writeNoteAnnotations(
           Subtype: 'Text',
           Name: 'Comment',
           Open: false,
-          Rect: rect,
+          Rect: [...rect],
           C: [...hexToRgb(mark.color)],
           CA: opacity,
           AP: { N: appearance },

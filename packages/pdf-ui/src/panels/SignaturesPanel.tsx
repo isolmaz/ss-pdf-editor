@@ -1,6 +1,6 @@
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import { listPdfSignatureFields, type PdfSignatureField } from 'pdf-core/signature-fields';
-import { type ToolError, type Translator, toToolError } from 'pdf-shared';
+import { failureLine, type ToolError, type Translator, toToolError } from 'pdf-shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PanelLoading, PanelMessage } from './PanelParts';
 
@@ -37,7 +37,7 @@ export function SignaturesPanel({ document, t, onGoToPage, onNotice }: Signature
 
   const report = useCallback((error: ToolError) => {
     const { onNotice: notify, t: translate } = handlers.current;
-    notify?.(`${translate(error.messageKey)} ${translate(error.hintKey)}`);
+    notify?.(failureLine(error, translate));
   }, []);
 
   useEffect(() => {
@@ -60,8 +60,7 @@ export function SignaturesPanel({ document, t, onGoToPage, onNotice }: Signature
     return () => controller.abort();
   }, [document, report]);
 
-  if (state.failure !== null)
-    return <PanelMessage text={`${t(state.failure.messageKey)} ${t(state.failure.hintKey)}`} />;
+  if (state.failure !== null) return <PanelMessage text={failureLine(state.failure, t)} />;
   if (state.fields === null) return <PanelLoading />;
   if (state.fields.length === 0) return <PanelMessage text={t('panel.signatures.empty')} />;
 

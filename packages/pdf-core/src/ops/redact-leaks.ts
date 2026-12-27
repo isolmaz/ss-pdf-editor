@@ -3,27 +3,34 @@
  * file lives in, and the places a redacted page keeps a second copy of its text.
  *
  * MuPDF's `applyRedactions` erases glyphs, images and line art. It does not touch any of these,
- * and the saved file kept them:
+ * and the saved file would keep them:
  *
- *  - **Attachments.** `/Root /Names /EmbeddedFiles` was all the "clean attachments" step removed
- *    (through MuPDF's `deleteEmbeddedFile`, which also leaves an empty name tree and never touches
- *    `/AF`). A file attached by this editor is also listed in `/Root /AF`; a file can be listed in
- *    a page's `/AF` too, as can an annotation's and a structure element's, and a `/FileAttachment`
- *    annotation carries its own file specification.
+ *  - **Attachments.** `/Root /Names /EmbeddedFiles` is all that MuPDF's `deleteEmbeddedFile`
+ *    clears, and it leaves an empty name tree behind and never touches `/AF`. A file attached by this editor is also listed in `/Root /AF`; a file can be listed in
+ *    the `/AF` of any other object too (a page, an annotation, a structure element, an image, a
+ *    form), and a `/FileAttachment` annotation carries its own file specification.
  *    `purgeAttachments` takes every attached file out of all of them, with the file
  *    specifications and the embedded-file streams (`fileSpecObjects` of `attachments-write.ts`).
  *  - **Thumbnails.** A page's `/Thumb` is a picture of the page as it was.
+ *  - **Private data.** The `/PieceInfo` of a page or a form is what the application that drew it keeps
+ *    to edit it again, often the whole text, and its `/Metadata` packet can quote it.
  *  - **Tag text.** A structure element's `/Alt` and `/ActualText` (and its `/E` expansion), and
  *    the same entries in the property dictionary of a marked-content sequence in the page's
  *    content stream (`/Span <</ActualText (…)>> BDC`) are the page's words spelled a second time,
  *    for a reader that follows the tags. `scrubRedactedPages` removes them from the pages that
  *    carried a mark — and only from those: an element belongs to a page when its `/Pg` or one of
  *    its content references (`/MCR`, `/OBJR`) names it, or when the page's `/ParentTree` entry
- *    lists it. The scope is the page, not the rectangle: which marked-content sequence sat under a
- *    mark is not something the tags say. The page's `/Properties` and the forms in its resources
+ *    lists it. The describing text of its attributes (a table's `/Summary`) goes with them. The
+ *    scope is the page, not the rectangle: which marked-content sequence sat under a mark is not
+ *    something the tags say. The page's `/Properties` and the forms in its resources
  *    are scrubbed whole, used or not, and never in place: a form or a property dictionary can be
  *    shared with pages that carried no mark, so the page gets a copy (and a copy of its resources
  *    that points at it) and the other pages keep the original.
+ *
+ * It also looks outside the pages: an original that a mark replaced is dropped where nothing draws it
+ * (`dropErasedOriginals`), and the erased words are counted in bookmarks, link targets, page labels,
+ * articles, properties, the metadata packet and comments (`copiesOf`), which the run reports and leaves
+ * to the user.
  *
  * It also answers one question it cannot fix (`paintResourcesShowText`): whether a tiling pattern or
  * a soft-mask group among a page's resources shows text. Those are content streams of their own
@@ -32,19 +39,27 @@
  */
 
 import type { PDFDocument, PDFObject } from 'mupdf';
-import { pageContentParts, readName, resolved } from '../engines/mupdf-write';
+import { pageContentParts, readName } from '../engines/mupdf-write';
 import { readInstructions } from './accessibility';
 import { fileSpecObjects, isEmptyDictionary, objectNumber } from './attachments-write';
 import { scanMarkedContent } from './marked-content';
+import { decodeEntities } from './metadata';
 import { finishSweep, newTally, sweepWhere } from './redact-annots';
+import { deref, dictionaryUnder, forEachDictionary } from './sanitize-graph';
 
 /** The entries that carry a second copy of a page's text. */
 const TEXT_KEYS: ReadonlySet<string> = new Set(['Alt', 'ActualText', 'E']);
 
+/** The attributes of a structure element that describe the content in words; `/P` holds user properties. */
+const ATTRIBUTE_TEXT_KEYS: ReadonlySet<string> = new Set(['Summary', 'Short', 'Desc', 'Phoneme', 'P']);
+
+/** The entries that list associated files: on any object, and in the properties of marked content. */
+const ASSOCIATED_FILE_KEYS = ['AF', 'MCAF'] as const;
+
 /** The entries of an array value, a single value as a one-entry list, nothing for a missing key. */
 function entriesOf(value: PDFObject): PDFObject[] {
   if (value.isNull()) return [];
-  const array = resolved(value);
+  const array = deref(value);
   if (array?.isArray() !== true) return [value];
   const entries: PDFObject[] = [];
   for (let index = 0; index < array.length; index += 1) entries.push(array.get(index));
@@ -76,7 +91,7 @@ function reachable(
       if (seen.has(number)) continue;
       seen.add(number);
     }
-    const node = resolved(entry);
+    const node = deref(entry);
     if (node?.isDictionary() !== true) continue;
     reached.push({ entry, node });
     for (const child of childrenOf(node)) stack.push(child);
@@ -91,7 +106,7 @@ function reachable(
  */
 function discardCounted(doc: PDFDocument, spec: PDFObject, counted: Set<number>): number {
   const number = objectNumber(spec);
-  const fresh = resolved(spec) !== null && (number === null || !counted.has(number));
+  const fresh = deref(spec) !== null && (number === null || !counted.has(number));
   // `/EF /F` and `/EF /UF` are normally the same stream: the numbers come as a set.
   for (const object of fileSpecObjects(spec)) doc.deleteObject(object);
   if (number !== null) counted.add(number);
@@ -100,11 +115,12 @@ function discardCounted(doc: PDFDocument, spec: PDFObject, counted: Set<number>)
 
 /**
  * The "clean attachments" step: the attached files of these places go — the embedded-file name
- * tree (a `/Kids` tree too), every `/AF` entry of the catalog, the pages, their annotations and
- * the structure elements, and every file-attachment annotation on every page with
+ * tree (a `/Kids` tree too), every list of associated files on any object (the catalog, a page, an
+ * annotation, a structure element, a form field, an image, a form, marked content), and every
+ * file-attachment annotation on every page with
  * its popup and replies — together with the file specifications and embedded-file streams behind
  * them. The name tree leaves the catalog, and with it the `/Names` dictionary when nothing else is
- * in it.
+ * in it, and the portfolio view (`/Collection`), which names and describes the files once more.
  *
  * Returns how many attachments went: a file reachable by more than one way counts once, and a
  * reference to a file that is not there not at all, so a document without attachments answers 0.
@@ -114,7 +130,7 @@ export function purgeAttachments(doc: PDFDocument): number {
   const counted = new Set<number>();
   let removed = 0;
 
-  const names = resolved(root.get('Names'));
+  const names = deref(root.get('Names'));
   if (names?.isDictionary() === true) {
     for (const { node } of reachable([names.get('EmbeddedFiles')], (tree) => entriesOf(tree.get('Kids')))) {
       // `(key, file specification)` pairs: the specifications stand at the odd positions.
@@ -126,6 +142,7 @@ export function purgeAttachments(doc: PDFDocument): number {
     names.delete('EmbeddedFiles');
     if (isEmptyDictionary(names)) root.delete('Names');
   }
+  root.delete('Collection');
 
   const pages = Array.from({ length: doc.countPages() }, (_, index) => doc.findPage(index));
   // The selector reads each annotation's `/FS` before the sweep deletes the annotation.
@@ -145,10 +162,13 @@ export function purgeAttachments(doc: PDFDocument): number {
   for (const spec of specs) removed += discardCounted(doc, spec, counted);
   finishSweep(doc, swept);
 
-  const owners = [root, ...pages, ...annotationsOf(pages), ...structureElements(root)];
-  for (const owner of owners) {
-    for (const spec of entriesOf(owner.get('AF'))) removed += discardCounted(doc, spec, counted);
-    owner.delete('AF');
+  const lists: { readonly owner: PDFObject; readonly key: string }[] = [];
+  forEachDictionary(doc, (owner) => {
+    for (const key of ASSOCIATED_FILE_KEYS) if (!owner.get(key).isNull()) lists.push({ owner, key });
+  });
+  for (const { owner, key } of lists) {
+    for (const spec of entriesOf(owner.get(key))) removed += discardCounted(doc, spec, counted);
+    owner.delete(key);
   }
   return removed;
 }
@@ -158,18 +178,11 @@ function annotationsOf(pages: readonly PDFObject[]): PDFObject[] {
   const annotations: PDFObject[] = [];
   for (const page of pages) {
     for (const entry of entriesOf(page.get('Annots'))) {
-      const annotation = resolved(entry);
+      const annotation = deref(entry);
       if (annotation?.isDictionary() === true) annotations.push(annotation);
     }
   }
   return annotations;
-}
-
-/** The dictionaries of the structure tree below `/StructTreeRoot`, none for a document without tags. */
-function structureElements(root: PDFObject): PDFObject[] {
-  const tree = resolved(root.get('StructTreeRoot'));
-  if (tree?.isDictionary() !== true) return [];
-  return reachable(entriesOf(tree.get('K')), (node) => entriesOf(node.get('K'))).map(({ node }) => node);
 }
 
 /** `/MCR` and `/OBJR` dictionaries: references to content, as opposed to child structure elements. */
@@ -189,7 +202,7 @@ function parentTreeElements(root: PDFObject, pages: readonly PDFObject[]): Set<n
   };
   for (const page of pages) {
     want(page.get('StructParents'));
-    for (const annotation of entriesOf(page.get('Annots'))) want(resolved(annotation)?.get('StructParent'));
+    for (const annotation of entriesOf(page.get('Annots'))) want(deref(annotation)?.get('StructParent'));
   }
 
   const found = new Set<number>();
@@ -208,7 +221,8 @@ function parentTreeElements(root: PDFObject, pages: readonly PDFObject[]): Set<n
 }
 
 /**
- * `/Alt`, `/ActualText` and `/E` out of every structure element that belongs to one of `pages`.
+ * `/Alt`, `/ActualText`, `/E` and the describing text of the attributes out of every structure element
+ * that belongs to one of `pages`.
  * Returns how many entries went.
  */
 function scrubStructure(
@@ -216,7 +230,7 @@ function scrubStructure(
   pages: readonly PDFObject[],
   pageNumbers: ReadonlySet<number>,
 ): number {
-  const root = resolved(doc.getTrailer().get('Root').get('StructTreeRoot'));
+  const root = deref(doc.getTrailer().get('Root').get('StructTreeRoot'));
   if (root?.isDictionary() !== true) return 0;
 
   const listed = parentTreeElements(root, pages);
@@ -228,7 +242,7 @@ function scrubStructure(
   for (const { entry, node: element } of elements) {
     if (isContentReference(element)) continue;
     const cited = entriesOf(element.get('K')).some((kid) => {
-      const reference = resolved(kid);
+      const reference = deref(kid);
       return reference !== null && isContentReference(reference) && onRedactedPage(reference.get('Pg'));
     });
     const belongs =
@@ -239,7 +253,32 @@ function scrubStructure(
       element.delete(key);
       removed += 1;
     }
+    removed += scrubAttributes(doc, element);
   }
+  return removed;
+}
+
+/**
+ * The describing text out of an element's attributes (`/A`: a dictionary, or an array of them with
+ * revision numbers in between). Other elements can share an attribute dictionary, so this one gets
+ * copies.
+ */
+function scrubAttributes(doc: PDFDocument, element: PDFObject): number {
+  let removed = 0;
+  const attributes = doc.newArray();
+  for (const entry of entriesOf(element.get('A'))) {
+    if (deref(entry)?.isDictionary() !== true) {
+      attributes.push(entry);
+      continue;
+    }
+    const copy = doc.newDictionary();
+    entry.forEach((value, key) => {
+      if (ATTRIBUTE_TEXT_KEYS.has(String(key))) removed += 1;
+      else copy.put(key, value);
+    });
+    attributes.push(copy);
+  }
+  if (removed > 0) element.put('A', attributes);
   return removed;
 }
 
@@ -251,8 +290,16 @@ interface Scrubbed {
 
 const NOTHING: Scrubbed = { copy: null, removed: 0 };
 
-/** Forms already looked at in this run, by object number: pages that draw the same form share its copy. */
-type FormMemo = Map<number, Scrubbed>;
+/** What one run over the marked pages keeps. */
+interface ScrubRun {
+  /** Forms already looked at, by object number: pages that draw the same form share its copy. */
+  readonly forms: Map<number, Scrubbed>;
+  /** Metadata packets and private data taken off pages and forms. */
+  privateData: number;
+}
+
+/** The entries that hold an XMP packet or an application's private data, in any dictionary. */
+export const EMBEDDED_METADATA_KEYS = ['Metadata', 'PieceInfo'] as const;
 
 /** The groups of a resource dictionary that carry marked-content text or forms. */
 const SWAPPED_GROUPS = ['Properties', 'XObject'] as const;
@@ -266,17 +313,17 @@ const REENCODED_KEYS: ReadonlySet<string> = new Set(['Filter', 'DecodeParms', 'L
  * dictionary or form in it had text to remove. Neither the resources nor anything in them is
  * edited. Every entry is read, used by the content or not.
  */
-function scrubResources(doc: PDFDocument, resources: PDFObject, memo: FormMemo): Scrubbed {
+function scrubResources(doc: PDFDocument, resources: PDFObject, run: ScrubRun): Scrubbed {
   const swaps = {
     Properties: new Map<string | number, PDFObject>(),
     XObject: new Map<string | number, PDFObject>(),
   };
   let removed = 0;
 
-  resolved(resources.get('Properties'))?.forEach((value, name) => {
+  deref(resources.get('Properties'))?.forEach((value, name) => {
     const copy = doc.newDictionary();
     let hits = 0;
-    resolved(value)?.forEach((entry, key) => {
+    deref(value)?.forEach((entry, key) => {
       if (TEXT_KEYS.has(String(key))) hits += 1;
       else copy.put(key, entry);
     });
@@ -284,8 +331,8 @@ function scrubResources(doc: PDFDocument, resources: PDFObject, memo: FormMemo):
     swaps.Properties.set(name, copy);
     removed += hits;
   });
-  resolved(resources.get('XObject'))?.forEach((value, name) => {
-    const form = scrubForm(doc, value, memo);
+  deref(resources.get('XObject'))?.forEach((value, name) => {
+    const form = scrubForm(doc, value, run);
     removed += form.removed;
     if (form.copy !== null) swaps.XObject.set(name, form.copy);
   });
@@ -299,7 +346,7 @@ function scrubResources(doc: PDFDocument, resources: PDFObject, memo: FormMemo):
     const replaced = swaps[group];
     if (replaced.size === 0) continue;
     const copy = doc.newDictionary();
-    resolved(resources.get(group))?.forEach((value, name) => {
+    deref(resources.get(group))?.forEach((value, name) => {
       copy.put(name, replaced.get(name) ?? value);
     });
     own.put(group, copy);
@@ -314,40 +361,36 @@ function scrubResources(doc: PDFDocument, resources: PDFObject, memo: FormMemo):
  * cleaned copies — and the original is untouched. A reference that is no stream, a stream that is
  * no form (an image) and a form without text give `NOTHING`.
  */
-function scrubForm(doc: PDFDocument, entry: PDFObject, memo: FormMemo): Scrubbed {
+function scrubForm(doc: PDFDocument, entry: PDFObject, run: ScrubRun): Scrubbed {
   if (!entry.isStream()) return NOTHING;
   const number = entry.asIndirect();
-  const known = memo.get(number);
+  const known = run.forms.get(number);
   if (known !== undefined) return { copy: known.copy, removed: 0 };
   // Until it is done a form stands for "nothing", so a form that draws itself ends the walk.
-  memo.set(number, NOTHING);
-  const form = entry.resolve();
-  if (readName(form.get('Subtype')) !== 'Form') return NOTHING;
+  run.forms.set(number, NOTHING);
+  // Never `entry.resolve()`: the save then writes the stream as a bare dictionary (`sanitize-graph.ts`).
+  if (readName(entry.get('Subtype')) !== 'Form') return NOTHING;
 
-  const buffer = entry.readStream();
-  let content: Uint8Array;
-  try {
-    content = new Uint8Array(buffer.asUint8Array());
-  } finally {
-    buffer.destroy();
-  }
-  const scan = scanMarkedContent(content, TEXT_KEYS);
-  const resources = resolved(form.get('Resources'));
-  const inner = resources?.isDictionary() === true ? scrubResources(doc, resources, memo) : NOTHING;
-  if (scan.removed === 0 && inner.copy === null) return NOTHING;
+  const scan = scanMarkedContent(streamBytes(entry), TEXT_KEYS);
+  const resources = deref(entry.get('Resources'));
+  const inner = resources?.isDictionary() === true ? scrubResources(doc, resources, run) : NOTHING;
+  const embedded = EMBEDDED_METADATA_KEYS.filter((key) => !entry.get(key).isNull());
+  if (scan.removed === 0 && inner.copy === null && embedded.length === 0) return NOTHING;
+  run.privateData += embedded.length;
 
   const dictionary = doc.newDictionary();
-  form.forEach((value, key) => {
-    if (!REENCODED_KEYS.has(String(key))) dictionary.put(key, value);
+  entry.forEach((value, key) => {
+    const name = String(key);
+    if (!REENCODED_KEYS.has(name) && !embedded.some((gone) => gone === name)) dictionary.put(key, value);
   });
   if (inner.copy !== null) dictionary.put('Resources', inner.copy);
   const result = { copy: doc.addStream(scan.bytes, dictionary), removed: scan.removed + inner.removed };
-  memo.set(number, result);
+  run.forms.set(number, result);
   return result;
 }
 
 /** The content streams one after another, a line feed between them as a reader joins them. */
-function joinStreams(parts: readonly Uint8Array[]): Uint8Array {
+export function joinStreams(parts: readonly Uint8Array[]): Uint8Array {
   const joined = new Uint8Array(parts.reduce((sum, part) => sum + part.length + 1, 0));
   let at = 0;
   for (const part of parts) {
@@ -364,32 +407,245 @@ function joinStreams(parts: readonly Uint8Array[]): Uint8Array {
  * pages, so none is edited in place), and its resources scrubbed (`scrubResources`) the same way,
  * as a copy. A page without readable content keeps what it has. Returns how many entries went.
  */
-function scrubPage(doc: PDFDocument, page: PDFObject, memo: FormMemo): number {
+function scrubPage(doc: PDFDocument, page: PDFObject, run: ScrubRun): number {
   const parts = pageContentParts(page);
   const scans = (Array.isArray(parts) ? parts : []).map((part) => scanMarkedContent(part, TEXT_KEYS));
   const removed = scans.reduce((sum, scan) => sum + scan.removed, 0);
   if (removed > 0) page.put('Contents', doc.addStream(joinStreams(scans.map((scan) => scan.bytes)), {}));
 
-  const resources = resolved(page.getInheritable('Resources'));
-  const inner = resources?.isDictionary() === true ? scrubResources(doc, resources, memo) : NOTHING;
+  const resources = deref(page.getInheritable('Resources'));
+  const inner = resources?.isDictionary() === true ? scrubResources(doc, resources, run) : NOTHING;
   if (inner.copy !== null) page.put('Resources', inner.copy);
+  for (const key of EMBEDDED_METADATA_KEYS) {
+    if (page.get(key).isNull()) continue;
+    page.delete(key);
+    run.privateData += 1;
+  }
   return removed + inner.removed;
 }
 
 /**
  * What a page that carried a mark keeps outside the erased content: its thumbnail goes, and the
- * tag text (structure elements, marked-content properties, forms — see the file comment) with it.
- * Returns how many tag text entries were removed.
+ * tag text (structure elements, marked-content properties, forms — see the file comment) with it, and
+ * the metadata packets and private data of the page and its forms. Returns how many tag text entries
+ * were removed, and how many of the others.
  */
-export function scrubRedactedPages(doc: PDFDocument, pageIndices: readonly number[]): number {
+export function scrubRedactedPages(
+  doc: PDFDocument,
+  pageIndices: readonly number[],
+): { readonly tagText: number; readonly privateData: number } {
   const pages = pageIndices.map((index) => doc.findPage(index));
   let removed = scrubStructure(doc, pages, new Set(pages.map((page) => page.asIndirect())));
-  const memo: FormMemo = new Map();
+  const run: ScrubRun = { forms: new Map(), privateData: 0 };
   for (const page of pages) {
     page.delete('Thumb');
-    removed += scrubPage(doc, page, memo);
+    removed += scrubPage(doc, page, run);
   }
-  return removed;
+  return { tagText: removed, privateData: run.privateData };
+}
+
+/** The decoded bytes of a stream. */
+export function streamBytes(stream: PDFObject): Uint8Array {
+  const buffer = stream.readStream();
+  try {
+    return new Uint8Array(buffer.asUint8Array());
+  } finally {
+    buffer.destroy();
+  }
+}
+
+/**
+ * What a page draws, as one stream. An entry of `/Contents` that is no stream is passed over, as MuPDF
+ * and other readers do.
+ */
+export function pageContent(page: PDFObject): Uint8Array {
+  const contents = page.get('Contents');
+  const entries = contents.isStream() ? [contents] : entriesOf(contents);
+  return joinStreams(entries.filter((entry) => entry.isStream()).map(streamBytes));
+}
+
+/** The content of a form, a pattern or a page; `null` when it cannot be read, and for anything else. */
+function contentOf(owner: PDFObject): Uint8Array | null {
+  if (owner.isStream()) return streamBytes(owner);
+  if (readName(owner.get('Type')) !== 'Page') return null;
+  const parts = pageContentParts(owner);
+  return parts === 'unreadable' ? null : joinStreams(parts ?? []);
+}
+
+/**
+ * The object numbers of the images and forms that a page, a form or a pattern draws, through the forms
+ * it draws them in; `null` when some of the content on the way cannot be read.
+ * `content` is what the owner draws; left out, a page with an entry in it that is no stream counts as unread.
+ */
+export function drawnObjects(owner: PDFObject, content = contentOf(owner)): Set<number> | null {
+  const drawn = new Set<number>();
+  const visit = (source: Uint8Array | null, resources: PDFObject | null): boolean => {
+    const instructions = source === null ? null : readInstructions(source);
+    if (instructions === null) return false;
+    const objects = dictionaryUnder(resources, 'XObject');
+    return instructions.every(({ operator, operands }) => {
+      const operand = operands[0];
+      if (operator !== 'Do' || operand?.kind !== 'name') return true;
+      const entry = objects?.get(operand.name);
+      if (entry?.isStream() !== true || drawn.has(entry.asIndirect())) return true;
+      drawn.add(entry.asIndirect());
+      // A form without resources of its own draws with those around it.
+      return (
+        readName(entry.get('Subtype')) !== 'Form' ||
+        visit(streamBytes(entry), dictionaryUnder(entry, 'Resources') ?? resources)
+      );
+    });
+  };
+  return visit(content, deref(owner.getInheritable('Resources'))) ? drawn : null;
+}
+
+/**
+ * Pages often share one resource dictionary that lists the images of all of them. Once a mark has
+ * replaced an image on its page (`erased`: the originals), the dictionary of a page that never draws
+ * it would still keep the original, whole, in the file. Every page and form whose resources list an
+ * original it does not draw gets resources without it; one that draws it keeps it, for it is shown there.
+ */
+export function dropErasedOriginals(doc: PDFDocument, erased: ReadonlySet<number>): void {
+  if (erased.size === 0) return;
+  const listsErased = (resources: PDFObject | null): boolean => {
+    let found = false;
+    dictionaryUnder(resources, 'XObject')?.forEach((entry) => {
+      found ||= erased.has(objectNumber(entry) ?? -1);
+    });
+    return found;
+  };
+
+  // Resources a node of the page tree hands down go to the pages, each of which draws something else.
+  const nodes = new Set<PDFObject>();
+  for (const page of Array.from({ length: doc.countPages() }, (_, index) => doc.findPage(index))) {
+    if (!page.get('Resources').isNull() || page.getInheritable('Resources').isNull()) continue;
+    let node = page.get('Parent');
+    while (node.get('Resources').isNull()) node = node.get('Parent');
+    if (!listsErased(dictionaryUnder(node, 'Resources'))) continue;
+    page.put('Resources', node.get('Resources'));
+    nodes.add(node);
+  }
+  for (const node of nodes) node.delete('Resources');
+
+  const owners: PDFObject[] = [];
+  forEachDictionary(doc, (owner) => {
+    if (listsErased(dictionaryUnder(owner, 'Resources'))) owners.push(owner);
+  });
+  for (const owner of owners) {
+    const drawn = drawnObjects(owner);
+    if (drawn === null) continue;
+    const resources = dictionaryUnder(owner, 'Resources') as PDFObject;
+    const objects = doc.newDictionary();
+    dictionaryUnder(resources, 'XObject')?.forEach((entry, name) => {
+      const number = objectNumber(entry);
+      if (number === null || !erased.has(number) || drawn.has(number)) objects.put(name, entry);
+    });
+    const own = doc.newDictionary();
+    resources.forEach((value, key) => {
+      own.put(key, value);
+    });
+    own.put('XObject', objects);
+    owner.put('Resources', own);
+  }
+}
+
+/** Where a document can repeat a page's words outside the pages. */
+export const COPY_PLACES = [
+  'bookmarks',
+  'destinations',
+  'labels',
+  'articles',
+  'properties',
+  'comments',
+  'tags',
+] as const;
+
+export type CopyPlace = (typeof COPY_PLACES)[number];
+
+/**
+ * How many texts outside the page content still contain one of the erased `words`: bookmark titles,
+ * the names of link targets, page-label prefixes, article properties, document properties (the metadata
+ * packet counts as one), the
+ * comments and form fields on the pages, and the structure elements whose title, tag text or
+ * attributes repeat one (those of the marked pages are scrubbed before). Redaction erases what lies
+ * under a mark; these are the user's to change, so they are counted by place for the report.
+ */
+export function copiesOf(doc: PDFDocument, words: ReadonlySet<string>): Readonly<Record<CopyPlace, number>> {
+  const counts = {
+    bookmarks: 0,
+    destinations: 0,
+    labels: 0,
+    articles: 0,
+    properties: 0,
+    comments: 0,
+    tags: 0,
+  };
+  const erased = [...words];
+  if (erased.length === 0) return counts;
+  const lookAt = (place: CopyPlace, text: string): void => {
+    if (erased.some((word) => text.includes(word))) counts[place] += 1;
+  };
+  const textOf = (value: PDFObject): string => {
+    const text = deref(value);
+    return text?.isString() === true ? text.asString() : '';
+  };
+  const look = (place: CopyPlace, value: PDFObject): void => lookAt(place, textOf(value));
+  const lookIn = (place: CopyPlace, dictionary: PDFObject | null): void => {
+    dictionary?.forEach((value) => {
+      look(place, value);
+    });
+  };
+  const root = doc.getTrailer().get('Root');
+  const kids = (node: PDFObject): PDFObject[] => entriesOf(node.get('Kids'));
+
+  const outline = reachable([root.get('Outlines')], (item) => [item.get('First'), item.get('Next')]);
+  for (const { node } of outline) look('bookmarks', node.get('Title'));
+
+  const targets = dictionaryUnder(dictionaryUnder(root, 'Names'), 'Dests');
+  for (const { node } of targets === null ? [] : reachable([targets], kids)) {
+    entriesOf(node.get('Names')).forEach((entry, index) => {
+      if (index % 2 === 0) look('destinations', entry);
+    });
+  }
+  dictionaryUnder(root, 'Dests')?.forEach((_target, name) => {
+    lookAt('destinations', String(name));
+  });
+
+  for (const { node } of reachable([root.get('PageLabels')], kids)) {
+    for (const range of entriesOf(node.get('Nums'))) {
+      if (!range.isNumber()) look('labels', range.get('P'));
+    }
+  }
+  for (const thread of entriesOf(root.get('Threads')))
+    lookIn('articles', dictionaryUnder(deref(thread), 'I'));
+  lookIn('properties', dictionaryUnder(doc.getTrailer(), 'Info'));
+  const packet = root.get('Metadata');
+  if (packet.isStream()) lookAt('properties', decodeEntities(new TextDecoder().decode(streamBytes(packet))));
+  const pages = Array.from({ length: doc.countPages() }, (_, index) => doc.findPage(index));
+  for (const annotation of annotationsOf(pages)) lookIn('comments', annotation);
+
+  const tree = dictionaryUnder(root, 'StructTreeRoot');
+  const elements =
+    tree === null ? [] : reachable(entriesOf(tree.get('K')), (node) => entriesOf(node.get('K')));
+  for (const { node } of elements) {
+    const texts = ['T', ...TEXT_KEYS].map((key) => textOf(node.get(key)));
+    for (const attributes of entriesOf(node.get('A'))) {
+      if (deref(attributes)?.isDictionary() !== true) continue;
+      attributes.forEach((value) => {
+        texts.push(textOf(value));
+      });
+      // User properties: a list of dictionaries with a name, a value and its spelling.
+      for (const property of entriesOf(attributes.get('P'))) {
+        if (deref(property)?.isDictionary() !== true) continue;
+        property.forEach((value) => {
+          texts.push(textOf(value));
+        });
+      }
+    }
+    // One element is one place to change; the line break keeps two texts from forming a word.
+    lookAt('tags', texts.join('\n'));
+  }
+  return counts;
 }
 
 /** The operators that show text. */
@@ -409,15 +665,15 @@ interface PaintStream {
 function paintStreams(resources: PDFObject | null, unedited: boolean): PaintStream[] {
   const streams: PaintStream[] = [];
   if (resources?.isDictionary() !== true) return streams;
-  resolved(resources.get('Pattern'))?.forEach((entry) => {
+  deref(resources.get('Pattern'))?.forEach((entry) => {
     streams.push({ entry, showsText: true });
   });
-  resolved(resources.get('XObject'))?.forEach((entry) => {
+  deref(resources.get('XObject'))?.forEach((entry) => {
     const subtype = entry.get('Subtype');
     streams.push({ entry, showsText: unedited && subtype.isName() && subtype.asName() === 'Form' });
   });
-  resolved(resources.get('ExtGState'))?.forEach((state) => {
-    const mask = resolved(resolved(state)?.get('SMask'));
+  deref(resources.get('ExtGState'))?.forEach((state) => {
+    const mask = deref(deref(state)?.get('SMask'));
     if (mask?.isDictionary() === true) streams.push({ entry: mask.get('G'), showsText: true });
   });
   return streams;
@@ -425,14 +681,7 @@ function paintStreams(resources: PDFObject | null, unedited: boolean): PaintStre
 
 /** Whether a content stream shows text; one this reader cannot delimit may hold text it cannot see. */
 function streamShowsText(stream: PDFObject): boolean {
-  const buffer = stream.readStream();
-  let content: Uint8Array;
-  try {
-    content = new Uint8Array(buffer.asUint8Array());
-  } finally {
-    buffer.destroy();
-  }
-  const instructions = readInstructions(content);
+  const instructions = readInstructions(streamBytes(stream));
   return instructions === null || instructions.some((instruction) => SHOW_TEXT.has(instruction.operator));
 }
 
@@ -444,7 +693,7 @@ function streamShowsText(stream: PDFObject): boolean {
  */
 export function paintResourcesShowText(page: PDFObject): boolean {
   const seen = new Set<string>();
-  const pending = paintStreams(resolved(page.getInheritable('Resources')), false);
+  const pending = paintStreams(deref(page.getInheritable('Resources')), false);
   while (pending.length > 0) {
     const { entry, showsText } = pending.pop() as PaintStream;
     if (!entry.isStream()) continue;
@@ -452,7 +701,7 @@ export function paintResourcesShowText(page: PDFObject): boolean {
     if (seen.has(key)) continue;
     seen.add(key);
     if (showsText && streamShowsText(entry)) return true;
-    pending.push(...paintStreams(resolved(entry.get('Resources')), showsText));
+    pending.push(...paintStreams(deref(entry.get('Resources')), showsText));
   }
   return false;
 }

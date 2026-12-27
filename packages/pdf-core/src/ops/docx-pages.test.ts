@@ -286,7 +286,7 @@ describe('exportOffice, Word as one picture per page', () => {
   });
 
   it('shrinks a page above Word’s 22 inches, both sides by one factor, and renders from the original size', async () => {
-    // 1190 x 1684 pt (the owner's poster-size sheet) is 23.4 inches high.
+    // 1190 x 1684 pt (a poster-size sheet) is 23.4 inches high.
     const pdf = await officeDocument([
       { size: [595, 842], content: '' },
       { size: [1190, 1684], content: fill(1190, 1684) },

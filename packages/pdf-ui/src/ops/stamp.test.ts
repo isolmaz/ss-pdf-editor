@@ -36,7 +36,7 @@ describe('pageNumbersDialog', () => {
   it('skips the first page and gives it its own template when asked', async () => {
     const result = await runDialog(
       pageNumbersDialog,
-      { template: 'N{page}', differentFirst: true, firstTemplate: '  COVER  ' },
+      { template: 'N{page}', differentFirst: true, firstPageTemplate: '  COVER  ' },
       await three(),
     );
     const texts = await pageTextsOf(bytesOf(result));
@@ -71,7 +71,7 @@ describe('pageNumbersDialog', () => {
       },
       await runContext(await three()),
     );
-    await expect(run).rejects.toMatchObject({ code: 'selection-empty' });
+    await expect(run).rejects.toMatchObject({ code: 'text-empty' });
   });
 
   it('stamps only the pages of a range scope, and reads a missing template as empty', async () => {
@@ -88,7 +88,7 @@ describe('pageNumbersDialog', () => {
       { scope: 'all', anchor: 'bottom-center', fontSize: 12, marginMm: 24, startAt: 1 },
       await runContext(await three()),
     );
-    await expect(empty).rejects.toMatchObject({ code: 'selection-empty' });
+    await expect(empty).rejects.toMatchObject({ code: 'text-empty' });
   });
 });
 
@@ -103,6 +103,21 @@ describe('watermarkDialog', () => {
     const texts = await pageTextsOf(bytesOf(result));
     expect(texts[0]).toContain('CONFIDENTIAL');
     expect(texts[0]).toContain('body one');
+  });
+
+  it('draws the typed lines below each other', async () => {
+    const result = await runDialog(watermarkDialog, { text: 'GİZLİ\nTASLAK', rotation: 0 }, await three());
+    expect(watermarkDialog.fields.find((field) => field.id === 'text')?.kind).toBe('multiline');
+    const [first] = await pageTextsOf(bytesOf(result));
+    expect(first).toContain('GİZLİ');
+    expect(first).toContain('TASLAK');
+    expect(first).not.toContain('\uFFFD');
+  });
+
+  it('says that the text is empty, not that no page is selected', async () => {
+    await expect(runDialog(watermarkDialog, { text: '   ' }, await three())).rejects.toMatchObject({
+      code: 'text-empty',
+    });
   });
 
   it('tiles an image watermark that does not print', async () => {
@@ -134,6 +149,6 @@ describe('watermarkDialog', () => {
       { opacity: 0.2, rotation: 0, scale: 1, tileSpacing: 50 },
       await runContext(await three()),
     );
-    await expect(run).rejects.toMatchObject({ code: 'selection-empty' });
+    await expect(run).rejects.toMatchObject({ code: 'text-empty' });
   });
 });

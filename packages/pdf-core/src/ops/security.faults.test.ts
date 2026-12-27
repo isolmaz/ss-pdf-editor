@@ -9,6 +9,7 @@
 import type { PDFDocument } from 'mupdf';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { build, TWO_LINES } from './redact.fixtures';
+import { ALL_PERMISSIONS } from './security.fixtures';
 
 type Method = (document: PDFDocument, ...args: unknown[]) => unknown;
 type Fault = Partial<Record<string, Method>>;
@@ -56,7 +57,7 @@ vi.mock('../engines/mupdf', async (importOriginal) => {
   };
 });
 
-const { protectDocument, unlockDocument, inspectProtection, ALL_PERMISSIONS } = await import('./security');
+const { protectDocument, unlockDocument, inspectProtection } = await import('./security');
 const { loadMupdf } = await import('../engines/mupdf');
 
 const run = { signal: new AbortController().signal };
@@ -135,7 +136,7 @@ describe('protectDocument verification', () => {
   it('refuses owner-only protection that demands a password', async () => {
     state.plan = [undefined, { needsPassword: () => true }];
     await expect(
-      protectDocument(await build([TWO_LINES]), { ...OPTIONS, userPassword: '' }, run),
+      protectDocument(await build([TWO_LINES]), { ...OPTIONS, userPassword: '', permissionsOnly: true }, run),
     ).rejects.toMatchObject(failure('owner-only encryption produced a document that demands a password'));
   });
 

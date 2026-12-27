@@ -14,11 +14,15 @@
  *
  *   warn         CC-BY-4.0 — acceptable for assets only, never for code
  *   anything else (unknown, missing, paid/commercial) fails the run with the offending packages.
+ *
+ * It also fails when a notice the distribution ships (`tools/licence-texts.mjs`, which lists by hand
+ * the code that other packages and engines carry inside them) is not in the installed packages.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { licenceTexts } from './licence-texts.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const STORE_DIR = join(ROOT, 'node_modules', '.pnpm');
@@ -197,8 +201,19 @@ for (const entry of warnings) {
   );
 }
 
-if (violations.length === 0) {
+const { texts, missing } = licenceTexts();
+if (missing.length > 0) {
+  console.error('\nLicence texts to ship that are missing:\n');
+  for (const entry of missing) console.error(`  ${entry}`);
+  process.exitCode = 1;
+} else {
+  console.log(`\nlicence texts to ship: ${texts.length}, all found`);
+}
+
+if (violations.length === 0 && missing.length === 0) {
   console.log(`\nVERDICT: PASS — ${total} package(s), every licence free and recognised (0 violations).\n`);
+} else if (violations.length === 0) {
+  console.error(`\nVERDICT: FAIL — ${missing.length} licence text(s) to ship are missing.\n`);
 } else {
   const bad = violations.reduce((sum, entry) => sum + entry.packages.length, 0);
   console.error(`\nVERDICT: FAIL — ${bad} package(s) with a licence that is neither free nor recognised:\n`);

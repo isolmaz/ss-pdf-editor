@@ -33,7 +33,7 @@
     "audit:regressions": "node tools/audit/regressions.cjs",
     "audit:model-types": "node tools/audit/typecheck-model.cjs",
     "ci:behavior": "node tools/behavior/editor-flow-check.mjs && node tools/behavior/text-edit-check.mjs && tsx tools/behavior/sign-check.mts",
-    "ci:verify": "pnpm install --frozen-lockfile && pnpm typecheck && pnpm check && pnpm check:docs && pnpm fetch:engines --sync && pnpm unit && pnpm audit:model-types && pnpm build && pnpm check:budgets && pnpm verify:assets && pnpm check:licenses && pnpm assemble:dist && node tools/hooks/guard.mjs tracked",
+    "ci:verify": "pnpm install --frozen-lockfile && pnpm audit --prod && pnpm typecheck && pnpm check && pnpm check:docs && pnpm fetch:engines --sync && pnpm unit && pnpm audit:model-types && pnpm build && pnpm check:budgets && pnpm verify:assets && pnpm check:licenses && pnpm assemble:dist && node tools/hooks/guard.mjs tracked",
     "ci:full": "pnpm ci:verify && pnpm ci:behavior",
     "worker:deploy": "pnpm run assemble:dist && pnpm dlx wrangler@4.135.0 deploy",
     "worker:deploy:dry": "pnpm run assemble:dist && pnpm dlx wrangler@4.135.0 deploy --dry-run"
@@ -85,18 +85,18 @@
     "@types/node": "26.5.1",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
-    "@vitest/coverage-v8": "5.0.0",
+    "@vitest/coverage-v8": "5.0.3",
     "asn1js": "3.0.10",
     "ast-v8-to-istanbul": "1.0.7",
-    "happy-dom": "20.14.6",
+    "happy-dom": "21.0.4",
     "monocart-coverage-reports": "2.13.2",
     "pkijs": "3.4.0",
-    "playwright": "1.63.0",
+    "playwright": "1.64.1",
     "tesseract.js": "6.0.1",
     "tesseract.js-core": "6.1.2",
     "tsx": "4.23.13",
     "typescript": "6.0.3",
-    "vitest": "5.0.0"
+    "vitest": "5.0.3"
   },
   "pnpm": {
     "patchedDependencies": {

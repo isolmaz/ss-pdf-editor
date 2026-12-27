@@ -75,6 +75,30 @@ describe('reading an XMP packet', () => {
     });
   });
 
+  it('survives a deeply nested and a very wide packet without recursing or spreading', async () => {
+    const deep = `${'<a:a>'.repeat(300)}${'</a:a>'.repeat(300)}`;
+    const wide = '<a:b/>'.repeat(200_000);
+    // Neither packet holds a field this reader owns; the point is that reading it ends.
+    expect((await readMetadata(file({ packet: description('', deep) }))).title).toBeUndefined();
+    expect((await readMetadata(file({ packet: description('', wide) }))).title).toBeUndefined();
+  });
+
+  it('reads and edits Info beside an XMP packet over the cap, and says the packet is left as it is', async () => {
+    const packet = `<?xpacket begin=""?><x:xmpmeta>${'x'.repeat(8 * 1024 * 1024)}</x:xmpmeta>`;
+    const bytes = file({ packet, info: '<</Title(Kept)/Author(Ada)>>' });
+    const read = await readMetadata(bytes);
+    expect(read).toMatchObject({ title: 'Kept', author: 'Ada' });
+    expect(read.xmp).toBeUndefined();
+
+    const out = await writeMetadata(bytes, patchOnly({ title: 'New', writeXmp: true }), {
+      signal: new AbortController().signal,
+    });
+    expect(out.report.notes).toContainEqual({ kind: 'warning', key: 'op.note.metadata.xmpTooLarge' });
+    expect(out.report.steps).not.toContain('xmp');
+    expect((await readMetadata(out.bytes)).title).toBe('New');
+    expect(new TextDecoder('latin1').decode(out.bytes)).toContain('x'.repeat(1000));
+  });
+
   it('prefers the x-default alternative, else the first, and joins nothing from an empty list', async () => {
     const alt = (items: string) => `<dc:title><rdf:Alt>${items}</rdf:Alt></dc:title>`;
     const title = async (items: string) =>

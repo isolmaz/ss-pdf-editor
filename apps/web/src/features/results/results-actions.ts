@@ -9,9 +9,9 @@
 
 import type { OperationContext, OperationNote } from 'pdf-core/ops/types';
 import { type SessionStore, workingPageCount } from 'pdf-model';
-import type { Translator } from 'pdf-shared';
+import { failureLine, type Translator } from 'pdf-shared';
 import type { ScannedDocument } from 'pdf-ui/scan';
-import { appendWarning, failureNotices, noticeLine } from '../../notices';
+import { appendWarning } from '../../notices';
 import { applyProducedBytes } from '../../operations';
 import {
   beginOperation,
@@ -119,7 +119,7 @@ export function createResultsActions(deps: ResultsDeps): ResultsActions {
       showNotice(appendWarning(t('scan.opened', { count: result.pageCount, name: result.name }), warning));
     } catch (error) {
       if (controller.signal.aborted) return undefined;
-      return noticeLine(failureNotices(error, 'error.internal.message'), t);
+      return failureLine(error, t);
     } finally {
       if (endOperation(controller)) setBusy(false);
     }
@@ -157,7 +157,7 @@ export function createResultsActions(deps: ResultsDeps): ResultsActions {
       if (warning !== null) showNotice(warning);
     } catch (error) {
       if (controller.signal.aborted) return;
-      showNotice(noticeLine(failureNotices(error, 'error.internal.message'), t));
+      showNotice(failureLine(error, t));
     } finally {
       if (endOperation(controller)) setBusy(false);
     }

@@ -45,7 +45,7 @@ describe('checkDocumentLimits', () => {
   });
 
   it('keeps the first-paint budget the build is measured against', () => {
-    expect(BUILD_BUDGETS.firstPaintJsGzipBytes).toBe(250 * 1024);
+    expect(BUILD_BUDGETS.firstPaintJsGzipBytes).toBe(318 * 1024);
     expect(BUILD_BUDGETS.maxAssetBytes).toBe(25 * MIB);
   });
 

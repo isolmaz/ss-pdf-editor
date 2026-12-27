@@ -4,12 +4,11 @@
 //
 // Metrics (all micro-averaged over the images an engine was run on):
 //  - CER: Levenshtein distance over characters / GT characters. GT and prediction are
-//    normalised first (NFC, curly quotes/dashes folded, whitespace collapsed, line breaks → space,
-//    and for the CV `|` removed: the vertical dividers in that layout are drawing, not text).
+//    normalised first (NFC, curly quotes/dashes folded, whitespace collapsed, line breaks → space).
 //  - WER: Levenshtein over whitespace-separated tokens / GT tokens.
 //  - Turkish-letter recall: of the GT occurrences of ç ğ ı İ ö ş ü Ç Ğ Ö Ş Ü â, the share that the
 //    character alignment marks as correctly recognised.
-//  - Word-box IoU (synthetic images only): vs the ink box of each GT word, for words matched by text.
+//  - Word-box IoU: vs the ink box of each GT word, for words matched by text.
 //  - Low-confidence evidence: a predicted word is "right" when the word alignment pairs it with an
 //    identical GT word; for each threshold, flagged = confidence < threshold.
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -22,18 +21,16 @@ const LICENCE = {
   onnxtr: 'Apache-2.0 (OnnxTR/docTR code + weights)',
 };
 const TR_LETTERS = [...'çğıİöşüÇĞÖŞÜâ'];
-const PHOTO_PT = [32, 38, 171, 217]; // photo of the CV, page points (read from the crops)
-const CV_SCALE = 1818 / 1190;
 
-export function normalise(text, { stripPipes = false } = {}) {
-  let t = text
+export function normalise(text) {
+  return text
     .normalize('NFC')
     .replace(/[‘’ʼ´`]/g, "'")
     .replace(/[“”„]/g, '"')
     .replace(/[–—−‐‑]/g, '-')
-    .replace(/[\u200b\u00ad\ufeff]/g, '');
-  if (stripPipes) t = t.replace(/[|¦│]/g, ' ');
-  return t.replace(/\s+/g, ' ').trim();
+    .replace(/[\u200b\u00ad\ufeff]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 /** Levenshtein with backtrace. Returns { distance, ops } where ops[i] describes GT index i: 'm' | 's' | 'd'. */
@@ -173,10 +170,9 @@ const gtById = new Map(gt.images.map((i) => [i.id, i]));
 const THRESHOLDS = [0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95, 0.98];
 
 function scoreImage(image, run) {
-  const strip = image.kind === 'cv';
-  const refText = normalise(image.lines.join(' '), { stripPipes: strip });
+  const refText = normalise(image.lines.join(' '));
   const predWords = run.lines.flatMap((l) => l.words ?? []);
-  const hypText = normalise(run.lines.map((l) => l.text).join(' '), { stripPipes: strip });
+  const hypText = normalise(run.lines.map((l) => l.text).join(' '));
   const refChars = [...refText];
   const a = align(refChars, [...hypText]);
   const refTokens = refText.split(' ').filter(Boolean);
@@ -191,36 +187,24 @@ function scoreImage(image, run) {
     }
 
   // word-level alignment for confidence + boxes
-  const predNorm = predWords.map((w) => normalise(w.text, { stripPipes: strip })).map((t) => t);
+  const predNorm = predWords.map((w) => normalise(w.text));
   const keep = predNorm.map((t, i) => (t ? i : -1)).filter((i) => i >= 0);
   const predTok = keep.map((i) => predNorm[i]);
   const pairs = alignWords(refTokens, predTok);
   const wordInfo = predTok.map((t, k) => ({ conf: predWords[keep[k]].confidence, ok: false, text: t }));
-  const refWordBoxes = strip ? null : image.words.filter((w) => w.text.length > 0);
+  const refWordBoxes = image.words.filter((w) => w.text.length > 0);
   const ious = [];
   for (const [ri, pk] of pairs) {
     if (refTokens[ri] === predTok[pk]) wordInfo[pk].ok = true;
-    if (!strip && refWordBoxes[ri]?.box && refTokens[ri] === predTok[pk]) {
+    if (refWordBoxes[ri]?.box && refTokens[ri] === predTok[pk]) {
       const p = predWords[keep[pk]];
       ious.push(iou(refWordBoxes[ri].box, [p.x0, p.y0, p.x1, p.y1]));
     }
   }
   let boxHits = 0;
-  if (!strip) {
-    for (const w of refWordBoxes) {
-      if (!w.box) continue;
-      if (predWords.some((p) => iou(w.box, [p.x0, p.y0, p.x1, p.y1]) >= 0.5)) boxHits++;
-    }
-  }
-  // CV: words whose centre falls on the photo
-  let photoWords = 0;
-  if (strip) {
-    const px = PHOTO_PT.map((v) => v * CV_SCALE);
-    for (const p of predWords) {
-      const cx = (p.x0 + p.x1) / 2;
-      const cy = (p.y0 + p.y1) / 2;
-      if (cx >= px[0] && cx <= px[2] && cy >= px[1] && cy <= px[3]) photoWords++;
-    }
+  for (const w of refWordBoxes) {
+    if (!w.box) continue;
+    if (predWords.some((p) => iou(w.box, [p.x0, p.y0, p.x1, p.y1]) >= 0.5)) boxHits++;
   }
   return {
     refLen: refChars.length,
@@ -231,8 +215,7 @@ function scoreImage(image, run) {
     wordInfo,
     ious,
     boxHits,
-    boxTotal: strip ? 0 : refWordBoxes.filter((w) => w.box).length,
-    photoWords,
+    boxTotal: refWordBoxes.filter((w) => w.box).length,
     hypLen: [...hypText].length,
   };
 }
@@ -267,7 +250,6 @@ function aggregate(items) {
     iouMean: ious.length ? ious.reduce((a, b) => a + b, 0) / ious.length : Number.NaN,
     boxRecall: sum((x) => x.boxTotal) ? sum((x) => x.boxHits) / sum((x) => x.boxTotal) : Number.NaN,
     insertedChars: sum((x) => Math.max(0, x.hypLen - x.refLen)),
-    photoWords: sum((x) => x.photoWords),
   };
 }
 
@@ -310,36 +292,29 @@ for (const file of readdirSync(RESULTS_DIR)
     const image = gtById.get(run.id);
     scored.set(run.id, { image, s: scoreImage(image, run) });
   }
-  const syn = [...scored.values()].filter((x) => x.image.kind === 'synthetic');
-  const cv = scored.get('cv');
-  const cvRuns = result.runs.filter((r) => r.id === 'cv');
-  const synRuns = result.runs.filter((r) => r.id !== 'cv');
+  // run.mjs reads the first page three times: once cold, twice warm.
+  const timed = result.runs.filter((r) => r.id === result.runs[0].id);
   const groups = {};
   for (const [name, pred] of Object.entries(SYN_GROUPS)) {
-    const members = syn.filter((x) => pred(x.image.spec));
+    const members = [...scored.values()].filter((x) => pred(x.image.spec));
     if (members.length) groups[name] = aggregate(members.map((x) => x.s)).cer;
   }
   const family = result.config.engine === 'tesseract' ? 'tess' : result.config.engine;
   summary[result.name] = {
     images: scored.size,
-    synthetic: syn.length ? aggregate(syn.map((x) => x.s)) : null,
-    cv: cv ? aggregate([cv.s]) : null,
     all: aggregate([...scored.values()].map((x) => x.s)),
     groups,
     confidence: confidenceTable([...scored.values()].flatMap((x) => x.s.wordInfo)),
-    confidenceCv: cv ? confidenceTable(cv.s.wordInfo) : null,
     perImageCer: Object.fromEntries([...scored].map(([id, x]) => [id, x.s.edits / x.s.refLen])),
-    coldMs: cvRuns[0] ? result.init.initMs + cvRuns[0].ms : null,
+    coldMs: result.init.initMs + timed[0].ms,
     initMs: result.init.initMs,
-    warmCvMs: median(cvRuns.slice(1).map((r) => r.ms)),
-    warmSynMsMedian: median(synRuns.map((r) => r.ms)),
-    detRunCvMs: median(cvRuns.slice(1).map((r) => r.timings?.detRun ?? Number.NaN)),
-    recCvMs: median(cvRuns.slice(1).map((r) => r.timings?.rec ?? Number.NaN)),
+    warmMs: median(timed.slice(1).map((r) => r.ms)),
+    detRunMs: median(timed.slice(1).map((r) => r.timings?.detRun ?? Number.NaN)),
+    recMs: median(timed.slice(1).map((r) => r.timings?.rec ?? Number.NaN)),
     downloadMB: result.sizes.gzipBytes / 1e6,
     rawMB: result.sizes.rawBytes / 1e6,
     ep: result.config.ep ?? 'wasm',
     licence: LICENCE[family],
-    cvLines: cvRuns[0]?.lines.length ?? null,
   };
 }
 
@@ -347,23 +322,19 @@ writeFileSync(path.join(RESULTS_DIR, 'summary.json'), JSON.stringify(summary, nu
 
 const pct = (x, d = 2) => (Number.isFinite(x) ? `${(x * 100).toFixed(d)}%` : '–');
 const lines = [];
-lines.push(
-  '| config | EP | CER syn | CER CV | TR recall (all) | WER (all) | cold ms (CV) | warm ms/page (CV) | download MB (gzip) | licence |',
-);
-lines.push('|---|---|---|---|---|---|---|---|---|---|');
+lines.push('| config | EP | CER | TR recall | WER | cold ms | warm ms | download MB (gzip) | licence |');
+lines.push('|---|---|---|---|---|---|---|---|---|');
 for (const [name, r] of Object.entries(summary)) {
   lines.push(
-    `| ${name} | ${r.ep} | ${pct(r.synthetic?.cer)} | ${pct(r.cv?.cer)} | ${pct(r.all.trRecall, 1)} | ${pct(r.all.wer, 1)} | ${r.coldMs?.toFixed(0)} | ${r.warmCvMs.toFixed(0)} | ${r.downloadMB.toFixed(1)} | ${r.licence ?? ''} |`,
+    `| ${name} | ${r.ep} | ${pct(r.all.cer)} | ${pct(r.all.trRecall, 1)} | ${pct(r.all.wer, 1)} | ${r.coldMs.toFixed(0)} | ${r.warmMs.toFixed(0)} | ${r.downloadMB.toFixed(1)} | ${r.licence ?? ''} |`,
   );
 }
 lines.push('');
-lines.push(
-  `| config | ${Object.keys(SYN_GROUPS).join(' | ')} | box IoU (matched words) | box recall@0.5 | photo words (CV) |`,
-);
+lines.push(`| config | ${Object.keys(SYN_GROUPS).join(' | ')} | box IoU (matched words) | box recall@0.5 |`);
 lines.push(
   `|---|${Object.keys(SYN_GROUPS)
     .map(() => '---')
-    .join('|')}|---|---|---|`,
+    .join('|')}|---|---|`,
 );
 for (const [name, r] of Object.entries(summary)) {
   lines.push(
@@ -371,7 +342,7 @@ for (const [name, r] of Object.entries(summary)) {
       .map((g) => pct(r.groups[g]))
       .join(
         ' | ',
-      )} | ${Number.isFinite(r.synthetic?.iouMean) ? r.synthetic.iouMean.toFixed(2) : '–'} | ${pct(r.synthetic?.boxRecall, 1)} | ${r.cv?.photoWords ?? '–'} |`,
+      )} | ${Number.isFinite(r.all.iouMean) ? r.all.iouMean.toFixed(2) : '–'} | ${pct(r.all.boxRecall, 1)} |`,
   );
 }
 lines.push('');

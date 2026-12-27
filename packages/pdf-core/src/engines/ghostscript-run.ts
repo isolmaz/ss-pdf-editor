@@ -7,14 +7,14 @@
  * ## Why Ghostscript
  *
  * Producing PDF/A means rewriting colour, fonts and structure, not stamping a flag. The
- * options were measured, not assumed (`docs/architecture.md` §5.9):
+ * options are measured, not assumed (`docs/architecture.md`, "PDF/A"):
  *
  *  - Ghostscript 10.06 (AGPL-3.0, the licence of this project) does it as a mode of its PDF
  *    writer: `-dPDFA=1|2|3` converts every colour to the output intent's space, embeds every
  *    font (a font the file does not carry is replaced by an equivalent from Ghostscript's own
  *    set, which is the only honest way to embed one that is not there), flattens transparency
  *    for part 1, and writes the XMP packet from the Information dictionary. veraPDF 1.30
- *    accepted its output on every fixture the conversion was measured with.
+ *    accepts its output on every fixture the conversion is measured with.
  *  - Writing PDF/A through MuPDF would mean doing all of that ourselves: MuPDF has no colour
  *    conversion on write, cannot embed a font that is not in the file, and cannot flatten
  *    transparency.

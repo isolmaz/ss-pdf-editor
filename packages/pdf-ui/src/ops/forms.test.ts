@@ -13,6 +13,10 @@ import type { OpRunContext, OpRunResult } from '../dialogs/types';
 import { mupdfForTests, textPdf } from '../pdf-fixtures';
 import { createFieldDialog, formDataDialog, formFieldsDialog } from './forms';
 
+type PdfObject = ReturnType<
+  InstanceType<Awaited<ReturnType<typeof mupdfForTests>>['PDFDocument']>['findPage']
+>;
+
 /**
  * A page with the text fields `ad` (max length 5), `a`, `b` (numbers) and `toplam`, a checkbox
  * and a list box. `extras` adds what a real form often holds on top: an empty required text
@@ -139,6 +143,43 @@ async function widgetsOf(bytes: Uint8Array): Promise<Record<string, WidgetState>
   }
 }
 
+/** A blank page of 600 x 800 user units, prepared by `prepare`. */
+async function blankPage(prepare: (page: PdfObject) => void): Promise<Uint8Array> {
+  const mupdf = await mupdfForTests();
+  const doc = new mupdf.PDFDocument();
+  doc.insertPage(-1, doc.addPage([0, 0, 600, 800], 0, {}, ''));
+  prepare(doc.findPage(0));
+  const bytes = new Uint8Array(doc.saveToBuffer('').asUint8Array());
+  doc.destroy();
+  return bytes;
+}
+
+/**
+ * The fields page 1 shows, in points from its upper left corner, with the page's own size and the
+ * direction of the text drawn in them (`[1, 0]` reads from left to right).
+ */
+async function shownFields(bytes: Uint8Array) {
+  const mupdf = await mupdfForTests();
+  const doc = mupdf.PDFDocument.openDocument(bytes.slice(), 'application/pdf');
+  try {
+    const page = doc.loadPage(0) as InstanceType<Awaited<ReturnType<typeof mupdfForTests>>['PDFPage']>;
+    const [left, top, right, bottom] = page.getBounds();
+    const directions: number[][] = [];
+    page
+      .toDisplayList(true)
+      .toStructuredText('')
+      .walk({ beginLine: (_bbox, _wmode, direction) => void directions.push(direction.map(Math.round)) });
+    return {
+      width: right - left,
+      height: bottom - top,
+      boxes: page.getWidgets().map((widget) => widget.getBounds().map(Math.round)),
+      directions,
+    };
+  } finally {
+    doc.destroy();
+  }
+}
+
 /** The text a reader draws on page 1, widgets included. */
 async function pageTextOf(bytes: Uint8Array): Promise<string> {
   const mupdf = await mupdfForTests();
@@ -209,6 +250,53 @@ describe('formFieldsDialog', () => {
     expect(result.report.outputBytes).toBe(bytes.length);
   });
 
+  it('opens ready to write: the check-only box is unticked', () => {
+    expect(formFieldsDialog.fields.find((field) => field.id === 'validateOnly')).toMatchObject({
+      defaultValue: false,
+    });
+  });
+
+  it('produces no file when there is nothing to write', async () => {
+    const result = await formFieldsDialog.run(
+      { fills: ' \n', calculations: '', lock: false, validateOnly: false },
+      contextFor(await formFixture()),
+    );
+    expect(result.files).toEqual([]);
+    expect(result.noticeKey).toBe('form.note.inventory');
+  });
+
+  it('names the characters of a value that the face cannot draw, keeping the value', async () => {
+    const result = await formFieldsDialog.run(
+      { fills: 'a=مرحبا\nb=Şule', calculations: '', lock: false, validateOnly: false },
+      contextFor(await formFixture()),
+    );
+    expect(result.report.notes).toContainEqual({
+      kind: 'warning',
+      key: 'form.note.glyphsMissing',
+      params: { chars: 'م ر ح ب ا' },
+    });
+    expect((await widgetsOf(result.files[0]?.bytes ?? new Uint8Array())).a?.value).toBe('مرحبا');
+  });
+
+  it('refuses a calculation with a name the form does not have, naming it', async () => {
+    const error = await failureOf(
+      formFieldsDialog.run(
+        { fills: '', calculations: 'toplam = prize * a + min(b, 1)', lock: false, validateOnly: false },
+        contextFor(await formFixture()),
+      ),
+    );
+    expect(error).toMatchObject({ code: 'field-unknown', details: { params: { names: 'prize' } } });
+  });
+
+  it('says how many calculations ran when nothing was filled in', async () => {
+    const result = await formFieldsDialog.run(
+      { fills: '', calculations: 'toplam = a + b', lock: false, validateOnly: false },
+      contextFor(await formFixture()),
+    );
+    expect(result.noticeKey).toBe('form.note.calculated');
+    expect(result.noticeParams).toEqual({ count: 1 });
+  });
+
   it('treats missing fill and calculation texts as empty', async () => {
     const result = await formFieldsDialog.run({ validateOnly: true }, contextFor(await formFixture()));
     expect(result.files).toEqual([]);
@@ -222,7 +310,7 @@ describe('formFieldsDialog', () => {
         contextFor(await formFixture()),
       ),
     );
-    expect(error.code).toBe('range-invalid');
+    expect(error).toMatchObject({ code: 'line-invalid', details: { params: { line: 2 } } });
     expect(error.details.engineMessage).toBe('form fill line 2 has no "name=value" assignment');
   });
 
@@ -243,7 +331,7 @@ describe('formFieldsDialog', () => {
         contextFor(await formFixture()),
       ),
     );
-    expect(error.code).toBe('range-invalid');
+    expect(error).toMatchObject({ code: 'line-invalid', details: { params: { line: 2 } } });
     expect(error.details.engineMessage).toBe('calculation line 2 has no "target = expression" form');
   });
 
@@ -298,7 +386,12 @@ describe('formFieldsDialog', () => {
   it('validate only reports an empty required field and a calculation target that is missing', async () => {
     const bytes = await formFixture(1, true);
     const empty = await formFieldsDialog.run(
-      { fills: 'ad=Ada', calculations: 'nowhere = a + b', lock: false, validateOnly: true },
+      {
+        fills: 'ad=Ada',
+        calculations: 'nowhere = a + prize\ntoplam = prize + 1',
+        lock: false,
+        validateOnly: true,
+      },
       contextFor(bytes),
     );
     expect(empty.files).toEqual([]);
@@ -307,6 +400,11 @@ describe('formFieldsDialog', () => {
         kind: 'warning',
         key: 'form.note.violation',
         params: { name: 'nowhere', reason: 'The document has no field with this name.' },
+      },
+      {
+        kind: 'warning',
+        key: 'form.note.violation',
+        params: { name: 'prize', reason: 'The document has no field with this name.' },
       },
       {
         kind: 'warning',
@@ -436,6 +534,78 @@ describe('createFieldDialog', () => {
     expect(states.city2?.page).toBe(1);
   });
 
+  const place = { name: 'yer', scope: 'current', x: 30, y: 40, width: 100, height: 20, fontSize: 12 };
+
+  it.each([0, 90, 180, 270])(
+    'puts the field where the numbers point on the shown page, cropped and turned by %i, and upright',
+    async (rotation) => {
+      const input = await blankPage((page) => {
+        page.put('CropBox', [60, 80, 360, 480]);
+        page.put('Rotate', rotation);
+      });
+      const result = await createFieldDialog.run(
+        { ...place, kind: 'text', defaultValue: 'Ada' },
+        contextFor(input),
+      );
+      const shown = await shownFields(result.files[0]?.bytes ?? new Uint8Array());
+      expect([shown.width, shown.height]).toEqual(rotation % 180 === 0 ? [300, 400] : [400, 300]);
+      expect(shown.boxes).toEqual([[30, shown.height - 60, 130, shown.height - 40]]);
+      expect(shown.directions).toEqual([[1, 0]]);
+      expect(result.report.notes.map((entry) => entry.key)).not.toContain('form.note.outsidePage');
+    },
+  );
+
+  it('stacks the buttons of a group from top to bottom of a turned page', async () => {
+    const result = await createFieldDialog.run(
+      { ...place, kind: 'radio', height: 60, options: 'Bir, Iki' },
+      contextFor(await blankPage((page) => page.put('Rotate', 90))),
+    );
+    const { height, boxes } = await shownFields(result.files[0]?.bytes ?? new Uint8Array());
+    expect(boxes).toEqual([
+      [30, height - 100, 60, height - 70],
+      [30, height - 70, 60, height - 40],
+    ]);
+  });
+
+  it('counts real points on a page with a user unit', async () => {
+    const result = await createFieldDialog.run(
+      { ...place, kind: 'text' },
+      contextFor(await blankPage((page) => page.put('UserUnit', 2))),
+    );
+    const { height, boxes } = await shownFields(result.files[0]?.bytes ?? new Uint8Array());
+    expect(boxes).toEqual([[30, height - 60, 130, height - 40]]);
+  });
+
+  it.each([
+    { x: 250, y: 40 },
+    { x: 30, y: 390 },
+    { x: 900, y: 40 },
+  ])('warns when the field at $x, $y does not fit on the shown page', async ({ x, y }) => {
+    const result = await createFieldDialog.run(
+      { ...place, kind: 'text', x, y },
+      contextFor(await blankPage((page) => page.put('CropBox', [60, 80, 360, 480]))),
+    );
+    expect(result.report.notes).toContainEqual({
+      kind: 'warning',
+      key: 'form.note.outsidePage',
+      params: { names: 'yer' },
+    });
+  });
+
+  it.each(['dropdown', 'optionlist', 'radio'])('refuses a %s without options', async (kind) => {
+    const error = await failureOf(
+      createFieldDialog.run({ ...place, kind, options: ' , ' }, contextFor(await formFixture())),
+    );
+    expect(error.code).toBe('options-missing');
+  });
+
+  it('names the field when the name is taken already', async () => {
+    const error = await failureOf(
+      createFieldDialog.run({ ...place, kind: 'text', name: 'toplam' }, contextFor(await formFixture())),
+    );
+    expect(error).toMatchObject({ code: 'field-name-taken', details: { params: { name: 'toplam' } } });
+  });
+
   it('refuses a selection scope with no page selected', async () => {
     const error = await failureOf(
       createFieldDialog.run(
@@ -540,6 +710,27 @@ describe('formDataDialog', () => {
     expect((await widgetsOf(result.files[0]?.bytes ?? new Uint8Array())).a?.value).toBe('7,5');
     expect(result.report.notes.some((entry) => entry.key === 'form.note.missing')).toBe(true);
     expect(result.noticeParams).toEqual({ count: 4 });
+  });
+
+  it('tells an FDF file from a JSON file by its content, whatever format was last exported', async () => {
+    const bytes = await formFixture();
+    for (const written of ['fdf', 'json']) {
+      const exported = await formDataDialog.run({ mode: 'export', format: written }, contextFor(bytes));
+      const data = fixedFile('veri', exported.files[0]?.bytes ?? new Uint8Array());
+      for (const format of ['fdf', 'json']) {
+        const result = await formDataDialog.run({ mode: 'import', format, file: [data] }, contextFor(bytes));
+        expect(result.noticeKey).toBe('form.note.imported');
+        expect((await widgetsOf(result.files[0]?.bytes ?? new Uint8Array())).a?.value).toBe('2,5');
+      }
+    }
+  });
+
+  it('says that a damaged data file could not be read', async () => {
+    const data = fixedFile('data.fdf', new TextEncoder().encode('%FDF-1.2\ntrailer'));
+    const error = await failureOf(
+      formDataDialog.run({ mode: 'import', format: 'fdf', file: [data] }, contextFor(await formFixture())),
+    );
+    expect(error.code).toBe('data-file-invalid');
   });
 
   it('flattens the form after an import when asked: the widgets become page content', async () => {

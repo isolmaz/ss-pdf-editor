@@ -11,8 +11,8 @@ import type { Translator } from 'pdf-shared';
 import type { StampSource } from 'pdf-ui/dialog';
 import type { MarkTarget, StampPlacement } from 'pdf-ui/tools';
 import { addImageStamp, resizeImageStamp } from '../../lazy-ops';
-import { armStampTool, coreStore, isBusy, refuseBusy, selectTool, showNotice } from '../core/core-store';
-import { canEdit } from '../core/document';
+import { armStampTool, coreStore, selectTool, showNotice } from '../core/core-store';
+import { refuseEdit } from '../core/document';
 import type { WriteFileAnnotation } from '../marks/host';
 import { openSignatureDialog, signatureChosen } from './stamps-store';
 
@@ -101,12 +101,7 @@ export interface AddGate {
 
 /** Whether a picture may be added now; a busy or read-only document is refused out loud. */
 function mayAdd(gate: AddGate): boolean {
-  if (gate.session.active === null) return false;
-  if (isBusy() || !canEdit(gate.session)) {
-    refuseBusy(gate.t);
-    return false;
-  }
-  return true;
+  return gate.session.active !== null && !refuseEdit(gate.session, gate.t);
 }
 
 /** Open the signature dialog, when a picture may be added. */
@@ -141,13 +136,17 @@ export async function onImagePicked(file: File, t: Translator): Promise<void> {
   armStamp(source, t);
 }
 
-/** The dialog's "use": remember it when asked, close the dialog, arm the stamp tool with it. */
+/**
+ * The dialog's "use": remember it when asked, close the dialog, arm the stamp tool with it. A
+ * signature the browser would not keep is placed all the same, and the user is told.
+ */
 export function placeSignature(
   source: StampSource,
   remember: boolean,
   canRemember: boolean,
   t: Translator,
 ): void {
-  signatureChosen(source, remember, canRemember);
+  const kept = signatureChosen(source, remember, canRemember);
   armStamp(source, t);
+  if (!kept) showNotice(`${t('sig.placing')} ${t('sig.notRemembered')}`);
 }

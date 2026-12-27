@@ -31,7 +31,7 @@ import type { Font, PDFDocument, PDFGraftMap, PDFObject } from 'mupdf';
 import { ToolError } from 'pdf-shared';
 import { metricsFor } from 'pdf-text-engine';
 import { note, type OperationNote } from '../ops/types';
-import { loadMupdf, type Mupdf, mapMupdfError, openPdf, savePdf } from './mupdf';
+import { loadMupdf, type Mupdf, mapMupdfError, normaliseUserUnit, openPdf, savePdf } from './mupdf';
 import { notoSansBytes } from './noto';
 
 /**
@@ -43,14 +43,24 @@ export const PRODUCER_LINE = 'SsPdfEditor (MuPDF 1.28)';
 
 /**
  * The report line every rewrite adds: the producer the file now carries. One builder, because
- * the message has a `{producer}` slot and a writer that called `note()` without it printed
- * the placeholder itself (watermark, numbering, N-up).
+ * the message has a `{producer}` slot, and `note()` without it would print the placeholder itself.
  */
 export function producerKeptNote(): OperationNote {
   return note('preserved', 'op.note.metadata.producerKept', { producer: PRODUCER_LINE });
 }
 
-/** Full rewrite, unused objects dropped, streams compressed; object numbers kept. */
+/**
+ * Full rewrite, unused objects dropped, streams compressed; object numbers kept. The output holds
+ * a **single revision** (no `/Prev`, one `startxref`) and none of the objects nothing refers to.
+ *
+ * Never `garbage=compact` or `deduplicate` after an edit, and never `clean`. Both levels renumber
+ * the objects, and MuPDF 1.28.1 then loses the stream of an object that was `resolve()`d and holds
+ * a reference; with `clean` it renumbers twice the resources it shares with a form XObject that has
+ * none of its own, so pages point at the wrong objects.
+ *
+ * Never `incremental` after `applyRedactions()` either: `canBeSavedIncrementally()` answers `false`
+ * there, yet the write succeeds silently and keeps the erased revision behind a `/Prev` chain.
+ */
 export const MUPDF_REWRITE_OPTIONS = 'garbage,compress';
 
 /** A document opened for writing, with the module it came from. */
@@ -455,6 +465,26 @@ export function pageAsForm(
   });
 }
 
+/** A widget appearance's `/Matrix` for its `/MK /R`: a quarter turn counter-clockwise for each 90. */
+export function rotationMatrix(rotation: 0 | 90 | 180 | 270): number[] {
+  switch (rotation) {
+    case 90:
+      return [0, 1, -1, 0, 0, 0];
+    case 180:
+      return [-1, 0, 0, -1, 0, 0];
+    case 270:
+      return [0, -1, 1, 0, 0, 0];
+    default:
+      return [1, 0, 0, 1, 0, 0];
+  }
+}
+
+/** The size of one user-space unit of the page in points (`/UserUnit`, not inheritable; 1 by default). */
+export function userUnitOf(page: PDFObject): number {
+  const unit = page.get('UserUnit');
+  return normaliseUserUnit(unit.isNumber() ? unit.asNumber() : undefined);
+}
+
 /** A content-stream number: six decimals at most, no trailing zeros, no `-0`. */
 export function pdfNumber(value: number): string {
   const fixed = value.toFixed(6).replace(/\.?0+$/, '');
@@ -496,7 +526,11 @@ export interface EmbeddedFace {
   readonly ref: PDFObject;
   /** The face's name, for the report (`NotoSans`, `NotoSans-SemiBold`). */
   readonly name: string;
-  /** `<…>` hex operand for `Tj`: two-byte glyph ids (the resource is Identity-H). */
+  /**
+   * `<…>` hex operand for `Tj`: two-byte glyph ids (the resource is Identity-H). The text is
+   * composed first, so an accent typed apart from its letter is drawn on it, and white space the
+   * face has no glyph for (a tab, a line break) is drawn as a space.
+   */
   encode(value: string): string;
   /** Whether the face has a glyph for every character (a missing one encodes as glyph 0). */
   covers(value: string): boolean;
@@ -542,30 +576,29 @@ export function embedFontFile(mupdf: Mupdf, doc: PDFDocument, name: string, byte
     );
   }
   const scale = (size: number) => size / metrics.unitsPerEm;
+  const codesOf = (value: string): number[] =>
+    Array.from(value.normalize('NFC'), (character) => {
+      const code = character.codePointAt(0) as number;
+      return /\s/.test(character) && font.encodeCharacter(code) === 0 ? 0x20 : code;
+    });
   const used = new Set<number>();
   return {
     ref,
     name,
     encode(value) {
       let hex = '';
-      for (const character of value) {
-        const glyph = font.encodeCharacter(character.codePointAt(0) as number);
+      for (const code of codesOf(value)) {
+        const glyph = font.encodeCharacter(code);
         used.add(glyph);
         hex += glyph.toString(16).padStart(4, '0');
       }
       return `<${hex}>`;
     },
     usedGlyphs: () => [...used],
-    covers(value) {
-      for (const character of value) {
-        if (/\s/.test(character)) continue;
-        if (font.encodeCharacter(character.codePointAt(0) as number) === 0) return false;
-      }
-      return true;
-    },
+    covers: (value) => codesOf(value).every((code) => code === 0x20 || font.encodeCharacter(code) !== 0),
     widthOfTextAtSize(value, size) {
       let units = 0;
-      for (const character of value) units += metrics.glyphAdvance(character.codePointAt(0) as number);
+      for (const code of codesOf(value)) units += metrics.glyphAdvance(code);
       return units * scale(size);
     },
     heightAtSize(size, heightOptions = {}) {
@@ -575,11 +608,43 @@ export function embedFontFile(mupdf: Mupdf, doc: PDFDocument, name: string, byte
   };
 }
 
+/** How many characters a message about missing glyphs names. */
+const MAX_MISSING_LISTED = 12;
+
+/** The characters of a text the face has no glyph for, each once, in the order they appear. */
+export function missingGlyphs(face: EmbeddedFace, value: string): readonly string[] {
+  if (face.covers(value)) return [];
+  return [...new Set(value.normalize('NFC'))].filter((character) => !face.covers(character));
+}
+
+/** Characters as a message names them: the first few, then an ellipsis for the rest. */
+export function namedCharacters(characters: readonly string[]): string {
+  const listed = characters.slice(0, MAX_MISSING_LISTED).join(' ');
+  return characters.length > MAX_MISSING_LISTED ? `${listed} …` : listed;
+}
+
+/**
+ * Refuse a text the face would draw as empty boxes (`glyph-missing`, naming the characters).
+ * `path` names the option the text comes from, when the caller has more than one.
+ */
+export function requireGlyphs(face: EmbeddedFace, value: string, pageIndex: number, path?: string): void {
+  const missing = missingGlyphs(face, value);
+  if (missing.length === 0) return;
+  const codes = missing.map((character) => (character.codePointAt(0) as number).toString(16).toUpperCase());
+  throw new ToolError('glyph-missing', {
+    engine: 'mupdf',
+    pageIndex,
+    path,
+    engineMessage: `${face.name} has no glyph for U+${codes.join(', U+')}`,
+    params: { chars: namedCharacters(missing) },
+  });
+}
+
 /**
  * Replace each face's whole font program with a subset of the glyphs it drew.
  *
- * `embedFontFile` embeds the whole file — Noto Sans is 629 KB — and every save that
- * typed a word carried all of it. MuPDF can subset (`subsetFonts`), but only a whole
+ * `embedFontFile` embeds the whole file — Noto Sans is 629 KB — so without a subset every save that
+ * types a word carries all of it. MuPDF can subset (`subsetFonts`), but only a whole
  * document at a time, and that would also cut and rename the fonts the document came
  * with: a form's `/DR` font would lose the glyphs a reader needs to type a new value.
  * So the subset is made **elsewhere**: the face is grafted into a scratch document

@@ -242,8 +242,19 @@ export function readSignatureEvidence(contents: Uint8Array): SignatureEvidence |
   const tokens: Uint8Array[] = [];
   let signingTime: Date | null = null;
   const signer = signedData.signerInfos.find((info) => info.signedAttrs !== undefined);
-  if (signer?.signedAttrs !== undefined) {
-    for (const attribute of [...signer.signedAttrs.attributes, ...(signer.unsignedAttrs?.attributes ?? [])]) {
+  /**
+   * `signingTime` is read from the **signed** attributes only. The CMS blob sits in the
+   * `/ByteRange` gap, so unsigned attributes are bytes anyone holding the file can replace
+   * without breaking the signature; accepting a date from there would let that byte edit
+   * choose the time the signature is judged at. Timestamp tokens and the archival
+   * revocation info are legitimately unsigned (`RFC 5652 §11.4`, `ISO 32000-2 §12.8.4.3`),
+   * so those two are still read from both sets.
+   */
+  const readAttributes = (
+    attributes: readonly { readonly type: string; readonly values?: readonly unknown[] }[],
+    signed: boolean,
+  ): void => {
+    for (const attribute of attributes) {
       // pkijs leaves `values` unset when the attribute carries an empty SET.
       const values: readonly unknown[] = attribute.values ?? [];
       const [value] = values;
@@ -257,11 +268,21 @@ export function readSignatureEvidence(contents: Uint8Array): SignatureEvidence |
         }
       } else if (attribute.type === OID_REVOCATION_ARCHIVAL) {
         readArchival(value as BaseBlock, { crls, ocsps });
-      } else if (attribute.type === OID_SIGNING_TIME) {
-        const date = (value as { toDate?: () => Date }).toDate?.();
+      } else if (signed && attribute.type === OID_SIGNING_TIME) {
+        const date =
+          typeof value === 'object' &&
+          value !== null &&
+          'toDate' in value &&
+          typeof value.toDate === 'function'
+            ? value.toDate()
+            : undefined;
         if (date !== undefined && !Number.isNaN(date.getTime())) signingTime = date;
       }
     }
+  };
+  if (signer?.signedAttrs !== undefined) {
+    readAttributes(signer.signedAttrs.attributes, true);
+    readAttributes(signer.unsignedAttrs?.attributes ?? [], false);
   }
   return {
     certificates: certificates.slice(0, MAX_ITEMS),

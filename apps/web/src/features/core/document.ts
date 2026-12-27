@@ -12,12 +12,13 @@ import {
   type DeviceTier,
   detectDeviceTier,
   type LimitVerdict,
+  type MessageKey,
   type Translator,
 } from 'pdf-shared';
 import type { DocumentContext } from '../../operations';
 import { openStore } from '../open/open-store';
 import { saveStore } from '../save/save-store';
-import { isBusy } from './core-store';
+import { isBusy, operationRunning, refuseBusy, showNotice } from './core-store';
 import { handleFor } from './handles';
 
 let tier: DeviceTier | null = null;
@@ -73,14 +74,30 @@ export function isEditable({ tab, handle, viewerShowsHandle, verdict, locked, bu
 
 /** Whether the active document may be edited **now**. */
 export function canEdit(session: SessionStore): boolean {
+  return readOnlyReason(session) === null && !isBusy();
+}
+
+/**
+ * Why the active document takes no edits, or `null` when it does. An operation holding the
+ * document is not such a reason: that one passes, and has its own sentence (`refuseBusy`).
+ */
+export function readOnlyReason(session: SessionStore, tier: DeviceTier = deviceTier()): MessageKey | null {
   const tab = session.active;
-  const handle = tab === null ? null : (handleFor(tab.id) ?? null);
-  return isEditable({
-    tab,
-    handle,
-    viewerShowsHandle: handle !== null && saveStore.get().viewer?.document === handle,
-    verdict: documentVerdict(tab, deviceTier()),
-    locked: tab !== null && openStore.get().lockedTabs.has(tab.id),
-    busy: isBusy(),
-  });
+  if (tab !== null && openStore.get().lockedTabs.has(tab.id)) return 'locked.banner';
+  const verdict = documentVerdict(tab, tier);
+  if (verdict.kind === 'viewing-only') {
+    return verdict.reason === 'pages' ? 'limit.viewingOnly.pages' : 'limit.viewingOnly.bytes';
+  }
+  const handle = tab === null ? undefined : handleFor(tab.id);
+  // Until the viewer shows the handle the tab owns, the document is still opening.
+  return handle !== undefined && saveStore.get().viewer?.document === handle ? null : 'open.progress';
+}
+
+/** Refuse an edit the active document cannot take now, saying why; `true` when it was refused. */
+export function refuseEdit(session: SessionStore, t: Translator): boolean {
+  const reason = readOnlyReason(session);
+  if (reason !== null) showNotice(t(reason));
+  else if (isBusy() || operationRunning()) refuseBusy(t);
+  else return false;
+  return true;
 }

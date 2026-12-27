@@ -1,12 +1,11 @@
 // Lists the words an engine got wrong on one image: ground-truth word → predicted word (+ confidence).
-// Useful for auditing the CV transcript: where several engines agree against the GT, re-read the crop.
 //
-//   node tools/measure/ocr/diff-words.mjs tess-tur-best cv
+//   node tools/measure/ocr/diff-words.mjs tess-tur-best s24
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { RESULTS_DIR, TESTSET_DIR } from './lib.mjs';
 
-const [name, id = 'cv'] = process.argv.slice(2);
+const [name, id = 's01'] = process.argv.slice(2);
 const gt = JSON.parse(readFileSync(path.join(TESTSET_DIR, 'gt.json'), 'utf8')).images.find(
   (i) => i.id === id,
 );

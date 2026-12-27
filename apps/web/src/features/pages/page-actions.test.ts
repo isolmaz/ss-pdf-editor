@@ -11,6 +11,7 @@ import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import type { EngineValuesDraft, JsonValue } from 'pdf-model';
 import { draftFor, SessionStore } from 'pdf-model';
 import { createTranslator, ToolError } from 'pdf-shared';
+import type { ViewerApi } from 'pdf-ui/viewer';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import type * as Operations from '../../operations';
 import { applyHistoryStep, applyPageAction } from '../../operations';
@@ -23,6 +24,8 @@ import {
   setBusy,
 } from '../core/core-store';
 import { adoptHandle, dropHandle, handleFor } from '../core/handles';
+import { initialOpenState, lockTab, openStore } from '../open/open-store';
+import { viewerChanged } from '../save/save-store';
 import {
   type ActionHost,
   type PressHost,
@@ -33,11 +36,6 @@ import {
   usePageActions,
 } from './page-actions';
 
-const editing = vi.hoisted(() => ({ canEdit: vi.fn(() => true) }));
-vi.mock('../core/document', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../core/document')>()),
-  canEdit: editing.canEdit,
-}));
 vi.mock('../../operations', async (importOriginal) => ({
   ...(await importOriginal<typeof Operations>()),
   applyPageAction: vi.fn(),
@@ -147,11 +145,11 @@ function giveHistory(): void {
 }
 
 beforeEach(() => {
-  editing.canEdit.mockReset();
-  editing.canEdit.mockReturnValue(true);
   coreStore.set(initialCoreState());
+  openStore.set(initialOpenState());
   session = new SessionStore();
   ({ id: tabId, handle } = openTab());
+  viewerChanged({ document: handle } as unknown as ViewerApi);
   pageAction.mockReset();
   historyStep.mockReset();
 });
@@ -165,7 +163,7 @@ afterEach(async () => {
 describe('runPageAction', () => {
   it('rotates the page on screen when nothing is selected, and says what happened', async () => {
     const next = fakeHandle();
-    pageAction.mockResolvedValue(next);
+    pageAction.mockResolvedValue({ handle: next, lost: [] });
     const host = actionHost({ currentPage: { current: 2 } });
 
     runPageAction(host, { kind: 'rotate', direction: 'right' });
@@ -195,11 +193,13 @@ describe('runPageAction', () => {
   });
 
   it('acts on the page panel’s selection, and a control that names its pages wins over it', async () => {
-    pageAction.mockResolvedValue(fakeHandle());
+    pageAction.mockResolvedValue({ handle: fakeHandle(), lost: [] });
     const host = actionHost({ selectedPages: { current: [0, 1] } });
 
     runPageAction(host, { kind: 'delete' });
     await vi.waitFor(() => expect(isBusy()).toBe(false));
+    // The viewer shows the version the first action produced.
+    viewerChanged({ document: handleFor(tabId) } as unknown as ViewerApi);
     runPageAction(host, { kind: 'rotate', direction: 'left', pages: [2] });
     await vi.waitFor(() => expect(pageAction).toHaveBeenCalledTimes(2));
     await vi.waitFor(() => expect(isBusy()).toBe(false));
@@ -219,6 +219,19 @@ describe('runPageAction', () => {
 
     expect(coreStore.get().notice).toBe(t('op.result.noChangePages'));
     expect(handleFor(tabId)).toBe(handle);
+  });
+
+  it('says what the document could not keep after the action', async () => {
+    pageAction.mockResolvedValue({
+      handle: fakeHandle(),
+      lost: [{ kind: 'lost', key: 'op.note.compose.catalog' }],
+    });
+
+    runPageAction(actionHost(), { kind: 'delete' });
+    await vi.waitFor(() => expect(isBusy()).toBe(false));
+
+    const done = t('op.result.applied', { label: t('pages.delete.done', { count: 1 }) });
+    expect(coreStore.get().notice).toBe(`${done} ${t('op.note.compose.catalog')}`);
   });
 
   it('reports a tool error in the tool’s own words and releases the document', async () => {
@@ -246,7 +259,7 @@ describe('runPageAction', () => {
   });
 
   it('leaves the document to a newer operation that took it while this one ran', async () => {
-    const running = deferred<PdfDocumentHandle | null>();
+    const running = deferred<Operations.AppliedPageAction | null>();
     pageAction.mockReturnValue(running.promise);
     const host = actionHost();
 
@@ -261,7 +274,19 @@ describe('runPageAction', () => {
     expect(host.setProgress).not.toHaveBeenCalledWith(null);
   });
 
-  it('does nothing with no document, with no engine handle, or on a read-only document', () => {
+  it('says a protected document is read-only, not that it is busy', () => {
+    lockTab(tabId, 'pw');
+    setBusy(true);
+    const host = actionHost();
+
+    runPageAction(host, { kind: 'delete' });
+
+    expect(coreStore.get().notice).toBe(t('locked.banner'));
+    expect(host.setProgress).not.toHaveBeenCalled();
+    expect(pageAction).not.toHaveBeenCalled();
+  });
+
+  it('does nothing with no document or with no engine handle', () => {
     const closed = actionHost({ session: new SessionStore() });
     runPageAction(closed, { kind: 'delete' });
 
@@ -270,25 +295,20 @@ describe('runPageAction', () => {
     runPageAction(noHandle, { kind: 'delete' });
     adoptHandle(tabId, handle);
 
-    const readOnly = actionHost();
-    editing.canEdit.mockReturnValue(false);
-    setBusy(true);
-    runPageAction(readOnly, { kind: 'delete' });
-
-    for (const host of [closed, noHandle, readOnly]) {
+    for (const host of [closed, noHandle]) {
       expect(coreStore.get().notice).not.toBe(t('op.busy'));
       expect(host.setProgress).not.toHaveBeenCalled();
     }
     expect(pageAction).not.toHaveBeenCalled();
   });
 
-  it('ignores a press while an operation already holds a controller', () => {
+  it('refuses out loud while an operation already holds a controller', () => {
     coreStore.set({ operation: new AbortController() });
     const host = actionHost();
 
     runPageAction(host, { kind: 'delete' });
 
-    expect(coreStore.get().notice).not.toBe(t('op.busy'));
+    expect(coreStore.get().notice).toBe(t('op.busy'));
     expect(pageAction).not.toHaveBeenCalled();
   });
 
@@ -485,16 +505,17 @@ describe('stepHistory', () => {
     expect(isBusy()).toBe(true);
   });
 
-  it('does nothing with no document, no handle, or an operation already holding a controller', async () => {
+  it('does nothing with no document or no handle, and refuses while an operation holds a controller', async () => {
     await stepHistory(pressHost(new SessionStore()), 'undo');
     dropHandle(tabId);
     await stepHistory(pressHost(session), 'undo');
     adoptHandle(tabId, handle);
+    expect(coreStore.get().notice).toBeNull();
     const held = pressHost(session, { cancel: { current: new AbortController() } });
     await stepHistory(held, 'undo');
 
     expect(historyStep).not.toHaveBeenCalled();
-    expect(coreStore.get().notice).not.toBe(t('op.busy'));
+    expect(coreStore.get().notice).toBe(t('op.busy'));
   });
 
   it('refuses out loud while the document is busy', async () => {
@@ -713,7 +734,7 @@ describe('usePageActions', () => {
   }
 
   it('runs a page action over the shell’s refs', async () => {
-    pageAction.mockResolvedValue(fakeHandle());
+    pageAction.mockResolvedValue({ handle: fakeHandle(), lost: [] });
     const { actions, rendered } = bound();
 
     act(() => rendered.result.current.runPageAction({ kind: 'delete' }));

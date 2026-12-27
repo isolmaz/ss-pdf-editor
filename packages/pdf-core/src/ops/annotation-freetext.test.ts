@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   FREETEXT_LINE_HEIGHT,
   FREETEXT_PADDING,
+  loadFreeTextCheck,
   planFreeTextLayout,
   writeFreeTextAnnotations,
 } from './annotation-freetext';
@@ -228,6 +229,35 @@ describe('writeFreeTextAnnotations', () => {
     expect(outcome.bytes).toBe(input);
     expect(outcome.written).toEqual([]);
     expect(outcome.report.steps).toEqual(['annotations.freetext.skipped']);
+  });
+
+  it('refuses a text with characters the face lacks, naming them, instead of painting boxes', async () => {
+    await expect(
+      writeFreeTextAnnotations(await blankPdf(), [mark(), mark({ id: 'text-2', contents: 'Not: 好 😀' })], {
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toMatchObject({
+      code: 'typed-text-refused',
+      details: { params: { page: 1, chars: '好 😀' }, pageIndex: 0 },
+    });
+  });
+
+  it('names before the write the characters it would refuse, and no accent written apart', async () => {
+    const check = await loadFreeTextCheck();
+    expect(check('Not: 好 😀 好')).toBe('好 😀');
+    expect(check('Çağrı\nşöyle'.normalize('NFD'))).toBe('');
+  });
+
+  it('paints accents written apart on their letters', async () => {
+    const signal = new AbortController().signal;
+    const contents = 'Değişiklik ÖĞÜŞÇİ';
+    const composed = await writeFreeTextAnnotations(await blankPdf(), [mark({ contents })], { signal });
+    const apart = await writeFreeTextAnnotations(
+      await blankPdf(),
+      [mark({ contents: contents.normalize('NFD') })],
+      { signal },
+    );
+    expect(await inkOf(apart.bytes)).toEqual(await inkOf(composed.bytes));
   });
 
   it('refuses a mark on a page the document does not have', async () => {

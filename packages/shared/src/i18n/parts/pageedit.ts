@@ -1,5 +1,5 @@
 /**
- * Page insert / page replace (page management v2) and the
+ * Page insert / page replace (page management) and the
  * print dialog's controls.
  *
  * Two capabilities and one dialog share this part because they are one workflow:
@@ -15,7 +15,7 @@
  * in `parts/common.ts` and `parts/dialogs.ts`; only the words these capabilities
  * alone say live here.
  *
- * Wired into `tr.ts` by the integration owner (the keys arrive with the ops).
+ * `tr.ts` includes this part.
  */
 
 export const pageeditPart = {
@@ -23,7 +23,7 @@ export const pageeditPart = {
 
   'insert.title': 'Sayfa ekle',
   'insert.intro':
-    'Kaynaktaki sayfalar belgeye eklenir. Açıklamalar ve form değerleri korunur; görünüm tercihleri, dil, katman ayarları ve açılış eylemi taşınmaz.',
+    'Kaynaktaki sayfalar belgeye eklenir. Açıklamalar ve form değerleri korunur; eklenen dosyanın yer imleri ve ekleri alınmaz.',
   'insert.source': 'Kaynak',
   'insert.source.blank': 'Boş sayfa',
   'insert.source.image': 'Görsellerden',
@@ -55,8 +55,7 @@ export const pageeditPart = {
   'insert.progress.prepare': 'Eklenecek sayfalar hazırlanıyor',
   'insert.progress.place': 'Sayfalar yerleştiriliyor',
   'insert.note.storage': 'Açıklamalar ve form değerleri belgenin kendi deposundan taşındı.',
-  'insert.note.catalog':
-    'Görünüm tercihleri, dil, çıktı amaçları, katman ayarları ve açılış eylemi yeni dosyaya taşınmaz.',
+  'insert.note.sourceParts': 'Eklenen dosyanın ekleri ve yer imleri alınmadı.',
   'insert.note.info': 'Belge bilgisi (başlık, yazar, tarihler) taban belgeden kopyalandı.',
   'insert.note.labels':
     'Sayfa etiketleri: her sayfa kendi belgesinin verdiği etiketi korudu; sayfa etiketi olmayan bir belgeden gelen sayfa, o belgedeki sayfa numarasıyla etiketlendi (yeni boş sayfa 1 olur).',
@@ -67,7 +66,7 @@ export const pageeditPart = {
 
   'replace.title': 'Sayfaları değiştir',
   'replace.intro':
-    'Seçilen sayfalar kaynaktaki sayfalarla yerinde değiştirilir; sayfa sayısı değişmez. Görünüm tercihleri, dil ve katman ayarları taşınmaz.',
+    'Seçilen sayfalar kaynaktaki sayfalarla yerinde değiştirilir; sayfa sayısı değişmez. Kaynağın yer imleri ve ekleri alınmaz.',
   'replace.source': 'Yeni sayfaların kaynağı',
   'replace.source.blank': 'Boş sayfa',
   'replace.source.image': 'Görsel',
@@ -102,6 +101,7 @@ export const pageeditPart = {
     'Sayfa başına, kitapçık, çift yönlü ve kenar boşluğu ayarları üretilen PDF’ye uygulanır; “Yazdır” sayfaları olduğu gibi tarar.',
   'print.producing': 'Yapraklar hazırlanıyor: {done}/{total}',
   'print.produced': 'Yazdırma dosyası hazır: {name}',
+  'print.reduced': 'Tam çözünürlük için fazla büyük, daha az ayrıntıyla basılan sayfalar: {pages}.',
   'print.pageFailed': '{page}. sayfa yazdırmaya hazırlanamadı.',
   'print.progress.sheets': 'Yapraklar oluşturuluyor',
   'print.note.sheets': '{sheets} yaprak, {sides} yüz üretildi.',

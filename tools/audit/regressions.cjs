@@ -312,6 +312,8 @@ function swHarness({
   const cached = new Map();
   /** What the cache of the previous release (`pdf-editor-static-old`) holds, which answers before this one in creation order. */
   const stale = new Map();
+  /** Another application's cache on the same origin (`another-app-v1`), created before both. */
+  const foreign = new Map();
   const deleted = [];
   const requests = [];
   let claims = 0;
@@ -352,11 +354,13 @@ function swHarness({
     caches: {
       open: async () => cache,
       match: async (request, { cacheName } = {}) => {
-        if (cacheName !== undefined)
-          return cacheName === 'pdf-editor-static-v1' ? cache.match(request) : undefined;
-        return (
-          stale.get(typeof request === 'string' ? request : request.url)?.clone() ?? cache.match(request)
-        );
+        const key = typeof request === 'string' ? request : request.url;
+        if (cacheName === 'pdf-editor-static-v1') return cache.match(request);
+        const named =
+          cacheName === 'pdf-editor-static-old' ? stale : cacheName === 'another-app-v1' ? foreign : null;
+        if (cacheName !== undefined) return named?.get(key)?.clone();
+        // Real `CacheStorage.match` walks every cache of the origin, in creation order.
+        return foreign.get(key)?.clone() ?? stale.get(key)?.clone() ?? cache.get(key);
       },
       keys: async () => ['another-app-v1', 'pdf-editor-static-old', 'pdf-editor-static-v1'],
       delete: async (key) => {
@@ -406,7 +410,10 @@ function swHarness({
     });
     return { lifetimes, response: () => response };
   }
-  return { dispatch, cached, stale, deleted, requests, claims: () => claims };
+  const goOffline = () => {
+    online = false;
+  };
+  return { dispatch, cached, stale, foreign, deleted, requests, goOffline, claims: () => claims };
 }
 
 async function main() {
@@ -453,7 +460,12 @@ async function main() {
   await check(
     'marking a document sensitive, or purging it, forgets the handle that reopens its file',
     async () => {
-      for (const name of ['toggleSensitiveSession', 'purgeActiveDocument']) {
+      // `null` is the answer of a browser that cannot say which windows are open.
+      for (const [name, otherWindows] of [
+        ['toggleSensitiveSession', false],
+        ['purgeActiveDocument', false],
+        ['purgeActiveDocument', null],
+      ]) {
         const store = new model.SessionStore();
         const tab = store.openDocument(documentInput());
         const forgotten = [];
@@ -466,9 +478,14 @@ async function main() {
         });
         const persistence = modules('persistence-store.ts');
         persistence.persistenceStore.set({
-          channel: { runExclusive: (work) => work(), peerReferences: () => [] },
+          channel: {
+            runExclusive: (work) => work(),
+            peerReferences: () => [],
+            otherWindowsOpen: async () => otherWindows,
+          },
           draftStorage: {
             readDraftInventory: async () => ({ drafts: [], unreadable: [] }),
+            hasSource: async () => false,
             deleteDraft: async () => {},
             deleteSource: async () => {},
           },
@@ -479,7 +496,7 @@ async function main() {
             : modules('draft-vault.ts').purgeActiveDocument;
         await run(store, (key) => key);
         await persistence.draftWrites.current;
-        assert.deepEqual(forgotten, [tab.id], name);
+        assert.deepEqual(forgotten, [tab.id], `${name}, other windows: ${otherWindows}`);
       }
     },
   );
@@ -670,6 +687,17 @@ async function main() {
     assert.equal(await answer(['de', 'fr']), turkish);
     assert.equal(await answer([]), turkish);
   });
+  await check('a foreign cache on the origin cannot answer the editor', async () => {
+    const h = swHarness({ online: false });
+    h.foreign.set('/editor/index.html', new Response('another application shell'));
+    const event = h.dispatch('fetch', {
+      request: { method: 'GET', url: 'https://local.test/editor/', cache: 'default', mode: 'navigate' },
+    });
+    const response = await event.response();
+    // Only `pdf-editor-static-*` may answer: the landing pages' cache is not an editor build.
+    assert.equal(response.status, 503);
+    assert.equal(await response.text(), 'Çevrimdışı: Bu paket henüz hazırlanmadı.');
+  });
   await check('offline hard refresh preserves cached content and isolation', async () => {
     const h = swHarness({ online: false });
     const url = 'https://local.test/editor/';
@@ -838,6 +866,39 @@ async function main() {
     },
   );
   await check(
+    'offline readiness names what is missing from the manifest this release was installed with',
+    async () => {
+      const plain = (value) => JSON.parse(JSON.stringify(value));
+      const h = swHarness();
+      await Promise.all(h.dispatch('install').lifetimes);
+      h.goOffline();
+      const offline = plain(await askWorker(h, { type: 'CHECK_READINESS' }));
+      assert.equal(offline.version, 'v1');
+      assert.equal(offline.matchesBuild, true);
+      assert.deepEqual(offline.capabilities.app, {
+        ready: false,
+        missing: ['/editor/assets/index-1.js', '/editor/assets/pdf-1.js'],
+      });
+      assert.deepEqual(offline.capabilities.core, { ready: true, missing: [] });
+      // A list that describes another release is not kept: this cache was not filled from it.
+      const waiting = swHarness();
+      swManifestVersion = 'v2';
+      try {
+        await askWorker(waiting, { type: 'CHECK_READINESS' });
+      } finally {
+        swManifestVersion = 'v1';
+      }
+      waiting.goOffline();
+      const unknown = plain(await askWorker(waiting, { type: 'CHECK_READINESS' }));
+      assert.deepEqual(unknown, {
+        type: 'READINESS_STATUS',
+        version: null,
+        matchesBuild: false,
+        capabilities: {},
+      });
+    },
+  );
+  await check(
     'a module retry is served from the cached engine and stored without the retry parameter',
     async () => {
       const engine = 'https://local.test/engines/mupdf/vabc/mupdf.js';
@@ -932,7 +993,7 @@ async function main() {
     }
   });
   await check(
-    'public/_headers: hashed editor assets and engines are immutable, shell and fonts are not',
+    'public/_headers: hashed editor assets and engines are immutable, and only pages refuse compression',
     async () => {
       const { pathToFileURL } = require('node:url');
       const { headersFor, parseHeadersFile } = await import(
@@ -941,20 +1002,23 @@ async function main() {
       const sections = parseHeadersFile(fs.readFileSync(path.join(ROOT, 'public/_headers'), 'utf8'));
       const cache = (pathname) => headersFor(sections, pathname)['Cache-Control'];
       // One policy, not two joined: `! Cache-Control` removes what `/editor/*` set.
-      assert.equal(cache('/editor/assets/index-abc.js'), 'public, max-age=31536000, immutable, no-transform');
+      assert.equal(cache('/editor/assets/index-abc.js'), 'public, max-age=31536000, immutable');
       assert.equal(
         headersFor(sections, '/editor/assets/index-abc.js')['Cross-Origin-Embedder-Policy'],
         'require-corp',
       );
       assert.equal(cache('/editor/index.html'), 'no-transform, public, max-age=0, must-revalidate');
-      assert.equal(
-        cache('/engines/mupdf/v0123456789ab/mupdf.js'),
-        'no-transform, public, max-age=31536000, immutable',
-      );
-      assert.equal(
-        cache('/fonts/noto/NotoSans-Regular.ttf'),
-        'no-transform, public, max-age=0, must-revalidate',
-      );
+      assert.equal(cache('/engines/mupdf/v0123456789ab/mupdf.js'), 'public, max-age=31536000, immutable');
+      assert.equal(cache('/fonts/noto/NotoSans-Regular.ttf'), 'public, max-age=0, must-revalidate');
+      assert.equal(cache('/offline-manifest.json'), 'no-cache, no-store, must-revalidate');
+      // A host reads `no-transform` as "do not compress" too, so it stays off everything but the
+      // pages, where it is what keeps the host from adding its own scripts.
+      for (const file of ['/sw.js', '/theme-boot.js']) {
+        assert.doesNotMatch(cache(file), /no-transform/, file);
+      }
+      for (const page of ['/', '/en/', '/editor', '/editor/', '/404.html']) {
+        assert.match(cache(page), /no-transform/, page);
+      }
     },
   );
   await check('service-worker install caches the shell and its catalogues, only from the build', async () => {
@@ -1311,6 +1375,7 @@ async function main() {
       },
     });
     const engine = fresh(path.join(ROOT, 'packages/pdf-core/src/engines/tesseract.ts'));
+    const claim = engine.claimOcrWorkers([{ languages: ['eng'], quality: 'fast' }]);
     await engine.recognizePage({
       image: new Blob(['test']),
       scale: 1,
@@ -1319,7 +1384,7 @@ async function main() {
       signal: new AbortController().signal,
     });
     let done = false;
-    const pending = engine.terminateOcrWorkers().then(() => {
+    const pending = claim.release().then(() => {
       done = true;
     });
     await tick();
@@ -1569,7 +1634,7 @@ async function main() {
     // that stopped consulting the whole inventory would show up here as a delete it must not have made.
     const modules = persistenceModules();
     modules('persistence-store.ts').persistenceStore.set({
-      channel: { peerReferences: () => [] },
+      channel: { async forgetClosedWindows() {}, peerReferences: () => [] },
       draftStorage: {
         readDraftInventory: async () => inventory,
         async deleteDraft() {},
@@ -1633,7 +1698,7 @@ async function main() {
         h.run(h.tab.id);
         await h.bindings.draftWrites.current;
         assert.equal(h.deleted.length, 0);
-        assert.ok(h.notices.length > 0);
+        assert.deepEqual(h.notices, ['vault.copyUnchecked']);
       },
     );
   }
@@ -1642,6 +1707,7 @@ async function main() {
     h.run(h.tab.id);
     await h.bindings.draftWrites.current;
     assert.equal(h.deleted.includes(h.sourceKey), false);
+    assert.deepEqual(h.notices, []);
   });
   await check('discard deletes an unreferenced source and clears pending engine values', async () => {
     const h = discardHarness();

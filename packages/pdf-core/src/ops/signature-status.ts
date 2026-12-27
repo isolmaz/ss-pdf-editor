@@ -56,7 +56,8 @@
 import type { PDFDocument, PDFObject } from 'mupdf';
 import type { MessageKey } from 'pdf-shared';
 import { ToolError } from 'pdf-shared';
-import { loadMupdf, mapMupdfError, openPdf } from '../engines/mupdf';
+import { loadMupdf, mapMupdfError } from '../engines/mupdf';
+import { openForReading } from '../engines/mupdf-read';
 import { pageObjects, readName, readNumbers, readText, resolved } from '../engines/mupdf-write';
 import type { SignerCertificate } from '../signature-evidence';
 import type { RevocationCertCheck, RevocationSummary } from '../signature-revocation';
@@ -298,30 +299,36 @@ export interface RawScan {
   readonly lastStartxref: number;
 }
 
+/** How much of the file is searched as one string. */
+const SCAN_PIECE = 4 * 1024 * 1024;
+
 /**
  * The raw facts the verdicts need, read in **one pass**: this runs as soon as a document opens,
  * and a pass per question (is there a `/ByteRange`? where are they? where does the last
- * cross-reference section start?) read the whole file once for each. Exported for the test that
- * counts the reads.
+ * cross-reference section start?) read the whole file once for each. The search is the engine's own
+ * string search over pieces of the file: a loop over the bytes held the page for a second on a
+ * 100 MB file. Exported for the test that counts the reads.
  */
 export function scanRaw(bytes: Uint8Array): RawScan {
   const ranges: ScannedRange[] = [];
   let mentionsByteRange = false;
   let lastStartxref = -1;
-  const rangeFirst = BYTE_RANGE_KEY.charCodeAt(0);
-  const startxrefFirst = STARTXREF_KEY.charCodeAt(0);
-  for (let at = 0; at < bytes.length; at += 1) {
-    const byte = bytes[at];
-    if (byte === rangeFirst && matchesAt(bytes, at, BYTE_RANGE_KEY)) {
+  // One character per byte, and ASCII as it is: a position in the text is a position in the bytes.
+  const decoder = new TextDecoder('latin1');
+  for (let start = 0; start < bytes.length; start += SCAN_PIECE) {
+    // A key that starts in this piece may end in the next one.
+    const piece = decoder.decode(bytes.subarray(start, start + SCAN_PIECE + BYTE_RANGE_KEY.length - 1));
+    let found = piece.indexOf(BYTE_RANGE_KEY);
+    while (found >= 0) {
       mentionsByteRange = true;
+      const at = start + found;
       const parsed = ranges.length < MAX_SIGNATURES ? readByteRange(bytes, at + BYTE_RANGE_KEY.length) : null;
       const paired = parsed === null ? null : pairWithContents(bytes, at, parsed.range);
       if (paired !== null) ranges.push(paired);
-      at += BYTE_RANGE_KEY.length - 1;
-    } else if (byte === startxrefFirst && matchesAt(bytes, at, STARTXREF_KEY)) {
-      lastStartxref = at;
-      at += STARTXREF_KEY.length - 1;
+      found = piece.indexOf(BYTE_RANGE_KEY, found + BYTE_RANGE_KEY.length);
     }
+    const last = piece.lastIndexOf(STARTXREF_KEY);
+    if (last >= 0) lastStartxref = start + last;
   }
   return { mentionsByteRange, ranges, lastStartxref };
 }
@@ -706,6 +713,12 @@ interface SignerInfoFacts {
   readonly signedAttributes: Uint8Array | null;
   readonly signature: Uint8Array | null;
   readonly signatureAlgorithm: string;
+  /**
+   * The digest the **SignerInfo** names, not the first entry of `SignedData.digestAlgorithms`.
+   * The SET is outside the signature, so an added/removed entry there must not choose the hash
+   * this verifier runs; the SignerInfo's own `digestAlgorithm` is the one the signer used.
+   */
+  readonly digestOid: string;
 }
 
 const NO_SIGNER_INFO: SignerInfoFacts = {
@@ -713,6 +726,7 @@ const NO_SIGNER_INFO: SignerInfoFacts = {
   signedAttributes: null,
   signature: null,
   signatureAlgorithm: '',
+  digestOid: '',
 };
 
 /**
@@ -750,6 +764,11 @@ function readSignerInfo(bytes: Uint8Array, signedData: Tlv, budget: { nodes: num
       const after = parts.slice(parts.indexOf(signedAttrs) + 1);
       const algorithm = after.find((tlv) => tlv.tag === TAG_SEQUENCE);
       const algorithmOid = algorithm === undefined ? null : firstChild(bytes, algorithm);
+      // `digestAlgorithm` is the SEQUENCE immediately before the signed attributes in the
+      // `SignerInfo`; its first child is the OID (`RFC 5652 §5.3`).
+      const digest = parts[parts.indexOf(signedAttrs) - 1];
+      const digestOidTlv =
+        digest === undefined || digest.tag !== TAG_SEQUENCE ? null : firstChild(bytes, digest);
       const signature = after.find((tlv) => tlv.tag === TAG_OCTET_STRING);
       return {
         messageDigest,
@@ -757,6 +776,7 @@ function readSignerInfo(bytes: Uint8Array, signedData: Tlv, budget: { nodes: num
         signature: signature === undefined ? null : contentBytes(bytes, signature),
         signatureAlgorithm:
           algorithmOid === null || algorithmOid.tag !== TAG_OID ? '' : oidText(bytes, algorithmOid),
+        digestOid: digestOidTlv === null || digestOidTlv.tag !== TAG_OID ? '' : oidText(bytes, digestOidTlv),
       };
     }
   }
@@ -885,7 +905,7 @@ function readCms(der: Uint8Array, named: SignerCertificate): CmsInfo {
   const algorithms = signedFields.find((child) => child.tag === TAG_SET);
   const identifier = algorithms === undefined ? null : firstChild(der, algorithms);
   const algorithm = identifier === null ? null : firstChild(der, identifier);
-  const digestOid = algorithm === null ? '' : oidText(der, algorithm);
+  const setDigestOid = algorithm === null ? '' : oidText(der, algorithm);
 
   const entries = readCertificateEntries(der, signedData, budget);
   let signerEntry: Tlv | undefined;
@@ -893,6 +913,10 @@ function readCms(der: Uint8Array, named: SignerCertificate): CmsInfo {
   else if (named.status === 'unreadable') signerEntry = entries[0];
   const certificate = signerEntry === undefined ? null : readCertificate(der, signerEntry, budget);
   const signer = readSignerInfo(der, signedData, budget);
+  // The SignerInfo names the hash the signer used; the `digestAlgorithms` SET beside it is
+  // not covered by the signature, so it is only a compatibility fallback for a CMS whose
+  // SignerInfo cannot be read that far.
+  const digestOid = signer.digestOid !== '' ? signer.digestOid : setDigestOid;
   // Every certificate after the signer's own is a chain candidate; the walk decides which
   // of them actually signs which. A copy of the signer's certificate is not one.
   const others: Uint8Array[] = [];
@@ -1177,8 +1201,8 @@ interface SigningFacts {
  * The digest comparison alone is not integrity: an attacker who edits the file can
  * recompute the `messageDigest` attribute to match — that attribute is *inside* the blob
  * they are editing — while the signature over it stays what it was. Only verifying the
- * signature with the public key closes that hole, and it is the half this verifier was
- * missing (the OpenSSL check in `tools/behavior/sign-check.mts` is what exposed it).
+ * signature with the public key closes that hole (the OpenSSL check in
+ * `tools/behavior/sign-check.mts` covers it).
  */
 function ecdsaSignatureBytes(der: Uint8Array, curve: EcCurve): Uint8Array | null {
   const size = CURVE_SIZES[curve];
@@ -1571,7 +1595,7 @@ export async function verifySignatures(
   if (!raw.mentionsByteRange) return [];
 
   const mupdf = await loadMupdf();
-  const doc = openPdf(mupdf, bytes);
+  const { doc, close } = openForReading(mupdf, bytes);
   let fields: readonly SignatureField[];
   let dss: DssData = { certs: [], crls: [], ocsps: [] };
   try {
@@ -1589,7 +1613,7 @@ export async function verifySignatures(
     if (error instanceof Error && error.name === 'AbortError') throw error;
     throw mapMupdfError(error, 'verify signatures');
   } finally {
-    doc.destroy();
+    close();
   }
   if (fields.length === 0) return [];
 
@@ -1648,7 +1672,7 @@ export async function verifySignatures(
      * `signature-trust` carries pkijs and asn1js, and this module is on the **first paint**
      * (the shell asks for the document's verdicts as soon as a document opens). Loading it
      * here keeps ~900 kB of ASN.1 machinery out of the entry chunk: a static import would
-     * put the first paint over its locked ≤ 250 KiB gzip budget.
+     * put the first paint over its budget.
      */
     const trust =
       evidence?.trust ??

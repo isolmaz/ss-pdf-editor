@@ -267,5 +267,54 @@ describe('assembleRaster', () => {
     ]);
     expect(result.outline).toEqual([['Giriş', 1]]);
     expect(result.title).toBe('Özet');
+    expect(out.fieldsRemoved).toBe(0);
+  });
+
+  it('takes the fields a page showed out of the form with their values, and keeps the ones another page shows', async () => {
+    const mupdf = await import('mupdf');
+    const doc = mupdf.PDFDocument.openDocument((await fixture()).slice(), 'application/pdf').asPDF();
+    if (doc === null) throw new Error('not a PDF');
+    const pages = [doc.findPage(0), doc.findPage(1)];
+    const widget = (page: number, extra: object) =>
+      doc.addObject({
+        Type: 'Annot',
+        Subtype: 'Widget',
+        Rect: [10, 10, 100, 30],
+        P: pages[page],
+        ...extra,
+      });
+    const text = (name: string, value: string) => ({
+      FT: 'Tx',
+      T: doc.newString(name),
+      V: doc.newString(value),
+    });
+    const gone = widget(0, text('ad', 'GONEVALUE'));
+    const kept = widget(1, text('soyad', 'KEPTVALUE'));
+    const both = doc.addObject({ ...text('ortak', 'SHAREDVALUE') });
+    const kids = [widget(0, { Parent: both }), widget(1, { Parent: both })];
+    both.put('Kids', kids);
+    pages[0]?.put('Annots', [gone, kids[0]]);
+    pages[1]?.put('Annots', [kept, kids[1]]);
+    const packet = doc.addStream('<xfa>GONEVALUE</xfa>', {});
+    doc
+      .getTrailer()
+      .get('Root')
+      .put('AcroForm', doc.addObject({ Fields: [gone, kept, both], XFA: packet }));
+    const pixmap = new mupdf.Pixmap(mupdf.ColorSpace.DeviceRGB, [0, 0, 8, 8], false);
+    pixmap.clear(200);
+    const out = await assembleRaster(
+      new Uint8Array(doc.saveToBuffer('').asUint8Array()),
+      new Map([[0, { jpeg: new Uint8Array(pixmap.asJPEG(80)), width: 595, height: 842 }]]),
+      run,
+    );
+    doc.destroy();
+    expect(out.fieldsRemoved).toBe(1);
+    const after = mupdf.PDFDocument.openDocument(out.bytes.slice(), 'application/pdf').asPDF();
+    if (after === null) throw new Error('not a PDF');
+    const plain = new TextDecoder('latin1').decode(after.saveToBuffer('decompress').asUint8Array());
+    after.destroy();
+    expect(plain).not.toContain('GONEVALUE');
+    expect(plain).toContain('KEPTVALUE');
+    expect(plain).toContain('SHAREDVALUE');
   });
 });

@@ -101,7 +101,14 @@ export const splitTwoUpDialog: OperationDialogSpec = {
       onProgress: context.onProgress,
     });
     if (outcome.split.length === 0) {
-      return { files: [], report: outcome.report, noticeKey: 'tidy.split.none' };
+      return {
+        files: [],
+        report: {
+          ...outcome.report,
+          notes: [note('preserved', 'tidy.split.none'), ...outcome.report.notes],
+        },
+        noticeKey: 'tidy.split.none',
+      };
     }
     return {
       files: [{ name: context.name, bytes: outcome.bytes, mime: 'application/pdf' }],

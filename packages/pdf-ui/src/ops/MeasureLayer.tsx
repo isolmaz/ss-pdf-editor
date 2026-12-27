@@ -54,6 +54,7 @@ import {
   formatAngle,
   formatLength,
   formatMeasurement,
+  isMeasurable,
   isMeasureUnit,
   MEASURE_MODES,
   MEASURE_UNITS,
@@ -161,8 +162,8 @@ export interface MeasureLayerProps {
   /**
    * End the tool. Escape calls it once the chain is empty — an overlay that covers the
    * viewer and swallows every pointer event must have a way out that is not “find the
-   * settings strip” (measured: with the tool armed, the command palette underneath it was
-   * unclickable, and the palette is the shell's own route to everything).
+   * settings strip” (with the tool armed, the command palette underneath it is unclickable, and the
+   * palette is the shell's own route to everything).
    */
   readonly onStop?: () => void;
 }
@@ -302,6 +303,8 @@ export function MeasureLayer({
   const [refused, setRefused] = useState(false);
   /** The last reading published, so a pointer move does not republish the same string. */
   const readingRef = useRef<string | null>(null);
+  /** The last press began a chain: see `onDoubleClick`. */
+  const startedRef = useRef(false);
 
   useEffect(() => {
     if (mode !== null) return;
@@ -390,31 +393,43 @@ export function MeasureLayer({
 
   useEffect(() => () => onReading?.(null), [onReading]);
 
-  const finish = useCallback(() => {
-    if (chain === null || mode === null) return;
-    if (chain.points.length < MIN_CHAIN_POINTS) return;
-    // An area whose edges cross has no area to write: the polygon stays open for the user
-    // to fix (Backspace removes the last point) and the strip says why nothing happened.
-    if (mode === 'area' && chainCrosses(frameOf(chain.pageIndex), chain.points)) {
-      setRefused(true);
-      return;
-    }
-    onCreate({
-      id: crypto.randomUUID(),
-      pageIndex: chain.pageIndex,
-      mode,
-      points: chain.points.map((point) => ({ ...point })),
-      scale,
-      color,
-      opacity,
-      thickness,
-      author,
-      contents: '',
-      createdAt: new Date().toISOString(),
-    });
-    setChain(null);
-    setCursor(null);
-  }, [author, chain, color, frameOf, mode, onCreate, opacity, scale, thickness]);
+  /** Make the chain a mark, with `last` as its last point when it is given. */
+  const finish = useCallback(
+    (last?: MeasurePoint) => {
+      if (chain === null || mode === null) return;
+      // The second press of a double click repeats the last point: once is enough.
+      const points = [...chain.points, ...(last === undefined ? [] : [last])].filter(
+        (point, index, all) => point.x !== all[index - 1]?.x || point.y !== all[index - 1]?.y,
+      );
+      if (points.length < MIN_CHAIN_POINTS) return;
+      const frame = frameOf(chain.pageIndex);
+      // An area whose edges cross has no area to write: the polygon stays open for the user
+      // to fix (Backspace removes the last point) and the strip says why nothing happened.
+      if (mode === 'area' && chainCrosses(frame, points)) {
+        setRefused(true);
+        return;
+      }
+      const mark: MeasureMark = {
+        id: crypto.randomUUID(),
+        pageIndex: chain.pageIndex,
+        mode,
+        points: points.map((point) => ({ ...point })),
+        scale,
+        color,
+        opacity,
+        thickness,
+        author,
+        contents: '',
+        createdAt: new Date().toISOString(),
+      };
+      // A mark the writer refuses would stop every save of the document: the chain stays open.
+      if (frame !== null && !isMeasurable(mark, frame.geometry)) return;
+      onCreate(mark);
+      setChain(null);
+      setCursor(null);
+    },
+    [author, chain, color, frameOf, mode, onCreate, opacity, scale, thickness],
+  );
 
   // Escape, Enter and Backspace are the tool's own keys: a click chain needs its
   // own keyboard path (the shell's shortcut layer only knows single-shot tools).
@@ -465,16 +480,35 @@ export function MeasureLayer({
       // distance that spans a page break can never be written as one annotation.
       if (chain !== null && chain.pageIndex !== point.pageIndex) return;
       const snapped = resolve(frame, { x: point.x, y: point.y });
+      startedRef.current = chain === null;
       setRefused(false);
+      setCursor(snapped);
+      // A distance is two points, so the second one completes it.
+      if (mode === 'distance' && chain !== null) {
+        finish(snapped);
+        return;
+      }
       setChain((previous) =>
         previous === null
           ? { pageIndex: point.pageIndex, points: [snapped] }
           : { ...previous, points: [...previous.points, snapped] },
       );
-      setCursor(snapped);
     },
-    [chain, frameOf, resolve, viewer],
+    [chain, finish, frameOf, mode, resolve, viewer],
   );
+
+  /**
+   * A double click finishes the chain. A distance is complete with its first press, so its
+   * second one has begun a new chain on the end point, which is dropped.
+   */
+  const onDoubleClick = useCallback(() => {
+    if (mode !== 'distance') {
+      finish();
+    } else if (startedRef.current) {
+      setChain(null);
+      setCursor(null);
+    }
+  }, [finish, mode]);
 
   const onPointerMove = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
@@ -517,7 +551,7 @@ export function MeasureLayer({
           style={{ pointerEvents: 'auto' }}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
-          onDoubleClick={finish}
+          onDoubleClick={onDoubleClick}
         />
       ) : null}
     </div>

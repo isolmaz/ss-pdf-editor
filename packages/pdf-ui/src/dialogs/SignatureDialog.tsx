@@ -13,7 +13,7 @@
  */
 
 import { Dialog } from '@cloudflare/kumo/components/dialog';
-import { type Translator, toToolError } from 'pdf-shared';
+import { failureLine, type Translator } from 'pdf-shared';
 import {
   type PointerEvent as ReactPointerEvent,
   useCallback,
@@ -225,8 +225,7 @@ export function SignatureDialog({
     } catch (error) {
       // The picture could not be made (the canvas would not encode): say so in the dialog,
       // which stays open for another try, instead of a rejected promise nobody reads.
-      const toolError = toToolError(error, 'ui');
-      setPlaceError(`${t(toolError.messageKey)} ${t(toolError.hintKey)}`);
+      setPlaceError(failureLine(error, t));
     } finally {
       setBusy(false);
     }

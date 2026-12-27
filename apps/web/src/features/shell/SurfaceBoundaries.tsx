@@ -1,13 +1,13 @@
 /**
- * The narrow error boundaries of the editor layout. A panel or a mark layer that arrives through
+ * The narrow error boundaries of the shell. A panel, a dialog or a mark layer that arrives through
  * a lazy chunk can fail to load (offline, a release that replaced the file) without the editor
  * around it being any less usable, so it is contained here instead of reaching the root
  * recovery screen (`recovery.tsx`), which takes the whole app away.
  */
 
-import type { Translator } from 'pdf-shared';
-import type { ReactNode } from 'react';
-import { ErrorBoundary, failureText } from '../../recovery';
+import { failureLine, type Translator } from 'pdf-shared';
+import { type ReactNode, Suspense } from 'react';
+import { ErrorBoundary } from '../../recovery';
 import { showNotice } from '../core/core-store';
 
 export interface SurfaceBoundaryProps {
@@ -24,7 +24,7 @@ export function PanelBoundary({ t, children }: SurfaceBoundaryProps) {
     <ErrorBoundary
       fallback={(error) => (
         <p role="alert" className="p-2 text-xs text-kumo-danger">
-          {failureText(error, t)}
+          {failureLine(error, t)}
         </p>
       )}
     >
@@ -39,8 +39,31 @@ export function PanelBoundary({ t, children }: SurfaceBoundaryProps) {
  */
 export function LayerBoundary({ t, children }: SurfaceBoundaryProps) {
   return (
-    <ErrorBoundary fallback={() => null} onCatch={(error) => showNotice(failureText(error, t))}>
+    <ErrorBoundary fallback={() => null} onCatch={(error) => showNotice(failureLine(error, t))}>
       {children}
+    </ErrorBoundary>
+  );
+}
+
+export interface DialogBoundaryProps extends SurfaceBoundaryProps {
+  /** Close the dialog; for one that asks something, the answer that changes nothing. */
+  readonly onClose: () => void;
+}
+
+/**
+ * Around a lazy dialog, in place of its `Suspense`. A dialog that fails is closed, so the shell
+ * is not left waiting for an answer nobody can give, and the notice line says why.
+ */
+export function DialogBoundary({ t, onClose, children }: DialogBoundaryProps) {
+  return (
+    <ErrorBoundary
+      fallback={() => null}
+      onCatch={(error) => {
+        onClose();
+        showNotice(failureLine(error, t));
+      }}
+    >
+      <Suspense fallback={null}>{children}</Suspense>
     </ErrorBoundary>
   );
 }

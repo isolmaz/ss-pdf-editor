@@ -4,13 +4,13 @@ import { notice, statusRotate } from './app-helpers';
 import { useAdvancedMode } from './settings';
 import { expect, test } from './test';
 import { encryptedPdf, encryptedToolFixturePdf, readProducedPdf, toolFixturePdf } from './tool-fixture';
-import { applyForm, reviewHeading, runForm } from './ui-helpers';
-import { cmsBy, fromNow, signedDocument, signingPki } from './ui-panels9-helpers';
+import { cmsBy, fromNow, signedDocument, signingPki } from './ui-document-helpers';
+import { applyForm, closeEmptyReview, reviewHeading, runForm } from './ui-helpers';
 
 /**
  * The document stays where the reader put it.
  *
- * Each case guards a defect measured in the built application:
+ * Each case guards a behaviour of the built application:
  *
  *  - a mark drawn on the page must scroll with the page instead of staying where it was
  *    on screen (the overlays live inside the scroll container);
@@ -298,14 +298,10 @@ test('document properties with nothing changed say so and close, instead of stay
   const form = page.getByRole('region', { name: 'Document properties' });
   await expect(form).toBeVisible({ timeout: 30_000 });
   await form.getByRole('button', { name: 'Apply', exact: true }).click();
-  // The report is still shown: the run found nothing to write and says so there too.
+  // The run found nothing to write: the report says so and closing it is all there is to do.
   await expect(reviewHeading(form)).toBeVisible({ timeout: 60_000 });
   await expect(form.getByText('No changes to write; document untouched.').first()).toBeVisible();
-  await form.getByRole('button', { name: 'Apply to document', exact: true }).click();
-
-  // A result with no file has nothing to apply: the notice is the answer and the panel closes.
-  await expect(form).toBeHidden({ timeout: 30_000 });
-  await expect(notice(page, 'No changes to write; document untouched.')).toBeVisible();
+  await closeEmptyReview(form);
 });
 
 test('an attachment added and removed in the panel is in, then out of, the exported file', async ({
@@ -340,8 +336,7 @@ test('an attachment added and removed in the panel is in, then out of, the expor
 });
 
 test('bookmarks added and deleted in the outline form reach the exported file', async ({ page }) => {
-  // Deleting a bookmark failed its own read-back before the MuPDF writer (the removed item
-  // stayed in the recount), so every delete from this form was refused.
+  // Deleting a bookmark passes its own read-back: the removed item is not in the recount.
   await open(page, 'outline.pdf', toolFixturePdf());
   await useAdvancedMode(page);
   const form = page.getByRole('region', { name: 'Edit outline' });
@@ -371,9 +366,9 @@ test('bookmarks added and deleted in the outline form reach the exported file', 
 });
 
 test('a command chosen in the palette with Enter runs exactly once', async ({ page }) => {
-  // Enter reached both the palette input's handler and the list's item activation, so a
-  // keyboard-chosen command ran twice: a tool toggle armed and disarmed itself, and an
-  // operation's second run was refused with "another operation is running".
+  // Enter reaches both the palette input's handler and the list's item activation; a
+  // keyboard-chosen command must run once, or a tool toggle arms and disarms itself and an
+  // operation's second run is refused with "another operation is running".
   await open(page, 'palette.pdf', toolFixturePdf());
   await page.keyboard.press('Control+k');
   await page.getByRole('combobox').fill('Freehand drawing');

@@ -105,9 +105,9 @@ test.describe('editor shell', () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
 
-    // ...and hands focus back into the shell instead of dropping it on `<body>`: the
-    // palette's search field is gone by now, so this is the shell's own fallback
-    // (`closeShortcuts`), the home screen's first control.
+    // ...and hands focus back into the shell instead of dropping it on `<body>`: nothing had
+    // the focus before the palette, so this is the shell's own fallback (`closeShortcuts`), the
+    // home screen's first control.
     await expect(page.locator('main button').first()).toBeFocused();
 
     // And a printed chord really is a binding: Ctrl+K, listed above, opens the palette.
@@ -128,6 +128,8 @@ test.describe('editor shell', () => {
 
     await page.keyboard.press('Escape');
     await expect(turkishDialog).toBeHidden();
-    await expect(page.locator('main button').first()).toBeFocused();
+    // The palette was opened from the gear, which the closed settings dialog gave the focus back
+    // to: the dialog a palette command opens returns the focus to where the user was.
+    await expect(page.getByRole('button', { name: 'Ayarlar', exact: true })).toBeFocused();
   });
 });

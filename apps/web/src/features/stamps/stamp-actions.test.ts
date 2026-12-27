@@ -5,13 +5,18 @@
  * document before anything opens.
  */
 
+import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import { SessionStore } from 'pdf-model';
 import { createTranslator } from 'pdf-shared';
 import type { StampSource } from 'pdf-ui/dialog';
 import type { MarkTarget, StampPlacement } from 'pdf-ui/tools';
+import type { ViewerApi } from 'pdf-ui/viewer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearNotice, coreStore, initialCoreState, setBusy } from '../core/core-store';
+import { adoptHandle } from '../core/handles';
 import type { WriteFileAnnotation } from '../marks/host';
+import { lockTab } from '../open/open-store';
+import { viewerChanged } from '../save/save-store';
 import {
   type AddGate,
   armStamp,
@@ -36,11 +41,6 @@ vi.mock('../../lazy-ops', () => ({
   resizeImageStamp: pdfCore.resizeImageStamp,
 }));
 vi.mock('pdf-ui/dialog', () => ({ imageFromFile: pdfCore.imageFromFile }));
-const editing = vi.hoisted(() => ({ canEdit: vi.fn(() => true) }));
-vi.mock('../core/document', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../core/document')>()),
-  canEdit: editing.canEdit,
-}));
 
 const t = createTranslator('en');
 
@@ -61,7 +61,6 @@ beforeEach(() => {
   stampsStore.set(initialStampsState());
   imageInputRef.current = null;
   vi.clearAllMocks();
-  editing.canEdit.mockReturnValue(true);
 });
 
 describe('stampKind', () => {
@@ -172,8 +171,17 @@ describe('resizeStamp', () => {
 describe('the gate in front of the signature dialog and the image picker', () => {
   function gate(withDocument = true): AddGate {
     const session = new SessionStore();
-    if (withDocument)
-      session.openDocument({ name: 'a.pdf', bytes: new Uint8Array([1]), sha256: 'hash', pageCount: 1 });
+    if (withDocument) {
+      const { id } = session.openDocument({
+        name: 'a.pdf',
+        bytes: new Uint8Array([1]),
+        sha256: 'hash',
+        pageCount: 1,
+      });
+      const handle = {} as PdfDocumentHandle;
+      adoptHandle(id, handle);
+      viewerChanged({ document: handle } as unknown as ViewerApi);
+    }
     return { session, t };
   }
 
@@ -206,10 +214,11 @@ describe('the gate in front of the signature dialog and the image picker', () =>
     expect(click).not.toHaveBeenCalled();
   });
 
-  it('refuses a read-only document', () => {
-    editing.canEdit.mockReturnValue(false);
-    openSignature(gate());
-    expect(coreStore.get().notice).toBe(t('op.busy'));
+  it('refuses a read-only document, saying that it is one', () => {
+    const readOnly = gate();
+    lockTab(readOnly.session.active?.id ?? '', 'pw');
+    openSignature(readOnly);
+    expect(coreStore.get().notice).toBe(t('locked.banner'));
     expect(stampsStore.get().signatureOpen).toBe(false);
   });
 
@@ -246,6 +255,20 @@ describe('onImagePicked', () => {
 });
 
 describe('placeSignature', () => {
+  it('says so when the signature could not be remembered', () => {
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    placeSignature(source('signature'), true, true, t);
+    expect(coreStore.get().notice).toBe(`${t('sig.placing')} ${t('sig.notRemembered')}`);
+    expect(stampsStore.get().savedSignatures).toEqual([]);
+    write.mockRestore();
+
+    placeSignature(source('signature'), true, true, t);
+    expect(coreStore.get().notice).toBe(t('sig.placing'));
+    expect(stampsStore.get().savedSignatures).toHaveLength(1);
+  });
+
   it('closes the dialog and arms the stamp tool with the chosen signature', () => {
     stampsStore.set({ signatureOpen: true });
     const picture = source();

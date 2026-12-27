@@ -4,9 +4,8 @@
  * MuPDF's `applyRedactions` erases glyphs, images and line art, and deletes the links it
  * touches — nothing else. A text field's widget keeps its `/V` and its appearance stream,
  * a sticky note keeps its `/Contents`, a highlight keeps the words it highlighted, and the
- * form's `/AcroForm /Fields` tree keeps pointing at the widget. Measured in the built app:
- * after "Apply" the field value and the note text were still in the saved file while the
- * report said the targeted content no longer existed.
+ * form's `/AcroForm /Fields` tree keeps pointing at the widget. Without a sweep, the field value
+ * and the note text stay in the saved file while the report says the targeted content is gone.
  *
  * So the writer sweeps each marked page itself, **in PDF user space**: a mark is turned
  * into the page box's coordinates once (`topLeftRectToUserSpace`) and compared with the
@@ -16,7 +15,9 @@
  * thing the reader draws, there is no half of a sticky note to keep.
  *
  *  - Everything that is not a `/Redact` annotation is a candidate: widgets, comments,
- *    markup, stamps, whatever `applyRedactions` left behind.
+ *    markup, stamps and links. They go before the engine erases the page, so all are counted.
+ *  - On a turned page a reader draws the icon of a note beside its `/Rect` (`notePlace`), so a mark
+ *    over either one takes the note.
  *  - What hangs off a removed annotation goes with it: its popup window (`/Parent`
  *    names it) and every reply (`/IRT` names it, a reply's replies too) — a reply that
  *    quotes the removed comment is the same content under another object. The way back
@@ -44,6 +45,7 @@
 
 import type { PDFDocument, PDFObject, Rect } from 'mupdf';
 import { readName, readNumbers, resolved } from '../engines/mupdf-write';
+import { notePlace } from './annotation-transform';
 
 /** How deep the field tree is followed; real forms are a handful of levels, a cycle or a hostile file is not. */
 const FIELD_TREE_DEPTH = 64;
@@ -104,23 +106,32 @@ function listedAnnotations(page: PDFObject): Listed[] {
   return items;
 }
 
-/** Whether the annotation's `/Rect` shares area with one of the rectangles (PDF user space). */
-function isUnder(item: SweepCandidate, rects: readonly Rect[]): boolean {
+/** The page's `/Rotate`, which decides where the icon of a note is drawn. */
+type Rotation = 0 | 90 | 180 | 270;
+
+/**
+ * Whether the annotation's `/Rect`, or the place where a note's icon is drawn, shares area with one of
+ * the rectangles (PDF user space).
+ */
+function isUnder(item: SweepCandidate, rects: readonly Rect[], rotation: Rotation): boolean {
   if (item.subtype === 'Redact') return false;
   const corners = readNumbers(item.dict.get('Rect'));
   if (corners.length < 4) return false;
   // `/Rect` may name any two opposite corners.
   const [a, b, c, d] = corners as [number, number, number, number];
-  const x0 = Math.min(a, c);
-  const x1 = Math.max(a, c);
-  const y0 = Math.min(b, d);
-  const y1 = Math.max(b, d);
-  return rects.some((rect) => x0 < rect[2] && x1 > rect[0] && y0 < rect[3] && y1 > rect[1]);
+  const box = [Math.min(a, c), Math.min(b, d), Math.max(a, c), Math.max(b, d)] as const;
+  const places = item.subtype === 'Text' ? [box, notePlace(box, rotation)] : [box];
+  return places.some(([x0, y0, x1, y1]) =>
+    rects.some((rect) => x0 < rect[2] && x1 > rect[0] && y0 < rect[3] && y1 > rect[1]),
+  );
 }
 
-/** Does an annotation other than `/Redact` still lie under any of the rectangles (PDF user space)? */
-export function annotationUnder(page: PDFObject, rects: readonly Rect[]): boolean {
-  return listedAnnotations(page).some((item) => isUnder(item, rects));
+/**
+ * Does an annotation other than `/Redact` still lie under any of the rectangles (PDF user space)?
+ * `rotation` is the page's `/Rotate`.
+ */
+export function annotationUnder(page: PDFObject, rects: readonly Rect[], rotation: Rotation): boolean {
+  return listedAnnotations(page).some((item) => isUnder(item, rects, rotation));
 }
 
 /**
@@ -138,12 +149,17 @@ function fieldOf(item: Listed): { readonly number: number; readonly dict: PDFObj
 }
 
 /**
- * Remove the annotations of one page that lie under `rects` (PDF user space), with their
- * popups and replies, and add them to `tally`. The form is pruned and the objects deleted
+ * Remove the annotations of one page (turned by `rotation`) that lie under `rects` (PDF user space),
+ * with their popups and replies, and add them to `tally`. The form is pruned and the objects deleted
  * once, after every page, by `finishSweep`. Returns whether anything was removed.
  */
-export function sweepPage(page: PDFObject, rects: readonly Rect[], tally: AnnotationTally): boolean {
-  return sweepWhere(page, (item) => isUnder(item, rects), tally);
+export function sweepPage(
+  page: PDFObject,
+  rects: readonly Rect[],
+  rotation: Rotation,
+  tally: AnnotationTally,
+): boolean {
+  return sweepWhere(page, (item) => isUnder(item, rects, rotation), tally);
 }
 
 /**

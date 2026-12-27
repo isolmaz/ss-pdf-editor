@@ -15,10 +15,11 @@ import {
   orphanSweepInFlight,
   useAnnotationAuthor,
 } from './features/annotations/annotations-store';
+import { afterOpenText } from './features/annotations/open-text';
 import { useAnnotationActions, useSettleNativeEditors } from './features/annotations/use-annotation-actions';
 import { createAttachmentActions } from './features/attachments/attachments';
 import { useCommentReview } from './features/comments/review';
-import { cancelOperation, setInterfaceMode, useCore } from './features/core/core-store';
+import { cancelOperationSaying, setInterfaceMode, useCore } from './features/core/core-store';
 import { deviceTier } from './features/core/document';
 import { releaseHandle } from './features/core/handles';
 import { useCompactViewport } from './features/core/viewport';
@@ -137,31 +138,55 @@ export function App({ store }: AppProps) {
   const annotationAuthor = useAnnotationAuthor();
 
   /** Switch the interface mode; a dialog the simple mode hides must not stay open behind the filter. */
-  const changeMode = useCallback((next: InterfaceMode) => {
-    setInterfaceMode(next);
-    if (next === 'simple') {
-      cancelOperation();
-      dismissOperationDialog();
-    }
-  }, []);
+  const changeMode = useCallback(
+    (next: InterfaceMode) => {
+      setInterfaceMode(next);
+      if (next === 'simple') {
+        cancelOperationSaying(t('op.cancelled'));
+        dismissOperationDialog();
+      }
+    },
+    [t],
+  );
 
   /** Print and Snapshot are refused while a redaction mark is unapplied (`features/marks/redaction.ts`). */
   const refuseUnappliedRedactions = useCallback(
     (): boolean => refuseUnappliedRedactionsFor(store, t),
     [store, t],
   );
-  const openPrint = useCallback(() => {
-    if (!refuseUnappliedRedactions()) openPrintDialog();
-  }, [refuseUnappliedRedactions]);
-  const openSnapshotMenu = useCallback(() => {
-    if (!refuseUnappliedRedactions()) openSnapshot();
-  }, [refuseUnappliedRedactions]);
+  const openPrint = useMemo(
+    () =>
+      afterOpenText(
+        { session: store, t },
+        () => {
+          if (!refuseUnappliedRedactions()) openPrintDialog();
+        },
+        undefined,
+      ),
+    [refuseUnappliedRedactions, store, t],
+  );
+  const openSnapshotMenu = useMemo(
+    () =>
+      afterOpenText(
+        { session: store, t },
+        () => {
+          if (!refuseUnappliedRedactions()) openSnapshot();
+        },
+        undefined,
+      ),
+    [refuseUnappliedRedactions, store, t],
+  );
 
   /** The persistence callbacks: the work is in `features/persistence`, and these bind it to the shell's session and device tier. */
   const forgetTabDraft = useCallback((tabId: string) => forgetDraft(store, tabId), [store]);
   const persistTabDraft = useCallback((tabId: string) => persistDraft(store, tabId, tier), [store, tier]);
-  const { toggleSensitiveSession, purgeActiveDocument, checkOffline, prepareOfflinePackages } =
-    usePersistenceActions(store, t);
+  const {
+    toggleSensitiveSession,
+    purgeActiveDocument,
+    deleteLocalData,
+    checkOffline,
+    prepareOfflinePackages,
+  } = usePersistenceActions(store, t);
 
   /** A handle the viewer let go that would not shut down says so, in the current language. */
   const handleDocumentReleased = useCallback(
@@ -187,22 +212,42 @@ export function App({ store }: AppProps) {
   );
   const startFormDetect = useCallback(() => startFormDetectFor(formsHost), [formsHost]);
 
-  const { openFile, openProducedTab, openFromSurface, openFilesFromSurface, openViaPicker, selectRecent } =
-    useOpenActions({ session: store, t, tier, setCurrentPage, setRedactionMarks });
+  const { openFile, openProducedTab, openFilesFromSurface, openViaPicker, selectRecent } = useOpenActions({
+    session: store,
+    t,
+    tier,
+    setCurrentPage,
+  });
 
   /** The annotation handlers: the review as a file, the engine's editor takeover, native editors and the orphan sweep. */
   const annotationActions = useAnnotationActions({ session: store, t, viewer: viewerRef });
   const { takeEngineAnnotations, settleNativeEditors, sweepOrphanAnnotations } = annotationActions;
   useSettleNativeEditors(markMode, annotationActions);
+  const annotationData = useMemo(
+    () => ({
+      ...annotationActions,
+      exportAnnotationData: afterOpenText(
+        { session: store, t },
+        annotationActions.exportAnnotationData,
+        Promise.resolve(),
+      ),
+    }),
+    [annotationActions, store, t],
+  );
 
   const prepareOutput = useCallback(
     (tabId: string, controller: AbortController, executedSteps: SaveStepDescription[] = []) =>
       prepareDocumentOutput({ session: store, t }, tabId, controller, executedSteps),
     [store, t],
   );
-  const saveActive = useCallback(
-    (tabId?: string, options?: SaveOptions): Promise<boolean> =>
-      saveDocument({ session: store, t, prepareOutput }, tabId ?? store.active?.id, options),
+  const saveActive = useMemo(
+    () =>
+      afterOpenText(
+        { session: store, t },
+        (tabId?: string, options?: SaveOptions): Promise<boolean> =>
+          saveDocument({ session: store, t, prepareOutput }, tabId ?? store.active?.id, options),
+        Promise.resolve(false),
+      ),
     [prepareOutput, store, t],
   );
   const discardTab = useCallback(
@@ -210,13 +255,27 @@ export function App({ store }: AppProps) {
     [store, forgetTabDraft],
   );
   /** Closing, exporting and the viewer's reports (`features/save/`). */
-  const { closeTab, exportActive, checkpointEngineValues, markActiveDirty, handleViewerReady } =
-    useSaveActions({ session: store, t, prepareOutput, discardTab, takeEngineAnnotations });
-
-  const { openStart, openDialog, showShortcuts, closeShortcuts } = useMemo(
-    () => createDialogOpeners({ session: store, t, setImages }),
-    [store, t],
+  const {
+    closeTab: closeNow,
+    exportActive: exportNow,
+    checkpointEngineValues,
+    markActiveDirty,
+    handleViewerReady,
+  } = useSaveActions({ session: store, t, prepareOutput, discardTab, takeEngineAnnotations });
+  const closeTab = useMemo(
+    () => afterOpenText({ session: store, t }, closeNow, undefined),
+    [closeNow, store, t],
   );
+  const exportActive = useMemo(
+    () => afterOpenText({ session: store, t }, exportNow, Promise.resolve()),
+    [exportNow, store, t],
+  );
+
+  const { openStart, openDialog, showShortcuts, closeShortcuts } = useMemo(() => {
+    const openers = createDialogOpeners({ session: store, t, setImages });
+    // A dialog works on the document's bytes as they are when it opens.
+    return { ...openers, openDialog: afterOpenText({ session: store, t }, openers.openDialog, undefined) };
+  }, [store, t]);
   const exportChoice = useMemo(
     () => createExportChoice({ exportActive, openDialog }),
     [exportActive, openDialog],
@@ -321,7 +380,7 @@ export function App({ store }: AppProps) {
   });
 
   /** Page actions and undo/redo (`features/pages/page-actions.ts`). */
-  const { runPageAction, stepHistoryNow } = usePageActions({
+  const pageActions = usePageActions({
     session: store,
     t,
     selectedPages: selectedPagesNow,
@@ -334,6 +393,15 @@ export function App({ store }: AppProps) {
     sweepOrphanAnnotations,
     checkpointEngineValues,
   });
+  // The page or the version they leave has no place for a box that is still open.
+  const runPageAction = useMemo(
+    () => afterOpenText({ session: store, t }, pageActions.runPageAction, undefined),
+    [pageActions.runPageAction, store, t],
+  );
+  const stepHistoryNow = useMemo(
+    () => afterOpenText({ session: store, t }, pageActions.stepHistoryNow, true),
+    [pageActions.stepHistoryNow, store, t],
+  );
 
   const actions: ShellActions = {
     t,
@@ -355,8 +423,10 @@ export function App({ store }: AppProps) {
     selectAllMarks,
     toggleSensitiveSession,
     purgeActiveDocument,
+    deleteLocalData,
     checkOffline,
     prepareOfflinePackages,
+    unlockActiveCopy,
     changeMode,
   };
   const { commands, runHomeCommand } = useShellCommands(store, tier, actions);
@@ -409,7 +479,7 @@ export function App({ store }: AppProps) {
         commands={commands}
         runHomeCommand={runHomeCommand}
         dialogContext={dialogContext}
-        home={{ openFilesFromSurface, openStart, selectRecent }}
+        home={{ openStart, selectRecent }}
         dock={{ runPageAction, openDialog, writeLayers, attachments: attachmentActions }}
         viewer={{
           openDialog,
@@ -428,7 +498,7 @@ export function App({ store }: AppProps) {
           startFormDetect,
           dialogResult,
           removeTargets,
-          annotationData: annotationActions,
+          annotationData,
           commentReview,
           attachments: attachmentActions,
           results: resultsActions,
@@ -467,7 +537,7 @@ export function App({ store }: AppProps) {
         onPageAction={runPageAction}
       />
       <ExportDialogHost t={t} tab={activeTab} onExport={exportChoice} />
-      <OpenFileInput onFile={(file) => void openFromSurface(file)} />
+      <OpenFileInput onFiles={(files) => void openFilesFromSurface(files)} />
     </div>
   );
 }

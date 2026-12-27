@@ -1,5 +1,5 @@
 import { type PdfDocumentHandle, type PdfSearchMatch, searchPdfText } from 'pdf-core';
-import { type ToolError, type Translator, toToolError } from 'pdf-shared';
+import { failureWords, type ToolError, type Translator, toToolError } from 'pdf-shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PanelLoading, PanelMessage } from './PanelParts';
 
@@ -23,10 +23,10 @@ export interface SearchResultsPanelProps {
   /** 0-based page navigation, shared with the panel's other views. */
   readonly onGoToPage: (pageIndex: number) => void;
   /**
-   * The viewer's find layer, when the shell can reach it — `viewerApi.find(query)`
-   * highlights every match the viewer has rendered.
+   * The viewer's find layer, when the shell can reach it — `viewerApi.find(query, occurrence)`
+   * highlights every match the viewer has rendered and selects that one (0-based) of the page.
    */
-  readonly onHighlightQuery?: (query: string) => void;
+  readonly onHighlightQuery?: (query: string, occurrence: number) => void;
   /** The shell's notice line (`features/core/core-store.ts`) — receives already-translated text. */
   readonly onNotice?: (message: string) => void;
 }
@@ -66,7 +66,7 @@ export function SearchResultsPanel({
 
   const report = useCallback((error: ToolError) => {
     const { onNotice: notify, t: translate } = handlers.current;
-    notify?.(translate(error.messageKey));
+    notify?.(failureWords(error, translate).message);
   }, []);
 
   useEffect(() => {
@@ -143,7 +143,7 @@ export function SearchResultsPanel({
       </div>
       <p className="shrink-0 px-2 py-1 text-[11px] text-kumo-subtle">{header}</p>
       {state.failure !== null ? (
-        <PanelMessage text={t(state.failure.messageKey)} />
+        <PanelMessage text={failureWords(state.failure, t).message} />
       ) : query.trim().length === 0 ? (
         <PanelMessage text={t('panel.search.empty')} />
       ) : state.matches.length === 0 ? (
@@ -166,7 +166,7 @@ export function SearchResultsPanel({
                   aria-current={match.pageIndex === currentPage ? 'page' : undefined}
                   onClick={() => {
                     onGoToPage(match.pageIndex);
-                    onHighlightQuery?.(submitted);
+                    onHighlightQuery?.(submitted, match.occurrence);
                   }}
                   className="w-full rounded-sm px-1.5 py-1 text-start text-xs hover:bg-kumo-tint"
                 >

@@ -13,11 +13,13 @@ import { type PersistenceActions, usePersistenceActions } from './use-persistenc
 const commands = vi.hoisted(() => ({
   toggleSensitiveSession: vi.fn(),
   purgeActiveDocument: vi.fn(),
+  deleteLocalData: vi.fn(),
   checkOffline: vi.fn(),
   prepareOfflinePackages: vi.fn(),
 }));
 vi.mock('./draft-persist', () => ({ toggleSensitiveSession: commands.toggleSensitiveSession }));
 vi.mock('./draft-vault', () => ({ purgeActiveDocument: commands.purgeActiveDocument }));
+vi.mock('./delete-local-data', () => ({ deleteLocalData: commands.deleteLocalData }));
 vi.mock('./offline-actions', () => ({
   checkOffline: commands.checkOffline,
   prepareOfflinePackages: commands.prepareOfflinePackages,
@@ -50,13 +52,15 @@ describe('usePersistenceActions', () => {
 
     actions.toggleSensitiveSession();
     actions.purgeActiveDocument();
+    actions.deleteLocalData();
     actions.checkOffline();
-    actions.prepareOfflinePackages();
+    actions.prepareOfflinePackages('pdfa');
 
     expect(commands.toggleSensitiveSession).toHaveBeenCalledWith(session, en);
     expect(commands.purgeActiveDocument).toHaveBeenCalledWith(session, en);
+    expect(commands.deleteLocalData).toHaveBeenCalledWith(session, en);
     expect(commands.checkOffline).toHaveBeenCalledWith(en);
-    expect(commands.prepareOfflinePackages).toHaveBeenCalledWith(en);
+    expect(commands.prepareOfflinePackages).toHaveBeenCalledWith(en, 'pdfa');
   });
 
   it('keeps the same commands until the translator changes', () => {

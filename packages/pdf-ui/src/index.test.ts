@@ -1,7 +1,7 @@
 /**
- * The dialog surface is one list. The `./dialog` subpath (`dialogs/DialogSurface.tsx`) and the
- * root barrel used to name their dialogs separately (four on the root, twelve on the subpath),
- * so a dialog added to one was missing from the other. The root now re-exports the subpath's
+ * The dialog surface is one list. The `./dialog` subpath (`dialogs/DialogSurface.tsx`) and the root
+ * barrel must not name their dialogs separately, or a dialog added to one is missing from the
+ * other. The root re-exports the subpath's
  * module whole.
  */
 

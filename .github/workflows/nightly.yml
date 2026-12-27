@@ -48,8 +48,8 @@ jobs:
           retention-days: 1
 
   # Browser coverage in four shards of the chromium project (the last also runs the service-worker
-  # tests): each shard builds the unminified editor, runs its quarter of the suite with every page
-  # writing its V8 coverage to its own file, and uploads the files.
+  # and two-window tests): each shard builds the unminified editor, runs its quarter of the suite
+  # with every page writing its V8 coverage to its own file, and uploads the files.
   coverage-e2e:
     name: coverage-e2e (${{ matrix.shard }}/4)
     runs-on: ubuntu-24.04

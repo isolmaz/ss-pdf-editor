@@ -3,12 +3,12 @@
  *
  * The CMS is a real `detachedCmsSignature`, with a real RFC 3161 token, CRLs and an Adobe
  * revocation archive added to it. These tests protect where each thing is looked for
- * (docs/architecture.md §5.3.1/§5.3.2): the timestamp in the unsigned attributes, CRLs in
+ * (docs/architecture.md, "Signatures"): the timestamp in the unsigned attributes, CRLs in
  * `SignedData.crls` and in the archive attribute, the signing time in the signed attributes,
  * and that bytes which are not a CMS answer `null` instead of an invented empty result.
  */
 
-import { Constructed, fromBER, Integer, OctetString, Sequence } from 'asn1js';
+import { Constructed, fromBER, Integer, OctetString, Sequence, UTCTime } from 'asn1js';
 import {
   Attribute,
   OtherCertificateFormat,
@@ -214,6 +214,26 @@ describe('readSignatureEvidence on unusual structures', () => {
     const evidence = readSignatureEvidence(cms);
     expect(evidence?.timestampTokens).toEqual([]);
     expect(evidence?.signingTime).toBeNull();
+  });
+
+  it('ignores a signingTime an unsigned attribute carries, which the /Contents gap lets anyone add', async () => {
+    const { ca, signer } = await pki();
+    const signed = day(3, 1);
+    const cms = withEditedCms(await signedCms(signer, [ca], signed), (signedData) => {
+      const [info] = signedData.signerInfos;
+      if (info === undefined) throw new Error('fixture has no signer');
+      info.unsignedAttrs = new SignedAndUnsignedAttributes({
+        type: 1,
+        attributes: [
+          new Attribute({
+            type: '1.2.840.113549.1.9.5',
+            values: [new UTCTime({ valueDate: day(6, 1) })],
+          }),
+        ],
+      });
+    });
+    // The signed attribute still wins; the attacker-chosen date is not read at all.
+    expect(readSignatureEvidence(cms)?.signingTime?.toISOString()).toBe(signed.toISOString());
   });
 
   it('keeps at most 64 timestamp tokens in all, however many attributes carry them', async () => {

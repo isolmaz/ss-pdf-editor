@@ -92,7 +92,7 @@ export const pageNumbersDialog: OperationDialogSpec = {
     { id: 'skipFirst', kind: 'checkbox', labelKey: 'stamp.skipFirst', defaultValue: false },
     { id: 'differentFirst', kind: 'checkbox', labelKey: 'stamp.differentFirst', defaultValue: false },
     {
-      id: 'firstTemplate',
+      id: 'firstPageTemplate',
       advanced: true,
       kind: 'text',
       labelKey: 'stamp.firstTemplate',
@@ -125,7 +125,7 @@ export const pageNumbersDialog: OperationDialogSpec = {
         fontSize: Number(params.fontSize),
         marginMm: Number(params.marginMm),
         skipFirst: params.skipFirst === true,
-        ...(differentFirst ? { firstPageTemplate: String(params.firstTemplate ?? '').trim() } : {}),
+        ...(differentFirst ? { firstPageTemplate: String(params.firstPageTemplate ?? '').trim() } : {}),
       },
       { signal: context.signal, onProgress: context.onProgress },
     );
@@ -152,6 +152,7 @@ export const watermarkDialog: OperationDialogSpec = {
   introKey: 'watermark.intro',
   confirmKey: 'op.apply',
   resultKind: 'replace',
+  refusalFields: { 'input-missing': 'image' },
   initialValues: (context) => ({ text: context.t('watermark.defaultText') }),
   fields: [
     {
@@ -166,11 +167,12 @@ export const watermarkDialog: OperationDialogSpec = {
     },
     {
       id: 'text',
-      kind: 'text',
+      kind: 'multiline',
+      rows: 2,
       labelKey: 'watermark.text',
       hintKey: 'watermark.textHint',
-      // Seeded from the interface language by `initialValues` above: a Turkish word here
-      // showed up in the English dialog.
+      // Seeded from the interface language by `initialValues` above: a fixed Turkish word here
+      // would show up in the English dialog.
       defaultValue: '',
       maxLength: 200,
       visibleWhen: { field: 'type', equals: ['text'] },

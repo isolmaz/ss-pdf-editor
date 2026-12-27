@@ -1,8 +1,7 @@
 /**
  * The common layer's selection: target keys across all four mark families, in the one identity
- * space `annotation-interaction.ts` builds. Nothing else may hold a "selected mark" — the
- * single-id state this replaced mixed session mark ids, engine storage keys and pdf.js
- * annotation ids in one string.
+ * space `annotation-interaction.ts` builds. Nothing else may hold a "selected mark": a single id
+ * string cannot tell session mark ids, engine storage keys and pdf.js annotation ids apart.
  */
 
 import { createStore, type Equality, useStore } from '../store';

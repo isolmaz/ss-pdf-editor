@@ -1,11 +1,14 @@
 import { PDFJS_ASSETS } from 'pdf-core/assets';
-import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
+import { keepRenderedPages, type PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import { pdfOptionalContentConfig } from 'pdf-core/layers';
 import { decodeEngineValues, type EngineValuesDraft, encodeEngineValues } from 'pdf-model';
-import { type ToolError, type Translator, toToolError } from 'pdf-shared';
-import type { EventBus, PDFViewer } from 'pdfjs-dist/web/pdf_viewer.mjs';
+import { failureLine, type ToolError, type Translator, toToolError } from 'pdf-shared';
+import type { EventBus, PDFPageView, PDFViewer } from 'pdfjs-dist/web/pdf_viewer.mjs';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { forgetRenderedRadios, prepareFormFields } from './form-fields';
 import { hideEditorMarkers } from './marker-text';
+import { createPageFind, FIND_NOT_FOUND } from './page-find';
+import { labelViewer, NO_L10N } from './viewer-labels';
 
 /**
  * The reader half of the shell: pdf.js's own `PDFViewer` stack
@@ -38,7 +41,8 @@ export interface ViewerApi {
   readonly document: PdfDocumentHandle;
   setZoom(value: number | 'page-width' | 'page-fit' | 'auto'): void;
   getZoom(): number;
-  find(query: string): void;
+  /** Searches the document, and selects match number `occurrence` (0-based) of the page on screen. */
+  find(query: string, occurrence?: number): void;
   /** 0-based page navigation (panels, thumbnails, outline, shortcuts). */
   goToPage(pageIndex: number): void;
   /** Reading layout: one page, odd spreads (book) or even spreads. */
@@ -58,8 +62,7 @@ export interface ViewerApi {
    * Re-applies the document's optional-content configuration so the viewer repaints.
    * pdf.js's own layer toggle works by re-assigning this promise
    * (`pdf_viewer.mjs`: `setOCGState` then `optionalContentConfigPromise = Promise.resolve(config)`):
-   * mutating the config alone leaves the canvas exactly as it was, which is what the
-   * layer panel measured before this existed.
+   * mutating the config alone leaves the canvas exactly as it was, so the layer panel needs this.
    */
   refreshOptionalContent(): Promise<void>;
   /**
@@ -97,9 +100,8 @@ export interface ViewerApi {
    * the page's offset inside the scrolled content, which does not change while the reader
    * scrolls. That is the point: the overlays are mounted *inside* the scroll container
    * (the pane's `overlay` slot), so the browser carries them with the pages on the
-   * compositor. The earlier contract answered the scroll container's *viewport* box and
-   * the layers sat outside it; a mark was then placed once per React render and stayed
-   * where it was on screen while the page scrolled away underneath it.
+   * compositor. Layers outside the scroll container would place a mark once per React render, and
+   * it would stay put on screen while the page scrolls away underneath it.
    */
   containerRect(): {
     readonly x: number;
@@ -129,6 +131,8 @@ export interface PdfViewerPaneProps {
   readonly document: PdfDocumentHandle;
   readonly t: Translator;
   readonly handTool?: boolean;
+  /** The document cannot be saved (protected, or too large to edit here): its fields take no input. */
+  readonly formsLocked?: boolean;
   /**
    * The **document's** stable identity — the shell's tab id, not the byte version.
    *
@@ -189,9 +193,6 @@ const INITIAL_FIND: FindState = { open: false, query: '', matches: 0, current: 0
  */
 const LINK_TARGET_BLANK = 2;
 
-// pdf.js `FindState` (pdf_viewer.mjs): FOUND 0 · NOT_FOUND 1 · WRAPPED 2 · PENDING 3.
-const FIND_NOT_FOUND = 1;
-
 /**
  * pdf.js's annotation-editor and annotation modes, as the numbers the engine built
  * itself with.
@@ -200,10 +201,9 @@ const FIND_NOT_FOUND = 1;
  * are defined in `build/pdf.mjs` (`AnnotationEditorType` = {DISABLE −1, NONE 0,
  * FREETEXT 3, HIGHLIGHT 9, STAMP 13, INK 15, POPUP 16, SIGNATURE 101, COMMENT 102};
  * `AnnotationMode` = {DISABLE 0, ENABLE 1, ENABLE_FORMS 2, ENABLE_STORAGE 3}), and
- * reading them off that module would make the whole 1.7 MB engine a static import —
- * the entry chunk measured 237 → 582 kB gzip when it was (the
- * reason this shim exists at all). The numbers therefore live here, as the one
- * place the app spells them.
+ * reading them off that module would make the whole 1.7 MB engine a static import
+ * and more than double the entry chunk. The numbers therefore live here, as the one place the
+ * app spells them.
  *
  * `DISABLE` is the value this pane passes, and it is load-bearing rather than tidy:
  * `PDFViewer` only constructs its `AnnotationEditorUIManager` when this option is
@@ -302,6 +302,7 @@ export function PdfViewerPane({
   documentKey,
   t,
   handTool = false,
+  formsLocked = false,
   onReady,
   onDocumentReleased,
   onCurrentPageChange,
@@ -357,8 +358,8 @@ export function PdfViewerPane({
    *
    * The pdf.js stack is built once per document: its load effect must not re-run
    * because a tool setting or a selected mark changed the identity of a callback the
-   * shell passed down. It did — the takeover callback closes over the annotation
-   * style state, so picking a colour rebuilt the whole document.
+   * shell passed down. The takeover callback closes over the annotation
+   * style state, so without this picking a colour would rebuild the whole document.
    * The ref is refreshed every render, so the closure that runs is still the
    * shell's current one.
    */
@@ -490,6 +491,15 @@ export function PdfViewerPane({
   // The popups pdf.js builds show `/Contents`; our identity marker stays in the file only.
   useEffect(() => hideEditorMarkers(containerRef.current as HTMLDivElement), []);
 
+  useEffect(() => labelViewer(containerRef.current as HTMLDivElement, t), [t]);
+
+  // The fields already drawn follow the lock; the ones of a page drawn later read it from the ref.
+  const formsLockedRef = useRef(formsLocked);
+  useEffect(() => {
+    formsLockedRef.current = formsLocked;
+    prepareFormFields(containerRef.current as HTMLDivElement, formsLocked);
+  }, [formsLocked]);
+
   useEffect(() => {
     if (!isPanning) return undefined;
     const onMouseMove = (event: MouseEvent) => {
@@ -556,7 +566,7 @@ export function PdfViewerPane({
       // stack it holds is going away: an api over a dead viewer is worse than none,
       // and every overlay mounted with it must follow. The freeze path says nothing —
       // the pane stays live across the write, and a `null` in between would unmount
-      // the very layers whose mounting is part of the fix.
+      // the very layers that have to stay mounted.
       retained?.dispose();
       frozenStackRef.current = null;
       liveStackRef.current = null;
@@ -600,13 +610,14 @@ export function PdfViewerPane({
 
       const eventBus = new EventBus();
       const linkService = new PDFLinkService({ eventBus, externalLinkTarget: LINK_TARGET_BLANK });
-      const findController = new PDFFindController({ eventBus, linkService });
+      const pageFind = createPageFind(PDFFindController, { eventBus, linkService });
       const viewer = new PDFViewer({
         container,
         viewer: slots[slot],
         eventBus,
         linkService,
-        findController,
+        findController: pageFind.controller,
+        l10n: NO_L10N,
         // Forms and the file's own annotations stay displayed; the engine's **editors
         // are off**. `PDFViewer` builds its `AnnotationEditorUIManager` only when this
         // option is anything but `DISABLE`, and that manager is what adds a per-page
@@ -628,6 +639,9 @@ export function PdfViewerPane({
       linkService.setViewer(viewer);
       eventBusRef.current = eventBus;
       viewerHandleRef.current = viewer;
+      keepRenderedPages(document.raw, (pageIndex) =>
+        viewer.getCachedPageViews().has(viewer.getPageView(pageIndex) as PDFPageView),
+      );
 
       /** A frozen stack stops speaking for the pane: see `LiveStack.freeze`. */
       let frozenStack = false;
@@ -748,8 +762,7 @@ export function PdfViewerPane({
         setFindState(null);
         // A rewritten document (same identity: the shell's `documentKey`, else the
         // handle's fingerprint) resumes where the reader was; a first open or a
-        // different document starts at fit-width on page 1, exactly as this pane
-        // always did.
+        // different document starts at fit-width on page 1, like any new document.
         const remembered = viewStateRef.current;
         viewStateRef.current = null;
         const restore =
@@ -813,6 +826,7 @@ export function PdfViewerPane({
         matchesCount?: { total: number; current: number };
       }) => {
         setFindState(payload.state);
+        pageFind.settled(payload.state);
         const { matchesCount } = payload;
         if (matchesCount !== undefined) {
           setFind((previous) => ({
@@ -833,9 +847,28 @@ export function PdfViewerPane({
         // Storage callbacks run inside setValue(), before its editor index exists.
         // Observe after the mutation finishes, never remove an editor re-entrantly.
         queueMicrotask(() => {
-          editQueued = false;
-          if (!disposed) callbacksRef.current.onModifiedChange?.();
+          const report = () => {
+            editQueued = false;
+            if (!disposed) callbacksRef.current.onModifiedChange?.();
+          };
+          // A form that was only drawn has nothing left to report after this; a failed read
+          // leaves the values where they are, and they are reported all the same.
+          void forgetRenderedRadios(document.raw).then(report, report);
         });
+      };
+      const onFieldsDrawn = () => prepareFormFields(slots[slot], formsLockedRef.current);
+      /** The pages whose text layer pdf.js's highlighter knows. */
+      const highlighted = new Set<PDFPageView>();
+      const onTextDrawn = ({ source }: { source: PDFPageView }) => {
+        highlighted.add(source);
+        const drawn = viewer.getCachedPageViews();
+        for (const page of highlighted) {
+          if (drawn.has(page)) continue;
+          // pdf.js keeps the text elements of every page visited, although the page has left the
+          // document; it maps them anew when it draws the page again.
+          page._textHighlighter.setTextMapping([], []);
+          highlighted.delete(page);
+        }
       };
       container.addEventListener('input', onEngineEdit, true);
       container.addEventListener('change', onEngineEdit, true);
@@ -846,24 +879,8 @@ export function PdfViewerPane({
       eventBus.on('updatefindcontrolstate', onControlState);
       eventBus.on('scalechanging', onScaleChanging);
       eventBus.on('pagerendered', markPainted);
-
-      // pdf.js semantics, read from `pdf_viewer.mjs#onFind`: the transport channel is
-      // always 'find'; the *payload* type decides what happens — '' starts a new
-      // search, 'again' walks the current matches, 'highlightallchange' toggles
-      // the all-page highlight pass.
-      const dispatchFind = (type: '' | 'again', query: string, findPrevious: boolean) => {
-        if (query.length === 0) return;
-        eventBus.dispatch('find', {
-          type,
-          query,
-          caseSensitive: false,
-          entireWord: false,
-          highlightAll: true,
-          matchDiacritics: true,
-          phraseSearch: true,
-          findPrevious,
-        });
-      };
+      eventBus.on('annotationlayerrendered', onFieldsDrawn);
+      eventBus.on('textlayerrendered', onTextDrawn);
 
       const openFind = () => {
         setFind((previous) => ({ ...previous, open: true }));
@@ -886,15 +903,16 @@ export function PdfViewerPane({
           // pdf.js clamps through its own setter; +1 because the viewer is 1-based.
           viewer.currentPageNumber = Math.min(Math.max(pageIndex + 1, 1), viewer.pagesCount);
         },
-        find: (query) => {
+        find: (query, occurrence = 0) => {
           setFind((previous) => ({ ...previous, open: true, query }));
-          dispatchFind('', query, false);
+          pageFind.start(query, occurrence);
         },
         // The engine-side delta: pdf.js keeps form values and
         // annotation edits in `annotationStorage` until a save writes them, and its
         // `serializable` getter is the one projection that is safe to clone — editor
         // instances become plain objects there, bitmaps included.
         captureEngineValues: async () => {
+          await forgetRenderedRadios(document.raw);
           const { map } = document.raw.annotationStorage.serializable;
           return encodeEngineValues(map instanceof Map ? map.entries() : []);
         },
@@ -919,9 +937,8 @@ export function PdfViewerPane({
           // Read through `serializable`, not the entry iterator: iterating yields
           // the **live** `AnnotationEditor` objects, whose `quadPoints` is still
           // `null` (a highlight's geometry is produced by `serialize()`, which is
-          // what the `serializable` getter calls — `build/pdf.mjs`). Reading the
-          // live objects produced empty captures and a highlight that never
-          // reached the file.
+          // what the `serializable` getter calls — `build/pdf.mjs`). Reading the live objects gives
+          // empty captures and a highlight that never reaches the file.
           const { map } = document.raw.annotationStorage.serializable as unknown as { map?: unknown };
           if (!(map instanceof Map)) return [];
           const entries: { id: string; value: Record<string, unknown> }[] = [];
@@ -1100,6 +1117,8 @@ export function PdfViewerPane({
         eventBus.off('updatefindcontrolstate', onControlState);
         eventBus.off('scalechanging', onScaleChanging);
         eventBus.off('pagerendered', markPainted);
+        eventBus.off('annotationlayerrendered', onFieldsDrawn);
+        eventBus.off('textlayerrendered', onTextDrawn);
         container.removeEventListener('input', onEngineEdit, true);
         container.removeEventListener('change', onEngineEdit, true);
         storage.onSetModified = previousSetModified;
@@ -1310,9 +1329,7 @@ export function PdfViewerPane({
       {failure !== null ? (
         <div role="alert" className="absolute inset-0 z-30 grid place-items-center p-6">
           <div className="pdf-floating-shadow flex max-w-md flex-col items-center gap-3 rounded-md border border-kumo-line bg-kumo-base px-4 py-3 text-center text-xs text-kumo-default">
-            <p>
-              {t(failure.messageKey)} {t(failure.hintKey)}
-            </p>
+            <p>{failureLine(failure, t)}</p>
             <button
               type="button"
               onClick={() => window.location.reload()}

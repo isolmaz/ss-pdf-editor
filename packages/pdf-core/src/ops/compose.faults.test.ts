@@ -268,6 +268,21 @@ describe('an engine failure while composing or merging', () => {
     expect(reads).toBe(1);
   });
 
+  it('stops while the layers of an input are put back when the signal aborts', async () => {
+    const controller = new AbortController();
+    state.onMetaData = () => controller.abort();
+    const layered = pages(1, undefined, (doc) => {
+      const layer = doc.addObject({ Type: 'OCG', Name: doc.newString('Katman') });
+      doc
+        .getTrailer()
+        .get('Root')
+        .put('OCProperties', { OCGs: [layer], D: {} });
+    });
+    await expect(
+      mergeDocuments({ bytes: layered, pageCount: 1 }, [], 0, { signal: controller.signal }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
   it('opens each input of an uninterrupted merge exactly once', async () => {
     let opens = 0;
     state.onOpen = () => {

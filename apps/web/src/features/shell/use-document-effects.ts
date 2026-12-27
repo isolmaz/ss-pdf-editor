@@ -5,13 +5,13 @@
  */
 
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
-import type { SessionStore, SessionTab } from 'pdf-model';
+import { DOCUMENT_CHANGE_KIND, type HistoryReach, type SessionStore, type SessionTab } from 'pdf-model';
 import type { DeviceTier, Translator } from 'pdf-shared';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { pendingOverlays } from '../../operations';
 import { useAnnotationMarks } from '../annotations/annotation-marks';
 import { usePublishExistingAnnotations } from '../annotations/use-annotation-actions';
-import { useCore } from '../core/core-store';
+import { coreStore, showNotice, useCore } from '../core/core-store';
 import { useStoredTrust } from '../facts/trust-store';
 import { useDocumentFacts } from '../facts/use-document-facts';
 import { useExistingAnnotations, useForms } from '../forms/forms-store';
@@ -31,10 +31,32 @@ export const PRODUCT_TITLE = 'SsPdfEditor';
  * The document names the browser's own surfaces: the printed file, a "Save as…" suggestion and the
  * window itself. The print dialog and the export both take their suggested file name from
  * `document.title`, so it follows the active document (and says so when there are unsaved
- * changes) instead of staying the product name while a contract sits open.
+ * changes) instead of staying the product name while a contract sits open. The browser also keeps
+ * the title in its history, so a sensitive document is not named there.
  */
 export function documentTitle(tab: SessionTab | null, t: Translator): string {
-  return tab === null ? PRODUCT_TITLE : `${tab.name}${tab.dirty ? ` — ${t('tab.dirty')}` : ''}`;
+  if (tab === null) return PRODUCT_TITLE;
+  return `${tab.sensitive ? PRODUCT_TITLE : tab.name}${tab.dirty ? ` — ${t('tab.dirty')}` : ''}`;
+}
+
+/**
+ * Say once per document that its oldest steps cannot be undone, when the memory budget has dropped
+ * the first version they need. It waits for the operation that caused it to end and joins the
+ * sentence that operation left on the notice line, with its button. A step of a kind this build does
+ * not know ends the history as well, but not for want of memory, so nothing is said of it.
+ */
+function useHistoryLimitNotice(tab: SessionTab | null, reach: HistoryReach, t: Translator): void {
+  const busy = useCore((state) => state.busy);
+  const told = useRef(new Set<string>());
+  const end = tab?.journal.entries[tab.journal.cursor - reach.undo - 1];
+  const limited = tab !== null && end?.op.kind === DOCUMENT_CHANGE_KIND ? tab.id : null;
+  useEffect(() => {
+    if (limited === null || busy || told.current.has(limited)) return;
+    told.current.add(limited);
+    const { notice, noticeAction } = coreStore.get();
+    const text = t('panel.history.limit');
+    showNotice(notice === null ? text : `${notice} ${text}`, noticeAction ?? undefined);
+  }, [limited, busy, t]);
 }
 
 export interface DocumentEffectsHost {
@@ -92,7 +114,8 @@ export interface DocumentEffectsProps {
  * shell, that is every layout component under it, for a render that draws nothing new.
  */
 export function DocumentEffects({ session, tier, t }: DocumentEffectsProps): null {
-  const { activeTab, activeHandle } = useEditState(session, tier);
+  const { activeTab, activeHandle, reach } = useEditState(session, tier);
   useDocumentEffects({ session, t, tab: activeTab, handle: activeHandle });
+  useHistoryLimitNotice(activeTab, reach, t);
   return null;
 }

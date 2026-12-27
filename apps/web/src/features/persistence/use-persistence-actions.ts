@@ -1,6 +1,8 @@
 import type { SessionStore } from 'pdf-model';
 import type { Translator } from 'pdf-shared';
 import { useMemo } from 'react';
+import type { OptionalCapability } from '../../offline';
+import { deleteLocalData } from './delete-local-data';
 import { toggleSensitiveSession } from './draft-persist';
 import { purgeActiveDocument } from './draft-vault';
 import { checkOffline, prepareOfflinePackages } from './offline-actions';
@@ -10,10 +12,12 @@ export interface PersistenceActions {
   readonly toggleSensitiveSession: () => void;
   /** Forget the active document: its manifest, its blobs and the handle that reopens its file. */
   readonly purgeActiveDocument: () => Promise<void>;
+  /** Empty every store this editor writes on the device. */
+  readonly deleteLocalData: () => Promise<void>;
   /** Say what the service worker's cache holds for this build. */
   readonly checkOffline: () => Promise<void>;
   /** Fill the cache for the capabilities core editing needs. */
-  readonly prepareOfflinePackages: () => Promise<void>;
+  readonly prepareOfflinePackages: (extra?: OptionalCapability) => Promise<void>;
 }
 
 /** The persistence commands bound to the shell's session and translator. */
@@ -22,8 +26,9 @@ export function usePersistenceActions(session: SessionStore, t: Translator): Per
     () => ({
       toggleSensitiveSession: () => toggleSensitiveSession(session, t),
       purgeActiveDocument: () => purgeActiveDocument(session, t),
+      deleteLocalData: () => deleteLocalData(session, t),
       checkOffline: () => checkOffline(t),
-      prepareOfflinePackages: () => prepareOfflinePackages(t),
+      prepareOfflinePackages: (extra) => prepareOfflinePackages(t, extra),
     }),
     [session, t],
   );

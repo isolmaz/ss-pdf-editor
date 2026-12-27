@@ -1,13 +1,13 @@
 /**
- * What the OCR dialog tells the user when every selected page already has text. Those pages
+ * What the OCR dialog tells the user when selected pages already have text. Those pages
  * are skipped on purpose; saying "no text found on any page" about them contradicts the
- * page the user is looking at. The dialog, the skip rule and MuPDF are the real ones; the
- * recognition engine is replaced at its loading boundary and the page raster is drawn on the
- * Skia canvas pdf.js itself uses in Node (`skia-canvas.fixtures`).
+ * page the user is looking at, and a result in which every page was skipped changes nothing.
+ * The dialog, the skip rule and MuPDF are the real ones; the recognition engine is replaced at its
+ * loading boundary and the page raster is drawn on the Skia canvas pdf.js itself uses in Node
+ * (`skia-canvas.fixtures`).
  */
 
 import { TESSERACT_ASSETS } from 'pdf-core/assets';
-import { terminateOcrWorkers } from 'pdf-core/engines/tesseract';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   pageTextsOf,
@@ -72,24 +72,29 @@ describe('ocrDocument dialog', () => {
     vi.stubGlobal('OffscreenCanvas', SkiaOffscreen);
     vi.stubGlobal('Path2D', skia.Path2D);
   });
-  afterEach(async () => {
-    await terminateOcrWorkers();
-    removeFontOrigin();
+  afterEach(removeFontOrigin);
+
+  it('says every chosen page already has text instead of offering a result with nothing in it', async () => {
+    const bytes = await textPdf([['Already searchable'], []]);
+    const run = runDialog(ocrDialog, { languages: ['tur'], existingText: 'skip', scope: 'range:1' }, bytes);
+    await expect(run).rejects.toMatchObject({ code: 'text-present' });
+    expect(state.recognized).toBe(0);
   });
 
-  it('says the pages with text were left alone, not that no text was found, when every page was skipped', async () => {
-    const bytes = await textPdf([['Already searchable']]);
+  it('reads the pages without text and lists the ones it left alone', async () => {
+    const bytes = await textPdf([['Already searchable'], []]);
     const result = await runDialog(
       ocrDialog,
       { languages: ['tur'], existingText: 'skip', scope: 'all' },
       bytes,
     );
-    expect(result.noticeKey).toBe('ocr.skipped');
-    expect(result.noticeParams).toEqual({ count: 1 });
-    const keys = result.report.notes.map((entry) => entry.key);
-    expect(keys).toContain('ocr.skipped');
-    expect(keys).not.toContain('ocr.empty');
-    expect(state.recognized).toBe(0);
+    expect(state.recognized).toBe(1);
+    expect([result.noticeKey, result.noticeParams]).toEqual(['ocr.done', { count: 1 }]);
+    expect(result.report.notes).toContainEqual({
+      kind: 'preserved',
+      key: 'ocr.skipped',
+      params: { count: 1 },
+    });
   });
 
   it('reads the pages that already have text again when the user chose to overwrite them, and says nothing was skipped', async () => {
@@ -112,7 +117,7 @@ describe('ocrDocument dialog', () => {
     { label: 'an empty list', languages: [] },
     { label: 'no list at all', languages: undefined },
   ])(
-    'refuses to run with $label of languages, naming the missing pack rather than writing no text layer',
+    'refuses to run with $label of languages, asking for one rather than for a missing pack',
     async ({ languages }) => {
       const bytes = await textPdf([['x']]);
       const run = ocrDialog.run(
@@ -120,7 +125,7 @@ describe('ocrDocument dialog', () => {
         await runContext(bytes),
       );
       await expect(run).rejects.toMatchObject({
-        code: 'ocr-language-missing',
+        code: 'ocr-language-empty',
         details: { engine: 'ui', engineMessage: 'ocr: no language was selected' },
       });
       expect(state.recognized).toBe(0);

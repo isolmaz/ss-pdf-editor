@@ -14,6 +14,7 @@ const outside = vi.hoisted(() => ({
   loadEditor: vi.fn(),
   initServiceWorkerUpdates: vi.fn(),
   flushDrafts: vi.fn(),
+  unsavedDocuments: vi.fn(),
 }));
 /** Whether the mocked shell throws while rendering. */
 const shell = vi.hoisted(() => ({ throws: false }));
@@ -34,6 +35,7 @@ vi.mock('./App', async () => {
   };
 });
 vi.mock('./features/persistence/flush-drafts', () => ({ flushDrafts: outside.flushDrafts }));
+vi.mock('./features/save/crash-save', () => ({ unsavedDocuments: outside.unsavedDocuments }));
 vi.mock('./features/shell/editor-store', () => ({ loadEditor: outside.loadEditor }));
 vi.mock('./serviceWorkerUpdate', () => ({ initServiceWorkerUpdates: outside.initServiceWorkerUpdates }));
 // Chunks the cache does not hold: their dynamic import rejects.
@@ -62,6 +64,7 @@ beforeEach(() => {
   for (const mock of Object.values(outside)) mock.mockReset();
   outside.loadLocale.mockResolvedValue(undefined);
   outside.loadEditor.mockResolvedValue(undefined);
+  outside.unsavedDocuments.mockReturnValue([]);
   Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
   // The idle callback runs the warm-up at once, so the entry point's whole effect is in the import.
   vi.stubGlobal('requestIdleCallback', (callback: () => void) => {

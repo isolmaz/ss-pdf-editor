@@ -29,7 +29,7 @@
  *
  * `/Rotate 90`/`270` swaps the axes, which is why this is a table and not a y-flip:
  * a page without a rotation is a plain flip, a rotated page is not. The table is
- * written once (`displayToUserPoint`, with `userToDisplayPoint` as its inverse for
+ * written once (`measureDisplayToUserPoint` in `ops/measure.ts`, with `userToDisplayPoint` as its inverse for
  * the removal hit rule); it is the same mapping `pageSpaceToUser` in
  * `ops/page-boxes.ts` applies to MuPDF page space — MuPDF page space *is* the
  * displayed page — so the two cannot drift, and `/Rotate` is never assumed to be 0.
@@ -64,7 +64,7 @@
  */
 
 import type { PDFDocument, PDFObject } from 'mupdf';
-import { ToolError } from 'pdf-shared';
+import { ToolError, type ToolErrorCode } from 'pdf-shared';
 import { mapMupdfError } from '../engines/mupdf';
 import {
   annotsOf,
@@ -76,8 +76,8 @@ import {
   resolved,
   saveRewrite,
   text,
-  visibleBox,
 } from '../engines/mupdf-write';
+import { type MeasurePageGeometry, measureDisplayToUserPoint, measureGeometry } from './measure';
 import {
   note,
   type OperationContext,
@@ -151,74 +151,13 @@ type PageDestination = Extract<LinkDestination, { readonly kind: 'page' }>;
  * Displayed page space → unrotated user space
  * ------------------------------------------------------------------ */
 
-/** The four values `/Rotate` can hold. */
-type PageRotation = 0 | 90 | 180 | 270;
-
-/**
- * What the conversion needs: the visible box (CropBox clipped to the MediaBox), the
- * page's `/Rotate`, and the extents the page has once that rotation is applied.
- */
-interface LinkPageGeometry {
-  readonly rotation: PageRotation;
-  readonly box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
-  readonly display: { readonly width: number; readonly height: number };
-}
-
-/** `/Rotate` is a multiple of 90; anything else is rounded to the nearest quarter turn. */
-function quarterTurns(angle: number): PageRotation {
-  const normalized = (((Math.round(angle / 90) * 90) % 360) + 360) % 360;
-  return normalized === 90 || normalized === 180 || normalized === 270 ? normalized : 0;
-}
-
-/**
- * The page's visible box (`visibleBox`: `/CropBox` clipped to the `/MediaBox`, both
- * inheritable through the page tree, §7.7.3.4) and `/Rotate`, inheritable too.
- */
-function pageGeometry(page: PDFObject): LinkPageGeometry {
-  const rotate = resolved(page.getInheritable('Rotate'));
-  const rotation = quarterTurns(rotate?.isNumber() === true ? rotate.asNumber() : 0);
-  const box = visibleBox(page);
-  const swapped = rotation === 90 || rotation === 270;
-  return {
-    rotation,
-    box,
-    display: swapped ? { width: box.height, height: box.width } : { width: box.width, height: box.height },
-  };
-}
-
-/**
- * Displayed-space point → unrotated user space — the table from the file header,
- * and the only place in this file where `/Rotate` is read.
- *
- * `u` grows to the right of the displayed page and `v` downward from its top edge;
- * the box is the unrotated CropBox, so `W`/`H` are the extents *before* the
- * rotation (the displayed ones are `geometry.display`).
- */
-function displayToUserPoint(
-  geometry: LinkPageGeometry,
-  u: number,
-  v: number,
-): { readonly x: number; readonly y: number } {
-  const { x, y, width, height } = geometry.box;
-  switch (geometry.rotation) {
-    case 90:
-      return { x: x + v, y: y + u };
-    case 180:
-      return { x: x + width - u, y: y + v };
-    case 270:
-      return { x: x + width - v, y: y + height - u };
-    default:
-      return { x: x + u, y: y + height - v };
-  }
-}
-
 /**
  * Unrotated user space → displayed space: each row of the table solved for `u`/`v`.
  * Used by the removal hit rule so the comparison happens in the space the user drew
  * in, and by nothing else.
  */
 function userToDisplayPoint(
-  geometry: LinkPageGeometry,
+  geometry: MeasurePageGeometry,
   x: number,
   y: number,
 ): { readonly u: number; readonly v: number } {
@@ -246,15 +185,15 @@ function normalizeRect(rect: LinkRect): LinkRect {
 }
 
 /** A displayed-space rect as the annotation's `/Rect`: two opposite corners through the table. */
-function displayRectToUserRect(geometry: LinkPageGeometry, rect: LinkRect): LinkRect {
+function displayRectToUserRect(geometry: MeasurePageGeometry, rect: LinkRect): LinkRect {
   const start = normalizeRect(rect);
-  const first = displayToUserPoint(geometry, start[0], start[1]);
-  const second = displayToUserPoint(geometry, start[2], start[3]);
+  const first = measureDisplayToUserPoint(geometry, start[0], start[1]);
+  const second = measureDisplayToUserPoint(geometry, start[2], start[3]);
   return normalizeRect([first.x, first.y, second.x, second.y]);
 }
 
 /** A stored `/Rect` (unrotated user space) in the space the caller's rects arrive in. */
-function userRectToDisplayRect(geometry: LinkPageGeometry, rect: LinkRect): LinkRect {
+function userRectToDisplayRect(geometry: MeasurePageGeometry, rect: LinkRect): LinkRect {
   const first = userToDisplayPoint(geometry, rect[0], rect[1]);
   const second = userToDisplayPoint(geometry, rect[2], rect[3]);
   return normalizeRect([first.u, first.v, second.u, second.v]);
@@ -276,8 +215,8 @@ function isFiniteNumber(value: number | undefined): value is number {
  * URIs
  * ------------------------------------------------------------------ */
 
-function refuse(message: string, path: string): never {
-  throw new ToolError('unsupported', { engine: 'mupdf', path, engineMessage: message });
+function refuse(message: string, path: string, code: ToolErrorCode = 'unsupported'): never {
+  throw new ToolError(code, { engine: 'mupdf', path, engineMessage: message });
 }
 
 /**
@@ -289,21 +228,27 @@ function refuse(message: string, path: string): never {
  */
 function checkUri(uri: string, path: string): { readonly value: string; readonly encoded: number } {
   const trimmed = uri.trim();
-  if (trimmed.length === 0) refuse('link uri is empty', path);
+  if (trimmed.length === 0) refuse('link uri is empty', path, 'link-address-missing');
 
   for (const character of trimmed) {
     // Iterating a string by code point never yields an empty string.
     const code = character.codePointAt(0) as number;
     if (code < 0x20 || code === 0x7f) {
-      refuse(`link uri carries a control character (U+${code.toString(16).toUpperCase()})`, path);
+      refuse(
+        `link uri carries a control character (U+${code.toString(16).toUpperCase()})`,
+        path,
+        'link-address-refused',
+      );
     }
   }
 
   const scheme = URI_SCHEME.exec(trimmed);
-  if (scheme === null) refuse('link uri has no scheme; http:, https: or mailto: is required', path);
+  if (scheme === null) {
+    refuse('link uri has no scheme; http:, https: or mailto: is required', path, 'link-address-refused');
+  }
   const name = `${(scheme[1] as string).toLowerCase()}:`;
   if (!SAFE_SCHEMES.includes(name)) {
-    refuse(`link uri scheme "${name}" is not one of http:, https:, mailto:`, path);
+    refuse(`link uri scheme "${name}" is not one of http:, https:, mailto:`, path, 'link-address-refused');
   }
 
   let value = '';
@@ -630,7 +575,7 @@ function removeLinks(
 
     if (item.rect !== undefined) {
       const dragged = normalizeRect(item.rect);
-      const geometry = pageGeometry(page);
+      const geometry = measureGeometry(page);
       for (const link of links) {
         if (link.rect === null) continue;
         if (overlaps(dragged, userRectToDisplayRect(geometry, link.rect))) targets.add(link.position);
@@ -719,10 +664,10 @@ function addLinks(
       // The page being linked from exists, so there is at least one page, and the index
       // is clamped into the page list.
       const destinationPage = pages[destinationIndex] as PDFObject;
-      const geometry = pageGeometry(destinationPage);
+      const geometry = measureGeometry(destinationPage);
       const point =
         isFiniteNumber(item.destination.x) && isFiniteNumber(item.destination.y)
-          ? displayToUserPoint(geometry, item.destination.x, item.destination.y)
+          ? measureDisplayToUserPoint(geometry, item.destination.x, item.destination.y)
           : null;
       const dest = doc.newArray();
       dest.push(destinationPage);
@@ -733,7 +678,7 @@ function addLinks(
       target = { key: 'Dest', value: dest };
     }
 
-    const rect = displayRectToUserRect(pageGeometry(page), item.rect);
+    const rect = displayRectToUserRect(measureGeometry(page), item.rect);
     // Appended to `/Annots` directly: a link edit has no reason to touch the page's
     // content, and nothing here rewrites it.
     annotsOf(doc, page, true)?.push(linkAnnotation(doc, page, rect, item.border, target));

@@ -22,7 +22,7 @@ export interface ShellStatusBarProps {
 }
 
 export function ShellStatusBar({ session, tier, t, actions }: ShellStatusBarProps) {
-  const { activeTab, pageCount, verdict, canEdit, isHome } = useEditState(session, tier);
+  const { activeTab, pageCount, verdict, viewingOnly, locked, canEdit, isHome } = useEditState(session, tier);
   const signatures = useCurrentSignatures(activeTab);
   const zoom = useSave((state) => state.zoom);
   const currentPage = useSave((state) => state.currentPage);
@@ -50,9 +50,10 @@ export function ShellStatusBar({ session, tier, t, actions }: ShellStatusBarProp
             onGoToPage={(pageIndex) => currentViewer()?.goToPage(pageIndex)}
             zoom={zoom}
             onZoomChange={(next) => currentViewer()?.setZoom(next)}
-            {...(canEdit
-              ? { onRotate: () => actions.runPageAction({ kind: 'rotate', direction: 'right' }) }
-              : {})}
+            {...(locked || viewingOnly
+              ? {}
+              : { onRotate: () => actions.runPageAction({ kind: 'rotate', direction: 'right' }) })}
+            rotateBusy={!canEdit}
             onToggleFullscreen={() => presentation.toggle()}
           />
         )

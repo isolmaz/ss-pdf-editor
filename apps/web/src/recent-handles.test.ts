@@ -16,6 +16,7 @@ import {
   getRecentHandle,
   pruneRecentHandles,
   putRecentHandle,
+  recentHandlesOf,
   reopenFromHandle,
 } from './recent-handles';
 
@@ -25,6 +26,10 @@ class FakeHandle {
   requests = 0;
   failWith: Error | null = null;
   constructor(readonly name = 'a.pdf') {}
+  /** Two handles are the same entry when they name the same file; a stored handle is a copy. */
+  async isSameEntry(other: FakeHandle): Promise<boolean> {
+    return other.name === this.name;
+  }
   async queryPermission(): Promise<PermissionState> {
     return this.permission;
   }
@@ -110,6 +115,17 @@ describe('stored handles', () => {
     expect([...rows.keys()]).toEqual(['keep']);
     await pruneRecentHandles(new Set());
     expect(rows.size).toBe(0);
+  });
+
+  it('finds every id a file is stored under, and none without IndexedDB', async () => {
+    const file = new FakeHandle('report.pdf') as unknown as FileSystemFileHandle;
+    await putRecentHandle('first', new FakeHandle('report.pdf') as unknown as FileSystemFileHandle);
+    await putRecentHandle('other', new FakeHandle('other.pdf') as unknown as FileSystemFileHandle);
+    await putRecentHandle('second', new FakeHandle('report.pdf') as unknown as FileSystemFileHandle);
+    rows.set('no-handle', { name: 'report.pdf' });
+    expect(await recentHandlesOf(file)).toEqual(['first', 'second']);
+    vi.stubGlobal('indexedDB', undefined);
+    expect(await recentHandlesOf(file)).toEqual([]);
   });
 
   it('forgets one entry’s handle and leaves the others', async () => {

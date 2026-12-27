@@ -29,6 +29,9 @@ export const annotationsPart = {
   'ann.data.exported': '{count} comments written: {name}',
   'ann.data.imported': '{count} comments imported.',
   'ann.data.importSkipped': '{count} record(s) could not be read and were skipped.',
+  'ann.data.alreadyThere': '{count} comment(s) already in the document were not added again.',
+  'ann.data.otherDocument':
+    'No comments were imported: you switched to another document while the file was being read.',
   'ann.data.empty': 'There is no comment to export.',
   'ann.tool.highlight': 'Highlight',
   'ann.tool.underline': 'Underline',
@@ -78,4 +81,8 @@ export const annotationsPart = {
   'ann.tool.markupKind': 'Style',
   'ann.freetext.placeholder': 'Type your text…',
   'ann.freetext.editor': 'Text to add to the page',
+  'ann.freetext.unfinished':
+    'The text you are typing is not on the page yet. The message under its box says why. Correct the text or press Esc, then try again.',
+  'ann.freetext.waiting':
+    'A text box on page {page} holds text that is not on the page yet. Finish the text or press Esc in the box, then try again.',
 } as const;

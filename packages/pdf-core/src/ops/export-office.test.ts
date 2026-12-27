@@ -1270,7 +1270,7 @@ describe('exportOffice → DOCX text on drawings and pictures', () => {
     near((texts.get('after body text') ?? 0) - (top + 200), 350 - ASCENT - 300);
   });
 
-  it('keeps a drawing with no text as a picture in the flow, as before', async () => {
+  it('keeps a drawing with no text as a picture in the flow', async () => {
     const bytes = await officeDocument([
       {
         content: [courier(50, 470, 'W'.repeat(50)), circle(200, 300, 40), courier(50, 100, 'after')].join(

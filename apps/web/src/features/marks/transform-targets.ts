@@ -3,10 +3,11 @@
 import type { MarkTransform } from 'pdf-core/ops/annotation-transform';
 import { transformPdfAnnotations } from 'pdf-core/ops/annotation-transform';
 import { type JsonValue, workingBytesKey } from 'pdf-model';
-import { ToolError } from 'pdf-shared';
+import { failureLine } from 'pdf-shared';
 import { planMarkTransform } from '../../annotation-interaction';
+import { appendWarning, warningLine } from '../../notices';
 import { applyProducedBytes, hasEngineEdits, materializeBase } from '../../operations';
-import type { SaveStepDescription } from '../../save-plan';
+import { type SaveStepDescription, stepWarnings } from '../../save-plan';
 import { knownExistingAnnotations } from '../annotations/annotations-store';
 import {
   beginOperation,
@@ -60,12 +61,11 @@ export function transformTargets(
     try {
       await host.checkpointEngineValues();
       const fresh = session.active;
-      if (
-        controller.signal.aborted ||
-        fresh?.id !== tab.id ||
-        workingBytesKey(fresh) !== workingBytesKey(tab)
-      )
+      if (controller.signal.aborted) return;
+      if (fresh?.id !== tab.id || workingBytesKey(fresh) !== workingBytesKey(tab)) {
+        showNotice(t('op.runDropped'));
         return;
+      }
       const before = editableOverlays(fresh);
       const nextPlan = planMarkTransform(before, targets, keys, transform);
       const after = {
@@ -74,13 +74,13 @@ export function transformTargets(
         measures: nextPlan.measures,
         redactions: nextPlan.redactions,
       };
+      const executedSteps: SaveStepDescription[] = [];
       if (nextPlan.existing.length === 0) {
         session.setOverlays(fresh.id, after as unknown as JsonValue, 'ann.transform');
       } else {
         // Keep pending marks outside the bytes. Otherwise the untouched PDF
         // version and the transformed overlay would both paint the same mark.
         const context = documentContext(session, t, fresh, handle);
-        const executedSteps: SaveStepDescription[] = [];
         const base = await materializeBase(context, { signal: controller.signal }, executedSteps, {
           ...before,
           annotations: [],
@@ -103,11 +103,10 @@ export function transformTargets(
         );
         swapHandle(t, fresh.id, next);
       }
-      showNotice(t('ann.transformed', { count }));
+      showNotice(appendWarning(t('ann.transformed', { count }), warningLine(stepWarnings(executedSteps), t)));
     } catch (error) {
       if (controller.signal.aborted) return;
-      const failure = error instanceof ToolError ? error : new ToolError('internal', { engine: 'model' });
-      showNotice(`${t(failure.messageKey)} ${t(failure.hintKey)}`);
+      showNotice(failureLine(error, t));
     } finally {
       if (endOperation(controller)) setBusy(false);
     }

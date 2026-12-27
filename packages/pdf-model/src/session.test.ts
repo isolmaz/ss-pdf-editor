@@ -638,3 +638,99 @@ describe('a document whose bytes no file holds', () => {
     expect(store.active?.dirty).toBe(false);
   });
 });
+
+describe('how far the history reaches', () => {
+  const MIB = 1024 * 1024;
+  /** The store only reads `byteLength`, so a stand-in avoids allocating the megabytes. */
+  const sized = (mebibytes: number) => ({ byteLength: mebibytes * MIB }) as unknown as Uint8Array;
+  const apply = (store: SessionStore, tabId: string, mebibytes: number) =>
+    store.applyOperation({
+      tabId,
+      bytes: sized(mebibytes),
+      pageCount: 3,
+      labelKey: 'ann.engineEdit',
+      engine: 'mupdf',
+      steps: [],
+      overlays: null,
+    });
+  /** Undo until a step is refused or none is left; how many worked. */
+  const undoAll = (store: SessionStore, tabId: string): number => {
+    let steps = 0;
+    for (;;) {
+      const result = store.undo(tabId);
+      if (result.kind === 'empty' || result.step.kind === 'unavailable') return steps;
+      steps += 1;
+    }
+  };
+  const retained = (store: SessionStore, tabId: string) =>
+    store.snapshotsFor(tabId).reduce((sum, item) => sum + item.bytes.byteLength, 0) / MIB;
+
+  it('counts exactly the steps that undo and redo can take', () => {
+    const store = new SessionStore();
+    const tab = store.openDocument(document('a.pdf'));
+    for (let step = 0; step < 16; step += 1) apply(store, tab.id, 10);
+    store.setOverlays(tab.id, { annotations: ['mark'] }, 'ann.engineEdit');
+    const { undo, redo } = store.getSnapshot().reach;
+    // Six versions fit 64 MiB: five byte steps between them, and the mark.
+    expect([undo, redo]).toEqual([6, 0]);
+    expect(undoAll(store, tab.id)).toBe(undo);
+    expect(store.getSnapshot().reach).toEqual({ undo: 0, redo: 6 });
+    store.closeTab(tab.id);
+    expect(store.getSnapshot().reach).toEqual({ undo: 0, redo: 0 });
+  });
+
+  it('holds all open documents to one budget and takes from the inactive ones first', () => {
+    const store = new SessionStore();
+    const first = store.openDocument(document('a.pdf'));
+    for (let step = 0; step < 3; step += 1) apply(store, first.id, 100);
+    expect(retained(store, first.id)).toBe(300);
+    const second = store.openDocument(document('b.pdf'));
+    for (let step = 0; step < 3; step += 1) apply(store, second.id, 100);
+    // 600 MiB against 512: the oldest version of the document in the background goes.
+    expect(retained(store, second.id)).toBe(300);
+    expect(retained(store, first.id)).toBe(200);
+    // Both can still take back their last step.
+    expect(store.getSnapshot().reach.undo).toBe(3);
+    store.setActive(first.id);
+    expect(store.getSnapshot().reach.undo).toBe(1);
+  });
+
+  it('keeps the version an inactive document shows, and the one its next undo needs, wherever they are', () => {
+    const store = new SessionStore();
+    const first = store.openDocument(document('a.pdf'));
+    const one = apply(store, first.id, 150);
+    const two = apply(store, first.id, 150);
+    const three = apply(store, first.id, 150);
+    store.undo(first.id);
+    expect(store.producedFor(first.id)?.id).toBe(two.id);
+    const second = store.openDocument(document('b.pdf'));
+    for (let step = 0; step < 3; step += 1) apply(store, second.id, 100);
+    // 750 MiB against 512: the undone version goes, then the active document gives up its oldest.
+    expect(store.snapshotsFor(first.id).map((item) => item.id)).toEqual([one.id, two.id]);
+    expect(three.id).not.toBe(two.id);
+    expect(retained(store, second.id)).toBe(200);
+    store.setActive(first.id);
+    expect(store.getSnapshot().reach).toEqual({ undo: 2, redo: 0 });
+  });
+
+  it('holds restored histories to the same budget', () => {
+    const source = new SessionStore();
+    const origin = source.openDocument(document('a.pdf'));
+    for (let step = 0; step < 3; step += 1) apply(source, origin.id, 200);
+    const tab = source.active as NonNullable<typeof source.active>;
+    const draft = {
+      journal: tab.journal.entries,
+      journalCursor: 3,
+      workingId: tab.working.produced?.id,
+      stateId: tab.working.stateId,
+      savedState: null,
+      dirty: true,
+    } as never;
+    const target = new SessionStore();
+    const fresh = target.openDocument(document('a.pdf'));
+    target.restoreHistory(fresh.id, draft, source.snapshotsFor(origin.id));
+    expect(retained(target, fresh.id)).toBe(400);
+    expect(target.producedFor(fresh.id)?.id).toBe(tab.working.produced?.id);
+    expect(target.getSnapshot().reach.undo).toBe(1);
+  });
+});

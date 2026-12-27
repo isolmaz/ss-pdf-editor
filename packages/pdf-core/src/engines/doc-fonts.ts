@@ -74,9 +74,9 @@ export function sameFontName(left: string, right: string): boolean {
  * Every font of the page: its resources and, with `forms`, those of the forms it draws.
  *
  * `forms: false` is for a document that is redacted: resolving an image XObject of a
- * page and then applying redactions to it made MuPDF (1.28.1) save that image as a
+ * page and then applying redactions to it makes MuPDF (1.28.1) save that image as a
  * dictionary without its stream (measured: `format error: object is not a stream` on
- * every render, the picture gone), while reading the font dictionaries left it intact.
+ * every render, the picture gone), while reading the font dictionaries leaves it intact.
  */
 export function pageFonts(
   page: PDFObject,

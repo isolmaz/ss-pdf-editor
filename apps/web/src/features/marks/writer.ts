@@ -16,6 +16,7 @@ import type { SessionTab } from 'pdf-model';
 import type { MessageKey } from 'pdf-shared';
 import { applyLayerWrite } from '../../lazy-ops';
 import { applyProducedBytes, materializeBase } from '../../operations';
+import { type SaveStepDescription, withStepWarnings } from '../../save-plan';
 import { showNotice } from '../core/core-store';
 import { documentContext } from '../core/document';
 import { runGatedOperation } from '../core/gated-operation';
@@ -73,8 +74,10 @@ export async function writeLayers(host: WriterHost, request: LayerWriteRequest):
   // Read at call time, like every other control that replaces the handle: a panel
   // rendered one commit earlier holds that commit's closure.
   await runGatedOperation(host.t, async (signal) => {
-    const bytes = await materializeBase(documentContext(host.session, host.t, tab, handle), { signal });
-    const outcome = await applyLayerWrite(bytes, request, { signal });
+    const executed: SaveStepDescription[] = [];
+    const context = documentContext(host.session, host.t, tab, handle);
+    const bytes = await materializeBase(context, { signal }, executed);
+    const outcome = withStepWarnings(await applyLayerWrite(bytes, request, { signal }), executed);
     await applyWriterOutcome(host, tab, handle, outcome, 'panel.layers', signal);
   });
 }

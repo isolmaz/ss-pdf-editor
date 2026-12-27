@@ -3,7 +3,7 @@ export const ocrPart = {
   'ocr.intro': 'Adds a searchable, invisible text layer over scanned pages.',
   'ocr.languages': 'Languages',
   'ocr.languagesHint':
-    'Turkish and English are in the offline package; other languages download from this site the first time they are used. Several languages slow recognition.',
+    'Settings can download Turkish and English for offline use; other languages download when first used. Several languages slow recognition.',
   'ocr.language.en': 'English',
   'ocr.language.tr': 'Turkish',
   'ocr.language.deu': 'German',

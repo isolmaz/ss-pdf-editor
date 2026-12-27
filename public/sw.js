@@ -43,7 +43,8 @@
  */
 
 const CACHE_VERSION = '__CACHE_VERSION__';
-const CACHE_NAME = `pdf-editor-static-${CACHE_VERSION}`;
+const CACHE_PREFIX = 'pdf-editor-static-';
+const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
 const MANIFEST_URL = '/offline-manifest.json';
 
 const CORE_SHELL_URLS = [
@@ -54,18 +55,32 @@ const CORE_SHELL_URLS = [
   '/manifest.webmanifest',
 ];
 
-/** The manifest the build wrote, or `null` when this worker is running unbuilt. */
+/** The manifest `response` carries, or `null` when it carries none. */
+async function manifestOf(response) {
+  if (!response?.ok) return null;
+  const data = await response.json();
+  if (typeof data !== 'object' || data === null) return null;
+  if (typeof data.version !== 'string' || typeof data.capabilities !== 'object') return null;
+  return data;
+}
+
+/**
+ * The manifest the build wrote, or `null` when there is none to read: this worker is running
+ * unbuilt, or the network is away and this release's list is not in its cache. The list of this
+ * very release is kept beside the files it names, so that offline the worker can still tell which
+ * of them are missing.
+ */
 async function readManifest() {
   try {
     const response = await fetch(MANIFEST_URL, { cache: 'no-store' });
-    if (!response.ok) return null;
-    const data = await response.json();
-    if (typeof data !== 'object' || data === null) return null;
-    if (typeof data.version !== 'string' || typeof data.capabilities !== 'object') return null;
-    return data;
+    const copy = response.clone();
+    const manifest = await manifestOf(response);
+    if (manifest?.version === CACHE_VERSION) await remember(MANIFEST_URL, copy);
+    if (manifest !== null) return manifest;
   } catch {
-    return null;
+    // Offline, or an answer that is not the manifest: the kept list is the only one there is.
   }
+  return manifestOf(await caches.match(MANIFEST_URL, { cacheName: CACHE_NAME }));
 }
 
 /**
@@ -123,7 +138,7 @@ self.addEventListener('install', (event) => {
       const manifest = await readManifest();
       // The rest of the core package — the interface's own fonts — is the shell too: the
       // first visit fetched them before this worker controlled the page, so nothing else
-      // would cache them, and a reload offline fell back to system fonts.
+      // would cache them, and a reload offline would fall back to system fonts.
       for (const path of manifest?.capabilities?.core ?? []) {
         if (typeof path !== 'string' || CORE_SHELL_URLS.includes(path)) continue;
         try {
@@ -182,9 +197,7 @@ async function pruneStaleCaches(except = []) {
   if (windows.some((client) => client.url.startsWith(scope) && !except.includes(client.id))) return;
   const keys = await caches.keys();
   await Promise.all(
-    keys
-      .filter((key) => key.startsWith('pdf-editor-static-') && key !== CACHE_NAME)
-      .map((key) => caches.delete(key)),
+    keys.filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME).map((key) => caches.delete(key)),
   );
 }
 
@@ -194,7 +207,17 @@ self.addEventListener('activate', (event) => {
 
 /** The cached answer for `request`: this release's cache first, then a previous release's that is still around. */
 async function cachedMatch(request) {
-  return (await caches.match(request, { cacheName: CACHE_NAME })) ?? (await caches.match(request));
+  const current = await caches.match(request, { cacheName: CACHE_NAME });
+  if (current) return current;
+  // Only this application's previous releases. `CacheStorage` is shared by the whole origin,
+  // and an unscoped `caches.match` would answer with another application's entry (the landing
+  // pages live on this host); that entry would then be served as the editor's own document.
+  for (const name of await caches.keys()) {
+    if (name === CACHE_NAME || !name.startsWith(CACHE_PREFIX)) continue;
+    const previous = await caches.match(request, { cacheName: name });
+    if (previous) return previous;
+  }
+  return undefined;
 }
 
 function isCacheable(request) {
@@ -334,7 +357,7 @@ self.addEventListener('fetch', (event) => {
             return response;
           })
           .catch(async () => {
-            const previous = await caches.match(key);
+            const previous = await cachedMatch(key);
             return previous ? withIsolationHeaders(previous) : offlineMissing();
           });
       }),

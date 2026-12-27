@@ -9,10 +9,10 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { ToolError } from 'pdf-shared';
-import { buildTextPage, type TextEditInsertLine } from 'pdf-text-engine';
+import { buildTextPage, planTextEdit, type ReflowOptions, type TextEditInsertLine } from 'pdf-text-engine';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadMupdf } from '../engines/mupdf';
-import { readPageText } from '../text-source';
+import { readFontMetrics, readPageText } from '../text-source';
 import { applyTextEdit } from './text-edit';
 import type { OperationOutcome } from './types';
 
@@ -1218,5 +1218,52 @@ describe('applyTextEdit on a page box that does not start at the origin', () => 
     const kalanAfter = after.find((entry) => entry.text === 'Kalan');
     expect(kalanAfter?.y).toBeCloseTo(200, 0);
     expect(Math.abs((kalanAfter?.y ?? Number.NaN) - (kalanBefore?.y ?? Number.NaN))).toBeLessThanOrEqual(1);
+  });
+});
+
+/** A paragraph of three full lines at 12 pt, with a line of its own far below it. */
+const PARAGRAPH = [
+  'Alpha first line of the marks paragraph',
+  'Bravo second line of the marks paragraph',
+  'Delta third line for marks',
+] as const;
+
+describe.each([
+  ['lines close together, erased as one area', 15],
+  ['lines apart, erased one by one', 19],
+])('applyTextEdit on a paragraph whose old text stays in the new one: %s', (_spacing, leading) => {
+  beforeEach(() => {
+    vi.stubGlobal('location', { origin: 'https://app.test' });
+    vi.stubGlobal('fetch', async () => new Response(notoRegular()));
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const old = PARAGRAPH.join(' ');
+  it.each<[string, string, ReflowOptions | undefined]>([
+    ['a word added at the start', `Yeni ${old}`, undefined],
+    ['a word added in the middle', old.replace('Bravo', 'Yeni Bravo'), undefined],
+    ['a word added at the end', `${old} Yeni`, undefined],
+    ['a larger size that breaks every line elsewhere', old, { fontSize: 16, leading: 26 }],
+    ['justified text', `Yeni ${old}`, { align: 'justify' }],
+  ])('applies %s', async (_name, replacement, options) => {
+    const drawn = PARAGRAPH.map((text, row) => `BT /F 12 Tf 40 ${260 - row * leading} Td (${text}) Tj ET`);
+    const input = await contentPage(`${drawn.join(' ')} BT /F 12 Tf 40 40 Td (Kalan) Tj ET`);
+    const model = buildTextPage(await readPageText(input, 0, run));
+    const block = model.blocks.find((entry) => entry.text.includes('Bravo'));
+    if (block === undefined) throw new Error('the paragraph is not a block');
+    expect(block.lines).toHaveLength(3);
+    const request = planTextEdit(
+      { page: model, blockId: block.id, replacement, ...(options === undefined ? {} : { options }) },
+      await readFontMetrics(notoRegular(), 'noto'),
+    );
+    const planned = request.insert[0]?.lines ?? [];
+    expect(planned.map((entry) => entry.text)).not.toEqual([...PARAGRAPH]);
+
+    const out = await applyTextEdit(input, request, run);
+    const text = (await read(out.bytes)).map((entry) => entry.text).join('');
+    const plain = (value: string) => value.replace(/\s+/g, '');
+    expect(plain(text)).toBe(`Kalan${plain(planned.map((entry) => entry.text).join(''))}`);
   });
 });

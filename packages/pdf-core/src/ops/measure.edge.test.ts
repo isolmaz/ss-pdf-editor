@@ -14,7 +14,6 @@ import {
   displaySize,
   displayToAppPoint,
   formatAngle,
-  formatArea,
   formatLength,
   formatMeasurement,
   formatNumber,
@@ -247,8 +246,6 @@ describe('formatting measurements', () => {
     expect(formatLength(Number.NaN, scale)).toBe(UNMEASURED);
     expect(formatLength(10, broken)).toBe(UNMEASURED);
     expect(formatLength(10, { ...scale, pointsPerUnit: Number.NaN })).toBe(UNMEASURED);
-    expect(formatArea(Number.NaN, scale)).toBe(UNMEASURED);
-    expect(formatArea(10, broken)).toBe(UNMEASURED);
     expect(formatAngle(Number.NaN)).toBe(UNMEASURED);
     const measurement = measureChain(
       [
@@ -332,7 +329,7 @@ describe('writeMeasureAnnotations refuses what it cannot write', () => {
     await expect(
       writeMeasureAnnotations(bytes, [mark({ mode: 'volume' as never })], run),
     ).rejects.toMatchObject({
-      code: 'unsupported',
+      code: 'measurement-refused',
       details: { engineMessage: 'measure.write[m1]: unknown measurement mode volume' },
     });
     // `/X`'s factor is `userUnit / pointsPerUnit`: none of these may reach the file as a number.
@@ -344,7 +341,7 @@ describe('writeMeasureAnnotations refuses what it cannot write', () => {
           run,
         ),
       ).rejects.toMatchObject({
-        code: 'value-out-of-range',
+        code: 'measurement-refused',
         details: {
           pageIndex: 0,
           engineMessage: `measure.write[m1]: scale converts ${pointsPerUnit} pt per unit, which is not a positive number`,
@@ -356,7 +353,7 @@ describe('writeMeasureAnnotations refuses what it cannot write', () => {
       { x: 10.01, y: 10 },
     ];
     await expect(writeMeasureAnnotations(bytes, [mark({ points: near })], run)).rejects.toMatchObject({
-      code: 'value-out-of-range',
+      code: 'measurement-refused',
       details: { engineMessage: expect.stringContaining('is below') },
     });
     const sliver = [
@@ -367,8 +364,26 @@ describe('writeMeasureAnnotations refuses what it cannot write', () => {
     await expect(
       writeMeasureAnnotations(bytes, [mark({ mode: 'area', points: sliver })], run),
     ).rejects.toMatchObject({
-      code: 'value-out-of-range',
+      code: 'measurement-refused',
       details: { engineMessage: expect.stringContaining('is too small to measure') },
+    });
+  });
+
+  it('names the page of the measurement that stops the write', async () => {
+    const three = [
+      { x: 10, y: 10 },
+      { x: 90, y: 10 },
+      { x: 90, y: 60 },
+    ];
+    await expect(
+      writeMeasureAnnotations(await blank(), [mark({ points: three })], run),
+    ).rejects.toMatchObject({
+      code: 'measurement-refused',
+      details: {
+        pageIndex: 0,
+        params: { page: 1 },
+        engineMessage: 'measure.measureChain: a distance is two points (got 3)',
+      },
     });
   });
 

@@ -21,12 +21,13 @@ function notoRegular(): Uint8Array<ArrayBuffer> {
   return new Uint8Array(readFileSync(file));
 }
 
-/** A plain 300×400 page and a 400×300 page turned a quarter (shown 300×400 too). */
-async function scans(): Promise<Uint8Array> {
+/** A plain 300×400 page and a 400×300 page turned a quarter (shown 300×400 too), in `userUnit`. */
+async function scans(userUnit = 1): Promise<Uint8Array> {
   const mupdf = await import('mupdf');
   const doc = new mupdf.PDFDocument();
   doc.insertPage(0, doc.addPage([0, 0, 300, 400], 0, {}, ''));
   doc.insertPage(1, doc.addPage([0, 0, 400, 300], 90, {}, ''));
+  for (const pageIndex of [0, 1]) doc.findPage(pageIndex).put('UserUnit', userUnit);
   const bytes = new Uint8Array(doc.saveToBuffer('').asUint8Array());
   doc.destroy();
   return bytes;
@@ -58,38 +59,43 @@ describe('writeOcrLayer', () => {
     vi.unstubAllGlobals();
   });
 
-  it('puts invisible, extractable words where they were seen, on a turned page too', async () => {
-    const input = await scans();
-    const handle = await openWithPdfjs(input);
-    const layers = [];
-    try {
-      for (const pageIndex of [0, 1]) {
-        const viewport = (await handle.raw.getPage(pageIndex + 1)).getViewport({ scale: 1 });
-        layers.push({
-          pageIndex,
-          // Displayed (rendered) pixels at 72 dpi: a word 100 wide, 20 tall.
-          words: [{ text: 'Çarşı', x0: 50, y0: 100, x1: 150, y1: 120, confidence: 90 }],
-          toPdfPoint: (x: number, y: number) => viewport.convertToPdfPoint(x, y) as [number, number],
-        });
+  it.each([1, 2])(
+    'puts invisible, extractable words where they were seen at /UserUnit %i, on a turned page too',
+    async (userUnit) => {
+      const input = await scans(userUnit);
+      const handle = await openWithPdfjs(input);
+      const layers = [];
+      try {
+        for (const pageIndex of [0, 1]) {
+          const viewport = (await handle.raw.getPage(pageIndex + 1)).getViewport({ scale: 1 });
+          layers.push({
+            pageIndex,
+            // Displayed (rendered) pixels at 72 dpi: a word 100 wide, 20 tall.
+            words: [{ text: 'Çarşı', x0: 50, y0: 100, x1: 150, y1: 120, confidence: 90 }],
+            toPdfPoint: (x: number, y: number) => viewport.convertToPdfPoint(x, y) as [number, number],
+          });
+        }
+      } finally {
+        await handle.destroy();
       }
-    } finally {
-      await handle.destroy();
-    }
-    const out = await writeOcrLayer(input, layers, run);
+      const out = await writeOcrLayer(input, layers, run);
 
-    for (const pageIndex of [0, 1]) {
-      const page = await extracted(out, pageIndex);
-      expect(page.blank).toBe(true);
-      expect(page.lines.map((line) => line.text)).toEqual(['Çarşı']);
-      const box = page.lines[0]?.bbox;
-      // Horizontal on the displayed page and inside the word's box.
-      expect(box?.x).toBeCloseTo(50, -1);
-      expect((box?.x ?? 0) + (box?.w ?? 0)).toBeCloseTo(150, -1);
-      expect((box?.y ?? 0) + (box?.h ?? 0)).toBeGreaterThan(110);
-      expect(box?.y ?? 0).toBeLessThan(110);
-      expect(box?.w ?? 0).toBeGreaterThan(box?.h ?? 0);
-    }
-  });
+      for (const pageIndex of [0, 1]) {
+        const page = await extracted(out, pageIndex);
+        expect(page.blank).toBe(true);
+        expect(page.lines.map((line) => line.text)).toEqual(['Çarşı']);
+        const box = page.lines[0]?.bbox;
+        // Horizontal on the displayed page and inside the word's box.
+        expect(box?.x).toBeCloseTo(50, -1);
+        expect((box?.x ?? 0) + (box?.w ?? 0)).toBeCloseTo(150, -1);
+        expect((box?.y ?? 0) + (box?.h ?? 0)).toBeGreaterThan(110);
+        expect(box?.y ?? 0).toBeLessThan(110);
+        // As tall as a line set at the word's height, not into the line above or below it.
+        expect(box?.h ?? 0).toBeLessThan(30);
+        expect(box?.w ?? 0).toBeGreaterThan(box?.h ?? 0);
+      }
+    },
+  );
 
   it('writes a Hebrew word with a number so that the viewer reads the number in order', async () => {
     const input = await scans();

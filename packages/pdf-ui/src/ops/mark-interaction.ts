@@ -279,6 +279,39 @@ export function pageFramesAt(viewer: ViewerApi, layout: number): PageFrames {
   return readPagesAt(layout, (pageIndex) => markPageFrameOf(viewer, pageIndex));
 }
 
+/** The size of a shape, link area or redaction area placed from the keyboard, in page points. */
+export const KEYBOARD_BOX = { width: 144, height: 72 };
+
+/**
+ * A box of `size` points in the middle of the part of a page the reader can see, as two opposite
+ * corners in app space, for a mark placed from the keyboard; `null` when none of the page shows.
+ * `size` is measured as the reader sees the page, and shrinks to the visible part.
+ */
+export function visibleMiddle(
+  viewer: ViewerApi,
+  pageIndex: number,
+  layer: Element,
+  size: { readonly width: number; readonly height: number },
+): readonly [MarkPoint, MarkPoint] | null {
+  const frame = markPageFrameOf(viewer, pageIndex);
+  if (frame === null) return null;
+  // The layers are mounted in the overlay host, whose parent is the pane that scrolls the pages
+  // (`PdfViewerPane`). The frame is measured from the scrolled content's origin, so the part that
+  // shows is the pane's scroll offset and its client box, which leaves the scrollbars out.
+  const host = layer.closest('[data-viewer-overlay]') as HTMLElement;
+  const pane = host.parentElement as HTMLElement;
+  const left = Math.max(frame.left, pane.scrollLeft);
+  const right = Math.min(frame.left + frame.width, pane.scrollLeft + pane.clientWidth);
+  const top = Math.max(frame.top, pane.scrollTop);
+  const bottom = Math.min(frame.top + frame.height, pane.scrollTop + pane.clientHeight);
+  if (right <= left || bottom <= top) return null;
+  const x = (left + right) / 2;
+  const y = (top + bottom) / 2;
+  const halfWidth = Math.min(size.width * frame.scale, right - left) / 2;
+  const halfHeight = Math.min(size.height * frame.scale, bottom - top) / 2;
+  return [frame.toPage(x - halfWidth, y - halfHeight), frame.toPage(x + halfWidth, y + halfHeight)];
+}
+
 // ---------------------------------------------------------------------------
 // pointer ownership: does a mark tool own this pointer?
 // ---------------------------------------------------------------------------
@@ -311,7 +344,7 @@ export const PROTECTED_TARGETS =
  * refused every anchor, the annotation layer's own handler would win the click and
  * the link would navigate instead of being selected. So the layer decides: a press
  * it **consumes** (a target under the pointer) cancels the click that follows it,
- * and a link nobody handled navigates exactly as before.
+ * and a link nobody handled navigates as the browser has it.
  */
 export const LINK_TARGETS = 'a[href], area[href]';
 
@@ -340,6 +373,24 @@ export function pageGestureAt(clientX: number, clientY: number): PageGestureOwne
 }
 
 /**
+ * The browser's text caret at a client point. The DOM types declare both APIs; old engines ship
+ * neither, and Chromium grew `caretRangeFromPoint` long before the standard
+ * `caretPositionFromPoint`.
+ */
+export function caretAt(
+  clientX: number,
+  clientY: number,
+): { readonly node: Node; readonly offset: number } | null {
+  if (typeof document.caretPositionFromPoint === 'function') {
+    const caret = document.caretPositionFromPoint(clientX, clientY);
+    if (caret !== null) return { node: caret.offsetNode, offset: caret.offset };
+  }
+  if (typeof document.caretRangeFromPoint !== 'function') return null;
+  const range = document.caretRangeFromPoint(clientX, clientY);
+  return range === null ? null : { node: range.startContainer, offset: range.startOffset };
+}
+
+/**
  * Control that holds the keyboard while it is focused: the property strip's inputs,
  * the form fields pdf.js renders, a comment row's own editor. `button` is absent on
  * purpose — a rail button holds no text, and releasing it is the browser's own
@@ -355,6 +406,33 @@ const FOCUS_HOLDERS =
  */
 export function holdsKeyboard(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest(FOCUS_HOLDERS) !== null;
+}
+
+/**
+ * How far a press travels, in CSS pixels, before it is a drag and not a click: a hand trembles by
+ * the same distance on the screen at every zoom.
+ */
+export const MARK_DRAG_PX = 6;
+
+/** A dialog on screen, as the app's own shortcuts recognise one (`useShortcuts.ts`). */
+const OPEN_DIALOG = '[role="dialog"][data-open],[role="alertdialog"][data-open]';
+
+/**
+ * Is this key the armed tool's "place it here"? A plain Enter, with the keyboard on the page or
+ * on nothing at all: a control, a field and a link on the page keep their own Enter.
+ */
+export function placesMark(event: KeyboardEvent, layer: Element): boolean {
+  if (event.key !== 'Enter' || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false;
+  // An Enter still held from the menu or the palette that armed the tool is not a new one.
+  if (event.repeat) return false;
+  const target = event.target;
+  if (!(target instanceof Element)) return false;
+  // The page body and the scrolling pane hold the layer; a focused page surface sits beside it.
+  // While a dialog is open, an Enter with nothing focused belongs to it.
+  if (target.contains(layer)) return document.querySelector(OPEN_DIALOG) === null;
+  return (
+    target.closest(PAGE_SURFACES) !== null && target.closest(`${PROTECTED_TARGETS}, ${LINK_TARGETS}`) === null
+  );
 }
 
 /**

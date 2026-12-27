@@ -27,19 +27,31 @@ export const enginesPart = {
   'op.note.redact.verified': 'Silme doğrulandı: işaretli alanlarda içerik kalmadı.',
   'op.note.redact.singleRevision': 'Çıktı tek revizyon; önceki sürüm dosyada kalmadı.',
   'op.note.redact.imagesUntouched': 'Görsellere dokunulmadı; yalnızca işaretli alanlar temizlendi.',
+  'op.note.redact.imagesLeft':
+    'İşaretlerin altında görsel kaldı (sayfa {pages}); bu görsellerin içeriği dosyada duruyor.',
+  'op.note.redact.copies.bookmarks': 'Silinen sözcükler {count} yer iminin adında da geçiyor.',
+  'op.note.redact.copies.destinations': 'Silinen sözcükler {count} bağlantı hedefinin adında da geçiyor.',
+  'op.note.redact.copies.labels': 'Silinen sözcükler {count} sayfa etiketinde de geçiyor.',
+  'op.note.redact.copies.articles': 'Silinen sözcükler {count} makale bilgisinde de geçiyor.',
+  'op.note.redact.copies.properties': 'Silinen sözcükler {count} belge özelliğinde de geçiyor.',
+  'op.note.redact.copies.tags': 'Silinen sözcükler {count} erişilebilirlik etiketinin metninde de geçiyor.',
+  'op.note.redact.copies.comments':
+    'Silinen sözcükler işaretlerin dışındaki {count} yorum ya da form alanı değerinde de geçiyor.',
   'op.note.redact.emptyMarks':
-    'Uyarı: {pages}. sayfadaki işaret hiçbir metinle örtüşmedi; o alanlarda silinen içerik yok.',
+    'Uyarı: {pages}. sayfadaki işaret hiçbir içerikle örtüşmedi; o alanlarda silinen içerik yok.',
   'op.note.redact.metadataCleared':
-    'Üst veri temizlendi: başlık, yazar, konu, anahtar sözcükler, oluşturan, XMP paketleri ve belgenin, sayfaların ve nesnelerin uygulamaya özgü verileri. Özel alanlar korunur.',
+    'Üst veri temizlendi: özel alanlar ve tarihler dahil tüm belge özellikleri, XMP paketleri ve uygulamaya özgü veriler.',
   'op.note.redact.producerKept': 'Üretici satırı korundu.',
   'op.note.redact.attachmentsRemoved': '{count} ek kaldırıldı.',
   'op.note.redact.tagTextRemoved':
     'Karartılan sayfalardaki etiketlerin {count} alternatif ya da yerine geçen metni kaldırıldı; sayfa metnini yineliyorlardı.',
+  'op.note.redact.privateDataRemoved':
+    'Karartılan sayfalardaki {count} üst veri paketi ve uygulamaya özgü kayıt kaldırıldı; sayfa metnini yineleyebilirler.',
   'op.note.redact.fieldsRemoved': 'İşaretli alanların altındaki {count} form alanı kaldırıldı.',
   'op.note.redact.xfaDropped':
     'XFA form tanımı ve verisi atıldı: kaldırılan alanların değerlerini hâlâ taşıyorlardı. Kalan form alanları değerlerini korur.',
   'op.note.redact.annotationsRemoved':
-    'İşaretli alanların altındaki {count} açıklama (yorum, işaretleme) kaldırıldı.',
+    'İşaretli alanların altındaki {count} açıklama (yorum, işaretleme, bağlantı) kaldırıldı.',
 
   'op.progress.encrypt': 'Belge şifreleniyor',
   'op.progress.decrypt': 'Parola kaldırılıyor',

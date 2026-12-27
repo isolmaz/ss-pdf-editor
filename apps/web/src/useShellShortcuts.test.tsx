@@ -5,7 +5,11 @@
  * `Shift+F4`); the tool letters answer only as plain letters outside a field, a menu and a dialog.
  */
 
-import { cleanup, renderHook } from '@testing-library/react';
+import { cleanup, render, renderHook, screen } from '@testing-library/react';
+import type { PdfDocumentHandle } from 'pdf-core';
+import { createTranslator } from 'pdf-shared';
+import { PagesPanel } from 'pdf-ui';
+import { CloseDocumentDialog } from 'pdf-ui/dialog';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type ShellShortcuts, useShellShortcuts } from './useShortcuts';
 
@@ -202,6 +206,75 @@ describe('the tool letters', () => {
   });
 });
 
+describe('an open dialog', () => {
+  const t = createTranslator('en');
+  const CHORDS: readonly (readonly [string, string, KeyboardEventInit])[] = [
+    ['Delete', 'Delete', {}],
+    ['Backspace', 'Backspace', {}],
+    ['Ctrl+Z', 'z', { ctrlKey: true }],
+    ['Ctrl+Y', 'y', { ctrlKey: true }],
+    ['Ctrl+A', 'a', { ctrlKey: true }],
+    ['Ctrl+H', 'h', { ctrlKey: true }],
+    ['Ctrl+=', '=', { ctrlKey: true }],
+    ['PageDown', 'PageDown', {}],
+    ['Home', 'Home', {}],
+    ['F4', 'F4', {}],
+    ['F9', 'F9', {}],
+  ];
+  const openDialog = () => {
+    const actions = {
+      ...shortcuts(),
+      deleteSelection: vi.fn(() => true),
+      selectAllMarks: vi.fn(() => true),
+      findReplace: vi.fn(() => true),
+    };
+    renderHook(() => useShellShortcuts(actions));
+    render(
+      <CloseDocumentDialog
+        t={t}
+        name="a.pdf"
+        canSave
+        busy={false}
+        notice={null}
+        onCancel={vi.fn()}
+        onSave={vi.fn()}
+        onExport={vi.fn()}
+        onDiscard={vi.fn()}
+      />,
+    );
+    return actions;
+  };
+  const pressOn = (target: Element, key: string, modifiers: KeyboardEventInit) => {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...modifiers });
+    target.dispatchEvent(event);
+    return event;
+  };
+
+  it.each(CHORDS)('keeps %s from the document behind it, wherever the focus is', (_chord, key, modifiers) => {
+    const actions = openDialog();
+    const button = screen.getAllByRole('button')[0] as HTMLElement;
+
+    const inside = pressOn(button, key, modifiers);
+    // A control that is removed or disabled while it has the focus leaves the focus on the body.
+    const unfocused = pressOn(document.body, key, modifiers);
+
+    for (const action of Object.values(actions)) expect(action).not.toHaveBeenCalled();
+    expect(inside.defaultPrevented).toBe(false);
+    expect(unfocused.defaultPrevented).toBe(false);
+  });
+
+  it('leaves the bindings that work from anywhere alone', () => {
+    const actions = openDialog();
+    const button = screen.getAllByRole('button')[0] as HTMLElement;
+
+    expect(pressOn(button, 's', { ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(pressOn(button, 'k', { ctrlKey: true }).defaultPrevented).toBe(true);
+
+    expect(actions.save).toHaveBeenCalledTimes(1);
+    expect(actions.palette).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('a view that selects pages', () => {
   const withMarks = () => ({
     ...shortcuts(),
@@ -229,6 +302,40 @@ describe('a view that selects pages', () => {
     expect(selectAll.defaultPrevented).toBe(false);
     expect(remove.defaultPrevented).toBe(false);
     host.remove();
+  });
+
+  it('leaves Ctrl+A in the page list to the list, which selects its pages', () => {
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const actions = withMarks();
+    renderHook(() => useShellShortcuts(actions));
+    const onSelectionChange = vi.fn();
+    render(
+      <PagesPanel
+        document={{ pageCount: 3, getPageLabels: async () => null } as unknown as PdfDocumentHandle}
+        t={createTranslator('en')}
+        currentPage={0}
+        selectedPages={[0]}
+        onSelectionChange={onSelectionChange}
+        onGoToPage={vi.fn()}
+        onPageAction={vi.fn()}
+        editing
+      />,
+    );
+    const page = screen.getByRole('option', { name: 'Go to page 1' });
+
+    pressIn(page, 'a', { ctrlKey: true });
+    pressIn(page, 'Delete');
+
+    expect(onSelectionChange).toHaveBeenCalledExactlyOnceWith([0, 1, 2]);
+    expect(actions.selectAllMarks).not.toHaveBeenCalled();
+    expect(actions.deleteSelection).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 
   it('still answers the same keys anywhere else, and every other chord inside the view', () => {

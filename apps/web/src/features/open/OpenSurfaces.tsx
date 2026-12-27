@@ -7,7 +7,8 @@ import { FilePdf, FolderOpen, GearSix, MagnifyingGlass } from '@phosphor-icons/r
 import { CONVERT_ACCEPT } from 'pdf-core/ops/convert-formats';
 import type { Translator } from 'pdf-shared';
 import { Button } from 'pdf-ui/ui';
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, useEffect } from 'react';
+import { DialogBoundary } from '../shell/SurfaceBoundaries';
 import { fileInput } from './open-actions';
 import { dismissPasswordPrompt, dropHomeCommand, hideStartScreen, useOpen } from './open-store';
 
@@ -95,36 +96,41 @@ export interface PasswordPromptHostProps {
 /** Mounted only while a protected file waits for its password. */
 export function PasswordPromptHost({ t, onSubmit }: PasswordPromptHostProps) {
   const prompt = useOpen((state) => state.passwordPrompt);
+  const promptsAnswered = useOpen((state) => state.promptsAnswered);
   if (prompt === null) return null;
+  const cancel = () => {
+    dropHomeCommand();
+    dismissPasswordPrompt();
+  };
   return (
-    <Suspense fallback={null}>
+    // The next file's question starts with an empty field, and is asked although this one could not be.
+    <DialogBoundary key={promptsAnswered} t={t} onClose={cancel}>
       <PasswordDialog
         t={t}
         name={prompt.file.name}
         incorrect={prompt.incorrect}
-        onCancel={() => {
-          dropHomeCommand();
-          dismissPasswordPrompt();
-        }}
+        onCancel={cancel}
         onSubmit={(password) => {
           dismissPasswordPrompt();
           onSubmit(prompt.file, prompt.handle, password);
         }}
       />
-    </Suspense>
+    </DialogBoundary>
   );
 }
 
 export interface OpenFileInputProps {
-  /** A file the plain input picked (the path without the File System Access picker). */
-  readonly onFile: (file: File) => void;
+  /** The files picked, never an empty list. */
+  readonly onFiles: (files: readonly File[]) => void;
 }
 
 /**
- * The hidden file input. Its own "cancel" drops the tool the start screen was waiting to
- * run, so it cannot run on a document opened later for another reason.
+ * The hidden file input. The browser gives the picked files to the element that opened its file
+ * dialog, so this one stays mounted whatever the shell shows: a restored draft can take the place of
+ * the home screen while the user is still picking. Its own "cancel" drops the tool the start screen
+ * was waiting to run, so it cannot run on a document opened later for another reason.
  */
-export function OpenFileInput({ onFile }: OpenFileInputProps) {
+export function OpenFileInput({ onFiles }: OpenFileInputProps) {
   useEffect(() => {
     // Mounted with the component: a child's ref is attached before its effects run.
     const input = fileInput.current as HTMLInputElement;
@@ -136,11 +142,12 @@ export function OpenFileInput({ onFile }: OpenFileInputProps) {
       ref={fileInput}
       type="file"
       accept={`application/pdf,.pdf,${CONVERT_ACCEPT}`}
+      multiple
       className="hidden"
       onChange={(event) => {
-        const file = event.target.files?.item(0);
-        if (file != null) onFile(file);
+        const files = Array.from(event.target.files ?? []);
         event.target.value = '';
+        if (files.length > 0) onFiles(files);
       }}
     />
   );

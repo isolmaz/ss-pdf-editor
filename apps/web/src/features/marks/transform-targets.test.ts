@@ -172,6 +172,23 @@ describe('moving marks the file already carries', () => {
     expect(operationRunning()).toBe(false);
   });
 
+  it('says which characters of a typed form value show as boxes', async () => {
+    mocks.materializeBase.mockImplementation(async (_context, _options, executed: unknown[]) => {
+      executed.push({
+        id: 'pdfjs.saveDocument',
+        engine: 'pdfjs',
+        warnings: [{ kind: 'warning', key: 'form.note.glyphsMissing', params: { chars: '中' } }],
+      });
+      return base;
+    });
+    transformTargets(world.host, keys, move);
+    await vi.waitFor(() =>
+      expect(notice()).toBe(
+        `${t('ann.transformed', { count: 2 })} ${t('form.note.glyphsMissing', { chars: '中' })}`,
+      ),
+    );
+  });
+
   it('writes nothing when Cancel aborted the operation during the checkpoint', async () => {
     world.host.checkpointEngineValues.mockImplementation(async () => {
       cancelOperation();
@@ -183,7 +200,7 @@ describe('moving marks the file already carries', () => {
     expect(notice()).toBeNull();
   });
 
-  it('writes nothing when another tab became active during the checkpoint', async () => {
+  it('writes nothing, and says so, when another tab became active during the checkpoint', async () => {
     world.host.checkpointEngineValues.mockImplementation(async () => {
       world.session.openDocument({ name: 'b.pdf', bytes: new Uint8Array([4]), sha256: 'b', pageCount: 1 });
       return true;
@@ -191,10 +208,10 @@ describe('moving marks the file already carries', () => {
     transformTargets(world.host, keys, move);
     await vi.waitFor(() => expect(isBusy()).toBe(false));
     expect(mocks.transformPdfAnnotations).not.toHaveBeenCalled();
-    expect(notice()).toBeNull();
+    expect(notice()).toBe(t('op.runDropped'));
   });
 
-  it('writes nothing when the bytes changed during the checkpoint', async () => {
+  it('writes nothing, and says so, when the bytes changed during the checkpoint', async () => {
     world.host.checkpointEngineValues.mockImplementation(async () => {
       world.session.applyOperation({
         tabId: world.tab.id,
@@ -210,7 +227,7 @@ describe('moving marks the file already carries', () => {
     transformTargets(world.host, keys, move);
     await vi.waitFor(() => expect(isBusy()).toBe(false));
     expect(mocks.transformPdfAnnotations).not.toHaveBeenCalled();
-    expect(notice()).toBeNull();
+    expect(notice()).toBe(t('op.runDropped'));
   });
 
   it('says what went wrong when the writer fails with a known error', async () => {
@@ -220,6 +237,17 @@ describe('moving marks the file already carries', () => {
     const failure = new ToolError('write-failed', { engine: 'mupdf' });
     expect(notice()).toBe(`${t(failure.messageKey)} ${t(failure.hintKey)}`);
     expect(handleFor(world.tab.id)).toBe(world.handle);
+  });
+
+  it('names what the writer refused', async () => {
+    mocks.transformPdfAnnotations.mockRejectedValue(
+      new ToolError('glyph-missing', { engine: 'mupdf', params: { chars: 'Ω' } }),
+    );
+    transformTargets(world.host, keys, move);
+    await vi.waitFor(() => expect(isBusy()).toBe(false));
+    expect(notice()).toBe(
+      `${t('error.glyph-missing.message', { chars: 'Ω' })} ${t('error.glyph-missing.hint')}`,
+    );
   });
 
   it('reports an unexpected failure as an internal error', async () => {

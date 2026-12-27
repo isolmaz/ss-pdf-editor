@@ -5,8 +5,9 @@
 
 import type { Translator } from 'pdf-shared';
 import { type StampPlacement, StampPlacementLayer, type StampPlacementLayerProps } from 'pdf-ui/tools';
-import { lazy, Suspense } from 'react';
+import { lazy } from 'react';
 import { selectTool, useCore } from '../core/core-store';
+import { DialogBoundary } from '../shell/SurfaceBoundaries';
 import { imageInputRef, onImagePicked, placeSignature } from './stamp-actions';
 import { closeSignatureDialog, forgetSavedSignature, useStamps } from './stamps-store';
 
@@ -57,7 +58,7 @@ export function SignatureDialogHost({
   const saved = useStamps((state) => state.savedSignatures);
   if (!open) return null;
   return (
-    <Suspense fallback={null}>
+    <DialogBoundary t={t} onClose={closeSignatureDialog}>
       <SignatureDialog
         t={t}
         saved={saved}
@@ -66,7 +67,7 @@ export function SignatureDialogHost({
         onForget={forgetSavedSignature}
         onPlace={(source, remember) => placeSignature(source, remember, canRemember, t)}
       />
-    </Suspense>
+    </DialogBoundary>
   );
 }
 

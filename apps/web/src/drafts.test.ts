@@ -27,7 +27,11 @@ class FakeFileHandle {
     if (bytes === undefined) throw new DOMException('missing', 'NotFoundError');
     return {
       size: bytes.byteLength,
-      arrayBuffer: async () => bytes.slice().buffer as ArrayBuffer,
+      arrayBuffer: async () => {
+        const replaced = this.failures.replaced.pop();
+        if (replaced !== undefined) throw new DOMException('replaced by another window', replaced);
+        return bytes.slice().buffer as ArrayBuffer;
+      },
     };
   }
 
@@ -87,6 +91,8 @@ interface FailurePlan {
   readonly close: Set<string>;
   readonly read: Set<string>;
   readonly remove: Set<string>;
+  /** What the next reads of a file's bytes reject with: another window saved it after `getFile()`. */
+  readonly replaced: string[];
   readonly aborted: string[];
   /** The abort of a writable itself rejects. */
   abortFails: boolean;
@@ -105,6 +111,7 @@ function installFakeOpfs(): { files: Map<string, Uint8Array>; failures: FailureP
     close: new Set(),
     read: new Set(),
     remove: new Set(),
+    replaced: [],
     aborted: [],
     abortFails: false,
   };
@@ -232,6 +239,17 @@ describe('createOpfsDraftStorage', () => {
     expect(inventory?.unreadable).toEqual(['future.json']);
   });
 
+  it('hands out the text of an unreadable manifest, and none for a file it cannot read', async () => {
+    const { files, failures } = installFakeOpfs();
+    const storage = createOpfsDraftStorage();
+    files.set('broken.json', new TextEncoder().encode('{ "sourceKey": "src-a"'));
+    files.set('locked.json', new TextEncoder().encode('{}'));
+    failures.read.add('locked.json');
+    const inventory = await storage.readDraftInventory?.();
+    expect(inventory?.unreadable).toEqual(['broken.json', 'locked.json']);
+    expect(inventory?.unreadableText).toEqual({ 'broken.json': '{ "sourceKey": "src-a"' });
+  });
+
   it('reports a manifest that vanished between listing and reading, and skips what is not a manifest', async () => {
     const { files, listing } = installFakeOpfs();
     const storage = createOpfsDraftStorage();
@@ -273,6 +291,19 @@ describe('createOpfsDraftStorage', () => {
     expect(await storage.listSources?.()).toEqual([]);
   });
 
+  it.each(['NotReadableError', 'NotFoundError'])(
+    'reads a manifest another window saves meanwhile, where Chromium rejects the read with %s',
+    async (name) => {
+      const { failures } = installFakeOpfs();
+      const storage = createOpfsDraftStorage();
+      await storage.writeDraft(MANIFEST('live'));
+      failures.replaced.push(name);
+      const inventory = await storage.readDraftInventory?.();
+      expect(inventory?.drafts.map((draft) => draft.id)).toEqual(['live']);
+      expect(inventory?.unreadable).toEqual([]);
+    },
+  );
+
   it('surfaces a failure to read a source that is not "absent", and a deletion the browser refuses', async () => {
     const { failures } = installFakeOpfs();
     const storage = createOpfsDraftStorage();
@@ -309,6 +340,13 @@ describe('app files', () => {
     expect(await readAppFile('trust-roots.json')).toBeNull();
     await writeAppFile('trust-roots.json', { roots: [] });
     expect(await readAppFile('trust-roots.json')).toEqual({ roots: [] });
+  });
+
+  it('reads a settings file another window saves meanwhile, not as an absent one', async () => {
+    const { failures } = installFakeOpfs();
+    await writeAppFile('trust-roots.json', { roots: ['a'] });
+    failures.replaced.push('NotFoundError');
+    expect(await readAppFile('trust-roots.json')).toEqual({ roots: ['a'] });
   });
 
   it('returns null for a corrupt settings file instead of throwing into the shell', async () => {

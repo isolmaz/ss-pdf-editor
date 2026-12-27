@@ -94,17 +94,17 @@ describe('FDF fields that are not the shape this writer produces', () => {
 
   it('refuses a file with the header and no /Fields, and accepts an empty /Fields array', () => {
     expect(() => parseFdf(encode('%FDF-1.2\n1 0 obj << >> endobj'))).toThrowError(
-      expect.objectContaining({ code: 'corrupt-document' }),
+      expect.objectContaining({ code: 'data-file-invalid' }),
     );
     expect(parseFdf(fdf(''))).toEqual([]);
   });
 
   it('refuses a string literal that never ends, and a file without the header', () => {
     expect(() => parseFdf(fdf('<< /T (open /V (x) >>'))).toThrowError(
-      expect.objectContaining({ code: 'corrupt-document' }),
+      expect.objectContaining({ code: 'data-file-invalid' }),
     );
     expect(() => parseFdf(encode('<< /Fields [] >>'))).toThrowError(
-      expect.objectContaining({ code: 'unsupported-format' }),
+      expect.objectContaining({ code: 'data-file-invalid' }),
     );
   });
 
@@ -228,7 +228,7 @@ describe('FDF delimiters that start nothing, and hex strings', () => {
   it('refuses a hex string that never ends, like a literal that never ends', () => {
     expect(() => tokenizePdfSource('/A <4142')).toThrowError(
       expect.objectContaining({
-        code: 'corrupt-document',
+        code: 'data-file-invalid',
         details: expect.objectContaining({ engineMessage: 'FDF hex string is not terminated' }),
       }),
     );
@@ -327,7 +327,7 @@ describe('FDF fields as dictionaries', () => {
   it('reads a file that ends right after "obj" as one with no /Fields', () => {
     expect(() => parseFdf(encode('%FDF-1.2\n1 0 obj'))).toThrowError(
       expect.objectContaining({
-        code: 'corrupt-document',
+        code: 'data-file-invalid',
         details: expect.objectContaining({ engineMessage: 'FDF file carries no /Fields array' }),
       }),
     );
@@ -340,7 +340,7 @@ describe('FDF fields as dictionaries', () => {
   it('refuses a value nested deeper than any form is, instead of overflowing the stack', () => {
     const deep = `${'['.repeat(200)}${']'.repeat(200)}`;
     expect(() => parseFdf(fdf(`<< /T (a) /V ${deep} >>`))).toThrowError(
-      expect.objectContaining({ code: 'corrupt-document' }),
+      expect.objectContaining({ code: 'data-file-invalid' }),
     );
   });
 });
@@ -405,9 +405,7 @@ describe('form JSON', () => {
   });
 
   it('refuses text that is not JSON and JSON that is not an object', () => {
-    expect(() => parseFormJson('{nope')).toThrowError(
-      expect.objectContaining({ code: 'unsupported-format' }),
-    );
+    expect(() => parseFormJson('{nope')).toThrowError(expect.objectContaining({ code: 'data-file-invalid' }));
     for (const text of ['null', '[1]', '"s"']) {
       expect(() => parseFormJson(text)).toThrowError(
         expect.objectContaining({

@@ -7,12 +7,17 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createTranslator } from 'pdf-shared';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HomeHeader, OpenFileInput, PasswordPromptHost } from './OpenSurfaces';
 import { fileInput } from './open-actions';
 import { askPassword, initialOpenState, openStore } from './open-store';
 
 const t = createTranslator('en');
+
+// The dialog is a dynamic chunk: resolve it once up front so no test races the first import.
+beforeAll(async () => {
+  await import('pdf-ui/dialog');
+}, 120_000);
 
 beforeEach(() => {
   openStore.set(initialOpenState());
@@ -102,6 +107,21 @@ describe('PasswordPromptHost', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  it('asks for the next file’s password in an empty field of its own', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    askPassword({ file, incorrect: false });
+    askPassword({ file: new File(['y'], 'second.pdf'), incorrect: false });
+    render(<PasswordPromptHost t={t} onSubmit={onSubmit} />);
+
+    await user.type(await screen.findByLabelText(t('password.label')), 'secret');
+    await user.keyboard('{Enter}');
+
+    expect(await screen.findByText(/second\.pdf/)).toBeTruthy();
+    expect((screen.getByLabelText(t('password.label')) as HTMLInputElement).value).toBe('');
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith(file, undefined, 'secret');
+  });
+
   it('cancelling closes the question and drops the tool that waited for the file', async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn();
@@ -122,41 +142,43 @@ describe('OpenFileInput', () => {
   }
 
   it('accepts PDFs and every convertible type, and stays out of sight', () => {
-    render(<OpenFileInput onFile={vi.fn()} />);
+    render(<OpenFileInput onFiles={vi.fn()} />);
     expect(input().accept).toMatch(/^application\/pdf,\.pdf,/);
     expect(input().accept).toContain('.docx');
     expect(input().className).toBe('hidden');
   });
 
   it('is the input the picker path clicks', () => {
-    render(<OpenFileInput onFile={vi.fn()} />);
+    render(<OpenFileInput onFiles={vi.fn()} />);
     expect(fileInput.current).toBe(input());
   });
 
-  it('hands the chosen file on and clears the input so the same file can be chosen again', async () => {
+  it('hands the chosen files on and clears the input so the same files can be chosen again', async () => {
     const user = userEvent.setup();
-    const onFile = vi.fn();
-    render(<OpenFileInput onFile={onFile} />);
-    const file = new File(['x'], 'a.pdf', { type: 'application/pdf' });
+    const onFiles = vi.fn();
+    render(<OpenFileInput onFiles={onFiles} />);
+    const files = ['a.pdf', 'b.pdf'].map((name) => new File(['x'], name, { type: 'application/pdf' }));
 
-    await user.upload(input(), file);
+    await user.upload(input(), files);
 
-    expect(onFile).toHaveBeenCalledWith(file);
+    expect(onFiles).toHaveBeenCalledExactlyOnceWith(files);
     expect(input().value).toBe('');
   });
 
   it('ignores a change that chose nothing', () => {
-    const onFile = vi.fn();
-    render(<OpenFileInput onFile={onFile} />);
+    const onFiles = vi.fn();
+    render(<OpenFileInput onFiles={onFiles} />);
 
     fireEvent.change(input());
+    // A browser may report no list at all.
+    fireEvent.change(input(), { target: { files: null } });
 
-    expect(onFile).not.toHaveBeenCalled();
+    expect(onFiles).not.toHaveBeenCalled();
   });
 
   it('drops the tool that waited for a file when the user cancels the plain input', () => {
     openStore.set({ pendingHomeCommand: 'rotate' });
-    render(<OpenFileInput onFile={vi.fn()} />);
+    render(<OpenFileInput onFiles={vi.fn()} />);
 
     fireEvent(input(), new Event('cancel'));
 
@@ -164,7 +186,7 @@ describe('OpenFileInput', () => {
   });
 
   it('stops listening for the cancel when it unmounts', () => {
-    const view = render(<OpenFileInput onFile={vi.fn()} />);
+    const view = render(<OpenFileInput onFiles={vi.fn()} />);
     const detached = input();
     view.unmount();
     openStore.set({ pendingHomeCommand: 'rotate' });

@@ -10,11 +10,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Operations from '../../operations';
 import { pendingOverlays } from '../../operations';
 import { orphanSweepStarted } from '../annotations/annotations-store';
-import { cancelOperation, coreStore, isBusy, operationRunning, setBusy } from '../core/core-store';
-import { dropHandle, handleFor } from '../core/handles';
 import {
+  beginOperation,
+  cancelOperation,
+  coreStore,
+  endOperation,
+  isBusy,
+  operationRunning,
+  setBusy,
+} from '../core/core-store';
+import { adoptHandle, dropHandle, handleFor } from '../core/handles';
+import { lockTab } from '../open/open-store';
+import {
+  annotationMark,
   deferred,
   existingTarget,
+  fakeHandle,
+  fileAnnotation,
   type MarksWorld,
   marksWorld,
   redactionTarget,
@@ -23,12 +35,18 @@ import {
   tick,
   writeMarks,
 } from './marks-fixtures';
+import { marksStore } from './marks-store';
 import { removeTargets } from './remove-targets';
 
 const mocks = vi.hoisted(() => ({
   applyProducedBytes: vi.fn(),
   removeMarkTargets: vi.fn(),
   hasEngineEdits: vi.fn(),
+}));
+const inFile = vi.hoisted(() => ({ readAnnotations: vi.fn() }));
+vi.mock('pdf-core/ops/annotations', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('pdf-core/ops/annotations')>()),
+  ...inFile,
 }));
 
 vi.mock('../../operations', async (importOriginal) => ({
@@ -83,15 +101,104 @@ describe('removing marks that are only pending', () => {
     expect(notice()).toBeNull();
   });
 
-  it('does nothing without a tab, without its engine handle, or on a read-only document', () => {
+  it('says why it removes nothing from a document that takes no edits', () => {
     setEditable(world, false);
     expect(removeTargets(world.host, [redactionTarget('r1').key])).toBe(false);
+    expect(notice()).toBe(t('open.progress'));
     setEditable(world, true);
+    lockTab(world.tab.id, 'pw');
+    expect(removeTargets(world.host, [redactionTarget('r1').key])).toBe(false);
+    expect(notice()).toBe(t('locked.banner'));
+    expect(redactionIds(world.session.active)).toEqual(['r1', 'r2']);
+  });
+
+  it('does nothing without a tab or without its engine handle', () => {
     dropHandle(world.tab.id);
     expect(removeTargets(world.host, [redactionTarget('r1').key])).toBe(false);
     world.session.closeTab(world.tab.id);
     expect(removeTargets(world.host, [redactionTarget('r1').key])).toBe(false);
     expect(notice()).toBeNull();
+  });
+});
+
+/** The sweep as it runs: it holds the document until `finish`, which first does what it wrote. */
+function runningSweep() {
+  const sweep = deferred();
+  const controller = beginOperation();
+  setBusy(true);
+  orphanSweepStarted(sweep.promise);
+  return {
+    finish: (wrote: () => void = () => undefined) => {
+      wrote();
+      endOperation(controller);
+      setBusy(false);
+      sweep.resolve();
+    },
+  };
+}
+
+describe('removing while the orphan sweep holds the document', () => {
+  it('waits for the sweep, then removes a pending mark', async () => {
+    const { finish } = runningSweep();
+    expect(removeTargets(world.host, [redactionTarget('r1').key])).toBe(true);
+    expect(notice()).toBeNull();
+    expect(redactionIds(world.session.active)).toEqual(['r1', 'r2']);
+    finish();
+    await vi.waitFor(() => expect(redactionIds(world.session.active)).toEqual(['r2']));
+    expect(notice()).toBe(t('ann.removed', { count: 1 }));
+  });
+
+  it('removes nothing, and says so, when another document came to the front during the sweep', async () => {
+    const { finish } = runningSweep();
+    removeTargets(world.host, [redactionTarget('r1').key]);
+    finish(() => {
+      world.session.openDocument({ name: 'b.pdf', bytes: new Uint8Array([4]), sha256: 'b', pageCount: 1 });
+    });
+    await vi.waitFor(() => expect(notice()).toBe(t('op.runDropped')));
+    expect(redactionIds(world.session.getSnapshot().tabs[0] ?? null)).toEqual(['r1', 'r2']);
+    expect(isBusy()).toBe(false);
+  });
+
+  it('removes a pending mark the sweep has written into the file, with the replies written beside it', async () => {
+    const note = annotationMark('a1');
+    writeMarks(world.session, world.tab.id, { annotations: [note], measures: [], redactions: [] });
+    const target = { ...redactionTarget('a1'), key: 'annotation:a1', family: 'annotation' as const };
+    marksStore.set({ targets: [target] });
+    const swept = fakeHandle();
+    inFile.readAnnotations.mockResolvedValue([
+      fileAnnotation('17R', 'a1'),
+      { ...fileAnnotation('18R'), subtype: 'Text', inReplyTo: '17R', replyType: 'R' },
+      fileAnnotation('19R', 'other'),
+    ]);
+
+    const { finish } = runningSweep();
+    expect(removeTargets(world.host, [target.key])).toBe(true);
+    finish(() => {
+      world.session.applyOperation({
+        tabId: world.tab.id,
+        bytes: new Uint8Array([7]),
+        pageCount: 2,
+        labelKey: 'ann.engineEdit',
+        engine: 'mupdf',
+        steps: [],
+        overlays: null,
+      });
+      adoptHandle(world.tab.id, swept);
+    });
+
+    await vi.waitFor(() => expect(mocks.removeMarkTargets).toHaveBeenCalled());
+    const [context, request] = mocks.removeMarkTargets.mock.lastCall ?? [];
+    expect(context.handle).toBe(swept);
+    expect(request).toEqual({
+      annotations: [],
+      measures: [],
+      redactions: [],
+      existing: [
+        { pageIndex: 0, id: '17R' },
+        { pageIndex: 0, id: '18R' },
+      ],
+    });
+    await vi.waitFor(() => expect(notice()).toBe(t('ann.removed', { count: 1 })));
   });
 });
 
@@ -161,17 +268,17 @@ describe('removing while the engine holds edits', () => {
     expect(notice()).toBeNull();
   });
 
-  it('writes nothing when the tab was closed during the checkpoint', async () => {
+  it('writes nothing, and says so, when the tab was closed during the checkpoint', async () => {
     world.host.checkpointEngineValues.mockImplementation(async () => {
       world.session.closeTab(world.tab.id);
       return true;
     });
     removeTargets(world.host, [redactionTarget('r1').key]);
     await vi.waitFor(() => expect(isBusy()).toBe(false));
-    expect(notice()).toBeNull();
+    expect(notice()).toBe(t('op.runDropped'));
   });
 
-  it('writes nothing when another tab became active during the checkpoint', async () => {
+  it('writes nothing, and says so, when another tab became active during the checkpoint', async () => {
     world.host.checkpointEngineValues.mockImplementation(async () => {
       world.session.openDocument({ name: 'b.pdf', bytes: new Uint8Array([4]), sha256: 'b', pageCount: 1 });
       return true;
@@ -179,10 +286,10 @@ describe('removing while the engine holds edits', () => {
     removeTargets(world.host, [redactionTarget('r1').key]);
     await vi.waitFor(() => expect(isBusy()).toBe(false));
     expect(redactionIds(world.session.getSnapshot().tabs[0] ?? null)).toEqual(['r1', 'r2']);
-    expect(notice()).toBeNull();
+    expect(notice()).toBe(t('op.runDropped'));
   });
 
-  it('writes nothing when the bytes changed during the checkpoint', async () => {
+  it('writes nothing, and says so, when the bytes changed during the checkpoint', async () => {
     world.host.checkpointEngineValues.mockImplementation(async () => {
       world.session.applyOperation({
         tabId: world.tab.id,
@@ -198,11 +305,30 @@ describe('removing while the engine holds edits', () => {
     removeTargets(world.host, [redactionTarget('r1').key]);
     await vi.waitFor(() => expect(isBusy()).toBe(false));
     expect(redactionIds(world.session.active)).toEqual(['r1', 'r2']);
-    expect(notice()).toBeNull();
+    expect(notice()).toBe(t('op.runDropped'));
   });
 });
 
 describe('removing marks the file already carries', () => {
+  it('says which characters of a typed form value show as boxes', async () => {
+    mocks.removeMarkTargets.mockImplementation(
+      async (_context, _request, _operation, executed: unknown[]) => {
+        executed.push({
+          id: 'pdfjs.saveDocument',
+          engine: 'pdfjs',
+          warnings: [{ kind: 'warning', key: 'form.note.glyphsMissing', params: { chars: '中' } }],
+        });
+        return outcome;
+      },
+    );
+    removeTargets(world.host, [existingTarget('e1').key, redactionTarget('r1').key]);
+    await vi.waitFor(() =>
+      expect(notice()).toBe(
+        `${t('ann.removed', { count: 2 })} ${t('form.note.glyphsMissing', { chars: '中' })}`,
+      ),
+    );
+  });
+
   it('removes them with the core writer and mounts the result with the remaining overlays', async () => {
     expect(removeTargets(world.host, [existingTarget('e1').key, redactionTarget('r1').key])).toBe(true);
     await vi.waitFor(() => expect(handleFor(world.tab.id)).not.toBe(world.handle));
@@ -242,7 +368,7 @@ describe('removing marks the file already carries', () => {
     expect(notice()).toBeNull();
   });
 
-  it('applies nothing when the tab was left while the writer ran', async () => {
+  it('applies nothing, and says so, when the tab was left while the writer ran', async () => {
     mocks.removeMarkTargets.mockImplementation(async () => {
       world.session.openDocument({ name: 'b.pdf', bytes: new Uint8Array([4]), sha256: 'b', pageCount: 1 });
       return outcome;
@@ -250,9 +376,10 @@ describe('removing marks the file already carries', () => {
     removeTargets(world.host, [existingTarget('e1').key]);
     await vi.waitFor(() => expect(isBusy()).toBe(false));
     expect(mocks.applyProducedBytes).not.toHaveBeenCalled();
+    expect(notice()).toBe(t('op.runDropped'));
   });
 
-  it('applies nothing when the marks changed while the writer ran', async () => {
+  it('applies nothing, and says so, when the marks changed while the writer ran', async () => {
     mocks.removeMarkTargets.mockImplementation(async () => {
       writeMarks(world.session, world.tab.id, { annotations: [], measures: [], redactions: [] });
       return outcome;
@@ -260,7 +387,7 @@ describe('removing marks the file already carries', () => {
     removeTargets(world.host, [existingTarget('e1').key]);
     await vi.waitFor(() => expect(isBusy()).toBe(false));
     expect(mocks.applyProducedBytes).not.toHaveBeenCalled();
-    expect(notice()).toBeNull();
+    expect(notice()).toBe(t('op.runDropped'));
   });
 
   it('says what went wrong when the writer fails with a known error', async () => {
@@ -270,6 +397,17 @@ describe('removing marks the file already carries', () => {
     const failure = new ToolError('write-failed', { engine: 'mupdf' });
     expect(notice()).toBe(`${t(failure.messageKey)} ${t(failure.hintKey)}`);
     expect(handleFor(world.tab.id)).toBe(world.handle);
+  });
+
+  it('names what the writer refused', async () => {
+    mocks.removeMarkTargets.mockRejectedValue(
+      new ToolError('glyph-missing', { engine: 'mupdf', params: { chars: 'Ω' } }),
+    );
+    removeTargets(world.host, [existingTarget('e1').key]);
+    await vi.waitFor(() => expect(isBusy()).toBe(false));
+    expect(notice()).toBe(
+      `${t('error.glyph-missing.message', { chars: 'Ω' })} ${t('error.glyph-missing.hint')}`,
+    );
   });
 
   it('reports an unexpected failure as an internal error', async () => {

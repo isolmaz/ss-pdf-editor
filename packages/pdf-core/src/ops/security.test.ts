@@ -11,7 +11,6 @@ import { loadMupdf } from '../engines/mupdf';
 import { generateKey, issueCertificate } from '../signature-trust.fixtures';
 import { build, TWO_LINES } from './redact.fixtures';
 import {
-  ALL_PERMISSIONS,
   inspectProtection,
   type ProtectionPermissions,
   type ProtectOptions,
@@ -19,6 +18,7 @@ import {
   protectDocument,
   unlockDocument,
 } from './security';
+import { ALL_PERMISSIONS } from './security.fixtures';
 import { signPdf } from './sign';
 import { verifySignatures } from './signature-status';
 
@@ -153,7 +153,7 @@ describe('protectDocument', () => {
   it('writes owner-only protection that opens freely and says so', async () => {
     const outcome = await protectDocument(
       await build([TWO_LINES]),
-      { ...OPTIONS, userPassword: '', permissions: NO_COPY },
+      { ...OPTIONS, userPassword: '', permissionsOnly: true, permissions: NO_COPY },
       run,
     );
     const state = await inspectProtection(outcome.bytes);
@@ -165,6 +165,16 @@ describe('protectDocument', () => {
       'op.note.security.verified',
     ]);
     expect(await textOf(outcome.bytes, 0)).toBe('Public line Secret 4711');
+  });
+
+  it('refuses an empty open password unless only the permissions are to be restricted', async () => {
+    const source = await build([TWO_LINES]);
+    await expect(protectDocument(source, { ...OPTIONS, userPassword: '' }, run)).rejects.toMatchObject({
+      code: 'password-policy',
+    });
+    await expect(
+      protectDocument(source, { ...OPTIONS, userPassword: '', permissionsOnly: false }, run),
+    ).rejects.toMatchObject({ code: 'password-policy' });
   });
 
   it('protects with one password serving as open and owner password, and applies the permissions', async () => {

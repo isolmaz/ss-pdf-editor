@@ -8,6 +8,8 @@ export interface RecentDocumentItem {
   readonly name: string;
   readonly sizeBytes: number;
   readonly openedAt: number;
+  /** The SHA-256 of the file's bytes, which tells it from another file of the same name and size. */
+  readonly sha256?: string;
   readonly pageCount?: number;
   readonly starred?: boolean;
 }
@@ -44,7 +46,7 @@ export function saveRecentDocuments(items: readonly RecentDocumentItem[]): void 
 }
 
 export function addRecentDocument(
-  doc: Omit<RecentDocumentItem, 'openedAt'> & { openedAt?: number },
+  doc: Omit<RecentDocumentItem, 'openedAt' | 'sha256'> & { readonly sha256: string; openedAt?: number },
 ): RecentDocumentItem[] {
   const current = loadRecentDocuments();
   /**
@@ -64,6 +66,7 @@ export function addRecentDocument(
       name: doc.name,
       sizeBytes: doc.sizeBytes,
       openedAt: doc.openedAt ?? Date.now(),
+      sha256: doc.sha256,
       pageCount: doc.pageCount,
       starred: doc.starred ?? replaced.some((item) => item.starred === true),
     },

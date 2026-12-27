@@ -15,8 +15,8 @@
  *
  * **Only what the module actually exports is declared here.** `AnnotationEditorType`,
  * `AnnotationMode` and `AnnotationEditorParamsType` are *not* among `web/pdf_viewer.mjs`'s
- * exports (they live in `build/pdf.mjs`); declaring them here once let a runtime
- * `undefined.NONE` through the typecheck and cost a render.
+ * exports (they live in `build/pdf.mjs`); declaring them here would let a runtime
+ * `undefined.NONE` through the typecheck.
  * Their numbers live in `viewer/PdfViewerPane.tsx` as named constants instead.
  */
 declare module 'pdfjs-dist/web/pdf_viewer.mjs' {
@@ -66,9 +66,18 @@ declare module 'pdfjs-dist/web/pdf_viewer.mjs' {
     setDocument(pdfDocument: PDFDocumentProxy | null): void;
     onIsPageVisible: ((pageNumber: number) => boolean) | null;
     readonly state: FindStatePayload | null;
-    readonly pageMatches: (FindMatch[] | undefined)[];
+    /** Where each match starts, per page: offsets in the page's text without its line breaks. */
+    readonly pageMatches: (number[] | undefined)[];
     readonly pageMatchesLength: (number[] | undefined)[];
     readonly highlightMatches: boolean;
+    readonly selected: { readonly pageIdx: number; readonly matchIdx: number };
+    /**
+     * Finds `query` in the prepared text of one page; pdf.js calls it through the instance, so an
+     * own comparison can take its place.
+     */
+    match(query: string, pageContent: string, pageIndex: number): readonly FindMatch[] | undefined;
+    /** The match the next step starts from, once a search has settled on one. */
+    readonly _offset: { matchIdx: number | null };
   }
 
   export interface PDFViewerOptions {
@@ -77,6 +86,8 @@ declare module 'pdfjs-dist/web/pdf_viewer.mjs' {
     eventBus: EventBus;
     linkService: PDFLinkService;
     findController?: PDFFindController;
+    /** pdf.js's translation object; the viewer pauses and resumes it around the layers it adds. */
+    l10n?: { pause(): void; resume(): void };
     annotationMode?: number;
     /**
      * pdf.js `AnnotationEditorType`. **This shell always passes `DISABLE` (-1)**, which
@@ -134,6 +145,8 @@ declare module 'pdfjs-dist/web/pdf_viewer.mjs' {
      * overlay (redaction marking) needs.
      */
     getPageView(index: number): PDFPageView | undefined;
+    /** The pages the viewer keeps drawn: those on screen and the last ones left. */
+    getCachedPageViews(): ReadonlySet<PDFPageView>;
     /**
      * The editor's mode — an **asymmetric pair**, exactly as the engine declares it
      * (`pdf_viewer.mjs`): the getter answers the `AnnotationEditorType` **number**
@@ -161,6 +174,10 @@ declare module 'pdfjs-dist/web/pdf_viewer.mjs' {
   export interface PDFPageView {
     readonly div: HTMLDivElement;
     readonly viewport: PDFPageViewport;
+    /** What marks the matches in the page's text: the text elements and the text of each. */
+    readonly _textHighlighter: {
+      setTextMapping(divs: readonly HTMLElement[], texts: readonly string[]): void;
+    };
   }
 
   export interface PDFPageViewport {

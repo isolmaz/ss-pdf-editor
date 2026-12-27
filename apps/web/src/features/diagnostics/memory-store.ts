@@ -36,6 +36,9 @@ export const MEMORY_SAMPLE_INTERVAL_MS = 2500;
 
 const MIB = 1024 * 1024;
 
+/** What a sample reads of the session. */
+type SampledSession = Pick<SessionStore, 'getSnapshot' | 'snapshotsFor'>;
+
 /** Record a sample; a sample equal to the last one changes nothing and wakes nobody. */
 export function memorySampled(usage: MemoryUsage): void {
   const current = diagnosticsStore.get().memoryUsage;
@@ -45,23 +48,25 @@ export function memorySampled(usage: MemoryUsage): void {
 
 /**
  * What the open documents hold now. The browser's own JS heap figure is used where it reports one;
- * elsewhere the estimate is the sum of every tab's source and produced bytes plus a fixed 24 MiB
- * for the engine.
+ * elsewhere the estimate is the sum of every tab's source and the versions its history retains
+ * (the shown one among them) plus a fixed 24 MiB for the engine.
  */
-export function sampleMemory(session: Pick<SessionStore, 'getSnapshot'>, tier: DeviceTier): MemoryUsage {
+export function sampleMemory(session: SampledSession, tier: DeviceTier): MemoryUsage {
   const budgetBytes = LIMITS[tier].renderCacheBytes;
   const heap = (performance as unknown as { memory?: { usedJSHeapSize?: number } }).memory;
   if (typeof heap?.usedJSHeapSize === 'number' && heap.usedJSHeapSize > 0) {
     return { usedBytes: heap.usedJSHeapSize, budgetBytes };
   }
-  const tabBytes = session
-    .getSnapshot()
-    .tabs.reduce((sum, tab) => sum + tab.source.size + (tab.working.produced?.bytes.byteLength ?? 0), 0);
+  let tabBytes = 0;
+  for (const tab of session.getSnapshot().tabs) {
+    tabBytes += tab.source.size;
+    for (const version of session.snapshotsFor(tab.id)) tabBytes += version.bytes.byteLength;
+  }
   return { usedBytes: tabBytes + 24 * MIB, budgetBytes };
 }
 
 /** Sample now and then on every interval; returns the function that stops sampling. */
-export function startMemorySampler(session: Pick<SessionStore, 'getSnapshot'>, tier: DeviceTier): () => void {
+export function startMemorySampler(session: SampledSession, tier: DeviceTier): () => void {
   const sample = () => memorySampled(sampleMemory(session, tier));
   sample();
   const interval = window.setInterval(sample, MEMORY_SAMPLE_INTERVAL_MS);
@@ -69,6 +74,6 @@ export function startMemorySampler(session: Pick<SessionStore, 'getSnapshot'>, t
 }
 
 /** Run the sampler for as long as the calling component is mounted. */
-export function useMemorySampler(session: Pick<SessionStore, 'getSnapshot'>, tier: DeviceTier): void {
+export function useMemorySampler(session: SampledSession, tier: DeviceTier): void {
   useEffect(() => startMemorySampler(session, tier), [session, tier]);
 }

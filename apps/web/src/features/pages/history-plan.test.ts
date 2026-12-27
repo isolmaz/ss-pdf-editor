@@ -4,35 +4,26 @@
  * carry on, and which sentence the status line says.
  */
 
-import { createTranslator, ToolError } from 'pdf-shared';
+import { createTranslator } from 'pdf-shared';
 import { describe, expect, it } from 'vitest';
-import {
-  failureNotice,
-  historyNotice,
-  historyPress,
-  operationGate,
-  pageSelection,
-  stillCurrent,
-} from './history-plan';
+import { historyNotice, historyPress, operationGate, pageSelection, stillCurrent } from './history-plan';
 
 const t = createTranslator('en');
-const READY = { hasDocument: true, canEdit: true, running: false, busy: false } as const;
+const READY = { hasDocument: true, running: false, busy: false } as const;
 
 describe('operationGate', () => {
-  it('runs on an editable, idle document', () => {
+  it('runs on an idle document', () => {
     expect(operationGate(READY)).toBe('run');
   });
 
-  it('is not the operation to answer with no document, no right to edit, or one already running', () => {
+  it('is not the operation to answer with no document, whatever else is going on', () => {
     expect(operationGate({ ...READY, hasDocument: false })).toBe('ignore');
-    expect(operationGate({ ...READY, canEdit: false })).toBe('ignore');
-    expect(operationGate({ ...READY, running: true })).toBe('ignore');
-    // Not being allowed wins over being busy: a read-only document is not "busy".
-    expect(operationGate({ ...READY, canEdit: false, busy: true })).toBe('ignore');
+    expect(operationGate({ ...READY, hasDocument: false, busy: true })).toBe('ignore');
   });
 
-  it('refuses a busy document out loud', () => {
+  it('refuses a held document out loud', () => {
     expect(operationGate({ ...READY, busy: true })).toBe('refuse');
+    expect(operationGate({ ...READY, running: true })).toBe('refuse');
   });
 });
 
@@ -81,18 +72,6 @@ describe('stillCurrent', () => {
 
   it('stops for a tab with no handle, even when both sides lack one', () => {
     expect(stillCurrent('tab', 'tab', undefined, undefined)).toBe(false);
-  });
-});
-
-describe('failureNotice', () => {
-  it('says the tool error’s own message and hint', () => {
-    const error = new ToolError('aborted', { engine: 'model' });
-    expect(failureNotice(error, t)).toBe(`${t(error.messageKey)} ${t(error.hintKey)}`);
-  });
-
-  it('says the internal-error sentence for anything else', () => {
-    const internal = new ToolError('internal', { engine: 'model' });
-    expect(failureNotice(new TypeError('boom'), t)).toBe(`${t(internal.messageKey)} ${t(internal.hintKey)}`);
   });
 });
 

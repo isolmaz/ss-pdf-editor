@@ -124,6 +124,20 @@ describe('applyWriterOutcome', () => {
 describe('writeLayers', () => {
   const request = { order: ['a', 'b'] };
 
+  it('says which characters of a typed form value show as boxes', async () => {
+    mocks.materializeBase.mockImplementation(async (_context, _options, executed: unknown[]) => {
+      executed.push({
+        id: 'pdfjs.saveDocument',
+        engine: 'pdfjs',
+        warnings: [{ kind: 'warning', key: 'form.note.glyphsMissing', params: { chars: '中' } }],
+      });
+      return base;
+    });
+    mocks.applyLayerWrite.mockResolvedValue(outcome([]));
+    await writeLayers(world.host, request);
+    expect(notice()).toBe(t('form.note.glyphsMissing', { chars: '中' }));
+  });
+
   it('writes the working document with the layer state and journals the result', async () => {
     const result = outcome([]);
     mocks.applyLayerWrite.mockResolvedValue(result);
@@ -134,6 +148,7 @@ describe('writeLayers', () => {
     expect(mocks.materializeBase).toHaveBeenCalledWith(
       expect.objectContaining({ tab: world.session.active, handle: world.handle }),
       { signal: running },
+      [],
     );
     expect(mocks.applyLayerWrite).toHaveBeenCalledWith(base, request, { signal: running });
     expect(mocks.applyProducedBytes).toHaveBeenCalledWith(

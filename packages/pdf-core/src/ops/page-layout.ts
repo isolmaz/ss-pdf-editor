@@ -8,9 +8,9 @@
  *
  * ## Tables
  *
- * MuPDF's own `table-hunt` was measured first (1.28.1): on a converted Word page it took
+ * MuPDF's own `table-hunt` is not used (measured, 1.28.1): on a converted Word page it takes
  * the whole page of paragraphs for a two-column table, and on a ruled spreadsheet grid it
- * found nothing. So tables are found here, the way Tabula's "lattice" mode finds them: the
+ * finds nothing. So tables are found here, the way Tabula's "lattice" mode finds them: the
  * page is run through a device that records every stroked line and every hairline-thin
  * filled rectangle, the horizontal and vertical ones are merged, and a connected set of at
  * least two of each is a grid. A cell is the space between neighbouring grid lines; a
@@ -190,8 +190,8 @@ export function apply(matrix: Matrix, x: number, y: number): readonly [number, n
 /**
  * mupdf.js 1.28.1 hands a device callback its shade or image in a wrapper that takes no
  * reference of its own, yet registers it with the class's finalizer, which drops one when
- * the wrapper is collected. Measured: after a few garbage collections the engine asserted
- * ("remove non-existent hash entry") and the next render failed ("Unexpected mesh type 0").
+ * the wrapper is collected. Measured: after a few garbage collections the engine asserts
+ * ("remove non-existent hash entry") and the next render fails ("Unexpected mesh type 0").
  * Taking the wrapper off the finalizer leaves the object to its owner, the page run. (The
  * structured-text walker's fonts and images were measured the same way and are sound.)
  */
@@ -287,8 +287,8 @@ export function subpaths(path: Path, ctm: Matrix): (readonly [number, number])[]
 /**
  * A picture as it shows on the page: drawn through its own transform into a transparent
  * RGB pixmap the size of its box, so a soft mask (a drop shadow's fade, a cut-out logo),
- * a rotation or a flip comes out as the reader saw it. `Image.toPixmap()` gives the raw
- * samples instead — an `/SMask` image then turned into a grey box with black corners. The
+ * a rotation or a flip comes out as the reader sees it. `Image.toPixmap()` gives the raw
+ * samples instead — an `/SMask` image then turns into a grey box with black corners. The
  * draw device does not apply that mask either (measured, MuPDF 1.28.1), so `softMasked`
  * folds it into the picture's alpha first.
  * The resolution is the image's own, capped at `MAX_IMAGE_SIDE` on the long side.

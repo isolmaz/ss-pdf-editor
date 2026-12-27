@@ -3,9 +3,10 @@
  *
  * Redaction erases rather than rasterising the touched page (which would lose the text
  * layer, the metadata and the neighbouring content): MuPDF redaction annotations over the marked
- * rectangles, `applyRedactions`, a sweep of the annotations and form fields under the marks
- * (`applyRedactions` leaves those alone — `redact-annots.ts`), the marked pages' thumbnails and
- * tag text and, when asked, the attached files (`redact-leaks.ts`), then a full (`garbage`) write.
+ * rectangles, a sweep of the annotations and form fields under the marks (`redact-annots.ts`),
+ * `applyRedactions` for the text and the image pixels, a cut through the drawing (`redact-art.ts`),
+ * the marked pages' thumbnails and tag text and, when asked, the attached files
+ * (`redact-leaks.ts`), then a full (`garbage`) write.
  *
  * Measured behaviour this file depends on:
  * redaction is **glyph-level** — the glyph run inside the box goes, the
@@ -22,11 +23,10 @@
  * annotation rect stored in PDF user space is accepted silently and removes **nothing**).
  */
 
-import type { PDFAnnotation, PDFDocument, PDFPage, Quad, Rect } from 'mupdf';
+import type { Image, Matrix, PDFAnnotation, PDFDocument, PDFObject, PDFPage, Quad, Rect } from 'mupdf';
 import { ToolError } from 'pdf-shared';
 import {
   loadMupdf,
-  MUPDF_FULL_SAVE_OPTIONS,
   type Mupdf,
   mapMupdfError,
   openPdf,
@@ -36,7 +36,8 @@ import {
   savePdf,
   topLeftRectToUserSpace,
 } from '../engines/mupdf';
-import { removeXmpPacket } from '../engines/mupdf-write';
+import { MUPDF_REWRITE_OPTIONS, removeXmpPacket } from '../engines/mupdf-write';
+import type { Matrix as ArtMatrix } from './accessibility';
 import { PRODUCER_LINE } from './metadata';
 import {
   type AnnotationTally,
@@ -46,8 +47,20 @@ import {
   newTally,
   sweepPage,
 } from './redact-annots';
-import { paintResourcesShowText, purgeAttachments, scrubRedactedPages } from './redact-leaks';
-import { forEachDictionary } from './sanitize-graph';
+import { digits, eraseArt } from './redact-art';
+import {
+  COPY_PLACES,
+  copiesOf,
+  drawnObjects,
+  dropErasedOriginals,
+  EMBEDDED_METADATA_KEYS,
+  pageContent,
+  paintResourcesShowText,
+  purgeAttachments,
+  scrubRedactedPages,
+} from './redact-leaks';
+import { settleForms } from './redact-state';
+import { dictionaryUnder, forEachDictionary, keysOf } from './sanitize-graph';
 import { note, type OperationContext, type OperationOutcome, throwIfAborted } from './types';
 
 /** The XFA writers bring an XML parser with them: they load only for a form that has XFA. */
@@ -68,8 +81,8 @@ export interface RedactOptions {
   readonly textMethod: 0 | 1;
   readonly cleanMetadata: boolean;
   /**
-   * Remove the attached files of the embedded-file name tree, every `/AF` list
-   * (catalog, pages, annotations and structure elements) and every file-attachment annotation,
+   * Remove the attached files of the embedded-file name tree, every `/AF` list on any object and
+   * every file-attachment annotation,
    * with the file objects behind them.
    */
   readonly cleanAttachments: boolean;
@@ -85,32 +98,15 @@ export interface RedactVerification {
    * by the engine, so the text is still in the file whatever the marks covered.
    */
   readonly paintText: readonly number[];
+  /** Page indices where an image still shows its pixels under a mark. */
+  readonly imagesLeft: readonly number[];
 }
 
 /**
- * Info keys that can carry document content. They are the same fields the metadata
- * op manages (`ops/metadata.ts` `DocumentMetadata`); `producer` is deliberately
- * absent — the producer line is product policy and survives every cleanup.
+ * The engine leaves line art alone (`REDACT_LINE_ART_NONE`): it can only keep or drop a whole path,
+ * and a table's grid or the page's background is often one. `eraseArt` cuts the paths afterwards.
  */
-const CONTENT_INFO_KEYS = [
-  'META_INFO_TITLE',
-  'META_INFO_AUTHOR',
-  'META_INFO_SUBJECT',
-  'META_INFO_KEYWORDS',
-  'META_INFO_CREATOR',
-] as const satisfies readonly (keyof Mupdf['Document'])[];
-
-/** The entries that hold an XMP packet or an application's private data, in any dictionary. */
-const EMBEDDED_METADATA_KEYS = ['Metadata', 'PieceInfo'] as const;
-
-/**
- * Line art touched by a mark is removed (`REDACT_LINE_ART_REMOVE_IF_TOUCHED` = 2):
- * a rule that runs through a redacted box would otherwise reveal where the covered
- * content started and ended. `REDACT_LINE_ART_NONE` (0) is the text-replacement
- * setting, where the box must survive — a different operation with a different
- * contract.
- */
-const LINE_ART_METHOD_REMOVE_IF_TOUCHED = 2;
+const LINE_ART_METHOD_NONE = 0;
 
 export async function redactDocument(
   bytes: Uint8Array,
@@ -134,19 +130,27 @@ export async function redactDocument(
   // wrapper still holds a wasm pointer; they are released after the save so a failed
   // save cannot leave the annotations dangling.
   const annotations: PDFAnnotation[] = [];
+  const removed = newTally();
+  const run: RedactionRun = { mupdf, doc, options, annotations, removed };
+  /** Pages on which a picture under a mark could not be erased. */
+  const picturePages: number[] = [];
+  const words = new Set<string>();
+  /** Images and forms a marked page drew and draws no more: what the marks erased is still in them. */
+  const erased = new Set<number>();
   /** Per page: which of that page's marks covered nothing drawable. */
   const emptyMarks: number[] = [];
-  const removed = newTally();
   let cleanedAttachments = 0;
-  let scrubbedTagText = 0;
+  let scrubbed = { tagText: 0, privateData: 0 };
   let cleanedMetadata = false;
   let xfaDropped = false;
+  let copies: ReturnType<typeof copiesOf>;
   let pageCount: number;
   let produced: Uint8Array;
   try {
     pageCount = doc.countPages();
     let done = 0;
     for (const [pageIndex, rects] of byPage) {
+      await nextTask();
       throwIfAborted(context.signal);
       if (pageIndex < 0 || pageIndex >= pageCount) {
         throw new ToolError('range-invalid', {
@@ -155,8 +159,13 @@ export async function redactDocument(
           engineMessage: `page index ${pageIndex} outside 0..${pageCount - 1}`,
         });
       }
-      const touched = applyMarks(doc, pageIndex, rects, options, annotations, removed);
-      if (!touched) emptyMarks.push(pageIndex);
+      const marked = doc.findPage(pageIndex);
+      const before = drawnObjects(marked, pageContent(marked));
+      const page = applyMarks(run, pageIndex, rects);
+      if (!page.touched) emptyMarks.push(pageIndex);
+      if (page.pictureLeft) picturePages.push(pageIndex);
+      for (const word of page.words) words.add(word);
+      for (const number of before ?? []) erased.add(number);
       done += rects.length;
       context.onProgress?.({
         phase: 'redact',
@@ -165,6 +174,10 @@ export async function redactDocument(
         total: options.marks.length,
       });
     }
+    for (const pageIndex of byPage.keys()) {
+      for (const number of drawnObjects(doc.findPage(pageIndex)) ?? []) erased.delete(number);
+    }
+    dropErasedOriginals(doc, erased);
     // The widgets leave the form and every removed object is deleted once all pages are swept.
     finishSweep(doc, removed);
     // A static XFA form keeps each field's value in its datasets packet too, and an XFA reader
@@ -175,16 +188,20 @@ export async function redactDocument(
     }
     throwIfAborted(context.signal);
 
-    // The marked pages' thumbnails and tag text — `applyRedactions` leaves both (`redact-leaks.ts`).
-    scrubbedTagText = scrubRedactedPages(doc, [...byPage.keys()]);
+    // The marked pages' thumbnails, private data and tag text: `applyRedactions` leaves them there
+    // (`redact-leaks.ts`).
+    scrubbed = scrubRedactedPages(doc, [...byPage.keys()]);
 
     if (options.cleanMetadata) {
-      cleanedMetadata = cleanInfoAndXmp(mupdf, doc);
+      cleanedMetadata = cleanInfoAndXmp(doc);
     }
     if (options.cleanAttachments) cleanedAttachments = purgeAttachments(doc);
+    copies = copiesOf(doc, words);
 
     context.onProgress?.({ phase: 'redact', labelKey: 'op.progress.redact.save', done: 0, total: 1 });
-    produced = savePdf(doc, MUPDF_FULL_SAVE_OPTIONS);
+    // Never `garbage=compact` here: renumbering loses streams and points references at the wrong
+    // object when two dictionaries share a direct one, on pages without a mark too.
+    produced = savePdf(doc, MUPDF_REWRITE_OPTIONS);
   } catch (error) {
     throw mapMupdfError(error, 'redact');
   } finally {
@@ -193,7 +210,8 @@ export async function redactDocument(
   }
   throwIfAborted(context.signal);
 
-  const verification = await verifyRedaction(produced, options.marks);
+  const verification = await verifyRedaction(produced, options.marks, context.signal);
+  const imagesLeft = [...new Set([...picturePages, ...verification.imagesLeft])].sort((a, b) => a - b);
   if (!verification.marksCleared) {
     // A failed check never hands back a file to write: the session stays dirty and
     // the original survives. The page list is in the
@@ -206,11 +224,17 @@ export async function redactDocument(
           : `a tiling pattern or soft-mask group of page(s) ${verification.paintText.join(', ')} shows text that redaction does not erase`,
     });
   }
+  if (options.imageMethod !== 0 && imagesLeft.length > 0) {
+    throw new ToolError('redaction-incomplete', {
+      engine: 'mupdf',
+      engineMessage: `an image under a mark on page(s) ${imagesLeft.join(', ')} cannot be erased`,
+    });
+  }
   context.onProgress?.({ phase: 'redact', labelKey: 'op.progress.redact.save', done: 1, total: 1 });
 
   return {
     bytes: produced,
-    verification,
+    verification: { ...verification, imagesLeft },
     report: {
       engine: 'mupdf',
       steps: [
@@ -221,7 +245,7 @@ export async function redactDocument(
         ...(xfaDropped ? ['xfa.remove'] : []),
         ...(cleanedMetadata ? ['clean(Info+XMP)'] : []),
         ...(cleanedAttachments > 0 ? ['clean(attachments)'] : []),
-        'save(garbage=compact,compress,clean)',
+        'save(garbage,compress)',
         'verify',
       ],
       notes: [
@@ -236,21 +260,31 @@ export async function redactDocument(
         ...(removed.annotations > 0
           ? [note('lost', 'op.note.redact.annotationsRemoved', { count: removed.annotations })]
           : []),
-        ...(scrubbedTagText > 0
-          ? [note('lost', 'op.note.redact.tagTextRemoved', { count: scrubbedTagText })]
+        ...(scrubbed.tagText > 0
+          ? [note('lost', 'op.note.redact.tagTextRemoved', { count: scrubbed.tagText })]
+          : []),
+        ...(scrubbed.privateData > 0
+          ? [note('lost', 'op.note.redact.privateDataRemoved', { count: scrubbed.privateData })]
           : []),
         // An empty mark erases nothing while the count still claims a redaction:
         // state it instead of letting a clean verification speak for it.
         ...(emptyMarks.length > 0
-          ? [note('warning', 'op.note.redact.emptyMarks', { pages: emptyMarks.join(', ') })]
+          ? [note('warning', 'op.note.redact.emptyMarks', { pages: pageList(emptyMarks) })]
           : []),
         note('preserved', 'op.note.redact.singleRevision'),
-        note('preserved', 'op.note.redact.verified'),
+        // An image left alone under a mark is content that remains there: the run says so
+        // instead of calling the areas empty.
+        imagesLeft.length === 0
+          ? note('preserved', 'op.note.redact.verified')
+          : note('warning', 'op.note.redact.imagesLeft', { pages: pageList(imagesLeft) }),
         ...(options.imageMethod === 0 ? [note('warning', 'op.note.redact.imagesUntouched')] : []),
         ...(cleanedMetadata ? [note('lost', 'op.note.redact.metadataCleared')] : []),
         ...(cleanedAttachments > 0
           ? [note('lost', 'op.note.redact.attachmentsRemoved', { count: cleanedAttachments })]
           : []),
+        ...COPY_PLACES.filter((place) => copies[place] > 0).map((place) =>
+          note('warning', `op.note.redact.copies.${place}`, { count: copies[place] }),
+        ),
         note('preserved', 'op.note.redact.producerKept', { producer: PRODUCER_LINE }),
       ],
       inputBytes: bytes.byteLength,
@@ -268,7 +302,8 @@ export async function redactDocument(
  * Check that the marks are actually empty in the *produced* bytes — the
  * "targeted occurrence removed" contract of redaction, measured rather than assumed.
  * Empty means no text **and** no annotation or form field under a mark: a field's value
- * is content too, and it is not in the text layer.
+ * is content too, and it is not in the text layer. The images under the marks are decoded as well,
+ * and one that still shows different pixels there is listed in `imagesLeft`.
  *
  * The probe is a character walk over `toStructuredText()` (the callback shape is
  * `onChar(c, origin, font, size, quad)`, quad in page space) and a quad/rect
@@ -282,6 +317,7 @@ export async function redactDocument(
 export async function verifyRedaction(
   bytes: Uint8Array,
   marks: readonly RedactRect[],
+  signal?: AbortSignal,
 ): Promise<RedactVerification> {
   const byPage = groupMarksByPage(marks);
   const mupdf = await loadMupdf();
@@ -290,7 +326,10 @@ export async function verifyRedaction(
     const pageCount = doc.countPages();
     const remaining: number[] = [];
     const paintText: number[] = [];
+    const imagesLeft: number[] = [];
     for (const [pageIndex, rects] of byPage) {
+      await nextTask();
+      if (signal !== undefined) throwIfAborted(signal);
       if (pageIndex < 0 || pageIndex >= pageCount) {
         remaining.push(pageIndex);
         continue;
@@ -301,6 +340,7 @@ export async function verifyRedaction(
         // quarter-turn conversion. Compare in the stored, unrotated mark space.
         const inverse = mupdf.Matrix.invert(page.getTransform());
         const box = readPageBox(page);
+        const rotation = readPageRotation(page);
         const top = box.y + box.height;
         const text = page.toStructuredText('preserve-whitespace');
         try {
@@ -335,23 +375,42 @@ export async function verifyRedaction(
           const annotated = annotationUnder(
             page.getObject(),
             rects.map((rect) => topLeftRectToUserSpace(box, rect)),
+            rotation,
           );
           if (leftover || annotated) remaining.push(pageIndex);
           if (paintResourcesShowText(page.getObject())) paintText.push(pageIndex);
         } finally {
           text.destroy();
         }
+        const pageRects = rects.map((rect) => rectToPageSpace(box, rotation, rect));
+        const images = imagesUnder(mupdf, page, pageRects);
+        try {
+          if (images.some((placed) => showsPixels(mupdf, placed, pageRects))) imagesLeft.push(pageIndex);
+        } finally {
+          for (const { image } of images) image.destroy();
+        }
       } finally {
         page.destroy();
       }
     }
-    return { marksCleared: remaining.length === 0 && paintText.length === 0, remaining, paintText };
+    return {
+      marksCleared: remaining.length === 0 && paintText.length === 0,
+      remaining,
+      paintText,
+      imagesLeft,
+    };
   } catch (error) {
     throw mapMupdfError(error, 'verify-redaction');
   } finally {
     doc.destroy();
   }
 }
+
+/** Let the browser paint and take input before the next page. */
+const nextTask = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+/** Page numbers as the reader counts them. */
+const pageList = (pages: readonly number[]): string => pages.map((page) => page + 1).join(', ');
 
 /** Share of a glyph quad's box that lies inside the mark (0 … 1). */
 const HALF_COVERED = 0.5;
@@ -397,101 +456,219 @@ function groupMarksByPage(marks: readonly RedactRect[]): Map<number, Rect[]> {
   return new Map([...byPage].sort(([a], [b]) => a - b));
 }
 
+/** What the marks of one page came to. */
+interface PageErasure {
+  /** Something lay under a mark. */
+  touched: boolean;
+  /** A picture under a mark that cannot be taken apart is still in the file. */
+  pictureLeft: boolean;
+  /** The words under the marks, long enough to be looked for elsewhere in the document. */
+  readonly words: readonly string[];
+}
+
+/** Shorter words stand in too many places to say anything about a copy of the erased text. */
+const WORD_LENGTH = 4;
+
+/** What a redaction run keeps while it goes through the pages. */
+interface RedactionRun {
+  readonly mupdf: Mupdf;
+  readonly doc: PDFDocument;
+  readonly options: RedactOptions;
+  readonly annotations: PDFAnnotation[];
+  /** The run's count of removed annotations and form fields. */
+  readonly removed: AnnotationTally;
+}
+
 /**
- * One page's marks: annotate, then apply — MuPDF erases everything annotated so far —
- * then remove the annotations and form fields it leaves under the marks (`removed` keeps
- * the run's count). Returns whether any mark erased or removed something.
+ * One page's marks: remove the annotations and form fields under them, annotate, then apply — MuPDF
+ * erases the text and the image pixels under everything annotated so far — and cut the drawing
+ * (`eraseArt`).
  */
-function applyMarks(
-  doc: PDFDocument,
-  pageIndex: number,
-  rects: readonly Rect[],
-  options: RedactOptions,
-  annotations: PDFAnnotation[],
-  removed: AnnotationTally,
-): boolean {
-  let page: PDFPage | null = null;
+function applyMarks(run: RedactionRun, pageIndex: number, rects: readonly Rect[]): PageErasure {
+  const { mupdf, doc, options } = run;
+  let page = doc.loadPage(pageIndex);
   try {
-    page = doc.loadPage(pageIndex);
     const box = readPageBox(page);
     const rotation = readPageRotation(page);
-    for (const rect of rects) {
-      const annotation = page.createAnnotation('Redact');
-      annotation.setRect(rectToPageSpace(box, rotation, rect));
-      annotation.update();
-      annotations.push(annotation);
-    }
-    // A mark that covers no glyph, image or line-art draw erases nothing while
-    // looking like it did — the false success redaction must never report. The structured
-    // text plus the display list (draw commands) answer "did this rectangle
-    // intersect anything drawable", and the answer is reported, not assumed.
-    let touched = false;
-    const structured = page.toStructuredText('preserve-whitespace');
-    try {
-      const mupdfRects = rects.map((rect) => rectToPageSpace(box, rotation, rect));
-      const check: Rect = [0, 0, 0, 0];
-      structured.walk({
-        onChar(_c, _origin, _font, _size, quad: Quad) {
-          if (touched) return;
-          for (const rect of mupdfRects) {
-            const xs = [quad[0], quad[2], quad[4], quad[6]];
-            const ys = [quad[1], quad[3], quad[5], quad[7]];
-            check[0] = Math.min(...xs);
-            check[1] = Math.min(...ys);
-            check[2] = Math.max(...xs);
-            check[3] = Math.max(...ys);
-            if (check[0] < rect[2] && check[2] > rect[0] && check[1] < rect[3] && check[3] > rect[1]) {
-              touched = true;
-              return;
-            }
-          }
-        },
+    const userRects = rects.map((rect) => topLeftRectToUserSpace(box, rect));
+    // `applyRedactions` deletes some of the annotations it touches (links, free text) without a
+    // word and leaves the rest: they go first, so the report counts every one.
+    const swept = sweepPage(page.getObject(), userRects, rotation, run.removed);
+    if (!settleForms(doc, page.getObject())) {
+      throw new ToolError('redaction-incomplete', {
+        engine: 'mupdf',
+        pageIndex,
+        engineMessage: `the content of page ${pageIndex} cannot be read as far as the forms it draws`,
       });
-    } finally {
-      structured.destroy();
     }
-    // A text-only measurement is the honest scope here: a mark over an image or
-    // pure line art with `imageMethod 0` would be reported as empty even though
-    // the engine removed line art it touched. The warning below states the text
-    // contract; the PDF-side graphic coverage read is a documented limit.
+    page.destroy();
+    page = doc.loadPage(pageIndex);
+    const pageRects = rects.map((rect) => rectToPageSpace(box, rotation, rect));
+    for (const rect of pageRects) {
+      const annotation = page.createAnnotation('Redact');
+      annotation.setRect(rect);
+      annotation.update();
+      run.annotations.push(annotation);
+    }
+    // A mark that covers nothing drawable erases nothing while looking like it did — the false
+    // success redaction must never report.
+    const text = textUnder(page, pageRects);
+    const images = imagesUnder(mupdf, page, pageRects);
+    for (const { image } of images) image.destroy();
     // `black_boxes: false` — the erase is a content operation, not a painted
     // rectangle; painting would leave a black bar that advertises the redaction and
     // cannot be lifted, and redaction wants the content gone, not covered.
-    page.applyRedactions(false, options.imageMethod, LINE_ART_METHOD_REMOVE_IF_TOUCHED, options.textMethod);
-    // `applyRedactions` leaves widgets and annotations alone: a field's value and a note's
-    // text would survive it, so whatever lies under a mark is removed here. That is
-    // something erased, so the mark is not an empty one.
-    const swept = sweepPage(
-      page.getObject(),
-      rects.map((rect) => topLeftRectToUserSpace(box, rect)),
-      removed,
-    );
-    return touched || swept;
+    page.applyRedactions(false, options.imageMethod, LINE_ART_METHOD_NONE, options.textMethod);
+
+    let pictureLeft = false;
+    const visible: Rect = [box.x, box.y, box.x + box.width, box.y + box.height];
+    // The group of a soft mask is drawn on a page of its own with the same box and the same marks.
+    const redactGroup = (group: PDFObject, ctm: ArtMatrix): PDFObject => {
+      const index = doc.countPages();
+      const resources = doc.addObject({ XObject: { Fm: group } });
+      const content = `q ${ctm.map(digits).join(' ')} cm /Fm Do Q`;
+      doc.insertPage(-1, doc.addPage(visible, 0, resources, content));
+      if (applyMarks(run, index, rects).pictureLeft) pictureLeft = true;
+      let redacted = group;
+      doc
+        .findPage(index)
+        .get('Resources')
+        .get('XObject')
+        .forEach((form) => {
+          redacted = form;
+        });
+      doc.deletePage(index);
+      return redacted;
+    };
+    const art = eraseArt(doc, page.getObject(), userRects, visible, redactGroup);
+    return {
+      touched: text.touched || images.length > 0 || art.touched || swept,
+      pictureLeft: pictureLeft || art.pictureLeft,
+      words: text.words,
+    };
   } finally {
-    page?.destroy();
+    page.destroy();
+  }
+}
+
+/** The text under `rects` (page space): whether a glyph touches one, and the longer words they cover. */
+function textUnder(
+  page: PDFPage,
+  rects: readonly Rect[],
+): { readonly touched: boolean; readonly words: readonly string[] } {
+  const words: string[] = [];
+  let touched = false;
+  let word = '';
+  const endWord = (): void => {
+    if (word.length >= WORD_LENGTH) words.push(word);
+    word = '';
+  };
+  const structured = page.toStructuredText('preserve-whitespace');
+  try {
+    structured.walk({
+      onChar(c, _origin, _font, _size, quad: Quad) {
+        const covered = Math.max(...rects.map((rect) => quadCoverage(quad, rect)));
+        if (covered > 0) touched = true;
+        if (covered >= HALF_COVERED && c.trim() !== '') word += c;
+        else endWord();
+      },
+      endLine: endWord,
+    });
+  } finally {
+    structured.destroy();
+  }
+  return { touched, words };
+}
+
+/** An image a page draws, and the matrix that places its unit square on the page. */
+interface PlacedImage {
+  readonly image: Image;
+  readonly ctm: Matrix;
+}
+
+/**
+ * The images a page draws under any of `rects` (page space), those in forms, soft masks and patterns
+ * included. The caller destroys them.
+ */
+function imagesUnder(mupdf: Mupdf, page: PDFPage, rects: readonly Rect[]): PlacedImage[] {
+  const placed: PlacedImage[] = [];
+  const keep = (image: Image, ctm: Matrix): void => {
+    const box = mupdf.Rect.transform([0, 0, 1, 1], ctm);
+    if (rects.some((r) => box[0] < r[2] && box[2] > r[0] && box[1] < r[3] && box[3] > r[1])) {
+      placed.push({ image, ctm });
+    } else image.destroy();
+  };
+  const device = new mupdf.Device({ fillImage: keep, fillImageMask: keep, clipImageMask: keep });
+  try {
+    page.runPageContents(device, mupdf.Matrix.identity);
+    device.close();
+  } finally {
+    device.destroy();
+  }
+  return placed;
+}
+
+/**
+ * Whether an image still shows something under one of `rects`: erased pixels all have one value, in
+ * the image and in its mask. An area that had one colour to begin with holds nothing to find.
+ */
+function showsPixels(mupdf: Mupdf, { image, ctm }: PlacedImage, rects: readonly Rect[]): boolean {
+  const mask = image.getMask();
+  try {
+    return [image, mask].some((plane) => plane !== null && pixelsVary(mupdf, plane, ctm, rects));
+  } finally {
+    mask?.destroy();
+  }
+}
+
+function pixelsVary(mupdf: Mupdf, image: Image, ctm: Matrix, rects: readonly Rect[]): boolean {
+  const pixmap = image.toPixmap();
+  try {
+    const width = pixmap.getWidth();
+    const height = pixmap.getHeight();
+    const stride = pixmap.getStride();
+    const components = pixmap.getNumberOfComponents();
+    const pixels = pixmap.getPixels();
+    const [a, b, c, d, e, f] = mupdf.Matrix.concat(mupdf.Matrix.scale(1 / width, 1 / height), ctm);
+    const toImage = mupdf.Matrix.invert([a, b, c, d, e, f]);
+    return rects.some((rect) => {
+      const area = mupdf.Rect.transform(rect, toImage);
+      const right = Math.min(width, Math.ceil(area[2]));
+      const bottom = Math.min(height, Math.ceil(area[3]));
+      let first = -1;
+      for (let row = Math.max(0, Math.floor(area[1])); row < bottom; row += 1) {
+        for (let column = Math.max(0, Math.floor(area[0])); column < right; column += 1) {
+          // The middle of the pixel on the page: an image can be turned against the mark.
+          const x = a * (column + 0.5) + c * (row + 0.5) + e;
+          const y = b * (column + 0.5) + d * (row + 0.5) + f;
+          if (x <= rect[0] || x >= rect[2] || y <= rect[1] || y >= rect[3]) continue;
+          const at = row * stride + column * components;
+          if (first < 0) first = at;
+          for (let component = 0; component < components; component += 1) {
+            if (pixels[at + component] !== pixels[first + component]) return true;
+          }
+        }
+      }
+      return false;
+    });
+  } finally {
+    pixmap.destroy();
   }
 }
 
 /**
- * Drop the content-bearing Info keys, the XMP packet of the catalog, every other `/Metadata`
+ * Drop every Info entry but the producer line, the XMP packet of the catalog, every other `/Metadata`
  * packet (a page's, a form's or an image's) and every `/PieceInfo` (the private data an application
  * keeps on the catalog, a page or an object), then re-stamp the producer line. Returns whether
  * anything was there to clean.
- *
- * MuPDF's metadata API is write-only per key (`setMetaData`), so Info fields are set
- * to an empty string rather than removed — the key stays, its content does not, which
- * is what the redaction contract cares about. XMP lives in the document catalog
- * (`/Root/Metadata`) and can be removed for real.
  */
-function cleanInfoAndXmp(mupdf: Mupdf, doc: PDFDocument): boolean {
-  const { Document } = mupdf;
+function cleanInfoAndXmp(doc: PDFDocument): boolean {
   let cleaned = false;
-  for (const key of CONTENT_INFO_KEYS) {
-    const name = Document[key];
-    if ((doc.getMetaData(name) ?? '').length > 0) {
-      doc.setMetaData(name, '');
-      cleaned = true;
-    }
+  const info = dictionaryUnder(doc.getTrailer(), 'Info');
+  for (const key of info === null ? [] : keysOf(info)) {
+    if (key === 'Producer') continue;
+    info?.delete(key);
+    cleaned = true;
   }
   if (removeXmpPacket(doc)) cleaned = true;
   forEachDictionary(doc, (dictionary) => {
@@ -502,6 +679,6 @@ function cleanInfoAndXmp(mupdf: Mupdf, doc: PDFDocument): boolean {
     }
   });
   // Product policy: the producer line is merged back, never stripped.
-  doc.setMetaData(Document.META_INFO_PRODUCER, PRODUCER_LINE);
+  doc.setMetaData('info:Producer', PRODUCER_LINE);
   return cleaned;
 }

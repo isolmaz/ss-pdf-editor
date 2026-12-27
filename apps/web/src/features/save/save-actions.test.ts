@@ -5,7 +5,7 @@
  */
 
 import { SessionStore, type SessionTab, sha256Hex } from 'pdf-model';
-import type { Translator } from 'pdf-shared';
+import { ToolError, type Translator } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import {
   cancelOperation,
@@ -14,6 +14,7 @@ import {
   initialCoreState,
   operationRunning,
 } from '../core/core-store';
+import { copiesPurged, persistedKeysForgotten, queueDraftWrite } from '../persistence/persistence-store';
 import { exportDocument, type SaveHost, saveDocument } from './save-actions';
 import { initialSaveState, isSaveLocked, saveLocked, saveStore } from './save-store';
 
@@ -44,7 +45,7 @@ const execution = {
  * A file the browser would hand back: reads and writes go through the same bytes, and every write
  * moves the modified time the way a disk does. `reads()` counts the times the contents were read.
  */
-function fakeFile(initial: readonly number[] = [1, 2, 3]) {
+function fakeFile(initial: readonly number[] = [1, 2, 3], name = 'target.pdf') {
   let stored: Uint8Array = new Uint8Array(initial);
   let modified = 1_000;
   let reads = 0;
@@ -60,6 +61,7 @@ function fakeFile(initial: readonly number[] = [1, 2, 3]) {
   };
   let pending: Uint8Array = stored;
   const file = {
+    name,
     getFile: vi.fn(async () => {
       const snapshot = new File([stored as BlobPart], 'target.pdf', { lastModified: modified });
       const read = snapshot.arrayBuffer.bind(snapshot);
@@ -173,6 +175,20 @@ describe('saveDocument', () => {
     });
     expect(coreStore.get().notice).toContain('save.done report');
     expect(prepareOutput).toHaveBeenCalledWith(tab.id, expect.any(AbortController), []);
+  });
+
+  it('says which characters of a typed form value show as boxes in the written file', async () => {
+    const tab = await open('report.pdf');
+    const step = {
+      id: 'pdfjs.saveDocument',
+      engine: 'pdfjs',
+      note: '',
+      warnings: [{ kind: 'warning', key: 'form.note.glyphsMissing', params: { chars: '中' } }],
+    };
+    prepareOutput.mockResolvedValue({ ...prepared(tab), execution: { ...execution, steps: [step] } });
+    vi.stubGlobal('window', {});
+    await saveDocument(host, tab.id);
+    expect(coreStore.get().notice).toContain('form.note.glyphsMissing 中');
   });
 
   it('downloads under the document name when it already ends in .pdf, even with no window at all', async () => {
@@ -379,6 +395,32 @@ describe('saveDocument', () => {
     expect(session.getSnapshot().tabs[0]?.source.handle).toBe(chosen.file);
   });
 
+  it('names the document after the file Save as wrote: its tab, its notice, its output and its recent entry', async () => {
+    const tab = await open('a.pdf', fakeFile([1, 2, 3], 'a.pdf').file);
+    const chosen = fakeFile([], 'contract-final.pdf');
+    vi.stubGlobal('window', { showSaveFilePicker: async () => chosen.file });
+    prepareOutput.mockImplementation(async () => prepared(tab));
+
+    expect(await saveDocument(host, tab.id, { saveAs: true })).toBe(true);
+
+    expect(session.active?.name).toBe('contract-final.pdf');
+    expect(session.active?.outputs[0]?.writtenTo?.fileName).toBe('contract-final.pdf');
+    expect(coreStore.get().notice).toContain('save.done contract-final.pdf');
+    expect(mocks.addRecentDocument).toHaveBeenCalledWith(
+      expect.objectContaining({ id: tab.id, name: 'contract-final.pdf' }),
+    );
+  });
+
+  it('keeps the name the user gave the document when it saves in place', async () => {
+    const tab = await open('a.pdf', fakeFile([1, 2, 3], 'a.pdf').file);
+    session.renameTab(tab.id, 'My title');
+    prepareOutput.mockImplementation(async () => prepared(tab));
+
+    expect(await saveDocument(host, tab.id)).toBe(true);
+
+    expect(session.active?.name).toBe('My title');
+  });
+
   it('makes the file Save as wrote the one the recent entry reopens, and an in-place save leaves it alone', async () => {
     const own = fakeFile([9, 9]);
     const tab = await open('a.pdf', own.file);
@@ -401,11 +443,60 @@ describe('saveDocument', () => {
     const chosen = fakeFile([]);
     vi.stubGlobal('window', { showSaveFilePicker: vi.fn(async () => chosen.file) });
     prepareOutput.mockImplementation(async () => prepared(tab));
+    mocks.addRecentDocument.mockClear();
 
     expect(await saveDocument(host, tab.id)).toBe(true);
 
     expect(session.getSnapshot().tabs[0]?.source.handle).toBe(chosen.file);
     expect(mocks.putRecentHandle).not.toHaveBeenCalled();
+    expect(mocks.addRecentDocument).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['marked sensitive', (id: string) => session.setSensitive(id, true)],
+    ['purged', () => copiesPurged(session.active as SessionTab)],
+  ])('keeps no trace of a document %s while its file is being written', async (_, change) => {
+    const tab = await open('a.pdf');
+    const chosen = fakeFile([]);
+    vi.stubGlobal('window', { showSaveFilePicker: vi.fn(async () => chosen.file) });
+    const createWritable = chosen.file.createWritable.bind(chosen.file);
+    chosen.file.createWritable = async (options) => {
+      change(tab.id);
+      return createWritable(options);
+    };
+    prepareOutput.mockImplementation(async () => prepared(tab));
+    mocks.addRecentDocument.mockClear();
+    mocks.putRecentHandle.mockClear();
+
+    expect(await saveDocument(host, tab.id)).toBe(true);
+
+    expect(mocks.putRecentHandle).not.toHaveBeenCalled();
+    expect(mocks.addRecentDocument).not.toHaveBeenCalled();
+    persistedKeysForgotten(tab.id);
+  });
+
+  it('keeps no trace of a document whose stored copies are being deleted when its file is written', async () => {
+    const tab = await open('a.pdf');
+    const chosen = fakeFile([]);
+    vi.stubGlobal('window', { showSaveFilePicker: vi.fn(async () => chosen.file) });
+    prepareOutput.mockImplementation(async () => prepared(tab));
+    mocks.addRecentDocument.mockClear();
+    mocks.putRecentHandle.mockClear();
+    // A purge has deleted the entry and the handle, and marks the document when it ends.
+    const deleting = Promise.withResolvers<void>();
+    void queueDraftWrite(async () => {
+      await deleting.promise;
+      copiesPurged(session.active as SessionTab);
+    });
+
+    const saving = saveDocument(host, tab.id);
+    await vi.waitFor(() => expect(session.active?.outputs).toHaveLength(1));
+    deleting.resolve();
+    expect(await saving).toBe(true);
+
+    expect(mocks.putRecentHandle).not.toHaveBeenCalled();
+    expect(mocks.addRecentDocument).not.toHaveBeenCalled();
+    persistedKeysForgotten(tab.id);
   });
 
   it('records the size and page count of the file it wrote on the recent entry, so reopening it finds the same document', async () => {
@@ -420,6 +511,7 @@ describe('saveDocument', () => {
       name: 'a.pdf',
       sizeBytes: output.byteLength,
       pageCount: 1,
+      sha256: 'output-hash',
     });
   });
 
@@ -502,6 +594,7 @@ describe('saveDocument', () => {
     });
     expect(await saveDocument(host, tab.id)).toBe(false);
     expect(target.createWritable).not.toHaveBeenCalled();
+    expect(coreStore.get().notice).toContain('error.aborted.message');
   });
 
   it.each([
@@ -574,21 +667,6 @@ describe('saveDocument', () => {
 });
 
 describe('exportDocument', () => {
-  const anchor = { href: '', download: '', click: vi.fn() };
-  const created = 'blob:export';
-
-  beforeEach(() => {
-    vi.useFakeTimers();
-    anchor.click.mockClear();
-    vi.stubGlobal('document', { createElement: vi.fn(() => anchor) });
-    vi.spyOn(URL, 'createObjectURL').mockReturnValue(created);
-    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.restoreAllMocks();
-  });
-
   it('does nothing for a tab that is gone', async () => {
     await open();
     await exportDocument(host, 'gone');
@@ -604,32 +682,52 @@ describe('exportDocument', () => {
     expect(prepareOutput).not.toHaveBeenCalled();
   });
 
+  it('says which characters of a typed form value show as boxes in the written file', async () => {
+    const tab = await open('report.pdf');
+    const step = {
+      id: 'pdfjs.saveDocument',
+      engine: 'pdfjs',
+      note: '',
+      warnings: [{ kind: 'warning', key: 'form.note.glyphsMissing', params: { chars: '中' } }],
+    };
+    prepareOutput.mockResolvedValue({ ...prepared(tab), execution: { ...execution, steps: [step] } });
+    vi.stubGlobal('window', {});
+    await exportDocument(host, tab.id);
+    expect(coreStore.get().notice).toContain('form.note.glyphsMissing 中');
+  });
+
   it('downloads the prepared bytes as a new file named after the tab, and explains why it is new', async () => {
     const tab = await open('copy.pdf');
     prepareOutput.mockResolvedValue(prepared(tab));
 
     await exportDocument(host, tab.id);
 
-    expect(anchor.href).toBe(created);
-    expect(anchor.download).toBe('copy.pdf');
-    expect(anchor.click).toHaveBeenCalledTimes(1);
-    const blob = vi.mocked(URL.createObjectURL).mock.calls[0]?.[0] as Blob;
-    expect(blob.type).toBe('application/pdf');
-    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(output);
+    expect(mocks.downloadFiles.mock.calls).toEqual([
+      [[{ name: 'copy.pdf', bytes: output, mime: 'application/pdf' }]],
+    ]);
     expect(coreStore.get().notice).toContain('export.explained copy.pdf');
     expect(coreStore.get().busy).toBe(false);
     expect(operationRunning()).toBe(false);
     expect(prepareOutput).toHaveBeenCalledWith(tab.id, expect.any(AbortController));
-    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(10_000);
-    expect(URL.revokeObjectURL).toHaveBeenCalledWith(created);
+  });
+
+  it('holds the save lock while it runs, so going to another tab lets it finish', async () => {
+    const tab = await open();
+    let lockedMeanwhile = false;
+    prepareOutput.mockImplementation(async () => {
+      lockedMeanwhile = isSaveLocked();
+      return prepared(tab);
+    });
+    await exportDocument(host, tab.id);
+    expect(lockedMeanwhile).toBe(true);
+    expect(isSaveLocked()).toBe(false);
   });
 
   it('names the download as a PDF, as Save does', async () => {
     const tab = await open('report');
     prepareOutput.mockResolvedValue(prepared(tab));
     await exportDocument(host, tab.id);
-    expect(anchor.download).toBe('report.pdf');
+    expect(mocks.downloadFiles.mock.calls[0]?.[0][0].name).toBe('report.pdf');
   });
 
   it('is the save where a download is the only way to save: the version is recorded and the tab is clean', async () => {
@@ -662,7 +760,7 @@ describe('exportDocument', () => {
 
     await exportDocument(host, tab.id);
 
-    expect(anchor.click).toHaveBeenCalledTimes(1);
+    expect(mocks.downloadFiles).toHaveBeenCalledTimes(1);
     expect(session.getSnapshot().tabs[0]?.outputs).toHaveLength(0);
     expect(session.getSnapshot().tabs[0]?.dirty).toBe(true);
   });
@@ -697,7 +795,7 @@ describe('exportDocument', () => {
     const tab = await open();
     prepareOutput.mockResolvedValue(null);
     await exportDocument(host, tab.id);
-    expect(anchor.click).not.toHaveBeenCalled();
+    expect(mocks.downloadFiles).not.toHaveBeenCalled();
     expect(coreStore.get().busy).toBe(false);
   });
 
@@ -707,6 +805,15 @@ describe('exportDocument', () => {
     await exportDocument(host, tab.id);
     expect(coreStore.get().notice).toContain('error.internal.message');
     expect(coreStore.get().busy).toBe(false);
+  });
+
+  it('names what the failure is about', async () => {
+    const tab = await open();
+    prepareOutput.mockRejectedValue(
+      new ToolError('glyph-missing', { engine: 'mupdf', params: { chars: 'Ω' } }),
+    );
+    await exportDocument(host, tab.id);
+    expect(coreStore.get().notice).toBe('error.glyph-missing.message Ω error.glyph-missing.hint Ω');
   });
 
   it('words a refused file access by what it means', async () => {

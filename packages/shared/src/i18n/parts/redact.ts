@@ -15,7 +15,9 @@ export const redactPart = {
   'redact.clearMarks': 'İşaretleri temizle',
   'redact.cleanMetadata': 'Üst veri ve ekleri de temizle',
   'redact.verify.done':
-    'Doğrulama: işaretli alanlarda metin kalmadı. Yalnızca işaretli alanlar denetlenir; belge özellikleri ve yer imleri denetlenmez.',
+    'Doğrulama: işaretli alanlarda metin ve görsel kalmadı. Yalnızca işaretli alanlar denetlenir; belge özellikleri ve yer imleri denetlenmez.',
+  'redact.verify.imagesLeft':
+    'Karartma uygulandı, ancak işaretlerin altındaki görseller olduğu gibi kaldı. Onları da silmek için "Sadece kutu içini sil" seçeneğiyle uygulayın.',
   'redact.warning.localTrace':
     'Karartma, dışa aktarılan dosyadan içeriği siler; cihazdaki önceki kopyalar (özgün dosya, taslak, küçük resim) ayrıca ele alınmalıdır.',
   'redact.sensitive.on': 'Hassas oturum: kalıcı taslak kapalı.',

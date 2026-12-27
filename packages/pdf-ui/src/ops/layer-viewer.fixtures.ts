@@ -1,9 +1,10 @@
 /**
  * A stand-in for the viewer's geometry, for the overlay layers' DOM tests: happy-dom has no
  * layout, so the page rectangles the real viewer measures are given here, and `pointToPage`
- * is the exact inverse of the projection every layer draws with (an unrotated page).
+ * is the exact inverse of the projection every layer draws with, at every `/Rotate`.
  */
 
+import { appToDisplayPoint, displaySize, displayToAppPoint } from 'pdf-core/ops/measure';
 import type { ViewerApi } from '../viewer/PdfViewerPane';
 
 export interface FakePage {
@@ -32,15 +33,22 @@ export interface FakeViewerOptions {
   };
 }
 
-/** Page point → client pixel for page `pageIndex` of {@link TWO_PAGES}-shaped (unrotated) pages. */
+/** The page's geometry as the measure core reads it, and its CSS pixels per point. */
+function projectionOf(page: FakePage) {
+  const geometry = { box: page.box, rotation: page.rotation ?? 0 };
+  return { geometry, scale: page.rect.width / displaySize(geometry).width };
+}
+
+/** Page point → client pixel for page `pageIndex`. */
 export function clientOf(
   point: { readonly x: number; readonly y: number },
   pageIndex = 0,
   pages: readonly FakePage[] = TWO_PAGES,
 ): { readonly clientX: number; readonly clientY: number } {
   const page = pages[pageIndex] as FakePage;
-  const scale = page.rect.width / page.box.width;
-  return { clientX: page.rect.x + (point.x - page.box.x) * scale, clientY: page.rect.y + point.y * scale };
+  const { geometry, scale } = projectionOf(page);
+  const shown = appToDisplayPoint(geometry, point);
+  return { clientX: page.rect.x + shown.u * scale, clientY: page.rect.y + shown.v * scale };
 }
 
 export function fakeViewer(options: FakeViewerOptions = {}): ViewerApi {
@@ -58,12 +66,13 @@ export function fakeViewer(options: FakeViewerOptions = {}): ViewerApi {
       );
       const page = pages[index];
       if (page === undefined) return null;
-      const scale = page.rect.width / page.box.width;
-      return {
-        pageIndex: index,
-        x: page.box.x + (clientX - page.rect.x) / scale,
-        y: (clientY - page.rect.y) / scale,
-      };
+      const { geometry, scale } = projectionOf(page);
+      const point = displayToAppPoint(
+        geometry,
+        (clientX - page.rect.x) / scale,
+        (clientY - page.rect.y) / scale,
+      );
+      return { pageIndex: index, ...point };
     },
     pageGeometry: (pageIndex: number) => {
       const page = pages[pageIndex];

@@ -101,6 +101,8 @@ export interface TextBlock {
 
 export interface TextPage {
   readonly pageIndex: number;
+  /** The user-space x of the page's left edge, which every `x` of the page counts from; 0 when absent. */
+  readonly x?: number;
   /** Unrotated page width in points: the visible box's (`/CropBox`, else `/MediaBox`) width. */
   readonly width: number;
   /** Unrotated page height in points: the visible box's height, the extent `y` counts down over. */
@@ -151,6 +153,8 @@ export interface BlockInput {
 /** Everything `buildTextPage` needs: a page's extracted text, nothing else. */
 export interface PageTextInput {
   readonly pageIndex: number;
+  /** As `TextPage.x`. */
+  readonly x?: number;
   readonly width: number;
   readonly height: number;
   readonly rotation: 0 | 90 | 180 | 270;

@@ -12,8 +12,8 @@ import { notice } from './app-helpers';
 import { injectEngineFaults, replyCount } from './engine-faults';
 import { expect, test } from './test';
 import { readProducedPdf, toolFixturePdf } from './tool-fixture';
+import { clickTabsTogether, revokedUrls, trackRevocations, utf8, withEmbedded } from './ui-document-helpers';
 import { exportBytes, openDockTab, openPdf } from './ui-helpers';
-import { clickTabsTogether, revokedUrls, trackRevocations, utf8, withEmbedded } from './ui-panels9-helpers';
 import { viewingOnlyFixture } from './ui-tags-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });

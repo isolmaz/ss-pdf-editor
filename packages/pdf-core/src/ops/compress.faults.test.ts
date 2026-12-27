@@ -7,7 +7,7 @@
 import type { PDFDocument } from 'mupdf';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const state: { saveError?: unknown } = {};
+const state: { saveError?: unknown; lostStream?: number } = {};
 
 vi.mock('../engines/mupdf', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../engines/mupdf')>();
@@ -22,6 +22,13 @@ vi.mock('../engines/mupdf', async (importOriginal) => {
             if (property === 'saveToBuffer' && state.saveError !== undefined) {
               return () => {
                 throw state.saveError;
+              };
+            }
+            if (property === 'saveToBuffer' && state.lostStream !== undefined) {
+              const lost = state.lostStream;
+              return (options: string) => {
+                if (options.includes('deduplicate')) target.deleteObject(lost);
+                return target.saveToBuffer(options);
               };
             }
             const value: unknown = Reflect.get(target, property, target);
@@ -53,6 +60,7 @@ const { PDFDocument: Doc } = await import('mupdf');
 
 afterEach(() => {
   state.saveError = undefined;
+  state.lostStream = undefined;
 });
 
 describe('compressDocument structure mode engine failures', () => {
@@ -70,6 +78,24 @@ describe('compressDocument structure mode engine failures', () => {
     expect(failure).toMatchObject({
       name: 'ToolError',
       details: { engine: 'mupdf', engineMessage: 'compress: cannot write xref' },
+    });
+  });
+
+  it('refuses an output in which a stream of the document is missing', async () => {
+    const doc = new Doc();
+    const page = doc.addPage([0, 0, 100, 100], 0, {}, '0 0 5 5 re f');
+    doc.insertPage(0, page);
+    state.lostStream = page.get('Contents').asIndirect();
+    const bytes = new Uint8Array(doc.saveToBuffer('').asUint8Array());
+    doc.destroy();
+    const failure = await compressDocument(
+      bytes,
+      { mode: 'structure', stripMetadata: false, keepProducer: true },
+      { signal: new AbortController().signal },
+    ).catch((error: unknown) => error);
+    expect(failure).toMatchObject({
+      code: 'verification-failed',
+      details: { engineMessage: 'compress: 1 streams became 0' },
     });
   });
 });

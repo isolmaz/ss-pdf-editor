@@ -1118,7 +1118,7 @@ describe('figures from drawn marks, on layouts built in the test', () => {
   ];
 
   /**
-   * The figures the way they were first found: every region against every mark, and regions that
+   * The figures by brute force: every region against every mark, and regions that
    * meet merged, pass after pass until nothing changes (the cost of a pass is regions × marks).
    */
   function figuresByPasses(layout: PageLayout): Box[] {

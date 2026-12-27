@@ -189,10 +189,8 @@ export function CommandPalette({
 
   /**
    * One command per opening. Enter reaches both the input's own handler and the
-   * primitive's item activation, so a command chosen with the keyboard ran twice — the
-   * second run of an operation was refused as "another operation is running" while the
-   * first one opened (measured through the palette only; the menu and the header were
-   * clean).
+   * primitive's item activation, so without this a command chosen with the keyboard runs twice, and
+   * an operation's second run is refused as "another operation is running".
    */
   const ran = useRef(false);
   useEffect(() => {
@@ -211,6 +209,21 @@ export function CommandPalette({
       onRun(command);
     },
     [onClose, onRun],
+  );
+
+  /**
+   * The primitive takes no name for its dialog, and its own hidden close button is a `span` beside
+   * the input with a fixed English name and no property to change it.
+   */
+  const nameDialog = useCallback(
+    (footer: HTMLElement | null) => {
+      if (footer === null) return;
+      const dialog = footer.closest('[role="dialog"]') as HTMLElement;
+      dialog.setAttribute('aria-label', t('palette.title'));
+      const button = dialog.querySelector('span[role="button"]') as HTMLElement;
+      button.setAttribute('aria-label', t('palette.close'));
+    },
+    [t],
   );
 
   return (
@@ -311,7 +324,7 @@ export function CommandPalette({
         {/* A live region: the count is the answer to every keystroke, and a screen
             reader should hear it without leaving the input. */}
         <span aria-live="polite">{t('palette.results', { count: results.length })}</span>
-        <span>{t('palette.hint')}</span>
+        <span ref={nameDialog}>{t('palette.hint')}</span>
       </KumoCommandPalette.Footer>
     </KumoCommandPalette.Root>
   );

@@ -36,7 +36,7 @@ type PanelProps = {
   onPageAction: (action: string) => void;
   onGoToPage: (page: number) => void;
   onNotice: (message: string) => void;
-  onHighlightQuery: (query: string) => void;
+  onHighlightQuery: (query: string, occurrence: number) => void;
   onLayersChanged: () => void;
   onExtract: () => void;
   onEditOutline: () => void;
@@ -72,7 +72,7 @@ vi.mock('pdf-ui/ui', async (original) => {
         button('page action', () => props.onPageAction('rotate')),
         button('go to page', () => props.onGoToPage(3)),
         button('notice', () => props.onNotice('panel said')),
-        button('highlight', () => props.onHighlightQuery('needle')),
+        button('highlight', () => props.onHighlightQuery('needle', 2)),
         button('layers changed', props.onLayersChanged),
         button('extract', props.onExtract),
         button('edit outline', props.onEditOutline),
@@ -258,7 +258,7 @@ describe('DocumentDock handlers', () => {
     await userEvent.click(screen.getByRole('button', { name: 'go to page' }));
     expect(viewer.goToPage).toHaveBeenCalledWith(3);
     await userEvent.click(screen.getByRole('button', { name: 'highlight' }));
-    expect(viewer.find).toHaveBeenCalledWith('needle');
+    expect(viewer.find).toHaveBeenCalledWith('needle', 2);
     await userEvent.click(screen.getByRole('button', { name: 'layers changed' }));
     expect(viewer.refreshOptionalContent).toHaveBeenCalledTimes(1);
   });

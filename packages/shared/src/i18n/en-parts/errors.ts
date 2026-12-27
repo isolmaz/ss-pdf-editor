@@ -26,6 +26,14 @@ export const errorsPart = {
   'error.xfa-static.message': 'This is a static XFA form: its pages are already in the PDF.',
   'error.xfa-static.hint':
     'Use “Flatten form fields”, or “Remove XFA” to keep only the standard form fields.',
+  'error.text-overflow.message': 'The new text runs off the bottom of the page.',
+  'error.text-overflow.hint':
+    'Shorten the text, or choose a smaller font size or line spacing. Your document is unchanged.',
+  'error.ocr-language-empty.message': 'No recognition language is chosen.',
+  'error.ocr-language-empty.hint': 'Choose at least one language and try again.',
+  'error.text-present.message': 'All of the chosen pages already have text.',
+  'error.text-present.hint':
+    'There was nothing to read. To read them anyway, choose “Read again” under “Existing text”.',
   'error.glyph-missing.message': 'The text has characters that none of the available fonts contain: {chars}',
   'error.glyph-missing.hint':
     'Remove these characters from the text or replace them with ones the font has. Nothing was written; your document is unchanged.',
@@ -33,6 +41,28 @@ export const errorsPart = {
     'The replacement text has line breaks, tabs or invisible characters that cannot be placed: {chars}',
   'error.replacement-invalid.hint':
     'Write the replacement on one line and remove these characters. Nothing was written; your document is unchanged.',
+  'error.text-empty.message': 'There is no text to put on the page.',
+  'error.text-empty.hint': 'Fill in the text field of the form, then run it again.',
+  'error.certificate-unreadable.message':
+    'The certificate file could not be opened: the password is wrong or the file is damaged.',
+  'error.certificate-unreadable.hint':
+    'Type the password that was set when the file was exported, or pick another .p12 or .pfx file.',
+  'error.data-file-invalid.message': 'This data file could not be read.',
+  'error.data-file-invalid.hint':
+    'It is damaged or of another kind. Pick a data file exported from this app or another PDF reader.',
+  'error.line-invalid.message': 'Line {line} must start with a name and an equals sign.',
+  'error.line-invalid.hint':
+    'Write one entry per line: name=value, or total = price * quantity to calculate.',
+  'error.field-unknown.message': 'The form has no field with this name: {names}',
+  'error.field-unknown.hint':
+    'Check the spelling of the names in the calculation. Nothing was written; your document is unchanged.',
+  'error.field-name-taken.message': 'The document already has a field named “{name}”.',
+  'error.field-name-taken.hint': 'Give the new field another name.',
+  'error.field-name-invalid.message': 'A field name cannot be empty or contain a period.',
+  'error.field-name-invalid.hint': 'Type a name without periods, for example total_1.',
+  'error.options-missing.message': 'This field type needs at least one option.',
+  'error.options-missing.hint': 'Type the options separated by commas, for example Yes, No.',
   'error.password-policy.message': 'Operation halted by password policy.',
-  'error.password-policy.hint': 'Cannot encrypt without an open password.',
+  'error.password-policy.hint':
+    'The open password cannot be empty, and passwords cannot contain = or a comma.',
 } as const;

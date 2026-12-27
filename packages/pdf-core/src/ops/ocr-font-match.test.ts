@@ -178,7 +178,7 @@ describe('chooseReadings', () => {
 
   it('keeps a settled reading that is right when another differs by a letter and the ink boxes differ by a pixel', () => {
     // a 1-px difference between the trimmed boxes of the drawing and of the scan (an anti-aliased
-    // tail, a side bearing) once cost the right text 0.15–0.25 against a wrong one of the same box
+    // tail, a side bearing) can cost the right text 0.15–0.25 against a wrong one of the same box
     expect(choose('SQL', 'SQL', ['SOL'], 200, 'Arial', 11)).toBe('SQL');
     expect(choose('Hamburg', 'Hamburg', ['Hamburq'], 200, 'Times New Roman', 9)).toBe('Hamburg');
   });

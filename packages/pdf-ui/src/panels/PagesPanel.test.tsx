@@ -25,6 +25,18 @@ import { useCallback, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { PagesPanel, type PagesPanelProps } from './PagesPanel';
 
+/** The pages whose row element has been made, in order: a row that is not drawn again makes none. */
+const drawnRows = vi.hoisted(() => [] as number[]);
+vi.mock('react/jsx-dev-runtime', async (importOriginal) => {
+  const runtime = await importOriginal<typeof import('react/jsx-dev-runtime')>();
+  const jsxDEV: typeof runtime.jsxDEV = (type, props, ...rest) => {
+    const page = (props as { 'data-page-option'?: number })['data-page-option'];
+    if (page !== undefined) drawnRows.push(page + 1);
+    return runtime.jsxDEV(type, props, ...rest);
+  };
+  return { ...runtime, jsxDEV };
+});
+
 const t = createTranslator('en');
 
 /* ---------------------------------------------------------------------------------------- *
@@ -245,6 +257,39 @@ describe('PagesPanel list', () => {
 
     act(() => option(1).focus());
     expect(tabStops()).toEqual(['0']);
+
+    // The scrolling list can take the focus itself: the tab stop stays where it is.
+    fireEvent.focus(listbox());
+    expect(tabStops()).toEqual(['0']);
+  });
+
+  it('draws again only the rows a page change touches', async () => {
+    const doc = fakeDocument(50);
+    const spies: Spies = { onSelectionChange: vi.fn(), onGoToPage: vi.fn(), onPageAction: vi.fn() };
+    const at = (page: number) => <Host spies={spies} initial={[]} document={doc.handle} currentPage={page} />;
+    drawnRows.length = 0;
+    const { rerender } = render(at(9));
+    await act(async () => undefined);
+    expect(new Set(drawnRows).size).toBe(50);
+
+    drawnRows.length = 0;
+    rerender(at(10));
+    expect([...new Set(drawnRows)].sort((a, b) => a - b)).toEqual([10, 11]);
+    expect(option(11).getAttribute('aria-current')).toBe('page');
+    expect(option(11).tabIndex).toBe(0);
+  });
+
+  it('puts the tab stop on the page being read again after a visit to another page', () => {
+    const doc = fakeDocument(3);
+    const spies: Spies = { onSelectionChange: vi.fn(), onGoToPage: vi.fn(), onPageAction: vi.fn() };
+    const at = (page: number) => <Host spies={spies} initial={[]} document={doc.handle} currentPage={page} />;
+    const { rerender } = render(at(0));
+    fireEvent.focus(option(3));
+    expect(option(3).tabIndex).toBe(0);
+    rerender(at(1));
+    expect(option(2).tabIndex).toBe(0);
+    rerender(at(0));
+    expect([1, 2, 3].map((page) => option(page).tabIndex)).toEqual([0, -1, -1]);
   });
 
   it('drops a selected page that no longer exists', () => {
@@ -635,6 +680,13 @@ describe('PagesPanel dragging', () => {
     expect(onSelectionChange).toHaveBeenLastCalledWith([1]);
     expect(data.effectAllowed).toBe('move');
     expect(data.setData).toHaveBeenCalledExactlyOnceWith('text/plain', '2');
+  });
+
+  it('drags the page whose caption text the drag starts on', () => {
+    const { onSelectionChange } = show();
+    const caption = within(option(2)).getByText('2').firstChild as unknown as Element;
+    dnd.dragStart(caption, { dataTransfer: transfer() });
+    expect(onSelectionChange).toHaveBeenLastCalledWith([1]);
   });
 
   it('drags the whole selection when a selected page is dragged', () => {

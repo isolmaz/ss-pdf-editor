@@ -11,6 +11,7 @@
 import { ToolError, toToolError } from 'pdf-shared';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { PDFJS_ASSETS } from '../assets';
+import { MAX_RENDER_PIXELS } from './render-limit';
 
 type PdfjsModule = typeof import('pdfjs-dist');
 
@@ -82,6 +83,19 @@ export interface PdfOpenOptions {
   readonly enableXfa?: boolean;
 }
 
+/** Which pages a viewer of the document still has on screen or in its buffer. */
+const keptPages = new WeakMap<PDFDocumentProxy, (pageIndex: number) => boolean>();
+
+/**
+ * Name the pages whose decoded images stay after {@link PdfDocumentHandle.renderPage}: the ones the
+ * viewer drawing the same document buffers, which it draws again on a zoom. pdf.js shares one page
+ * object between every reader of a document, so releasing the images of such a page would make the
+ * viewer decode them a second time. The viewer gives its own pages back when it evicts them.
+ */
+export function keepRenderedPages(document: PDFDocumentProxy, isKept: (pageIndex: number) => boolean): void {
+  keptPages.set(document, isKept);
+}
+
 export interface PdfRenderOptions {
   readonly scale: number;
   readonly rotation?: number;
@@ -105,10 +119,12 @@ export interface PdfPageSize {
   readonly userUnit: number;
 }
 
-/** One outline entry the shell can render: title plus its 0-based target page. */
+/** One outline entry the shell can render: title plus its 0-based target page or web address. */
 export interface PdfOutlineEntry {
   readonly title: string;
   readonly pageIndex: number | null;
+  /** The address a web bookmark opens; pdf.js gives it only for the schemes it lets page links open. */
+  readonly url?: string;
   readonly children: readonly PdfOutlineEntry[];
 }
 
@@ -267,7 +283,7 @@ export async function openWithPdfjs(
     verbosity: pdfjs.VerbosityLevel.WARNINGS,
     ...(options.enableXfa === true ? { enableXfa: true } : {}),
     // **On purpose, and it is the difference between smooth and unusable scrolling.**
-    // Turning this off (an earlier workaround for a render stall) forbids pdf.js from
+    // Turning this off forbids pdf.js from
     // decoding images into `ImageBitmap`s in the worker: it then ships raw RGB to the
     // main thread, which converts it with `convertRGBToRGBA` **in JavaScript** — a
     // measured ~170 ms per 1240x1754 page, i.e. 16 s of main-thread work inside a 19.7 s
@@ -297,10 +313,10 @@ export async function openWithPdfjs(
   /**
    * pdf.js settles the loading task **only** through this callback: `updatePassword` takes
    * a string to try again, or an `Error` to fail the load (its own `PasswordRequest`
-   * handler rejects the password capability with whatever it is given). The previous
-   * version answered with the same rejected password, or with nothing at all, so a
-   * password-protected document left `loadingTask.promise` pending forever — and every
-   * `await openWithPdfjs(...)` in the application with it.
+   * handler rejects the password capability with whatever it is given). Answering with the same
+   * rejected password, or with nothing at all, would leave `loadingTask.promise` pending forever
+   * for a password-protected document — and every `await openWithPdfjs(...)` in the application
+   * with it.
    *
    * One attempt per supplied password, then the honest failure: `wrong-password` when the
    * engine said the previous one was wrong, `password-required` when none was supplied.
@@ -385,8 +401,20 @@ export async function openWithPdfjs(
         scale: renderOptions.scale * pixelRatio,
         ...(renderOptions.rotation === undefined ? {} : { rotation: renderOptions.rotation }),
       });
-      canvas.width = Math.max(1, Math.floor(viewport.width));
-      canvas.height = Math.max(1, Math.floor(viewport.height));
+      const width = Math.max(1, Math.floor(viewport.width));
+      const height = Math.max(1, Math.floor(viewport.height));
+      if (
+        !Number.isFinite(viewport.width) ||
+        !Number.isFinite(viewport.height) ||
+        width * height > MAX_RENDER_PIXELS
+      ) {
+        throw new ToolError('out-of-memory', {
+          engine: 'pdfjs',
+          engineMessage: `a ${width}x${height} page render is past the ${MAX_RENDER_PIXELS} pixel cap`,
+        });
+      }
+      canvas.width = width;
+      canvas.height = height;
       canvas.style.width = `${Math.floor(viewport.width / pixelRatio)}px`;
       canvas.style.height = `${Math.floor(viewport.height / pixelRatio)}px`;
       // pdf.js writes the viewport transform onto the context and restores it only when the
@@ -414,6 +442,9 @@ export async function openWithPdfjs(
         throw mapPdfjsError(error);
       } finally {
         renderOptions.signal?.removeEventListener('abort', onAbort);
+        // pdf.js keeps a page's decoded images until the document closes: a list of thumbnails or a
+        // print of a long scan would hold every one of them at full size.
+        if (keptPages.get(document)?.(pageIndex) !== true) page.cleanup();
       }
     },
 
@@ -500,7 +531,7 @@ export async function openWithPdfjs(
       };
 
       // pdf.js answers  for a document without an outline (the loose types say
-      // `Array`); both browsers threw 'not iterable' on that until this was handled.
+      // `Array`); iterating that throws 'not iterable'.
       const nodes = (await document.getOutline()) ?? [];
       const walk = async (entries: typeof nodes): Promise<PdfOutlineEntry[]> => {
         const result: PdfOutlineEntry[] = [];
@@ -508,6 +539,7 @@ export async function openWithPdfjs(
           result.push({
             title: entry.title,
             pageIndex: await resolvePageIndex(entry.dest),
+            ...(entry.url ? { url: entry.url } : {}),
             children: entry.items.length === 0 ? [] : await walk(entry.items as typeof nodes),
           });
         }

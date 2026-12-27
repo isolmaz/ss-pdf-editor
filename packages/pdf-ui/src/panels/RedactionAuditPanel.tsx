@@ -19,9 +19,8 @@
  *    the element is always in the tree and only its text arrives with the report.
  *
  * The panel's own copy keys (title, summary, headings, button, the two states) are
- * literals of `packages/shared/src/i18n/parts/audit.ts`, which the integration owner
- * folds into `tr.ts`; until that merge `MessageKey` cannot name them, which is what
- * the `as MessageKey` below is — a seam, not a second dictionary. Finding sentences
+ * literals of `packages/shared/src/i18n/parts/audit.ts`, which `tr.ts` includes; the `as
+ * MessageKey` below is a seam, not a second dictionary. Finding sentences
  * need no such thing: their key arrives already typed as `MessageKey`.
  */
 

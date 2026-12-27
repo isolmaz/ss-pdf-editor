@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react';
  * Both float instead of being rows in the page's flow between the header and the viewer.
  * Every operation raises the progress and then a notice; as rows they would make the
  * document jump down by one row, up again, and down again for a notice that never goes
- * away (measured on a page rotation: the viewer moved 29.5 px and stayed there).
+ * away (measured on a page rotation: the viewer moves 29.5 px and stays there).
  * Floating them keeps the viewer's box — and so the reader's place — exactly where it was.
  *
  * A notice closes itself after {@link NOTICE_MS} unless the pointer rests on it, and can

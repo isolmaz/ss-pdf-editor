@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Behaviour checks run by `pnpm ci:behavior` and the README clip recorder. Nothing here ships.",
+  "description": "Behaviour checks run by `pnpm ci:behavior`. Nothing here ships.",
   "dependencies": {
     "mupdf": "1.28.1",
     "pdfjs-dist": "6.3.289"

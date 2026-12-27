@@ -6,7 +6,7 @@
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import { fieldValueText } from 'pdf-core/ops/form-value';
 import type { ProtectionState } from 'pdf-core/ops/security';
-import { type SessionStore, type SessionTab, sha256Hex, workingPageCount } from 'pdf-model';
+import { type SessionStore, type SessionTab, sha256Hex, signedVersionsOf, workingPageCount } from 'pdf-model';
 import type { Translator } from 'pdf-shared';
 import { inspectProtection, verifySignatures } from '../../lazy-ops';
 import { materializeBase, pendingOverlays, verifyForWrite, type WriteVerification } from '../../operations';
@@ -46,8 +46,8 @@ export interface PreparedOutput {
 /**
  * Materialize `tabId`'s current version into bytes and verify them, or say why not and return
  * `null`: while the document's facts or form inventory are unread, while redaction marks are
- * unapplied, when the user declines the signature warning, or when the document moved on while
- * they were asked. `executedSteps` collects the steps this run itself executed.
+ * unapplied, when the user declines the signature warning, or when the run was cancelled or the
+ * document moved on while it was prepared. `executedSteps` collects the steps this run itself executed.
  */
 export async function prepareOutput(
   host: PrepareHost,
@@ -81,6 +81,15 @@ export async function prepareOutput(
     return null;
   }
 
+  /** Whether the run is over: it was cancelled, or the version it prepares is not the tab's any more. */
+  const stopped = (): boolean => {
+    const cancelled = controller.signal.aborted;
+    const now = session.getSnapshot().tabs.find((item) => item.id === tab.id);
+    if (!cancelled && now?.working.id === tab.working.id) return false;
+    showNotice(t(cancelled ? 'op.cancelled' : 'save.changedMeanwhile'));
+    return true;
+  };
+
   const base = await materializeBase(
     documentContext(session, t, tab, handle),
     { signal: controller.signal },
@@ -105,17 +114,13 @@ export async function prepareOutput(
     tab.working.produced?.bytes ?? null,
     (bytes) => verifySignatures(bytes, controller.signal, { roots: trustStore.get().rootBytes }),
     appliedVersionBytes(tab, session.snapshotsFor(tab.id)),
+    signedVersionsOf(tab),
   );
   if (warning !== null && !(await confirmSignature(warning.signatures, warning.fate === 'appended', t))) {
     return null;
   }
 
-  if (
-    controller.signal.aborted ||
-    session.getSnapshot().tabs.find((item) => item.id === tab.id)?.working.id !== tab.working.id
-  ) {
-    return null;
-  }
+  if (stopped()) return null;
 
   /**
    * The run's **own** steps identify the operation: the historical steps are
@@ -136,5 +141,6 @@ export async function prepareOutput(
   });
 
   const outputHash = await sha256Hex(base);
+  if (stopped()) return null;
   return { tab, handle, bytes: base, outputProtection, execution, outputHash, verification };
 }

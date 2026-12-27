@@ -1,8 +1,8 @@
 /**
- * The shape of the pipeline, read from the files that define it. These are the properties a
- * review found missing or broken and that nothing else would notice: a renamed required check
+ * The shape of the pipeline, read from the files that define it. These are properties nothing else
+ * would notice: a renamed required check
  * silently stops being required, a second build means the deployed bytes were never tested, and a
- * pipe in the deploy's head check turned a failed lookup into a green run.
+ * pipe in the deploy's head check turns a failed lookup into a green run.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -45,6 +45,12 @@ describe('ci.yml', () => {
 
   it('checks the tracked tree against the rules of the git hooks, in verify', () => {
     expect(commandsOf(job('verify'))).toContain('node tools/hooks/guard.mjs tracked');
+  });
+
+  it('scans the shipped dependencies for known vulnerabilities, in verify and in the local gate', () => {
+    expect(commandsOf(job('verify'))).toContain('pnpm audit --prod');
+    const { scripts } = JSON.parse(read('package.json')) as { scripts: Record<string, string> };
+    expect(scripts['ci:verify']?.split(' && ')).toContain('pnpm audit --prod');
   });
 
   it('builds the production site once, in verify, and uploads what it assembled', () => {

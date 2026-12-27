@@ -7,7 +7,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import type { OperationReport } from 'pdf-core';
 import { createTranslator, ToolError } from 'pdf-shared';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OperationDialogSpec, OperationRunContext, OpRunContext, OpRunResult } from './types';
 import { useOperationRun } from './useOperationRun';
 
@@ -61,6 +61,17 @@ function pending() {
   };
 }
 
+/**
+ * Settle the run and let the turn after it pass, where the result is published. The hook sets its
+ * timer after the first one here, so only the second is sure to come later.
+ */
+const settled = (settle: () => void) =>
+  act(async () => {
+    settle();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
 afterEach(cleanup);
 
 describe('useOperationRun', () => {
@@ -76,7 +87,7 @@ describe('useOperationRun', () => {
     act(() => job.context().onProgress({ phase: 'render', labelKey: 'op.running', done: 1, total: 3 }));
     expect(result.current.progress).toEqual({ phase: 'render', labelKey: 'op.running', done: 1, total: 3 });
 
-    await act(async () => job.resolve(produced));
+    await settled(() => job.resolve(produced));
     expect(result.current.status).toBe('done');
     expect(result.current.result).toBe(produced);
     expect(result.current.progress).toBeNull();
@@ -118,6 +129,50 @@ describe('useOperationRun', () => {
     expect(result.current.result).toBeNull();
   });
 
+  it('publishes no result behind a cancel that was waiting for the engine to let go', async () => {
+    const job = pending();
+    const { result } = renderHook(() => useOperationRun());
+    act(() => result.current.run(job.spec, {}, context));
+    await act(async () => {
+      job.resolve(produced);
+      // The run's own promise chain is over; the click is the next task.
+      await Promise.resolve().then(() => undefined);
+      result.current.cancel();
+    });
+    await settled(() => undefined);
+    expect(result.current.status).toBe('cancelled');
+    expect(result.current.result).toBeNull();
+  });
+
+  it('drops a finished result that is cancelled before it is on screen', async () => {
+    const job = pending();
+    const { result } = renderHook(() => useOperationRun());
+    act(() => result.current.run(job.spec, {}, context));
+    await act(async () => {
+      job.resolve(produced);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      result.current.cancel();
+    });
+    expect(result.current.status).toBe('cancelled');
+  });
+
+  it('holds a result back for one task, so a waiting cancel is answered before anything shows it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const job = pending();
+      const { result } = renderHook(() => useOperationRun());
+      act(() => result.current.run(job.spec, {}, context));
+      // Every microtask of the run is over and React has drawn what it published.
+      await act(async () => job.resolve(produced));
+      expect(result.current.status).toBe('running');
+      act(() => result.current.cancel());
+      await act(async () => void vi.runAllTimers());
+      expect(result.current.status).toBe('cancelled');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('treats a rejection after a cancel as control flow, not as a failure', async () => {
     const job = pending();
     const { result } = renderHook(() => useOperationRun());
@@ -144,6 +199,7 @@ describe('useOperationRun', () => {
       message: 'Something unexpected went wrong.',
       hint: 'Try again; report it if it keeps happening.',
       diagnostic: 'kaboom',
+      field: null,
     });
   });
 
@@ -159,7 +215,7 @@ describe('useOperationRun', () => {
     const first = pending();
     const { result } = renderHook(() => useOperationRun());
     act(() => result.current.run(first.spec, {}, context));
-    await act(async () => first.resolve(produced));
+    await settled(() => first.resolve(produced));
 
     act(() => first.context().onProgress({ phase: 'render', labelKey: 'op.running', done: 3, total: 3 }));
     expect(result.current.status).toBe('done');

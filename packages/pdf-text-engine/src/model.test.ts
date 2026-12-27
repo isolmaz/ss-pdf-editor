@@ -1,13 +1,12 @@
 /**
- * The text model's word segmentation — the step whose failure wrote an edited paragraph
- * back without a single space. Glyphs here are laid out on one baseline at 10 pt, each
+ * The text model's word segmentation — the step whose failure writes an edited paragraph back
+ * without a single space. Glyphs here are laid out on one baseline at 10 pt, each
  * box `advance` wide, the way MuPDF reports a line: the boxes of consecutive glyphs abut,
  * and a space is either a reported whitespace character or only a gap in the geometry.
  *
- * The failing page was **italic**: MuPDF's glyph quad is slanted, so the bounding box of
- * one glyph reaches past the start of the next — across a space as well — and the ink
- * gap the model measured between two words came out negative (measured on `test1.pdf`:
- * "s" 384.1–391.0, " " 391.0–393.1, "i" 390.9–395.9).
+ * The hard case is **italic**: MuPDF's glyph quad is slanted, so the bounding box of
+ * one glyph reaches past the start of the next — across a space as well — so the ink gap between
+ * two words comes out negative ("s" 384.1–391.0, " " 391.0–393.1, "i" 390.9–395.9).
  */
 
 import { ToolError } from 'pdf-shared';

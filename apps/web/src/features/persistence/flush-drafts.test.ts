@@ -30,10 +30,10 @@ describe('flushDrafts', () => {
     expect(persisted.calls).toEqual(['a', 'b', 'c']);
   });
 
-  it('resolves when the storage refuses a draft: the earlier draft stands and the screen still offers the reload', async () => {
+  it('resolves when the storage refuses a draft, and still writes the tabs after it', async () => {
     persisted.fail = true;
     await expect(flushDrafts(session, 'desktop')).resolves.toBeUndefined();
-    expect(persisted.calls).toEqual(['a', 'b']);
+    expect(persisted.calls).toEqual(['a', 'b', 'c']);
   });
 
   it('writes inside the vault lock, as the autosave does, so a sweep in another window cannot interleave', async () => {

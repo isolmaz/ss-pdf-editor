@@ -1,7 +1,7 @@
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import { listPdfLayers, type PdfLayerNode, setPdfLayerVisibility } from 'pdf-core/layers';
 import type { LayerWriteRequest } from 'pdf-core/ops/layer-write';
-import { type ToolError, type Translator, toToolError } from 'pdf-shared';
+import { failureWords, type ToolError, type Translator, toToolError } from 'pdf-shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button';
 import { PanelLoading, PanelMessage } from './PanelParts';
@@ -31,8 +31,8 @@ export interface LayersPanelProps {
   /**
    * Fired after the engine accepted a visibility change. The engine alone does not
    * repaint: pdf.js only re-renders when its `optionalContentConfigPromise` is
-   * re-assigned, so the shell wires this to the viewer. Measured before it existed:
-   * the checkbox flipped while the canvas stayed byte-identical.
+   * re-assigned, so the shell wires this to the viewer. Without it the checkbox flips while the
+   * canvas stays byte-identical.
    */
   readonly onLayersChanged?: () => void;
   /**
@@ -101,7 +101,7 @@ export function LayersPanel({
 
   const report = useCallback((error: ToolError) => {
     const { onNotice: notify, t: translate } = handlers.current;
-    notify?.(translate(error.messageKey));
+    notify?.(failureWords(error, translate).message);
   }, []);
 
   useEffect(() => {
@@ -147,7 +147,7 @@ export function LayersPanel({
     [document, report],
   );
 
-  if (state.failure !== null) return <PanelMessage text={t(state.failure.messageKey)} />;
+  if (state.failure !== null) return <PanelMessage text={failureWords(state.failure, t).message} />;
   if (state.layers === null) return <PanelLoading />;
   if (state.layers.length === 0) return <PanelMessage text={t('panel.layers.empty')} />;
 

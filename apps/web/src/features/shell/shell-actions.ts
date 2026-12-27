@@ -6,6 +6,7 @@
 
 import type { Translator } from 'pdf-shared';
 import type { FieldValue } from 'pdf-ui';
+import type { OptionalCapability } from '../../offline';
 import type { PageAction } from '../../operations';
 
 export interface ShellActions {
@@ -28,8 +29,11 @@ export interface ShellActions {
   readonly selectAllMarks: () => boolean;
   readonly toggleSensitiveSession: () => void;
   readonly purgeActiveDocument: () => Promise<void>;
+  readonly deleteLocalData: () => Promise<void>;
   readonly checkOffline: () => Promise<void>;
-  readonly prepareOfflinePackages: () => Promise<void>;
+  readonly prepareOfflinePackages: (extra?: OptionalCapability) => Promise<void>;
+  /** Open an unlocked copy of a document that was opened with its password, in a new tab. */
+  readonly unlockActiveCopy: () => Promise<void>;
   /** Switch the interface mode; entering the simple mode also closes a dialog it hides. */
   readonly changeMode: (mode: 'simple' | 'advanced') => void;
 }

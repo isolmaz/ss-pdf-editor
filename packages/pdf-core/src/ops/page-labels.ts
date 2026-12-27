@@ -7,8 +7,8 @@
  *  - **Write with MuPDF**: `PDFDocument.setPageLabels(index, style, prefix, start)`
  *    and `PDFDocument.deletePageLabels(index)` (`mupdf.d.ts:526-527`), with the style
  *    constants `PDFDocument.PAGE_LABEL_{NONE,DECIMAL,ROMAN_UC,ROMAN_LC,ALPHA_UC,ALPHA_LC}`
- *    (`mupdf.d.ts:520-525`). The earlier brief's `PDFPageLabelStyle` enum does **not**
- *    exist in the installed 1.28.1 typings — the constants live on `PDFDocument`, and
+ *    (`mupdf.d.ts:520-525`). A `PDFPageLabelStyle` enum does **not** exist in the installed 1.28.1
+ *    typings — the constants live on `PDFDocument`, and
  *    the wrapper maps the first character of the string to the C enum
  *    (`mupdf.js:2072`: `style.charCodeAt(0)`), which is why `PAGE_LABEL_NONE` is the
  *    string `"\0"`: char code 0 means "no `/S` entry".
@@ -27,7 +27,7 @@
  *  - pdf.js returns `null` only while `/PageLabels` is **absent**; once a plan was
  *    written, pages before its first range read back with pdf.js's default labels
  *    (`["1","2",…]`) rather than as empty strings. The report says so out loud.
- *  - `garbage=compact,compress,clean` keeps `/Producer`, `/ModDate` and the label tree
+ *  - `garbage,compress` keeps `/Producer`, `/ModDate` and the label tree
  *    (measured with and without labels), so the MuPDF write does not need a
  *    producer-line re-stamp the way the rewriting writers (`saveRewrite`) do.
  *  - `formatLabel` reproduces pdf.js's own rendering (`pdf.worker.mjs:1440` roman,
@@ -58,8 +58,8 @@
 import type { PDFDocument, PDFObject } from 'mupdf';
 import { ToolError } from 'pdf-shared';
 import type { Mupdf } from '../engines/mupdf';
-import { loadMupdf, MUPDF_FULL_SAVE_OPTIONS, mapMupdfError, openPdf, savePdf } from '../engines/mupdf';
-import { readName, readText, resolved } from '../engines/mupdf-write';
+import { loadMupdf, mapMupdfError, openPdf, savePdf } from '../engines/mupdf';
+import { MUPDF_REWRITE_OPTIONS, readName, readText, resolved } from '../engines/mupdf-write';
 import { openWithPdfjs } from '../engines/pdfjs-handle';
 import {
   note,
@@ -258,7 +258,7 @@ export async function writePageLabels(
     // Measured: the full save keeps Info and the producer line verbatim.
     notes.push(note('preserved', 'labels.note.info'));
 
-    produced = savePdf(doc, MUPDF_FULL_SAVE_OPTIONS);
+    produced = savePdf(doc, MUPDF_REWRITE_OPTIONS);
   } catch (error) {
     throw mapMupdfError(error, 'page-labels');
   } finally {

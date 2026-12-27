@@ -239,6 +239,23 @@ describe('PageNavigation page and zoom controls', () => {
     expect(onZoomChange).toHaveBeenCalledExactlyOnceWith('page-fit');
   });
 
+  it('keeps rotate in place and focused while an operation runs, without starting another', async () => {
+    const user = userEvent.setup();
+    const onRotate = vi.fn();
+    const { rerender } = render(bar({ onRotate }));
+    await user.click(toggle('nav.rotate'));
+    rerender(bar({ onRotate, rotateBusy: true }));
+    expect(document.activeElement).toBe(toggle('nav.rotate'));
+    expect(toggle('nav.rotate').getAttribute('aria-disabled')).toBe('true');
+    await user.keyboard('{Enter}');
+    expect(onRotate).toHaveBeenCalledTimes(1);
+
+    rerender(bar({ onRotate }));
+    expect(toggle('nav.rotate').getAttribute('aria-disabled')).toBeNull();
+    await user.keyboard('{Enter}');
+    expect(onRotate).toHaveBeenCalledTimes(2);
+  });
+
   it('offers rotate only while the document can be edited, and always offers fullscreen', async () => {
     const user = userEvent.setup();
     const onRotate = vi.fn();

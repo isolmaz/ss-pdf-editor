@@ -22,6 +22,7 @@
  * `vitest.setup.ts`, for every suite.)
  */
 
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import type { PdfDocumentHandle } from 'pdf-core';
@@ -44,7 +45,7 @@ import {
   workingPageCount,
 } from 'pdf-model';
 import { createTranslator, ToolError } from 'pdf-shared';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   currentForms,
   formInventoryKey,
@@ -81,6 +82,21 @@ const mupdf = (await import(
 type PDFDocument = InstanceType<Mupdf['PDFDocument']>;
 /** The step ids a rotate, delete or insert actually journals (`save-plan.ts`). */
 const COMPOSE_STEPS = ['pdfjs.extractPages', 'metadata', 'save'];
+
+// The face a typed value is drawn with is a file of the served app.
+const NOTO = new Uint8Array(
+  readFileSync(
+    coreRequire.resolve('@expo-google-fonts/noto-sans/400Regular/NotoSans_400Regular.ttf', {
+      paths: [process.cwd()],
+    }),
+  ),
+);
+beforeEach(() => {
+  vi.stubGlobal('fetch', async () => new Response(NOTO));
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const PAGE_SIZE: [number, number] = [400, 500];
 const LINES = ['Alpha page text', 'Bravo page text', 'Charlie page text'];
@@ -596,7 +612,7 @@ describe('verifyForWrite: the steps a redaction reports', () => {
       'clean(annotations+fields)',
       'clean(Info+XMP)',
       'clean(attachments)',
-      'save(garbage=compact,compress,clean)',
+      'save(garbage,compress)',
       'verify',
     ]);
 
@@ -1071,11 +1087,11 @@ describe('applyPageAction', () => {
     const { store, handle, context } = await openSession(source.bytes, 3);
     try {
       const next = await applyPageAction(context(), [1], { kind: 'rotate', direction: 'right' }, SIGNAL);
-      expect(next?.pageCount).toBe(3);
+      expect(next?.handle.pageCount).toBe(3);
       const produced = store.active?.working.produced;
       expect(rotationsOf(produced?.bytes ?? new Uint8Array())).toEqual([0, 90, 0]);
       expect(textsOf(produced?.bytes ?? new Uint8Array())).toEqual(LINES);
-      await next?.destroy();
+      await next?.handle.destroy();
     } finally {
       await handle.destroy();
     }
@@ -1089,7 +1105,7 @@ describe('applyPageAction', () => {
       expect(textsOf(store.active?.working.produced?.bytes ?? new Uint8Array())).toEqual(
         [...LINES].reverse(),
       );
-      await all?.destroy();
+      await all?.handle.destroy();
       expect(store.active?.journal.canUndo).toBe(true);
     } finally {
       await handle.destroy();
@@ -1103,9 +1119,31 @@ describe('applyPageAction', () => {
         LINES[0],
         LINES[2],
       ]);
-      await some?.destroy();
+      await some?.handle.destroy();
     } finally {
       await second.handle.destroy();
+    }
+  });
+
+  it('names what the new bytes could not keep, and nothing for a document that keeps everything', async () => {
+    const plain = await threePageDocument();
+    const document = reopen(plain.bytes);
+    document
+      .getTrailer()
+      .get('Root')
+      .put('AA', { WC: { S: 'JavaScript', JS: document.newString('0') } });
+    for (const [bytes, expected] of [
+      [plain.bytes, []],
+      [saved(document), ['op.note.compose.catalog']],
+    ] as const) {
+      const { handle, context } = await openSession(bytes, 3);
+      try {
+        const applied = await applyPageAction(context(), [2], { kind: 'delete' }, SIGNAL);
+        expect(applied?.lost.map((entry) => entry.key)).toEqual(expected);
+        await applied?.handle.destroy();
+      } finally {
+        await handle.destroy();
+      }
     }
   });
 
@@ -1153,7 +1191,7 @@ describe('applyPageAction', () => {
         'ann.engineEdit',
       );
       const next = await applyPageAction(context(), [1], { kind: 'delete' }, SIGNAL);
-      expect(next?.pageCount).toBe(2);
+      expect(next?.handle.pageCount).toBe(2);
       const produced = store.active?.working.produced;
       const bytes = produced?.bytes ?? new Uint8Array();
       expect(textsOf(bytes)).toEqual([LINES[0], LINES[2]]);
@@ -1164,7 +1202,63 @@ describe('applyPageAction', () => {
       expect(pendingOverlays(store.active).redactions).toEqual([
         { id: 'on-last:1', mark: { pageIndex: 1, space: 'app-v1', rect: [10, 10, 60, 40] } },
       ]);
-      await next?.destroy();
+      await next?.handle.destroy();
+    } finally {
+      await handle.destroy();
+    }
+  });
+});
+
+/** Type `value` into the widget named `name` on page 1, through the storage the viewer writes to. */
+async function typeInto(handle: PdfDocumentHandle, name: string, value: string): Promise<void> {
+  const page = await handle.raw.getPage(1);
+  const widgets = (await page.getAnnotations()) as readonly { id: string; fieldName?: string }[];
+  const widget = widgets.find((entry) => entry.fieldName === name);
+  if (widget === undefined) throw new Error(`no field ${name}`);
+  handle.raw.annotationStorage.setValue(widget.id, { value });
+}
+
+describe('a value typed into a form field', () => {
+  it('is in the bytes with a drawing of its own when the field font lacks its letters', async () => {
+    const source = await threePageDocument();
+    const { handle, context } = await openSession(await withFields(source.bytes, [['sehir', 'Ankara']]), 3);
+    try {
+      await typeInto(handle, 'sehir', 'Iğdır');
+      const document = reopen(await materializeBase(context()));
+      const text = document.loadPage(0).toDisplayList(true).toStructuredText('').asText();
+      const drawn = !document.getTrailer().get('Root', 'AcroForm', 'Fields', 0).get('AP').isNull();
+      document.destroy();
+      expect(text).toContain('Iğdır');
+      expect(drawn).toBe(true);
+    } finally {
+      await handle.destroy();
+    }
+  });
+
+  it.each([
+    ['rotate', [0], { kind: 'rotate', direction: 'right' }],
+    ['delete', [1], { kind: 'delete' }],
+    ['move', [0], { kind: 'move', toIndex: 2 }],
+    ['duplicate', [1], { kind: 'duplicate' }],
+    ['reverse', [], { kind: 'reverse' }],
+  ] as const)('survives a page action: %s', async (_name, selected, action) => {
+    const source = await threePageDocument();
+    const { store, handle, context } = await openSession(
+      await withFields(source.bytes, [['sehir', 'Ankara']]),
+      3,
+    );
+    try {
+      await typeInto(handle, 'sehir', 'Izmir 中');
+      const next = await applyPageAction(context(), selected, action, SIGNAL);
+      expect(next?.lost).toContainEqual({
+        kind: 'warning',
+        key: 'form.note.glyphsMissing',
+        params: { chars: '中' },
+      });
+      const bytes = store.active?.working.produced?.bytes ?? new Uint8Array();
+      const fields = await readFormFields(bytes);
+      expect(fields.map((field) => [field.name, field.value])).toEqual([['sehir', 'Izmir 中']]);
+      await next?.handle.destroy();
     } finally {
       await handle.destroy();
     }
@@ -1302,8 +1396,9 @@ describe('applyHistoryStep over byte history', () => {
     const { store, handle, context } = await openSession(source.bytes, 3);
     const opened: PdfDocumentHandle[] = [];
     try {
-      const rotated = await applyPageAction(context(), [0], { kind: 'rotate', direction: 'right' }, SIGNAL);
-      if (rotated === null) throw new Error('the rotation was not applied');
+      const applied = await applyPageAction(context(), [0], { kind: 'rotate', direction: 'right' }, SIGNAL);
+      if (applied === null) throw new Error('the rotation was not applied');
+      const rotated = applied.handle;
       opened.push(rotated);
       const rotatedBytes = store.active?.working.produced?.bytes ?? new Uint8Array();
       expect(rotationsOf(rotatedBytes)).toEqual([90, 0, 0]);
@@ -1336,6 +1431,22 @@ describe('applyHistoryStep over byte history', () => {
 });
 
 describe('redactionNeedles', () => {
+  it('opens the document once however many pages are marked', async () => {
+    const source = await threePageDocument();
+    const mark = (pageIndex: number) => ({
+      pageIndex,
+      space: 'app-v1' as const,
+      rect: [0, 0, 400, 500] as const,
+    });
+    const open = vi.spyOn(mupdf.PDFDocument, 'openDocument');
+    try {
+      expect(await redactionNeedles(source.bytes, [mark(0), mark(2)], SIGNAL)).toEqual([LINES[0], LINES[2]]);
+      expect(open).toHaveBeenCalledTimes(1);
+    } finally {
+      open.mockRestore();
+    }
+  });
+
   it('returns the words a mark covers, drops single letters and answers nothing for no marks', async () => {
     const source = await threePageDocument(2);
     expect(await redactionNeedles(source.bytes, [], SIGNAL)).toEqual([]);
@@ -1816,7 +1927,7 @@ describe('base bytes and shortcuts', () => {
       expect(produced).toBeDefined();
       // The live handle holds no edits, so the base is what the operation produced, not the master.
       expect(await materializeBase(context())).toBe(produced);
-      await next?.destroy();
+      await next?.handle.destroy();
     } finally {
       await handle.destroy();
     }

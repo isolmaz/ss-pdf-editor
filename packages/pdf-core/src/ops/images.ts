@@ -7,8 +7,7 @@
  * message that names the limit, the offending page and a workable DPI.
  *
  * What the hand-written EXIF reader covers, and what it does not — the limits are
- * part of the contract, because a silently ignored orientation is exactly the
- * defect being fixed:
+ * part of the contract, because a silently ignored orientation is a defect:
  *  - it reads tag 274 out of the **first APP1 segment whose payload starts with
  *    `Exif\0\0`** and stops there: a second EXIF segment, a packet spread over
  *    several segments (>64 KB) or an orientation inside a sub-IFD is not read;
