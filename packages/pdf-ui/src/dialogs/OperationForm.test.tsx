@@ -535,7 +535,7 @@ describe('OperationForm result step', () => {
     const { onResult, onRunChange } = await finished(clean, {}, async () => undefined);
     await review();
     expect(screen.getByText('3 page(s)')).toBeTruthy();
-    expect(onRunChange).toHaveBeenLastCalledWith(null);
+    await waitFor(() => expect(onRunChange).toHaveBeenLastCalledWith(null));
 
     await click('Apply to document');
     expect(onResult).toHaveBeenCalledTimes(2);
@@ -546,7 +546,7 @@ describe('OperationForm result step', () => {
     const { onResult, onRunChange } = await finished(clean, {}, () => Promise.reject(new Error('refused')));
     await review();
     expect(screen.queryByText('Processing…')).toBeNull();
-    expect(onRunChange).toHaveBeenLastCalledWith(null);
+    await waitFor(() => expect(onRunChange).toHaveBeenLastCalledWith(null));
     const failed = 'Something unexpected went wrong. Try again; report it if it keeps happening.';
     expect(screen.getByRole('alert').textContent).toBe(failed);
 
