@@ -45,7 +45,7 @@ export interface SettingsDialogProps {
 function Section({ title, children }: { readonly title: string; readonly children: ReactNode }) {
   return (
     <section className="flex flex-col gap-2">
-      <h3 className="text-[11px] font-semibold tracking-wider text-kumo-subtle uppercase">{title}</h3>
+      <h3 className="text-xs font-semibold tracking-wider text-kumo-subtle uppercase">{title}</h3>
       <div className="flex flex-col divide-y divide-kumo-line rounded-md border border-kumo-line">
         {children}
       </div>
@@ -66,7 +66,7 @@ function Row({
     <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="text-xs font-medium text-kumo-default">{label}</span>
-        {hint === undefined ? null : <span className="text-[11px] text-kumo-subtle">{hint}</span>}
+        {hint === undefined ? null : <span className="text-xs text-kumo-subtle">{hint}</span>}
       </div>
       <div className="flex shrink-0 items-center gap-2">{children}</div>
     </div>
@@ -107,7 +107,7 @@ export function SettingsDialog({
         onClose();
       }}
     >
-      <Dialog size="lg" className="pdf-floating-shadow flex max-h-[85vh] w-full flex-col gap-4 p-5">
+      <Dialog size="lg" className="shadow-pdf-overlay flex max-h-[85vh] w-full flex-col gap-4 p-5">
         <div className="flex shrink-0 items-start justify-between gap-2">
           <div className="flex flex-col gap-0.5">
             <Dialog.Title className="text-sm font-semibold text-kumo-strong">
@@ -154,7 +154,7 @@ export function SettingsDialog({
                       />
                       {t(option.label)}
                     </span>
-                    <span className="ps-5 text-[11px] text-kumo-subtle">{t(option.hint)}</span>
+                    <span className="ps-5 text-xs text-kumo-subtle">{t(option.hint)}</span>
                   </label>
                 );
               })}

@@ -141,7 +141,7 @@ export function SearchResultsPanel({
           className="h-6 w-full rounded-sm border border-kumo-line bg-kumo-base px-2 text-xs text-kumo-default outline-none focus:ring-1 focus:ring-kumo-focus"
         />
       </div>
-      <p className="shrink-0 px-2 py-1 text-[11px] text-kumo-subtle">{header}</p>
+      <p className="shrink-0 px-2 py-1 text-xs text-kumo-subtle">{header}</p>
       {state.failure !== null ? (
         <PanelMessage text={failureWords(state.failure, t).message} />
       ) : query.trim().length === 0 ? (

@@ -414,7 +414,7 @@ export function FieldList({
             key={token.token}
             type="button"
             onClick={() => insertToken(field.id, token.token)}
-            className="rounded-sm border border-kumo-line px-1.5 py-0.5 text-[11px] text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
+            className="rounded-sm border border-kumo-line px-1.5 py-0.5 text-xs text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
           >
             {t(token.labelKey)}
           </button>
@@ -425,7 +425,7 @@ export function FieldList({
   /** Why the value is wrong, for the two controls that are not Kumo's and so have no error slot. */
   const errorText = (fieldId: string, error: string | undefined) =>
     error === undefined ? null : (
-      <p id={`field-${fieldId}-error`} className="text-[11px] text-kumo-danger">
+      <p id={`field-${fieldId}-error`} className="text-xs text-kumo-danger">
         {error}
       </p>
     );
@@ -646,7 +646,7 @@ export function FieldList({
             />
             {errorText(field.id, error)}
             {tokenButtons(field)}
-            {hint === undefined ? null : <p className="text-[11px] text-kumo-subtle">{hint}</p>}
+            {hint === undefined ? null : <p className="text-xs text-kumo-subtle">{hint}</p>}
           </div>
         );
 
@@ -819,7 +819,7 @@ export function FieldList({
                         setReorder(null);
                       }}
                       onDragEnd={() => setReorder(null)}
-                      className={`flex cursor-grab items-center gap-1 rounded-sm border border-kumo-line/60 bg-kumo-base px-2 py-1 text-[11px] text-kumo-default ${
+                      className={`flex cursor-grab items-center gap-1 rounded-sm border border-kumo-line/60 bg-kumo-base px-2 py-1 text-xs text-kumo-default ${
                         dragging?.from === index ? 'opacity-50' : ''
                       } ${landing}`}
                     >
@@ -866,7 +866,7 @@ export function FieldList({
                 })}
               </ol>
             ) : null}
-            {hint === undefined ? null : <p className="text-[11px] text-kumo-subtle">{hint}</p>}
+            {hint === undefined ? null : <p className="text-xs text-kumo-subtle">{hint}</p>}
           </div>
         );
       }
@@ -897,11 +897,11 @@ export function FieldList({
               )}
             </div>
             {scanFailure?.field !== field.id ? null : (
-              <p role="alert" className="text-[11px] text-kumo-danger">
+              <p role="alert" className="text-xs text-kumo-danger">
                 {scanFailure.message}
               </p>
             )}
-            {hint === undefined ? null : <p className="text-[11px] text-kumo-subtle">{hint}</p>}
+            {hint === undefined ? null : <p className="text-xs text-kumo-subtle">{hint}</p>}
           </div>
         );
       }

@@ -25,7 +25,7 @@
   position: fixed;
   z-index: 30;
   inset-inline-start: 0.75rem;
-  top: calc(var(--spacing-pdf-topbar) + var(--spacing-pdf-tabstrip) + 0.75rem);
+  top: calc(var(--spacing-pdf-topbar) + var(--spacing-pdf-tasks) + 0.75rem);
 }
 
 /* The capture is a tall column of pages: keep it inside the panel while it

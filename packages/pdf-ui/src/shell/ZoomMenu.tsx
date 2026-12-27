@@ -119,7 +119,7 @@ function ZoomValue({
         />
       </label>
       {invalid ? (
-        <span id={invalidId} role="alert" className="text-[11px] text-kumo-danger">
+        <span id={invalidId} role="alert" className="text-xs text-kumo-danger">
           {t('nav.zoomInvalid')}
         </span>
       ) : null}

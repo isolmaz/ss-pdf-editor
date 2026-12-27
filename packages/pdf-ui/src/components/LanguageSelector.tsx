@@ -160,7 +160,7 @@ export function LanguageSelector({ t, className = '' }: LanguageSelectorProps) {
           aria-pressed={locale === info.id}
           lang={info.id}
           onClick={() => setLocale(info.id)}
-          className={`rounded px-1.5 py-0.5 text-[11px] font-semibold uppercase transition-colors ${
+          className={`rounded px-1.5 py-0.5 text-xs font-semibold uppercase transition-colors ${
             locale === info.id
               ? 'bg-kumo-base text-kumo-strong shadow-xs'
               : 'text-kumo-subtle hover:text-kumo-strong'

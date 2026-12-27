@@ -166,23 +166,23 @@ export function FormPanel({ t, fields, loading, selectedName, onSelect, onFill, 
                 >
                   <span className="min-w-0 flex-1 truncate text-xs text-kumo-default">{field.name}</span>
                   {field.readOnly ? (
-                    <span className="shrink-0 text-[10px] text-kumo-subtle" title={t('form.field.readOnly')}>
+                    <span className="shrink-0 text-xs text-kumo-subtle" title={t('form.field.readOnly')}>
                       🔒
                     </span>
                   ) : null}
                   {field.required ? (
-                    <span className="shrink-0 text-[10px] text-kumo-danger" title={t('form.field.required')}>
+                    <span className="shrink-0 text-xs text-kumo-danger" title={t('form.field.required')}>
                       *
                     </span>
                   ) : null}
-                  <span className="shrink-0 text-[10px] text-kumo-subtle">
+                  <span className="shrink-0 text-xs text-kumo-subtle">
                     {t(KIND_KEYS[field.kind] as Parameters<typeof t>[0])}
                   </span>
                 </button>
 
                 <div className="mt-0.5">
                   {field.kind === 'checkbox' ? (
-                    <label className="flex items-center gap-1.5 text-[11px] text-kumo-subtle">
+                    <label className="flex items-center gap-1.5 text-xs text-kumo-subtle">
                       <input
                         type="checkbox"
                         disabled={disabled === true || field.readOnly}
@@ -225,7 +225,7 @@ export function FormPanel({ t, fields, loading, selectedName, onSelect, onFill, 
                             });
                           }
                         }}
-                        className="mt-0.5 w-full rounded-sm border border-kumo-line bg-kumo-base px-1 py-0.5 text-[11px] text-kumo-default outline-none focus:ring-1 focus:ring-kumo-focus"
+                        className="mt-0.5 w-full rounded-sm border border-kumo-line bg-kumo-base px-1 py-0.5 text-xs text-kumo-default outline-none focus:ring-1 focus:ring-kumo-focus"
                       />
                       {field.options === null ? null : (
                         <datalist id={`form-options-${field.name}`}>
@@ -241,12 +241,12 @@ export function FormPanel({ t, fields, loading, selectedName, onSelect, onFill, 
                       onClick={() =>
                         setDrafts((current) => ({ ...current, [field.name]: valueText(field.value) }))
                       }
-                      className="mt-0.5 w-full truncate rounded-sm border border-kumo-line px-1 py-0.5 text-start text-[11px] text-kumo-default hover:bg-kumo-base"
+                      className="mt-0.5 w-full truncate rounded-sm border border-kumo-line px-1 py-0.5 text-start text-xs text-kumo-default hover:bg-kumo-base"
                     >
                       {valueText(field.value).length === 0 ? t('form.field.empty') : valueText(field.value)}
                     </button>
                   ) : (
-                    <span className="mt-0.5 block truncate px-1 text-[11px] text-kumo-subtle">
+                    <span className="mt-0.5 block truncate px-1 text-xs text-kumo-subtle">
                       {valueText(field.value).length === 0 ? t('form.field.empty') : valueText(field.value)}
                     </span>
                   )}

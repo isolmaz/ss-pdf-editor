@@ -98,7 +98,7 @@ export interface DocumentPanelProps {
   readonly onRemoveAttachments: (ids: readonly string[]) => void;
   /**
    * The visible tab. Absent leaves the panel in charge of its own selection; the shell
-   * passes it when a menu or palette command has to open a specific view (the layer
+   * passes it when a menu or library command has to open a specific view (the layer
    * write lives behind the layers tab, and a command that cannot reach it is not a way
    * in).
    */

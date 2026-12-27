@@ -113,7 +113,7 @@ const STATUS_TONE: Record<ComparePageStatus, string> = {
 };
 
 const ROW_CLASS = 'border-t border-kumo-line align-top';
-const CELL_CLASS = 'px-1.5 py-1 text-[11px] tabular-nums';
+const CELL_CLASS = 'px-1.5 py-1 text-xs tabular-nums';
 
 /** One rendered row: a method's answer for one page position. */
 interface CompareRow {
@@ -321,7 +321,7 @@ export function ComparePanel({ t, readDocument, onGoToPage, onNotice, disabled }
             {t('compare.pick' as MessageKey)}
           </Button>
           {other === null ? null : (
-            <span className="min-w-0 flex-1 truncate text-[11px] text-kumo-subtle" title={other.name}>
+            <span className="min-w-0 flex-1 truncate text-xs text-kumo-subtle" title={other.name}>
               {t('compare.picked' as MessageKey, { name: other.name })}
             </span>
           )}
@@ -348,14 +348,14 @@ export function ComparePanel({ t, readDocument, onGoToPage, onNotice, disabled }
           ) : null}
         </div>
         {/* The live region exists before it has anything to say. */}
-        <p aria-live="polite" className="min-h-[1.1rem] text-[11px] tabular-nums text-kumo-subtle">
+        <p aria-live="polite" className="min-h-[1.1rem] text-xs tabular-nums text-kumo-subtle">
           {running && run.progress !== null ? progressLine(t, run.progress) : ''}
         </p>
       </div>
 
       {run.failure !== null ? (
         <p
-          className="shrink-0 border-b border-kumo-line px-2 py-1.5 text-[11px] text-kumo-danger"
+          className="shrink-0 border-b border-kumo-line px-2 py-1.5 text-xs text-kumo-danger"
           data-compare-failure={run.failure.diagnostic ?? ''}
         >
           {run.failure.message} {run.failure.hint}
@@ -370,7 +370,7 @@ export function ComparePanel({ t, readDocument, onGoToPage, onNotice, disabled }
         />
       ) : (
         <div className="min-h-0 min-w-0 flex-1 overflow-auto">
-          <p className="px-2 py-1 text-[11px] text-kumo-subtle">
+          <p className="px-2 py-1 text-xs text-kumo-subtle">
             {t('compare.pageCounts' as MessageKey, {
               left: leftPageCount,
               right: rightPageCount,
@@ -382,7 +382,7 @@ export function ComparePanel({ t, readDocument, onGoToPage, onNotice, disabled }
             )}
           </p>
           {truncationReasons.length === 0 ? null : (
-            <p className="px-2 pb-1 text-[11px] text-kumo-warning">
+            <p className="px-2 pb-1 text-xs text-kumo-warning">
               {t('compare.truncated' as MessageKey, {
                 reasons: truncationReasons.map((reason) => t(REASON_KEYS[reason])).join(', '),
               })}
@@ -391,7 +391,7 @@ export function ComparePanel({ t, readDocument, onGoToPage, onNotice, disabled }
           <table className="w-full border-collapse">
             <caption className="sr-only">{t('compare.table' as MessageKey)}</caption>
             <thead>
-              <tr className="text-start text-[11px] text-kumo-subtle">
+              <tr className="text-start text-xs text-kumo-subtle">
                 <th scope="col" className={CELL_CLASS}>
                   {t('compare.column.page' as MessageKey)}
                 </th>
@@ -440,7 +440,7 @@ export function ComparePanel({ t, readDocument, onGoToPage, onNotice, disabled }
               ))}
             </tbody>
           </table>
-          <p className="px-2 py-1 text-[11px] text-kumo-subtle">{t('compare.truncatedRow' as MessageKey)}</p>
+          <p className="px-2 py-1 text-xs text-kumo-subtle">{t('compare.truncatedRow' as MessageKey)}</p>
         </div>
       )}
     </div>

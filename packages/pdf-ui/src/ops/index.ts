@@ -77,7 +77,7 @@ export function isStandaloneDialog(id: string): boolean {
   return STANDALONE.has(id);
 }
 
-/** Dialog ids the menus and the palette can open, for tests and documentation. */
+/** Dialog ids the menus and the tool library can open, for tests and documentation. */
 export const DIALOG_IDS: readonly string[] = Object.keys(LOADERS);
 
 export function hasDialog(id: string): boolean {

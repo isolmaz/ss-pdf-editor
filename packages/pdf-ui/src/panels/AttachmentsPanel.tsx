@@ -238,14 +238,11 @@ export function AttachmentsPanel({
                   {attachment.filename}
                 </span>
                 {attachment.description.length === 0 ? null : (
-                  <span
-                    className="block truncate text-[11px] text-kumo-subtle"
-                    title={attachment.description}
-                  >
+                  <span className="block truncate text-xs text-kumo-subtle" title={attachment.description}>
                     {attachment.description}
                   </span>
                 )}
-                <span className="block text-[11px] tabular-nums text-kumo-subtle">
+                <span className="block text-xs tabular-nums text-kumo-subtle">
                   {size === undefined || size === null ? '—' : formatSize(size, t.locale)}
                 </span>
               </span>

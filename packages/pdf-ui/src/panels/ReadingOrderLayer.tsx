@@ -132,7 +132,7 @@ export function ReadingOrderLayer({ t, viewer, layout }: ReadingOrderLayerProps)
                 height: `${String(Math.max(6, (turned.rect[3] - turned.rect[1]) * scaleY))}px`,
               }}
             >
-              <span className="absolute -top-2 -left-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-pdf-accent px-1 text-[10px] leading-none font-semibold text-pdf-on-accent tabular-nums">
+              <span className="absolute -top-2 -left-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-pdf-accent px-1 text-xs leading-none font-semibold text-pdf-on-accent tabular-nums">
                 {item.number}
               </span>
             </button>

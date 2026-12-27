@@ -1185,7 +1185,7 @@ export function PdfViewerPane({
       }
       if (event.key === 'Escape') {
         // The bar's key when it is pressed in the pane (the field, the page area) or with
-        // nothing focused: a dialog, the palette, a menu or a field elsewhere in the shell
+        // nothing focused: a dialog, the tool library, a menu or a field elsewhere in the shell
         // owns the Escape pressed in it, and closing the bar as well would throw the
         // reader's search away for a key that was meant for something else.
         // `document` is the pdf.js handle prop here, not the global: reach for the DOM explicitly.
@@ -1217,7 +1217,7 @@ export function PdfViewerPane({
   return (
     <div ref={paneRef} className="relative h-full w-full">
       {find.open ? (
-        <search className="pdf-floating-shadow absolute end-3 top-3 z-40 flex items-center gap-1 rounded-md border border-kumo-line bg-kumo-base px-2 py-1">
+        <search className="shadow-pdf-overlay absolute end-3 top-3 z-40 flex items-center gap-1 rounded-md border border-kumo-line bg-kumo-base px-2 py-1">
           <input
             ref={inputRef}
             type="text"
@@ -1328,7 +1328,7 @@ export function PdfViewerPane({
       </div>
       {failure !== null ? (
         <div role="alert" className="absolute inset-0 z-30 grid place-items-center p-6">
-          <div className="pdf-floating-shadow flex max-w-md flex-col items-center gap-3 rounded-md border border-kumo-line bg-kumo-base px-4 py-3 text-center text-xs text-kumo-default">
+          <div className="shadow-pdf-overlay flex max-w-md flex-col items-center gap-3 rounded-md border border-kumo-line bg-kumo-base px-4 py-3 text-center text-xs text-kumo-default">
             <p>{failureLine(failure, t)}</p>
             <button
               type="button"
@@ -1345,7 +1345,7 @@ export function PdfViewerPane({
           aria-live="polite"
           className="pointer-events-none absolute inset-0 z-30 grid place-items-center"
         >
-          <div className="pdf-floating-shadow flex items-center gap-2 rounded-md border border-kumo-line bg-kumo-base px-3 py-2 text-xs text-kumo-subtle">
+          <div className="shadow-pdf-overlay flex items-center gap-2 rounded-md border border-kumo-line bg-kumo-base px-3 py-2 text-xs text-kumo-subtle">
             <span
               aria-hidden="true"
               className="size-3.5 animate-spin rounded-full border-2 border-kumo-line border-t-pdf-accent motion-reduce:animate-none"

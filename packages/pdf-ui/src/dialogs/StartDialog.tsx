@@ -37,7 +37,7 @@ export function StartDialog({ t, spec, context, onClose, onResult }: StartDialog
     >
       <Dialog
         size="lg"
-        className="pdf-floating-shadow flex max-h-[85vh] w-full flex-col gap-3 overflow-y-auto p-5"
+        className="shadow-pdf-overlay flex max-h-[85vh] w-full flex-col gap-3 overflow-y-auto p-5"
       >
         <OperationForm
           key={spec.id}

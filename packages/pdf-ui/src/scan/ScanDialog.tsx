@@ -437,7 +437,7 @@ export function ScanDialog(props: ScanDialogProps) {
     >
       <Dialog
         size="xl"
-        className="pdf-floating-shadow flex h-[calc(100dvh-3rem)] w-full max-w-[calc(100vw-1rem)] flex-col gap-2 overflow-hidden p-3 sm:h-[min(calc(100dvh-5rem),820px)] sm:w-[min(96vw,1000px)] sm:p-5"
+        className="shadow-pdf-overlay flex h-[calc(100dvh-3rem)] w-full max-w-[calc(100vw-1rem)] flex-col gap-2 overflow-hidden p-3 sm:h-[min(calc(100dvh-5rem),820px)] sm:w-[min(96vw,1000px)] sm:p-5"
       >
         <Dialog.Title className="text-sm font-semibold text-kumo-strong">{t('scan.title')}</Dialog.Title>
         <Dialog.Description className="hidden text-xs text-kumo-subtle sm:block">
@@ -488,12 +488,12 @@ export function ScanDialog(props: ScanDialogProps) {
             <div className="flex flex-wrap items-baseline justify-between gap-x-3">
               <h3 className="text-xs font-semibold text-kumo-strong">{t('scan.crop.title')}</h3>
               {batchTotal > 1 ? (
-                <span className="text-[11px] text-kumo-subtle">
+                <span className="text-xs text-kumo-subtle">
                   {t('scan.crop.next', { current: batchTotal - queue.length, total: batchTotal })}
                 </span>
               ) : null}
             </div>
-            <p className="text-[11px] text-kumo-subtle">
+            <p className="text-xs text-kumo-subtle">
               {draft.detected ? t('scan.crop.found') : t('scan.crop.notFound')} {t('scan.crop.hint')}
             </p>
             <div className="flex min-h-0 flex-1 flex-col gap-2 sm:flex-row">
@@ -507,7 +507,7 @@ export function ScanDialog(props: ScanDialogProps) {
                 />
               </div>
               <div className="hidden w-44 shrink-0 flex-col gap-1 sm:flex">
-                <span className="text-[11px] text-kumo-subtle">{t('scan.crop.preview')}</span>
+                <span className="text-xs text-kumo-subtle">{t('scan.crop.preview')}</span>
                 <RasterCanvas
                   raster={croppedPreview}
                   label={t('scan.crop.preview')}
@@ -566,9 +566,7 @@ export function ScanDialog(props: ScanDialogProps) {
 
               <div className="flex shrink-0 flex-col gap-2 sm:w-60 sm:overflow-y-auto">
                 <fieldset className="flex flex-col gap-1">
-                  <legend className="mb-1 text-[11px] font-medium text-kumo-default">
-                    {t('scan.filter')}
-                  </legend>
+                  <legend className="mb-1 text-xs font-medium text-kumo-default">{t('scan.filter')}</legend>
                   <div className="grid grid-cols-2 gap-1">
                     {FILTERS.map((item) => (
                       <button
@@ -690,7 +688,7 @@ export function ScanDialog(props: ScanDialogProps) {
                     className={`relative rounded-md border-2 p-0.5 ${page.id === shown.id ? 'border-pdf-accent' : 'border-kumo-line'}`}
                   >
                     <PageThumb page={page} t={t} index={index} />
-                    <span className="absolute bottom-1 start-1 rounded bg-black/65 px-1 text-[10px] text-white">
+                    <span className="absolute bottom-1 start-1 rounded bg-black/65 px-1 text-xs text-white">
                       {index + 1}
                     </span>
                   </button>
@@ -704,7 +702,7 @@ export function ScanDialog(props: ScanDialogProps) {
                     setTarget({ kind: 'new' });
                     setView('camera');
                   }}
-                  className="flex h-[6.75rem] w-20 flex-col items-center justify-center gap-1 rounded-md border-2 border-dashed border-kumo-line text-[11px] text-kumo-default hover:bg-kumo-tint disabled:opacity-40"
+                  className="flex h-[6.75rem] w-20 flex-col items-center justify-center gap-1 rounded-md border-2 border-dashed border-kumo-line text-xs text-kumo-default hover:bg-kumo-tint disabled:opacity-40"
                 >
                   <Plus size={18} aria-hidden="true" />
                   {t('scan.page.add')}

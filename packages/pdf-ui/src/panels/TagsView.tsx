@@ -544,7 +544,7 @@ function TaggedEditor({
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-tags-mode="tagged">
       <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-kumo-line px-2 py-1.5">
-        <label className="flex items-center gap-1 text-[11px] text-kumo-subtle">
+        <label className="flex items-center gap-1 text-xs text-kumo-subtle">
           <span className="sr-only">{t(key('tags.scope.label'))}</span>
           <select
             value={scope}
@@ -692,13 +692,13 @@ function TaggedEditor({
                 <span className="size-4 shrink-0" aria-hidden="true" />
               )}
               <span
-                className={`w-4 shrink-0 text-end text-[10px] tabular-nums ${number === undefined ? 'text-transparent' : 'text-kumo-subtle'}`}
+                className={`w-4 shrink-0 text-end text-xs tabular-nums ${number === undefined ? 'text-transparent' : 'text-kumo-subtle'}`}
                 aria-hidden="true"
               >
                 {number ?? 0}
               </span>
               <span
-                className={`shrink-0 rounded-sm border px-1 text-[10px] font-semibold ${
+                className={`shrink-0 rounded-sm border px-1 text-xs font-semibold ${
                   node.standard === null
                     ? 'border-kumo-danger text-kumo-danger'
                     : 'border-kumo-line text-kumo-strong'
@@ -714,7 +714,7 @@ function TaggedEditor({
               <span className="min-w-0 flex-1 truncate">{label}</span>
               {needsAlt(node) ? (
                 <span
-                  className="shrink-0 text-[10px] font-semibold text-kumo-warning"
+                  className="shrink-0 text-xs font-semibold text-kumo-warning"
                   title={t(key('tags.noAlt'))}
                 >
                   {t(key('tags.noAlt.short'))}
@@ -724,16 +724,14 @@ function TaggedEditor({
           );
         })}
         {hiddenRows > 0 ? (
-          <p className="p-1.5 text-[11px] text-kumo-subtle">
-            {t(key('tags.moreRows'), { count: hiddenRows })}
-          </p>
+          <p className="p-1.5 text-xs text-kumo-subtle">{t(key('tags.moreRows'), { count: hiddenRows })}</p>
         ) : null}
       </div>
 
       {/* The selected element(s). */}
       <div className="shrink-0 border-t border-kumo-line p-2 text-xs">
         {selectedNodes.length === 0 ? (
-          <p className="text-[11px] text-kumo-subtle">{t(key('tags.select.hint'))}</p>
+          <p className="text-xs text-kumo-subtle">{t(key('tags.select.hint'))}</p>
         ) : single === null ? (
           <MultiSelection
             t={t}
@@ -748,7 +746,7 @@ function TaggedEditor({
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center gap-1">
               <label className="flex min-w-0 flex-1 items-center gap-1">
-                <span className="shrink-0 text-[11px] text-kumo-subtle">{t(key('tags.type'))}</span>
+                <span className="shrink-0 text-xs text-kumo-subtle">{t(key('tags.type'))}</span>
                 <select
                   value={single.node.role}
                   disabled={busy || !canEdit || !single.node.editable}
@@ -820,7 +818,7 @@ function TaggedEditor({
             ) : null}
             {single.node.standard === 'TH' ? (
               <label className="flex items-center gap-1">
-                <span className="shrink-0 text-[11px] text-kumo-subtle">{t(key('tags.scope.th'))}</span>
+                <span className="shrink-0 text-xs text-kumo-subtle">{t(key('tags.scope.th'))}</span>
                 <select
                   value={single.node.scope ?? ''}
                   disabled={busy || !canEdit || !single.node.editable}
@@ -873,7 +871,7 @@ function TaggedEditor({
       {/* The draft. */}
       <div className="flex shrink-0 items-center gap-1 border-t border-kumo-line px-2 py-1.5">
         <span
-          className="min-w-0 flex-1 text-[11px] text-kumo-subtle"
+          className="min-w-0 flex-1 text-xs text-kumo-subtle"
           aria-live="polite"
           data-tags-draft={edits.length}
         >
@@ -965,7 +963,7 @@ function MultiSelection({
 }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <p className="text-[11px] text-kumo-subtle">{t(key('tags.multi'), { count })}</p>
+      <p className="text-xs text-kumo-subtle">{t(key('tags.multi'), { count })}</p>
       <div className="flex flex-wrap items-center gap-1">
         <Button variant="outline" disabled={disabled} onClick={onGroup}>
           {t(key('tags.group'))}
@@ -1187,12 +1185,12 @@ function UntaggedEditor({
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-tags-mode="untagged">
       <div className="shrink-0 border-b border-kumo-line px-2 py-1.5">
-        <p className="text-[11px] text-kumo-default">{t(key('tags.untagged.title'))}</p>
-        <p className="text-[10px] text-kumo-subtle">{t(key('tags.untagged.explain'))}</p>
+        <p className="text-xs text-kumo-default">{t(key('tags.untagged.title'))}</p>
+        <p className="text-xs text-kumo-subtle">{t(key('tags.untagged.explain'))}</p>
       </div>
       {failure !== null ? <PanelMessage text={failureWords(failure, t).message} /> : null}
       <div className="min-h-0 flex-1 overflow-y-auto p-1">
-        <p className="px-1.5 pb-1 text-[11px] font-semibold text-kumo-strong">
+        <p className="px-1.5 pb-1 text-xs font-semibold text-kumo-strong">
           {t(key('tags.untagged.page'), { page: currentPage + 1, count: pageCount })}
         </p>
         {page === undefined || state === undefined ? (
@@ -1221,7 +1219,7 @@ function UntaggedEditor({
                   } ${dropOn === row.id ? 'border-t-2 border-pdf-accent' : ''}`}
                 >
                   <div className="flex items-center gap-1">
-                    <span className="w-4 shrink-0 text-end text-[10px] text-kumo-subtle tabular-nums">
+                    <span className="w-4 shrink-0 text-end text-xs text-kumo-subtle tabular-nums">
                       {row.number ?? '–'}
                     </span>
                     <button
@@ -1249,7 +1247,7 @@ function UntaggedEditor({
                           roles: { ...value.roles, [row.id]: event.target.value },
                         }))
                       }
-                      className="w-20 shrink-0 rounded-sm border border-kumo-line bg-kumo-base px-0.5 py-0.5 text-[11px] text-kumo-default"
+                      className="w-20 shrink-0 rounded-sm border border-kumo-line bg-kumo-base px-0.5 py-0.5 text-xs text-kumo-default"
                     >
                       {(PLAN_ROLES.includes(row.role) ? PLAN_ROLES : [row.role, ...PLAN_ROLES]).map(
                         (role) => (
@@ -1298,12 +1296,12 @@ function UntaggedEditor({
           </ol>
         )}
         {page !== undefined && page.skipped > 0 ? (
-          <p className="px-1.5 pt-1 text-[11px] text-kumo-warning">
+          <p className="px-1.5 pt-1 text-xs text-kumo-warning">
             {t(key('tags.untagged.skipped'), { count: page.skipped })}
           </p>
         ) : null}
         {candidates.notes.length > 0 ? (
-          <ul className="px-1.5 pt-2 text-[10px] text-kumo-subtle">
+          <ul className="px-1.5 pt-2 text-xs text-kumo-subtle">
             {candidates.notes.map((entry, index) => (
               <li key={`${entry.key}-${String(index)}`}>{t(entry.key, entry.params)}</li>
             ))}
@@ -1311,7 +1309,7 @@ function UntaggedEditor({
         ) : null}
       </div>
       <div className="flex shrink-0 flex-col gap-1 border-t border-kumo-line px-2 py-1.5">
-        <label className="flex items-start gap-1.5 text-[11px] text-kumo-default">
+        <label className="flex items-start gap-1.5 text-xs text-kumo-default">
           <input
             type="checkbox"
             checked={artifactPaths}
@@ -1322,7 +1320,7 @@ function UntaggedEditor({
           <span>{t(key('tags.untagged.artifactPaths'))}</span>
         </label>
         <div className="flex items-center gap-1">
-          <span className="min-w-0 flex-1 text-[10px] text-kumo-subtle">
+          <span className="min-w-0 flex-1 text-xs text-kumo-subtle">
             {t(key('tags.untagged.language'), { lang: language })}
           </span>
           <Button

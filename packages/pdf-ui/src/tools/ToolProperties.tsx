@@ -135,12 +135,12 @@ const OPACITY_STEP = 0.05;
 const NUDGE_POINTS = 5;
 
 const PANEL_CLASS =
-  'flex h-full min-w-max flex-nowrap items-center gap-1.5 whitespace-nowrap px-1.5 text-[11px] text-kumo-subtle';
-const FIELD_CLASS = 'rounded-sm border border-kumo-line bg-kumo-base px-1 text-[11px] text-kumo-default';
+  'flex h-full min-w-max flex-nowrap items-center gap-1.5 whitespace-nowrap px-1.5 text-xs text-kumo-subtle';
+const FIELD_CLASS = 'rounded-sm border border-kumo-line bg-kumo-base px-1 text-xs text-kumo-default';
 const READOUT_CLASS =
-  'rounded-sm border border-kumo-line px-1.5 py-0.5 text-[11px] tabular-nums text-kumo-default';
+  'rounded-sm border border-kumo-line px-1.5 py-0.5 text-xs tabular-nums text-kumo-default';
 const BUTTON_CLASS =
-  'rounded-sm border border-kumo-line px-1.5 py-0.5 text-[11px] text-kumo-default hover:bg-kumo-tint';
+  'rounded-sm border border-kumo-line px-1.5 py-0.5 text-xs text-kumo-default hover:bg-kumo-tint';
 /** A button whose whole label is its icon: square, so the four arrows read as one group. */
 const ICON_BUTTON_CLASS =
   'flex size-5 items-center justify-center rounded-sm border border-kumo-line text-kumo-default hover:bg-kumo-tint';

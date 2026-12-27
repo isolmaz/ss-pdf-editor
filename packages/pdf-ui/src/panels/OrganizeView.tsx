@@ -237,7 +237,7 @@ export function OrganizeView({
   const focusStop = Math.min(focusPage, pageCount - 1);
 
   // The view opens on the page the reader was looking at, and gives the focus back to whatever
-  // had it when it closes (a menu, the palette's caller), which a keyboard user would
+  // had it when it closes (a menu, the tool library's caller), which a keyboard user would
   // otherwise lose along with the grid. Only at mount: the page on screen when the view opens.
   // biome-ignore lint/correctness/useExhaustiveDependencies: see above
   useEffect(() => {

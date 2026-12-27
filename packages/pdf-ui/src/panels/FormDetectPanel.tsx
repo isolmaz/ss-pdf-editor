@@ -119,10 +119,10 @@ export function FormDetectPanel({
               })}
         </p>
         {detection.candidates.length > 0 ? (
-          <p className="mt-1 text-[11px] text-kumo-subtle">{t('formDetect.panel.hint')}</p>
+          <p className="mt-1 text-xs text-kumo-subtle">{t('formDetect.panel.hint')}</p>
         ) : null}
         {notes.map((note) => (
-          <p key={note} className="mt-1 text-[11px] text-kumo-warning" role="note">
+          <p key={note} className="mt-1 text-xs text-kumo-warning" role="note">
             {note}
           </p>
         ))}
@@ -176,7 +176,7 @@ export function FormDetectPanel({
                     {candidate.option === undefined ? '' : ` · ${candidate.option}`}
                   </span>
                   <span
-                    className={`shrink-0 text-[10px] ${
+                    className={`shrink-0 text-xs ${
                       candidate.confidence === 'high' ? 'text-kumo-subtle' : 'text-kumo-warning'
                     }`}
                     title={t(
@@ -191,7 +191,7 @@ export function FormDetectPanel({
                         : 'formDetect.confidence.medium',
                     )}
                   </span>
-                  <span className="shrink-0 text-[10px] text-kumo-subtle">
+                  <span className="shrink-0 text-xs text-kumo-subtle">
                     {t(KIND_KEYS[candidate.kind])} · {candidate.pageIndex + 1}
                   </span>
                 </button>

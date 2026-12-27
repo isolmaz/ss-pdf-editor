@@ -100,7 +100,7 @@ export function FieldCandidateLayer({
               data-field-candidate-remove={candidate.id}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => onRemove(candidate.id)}
-              className="pointer-events-auto absolute -top-2.5 -right-2.5 flex size-4 items-center justify-center rounded-full bg-kumo-danger text-[10px] leading-none text-white shadow-sm hover:brightness-110"
+              className="pointer-events-auto absolute -top-2.5 -right-2.5 flex size-4 items-center justify-center rounded-full bg-kumo-danger text-xs leading-none text-pdf-on-accent shadow-sm hover:brightness-110"
             >
               ✕
             </button>

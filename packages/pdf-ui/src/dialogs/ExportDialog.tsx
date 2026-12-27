@@ -55,7 +55,7 @@ export function ExportDialog({ open, t, fileName, fileSize, onClose, onExport }:
     >
       <Dialog
         size="base"
-        className="flex max-w-md w-full flex-col gap-4 rounded-xl border border-kumo-line bg-kumo-base p-5 pdf-floating-shadow"
+        className="flex max-w-md w-full flex-col gap-4 rounded-xl border border-kumo-line bg-kumo-base p-5 shadow-pdf-overlay"
       >
         <div className="flex items-center justify-between">
           <Dialog.Title className="text-base font-bold text-kumo-strong">{t('export.title')}</Dialog.Title>
@@ -90,9 +90,7 @@ export function ExportDialog({ open, t, fileName, fileSize, onClose, onExport }:
                 {t('export.thisPdf', { size: fileSize })}
               </span>
             </div>
-            <span className="text-[11px] font-medium text-kumo-subtle truncate max-w-[140px]">
-              {fileName}
-            </span>
+            <span className="text-xs font-medium text-kumo-subtle truncate max-w-[140px]">{fileName}</span>
           </label>
 
           {/* Option 2: Compressed PDF */}
@@ -117,7 +115,7 @@ export function ExportDialog({ open, t, fileName, fileSize, onClose, onExport }:
               value={compressionLevel}
               disabled={selectedKind !== 'compressed'}
               onChange={(e) => setCompressionLevel(e.target.value as 'high' | 'medium' | 'low')}
-              className="rounded-md border border-kumo-line bg-kumo-base px-2 py-1 text-[11px] font-semibold text-kumo-strong outline-none focus:border-pdf-accent disabled:opacity-40"
+              className="rounded-md border border-kumo-line bg-kumo-base px-2 py-1 text-xs font-semibold text-kumo-strong outline-none focus:border-pdf-accent disabled:opacity-40"
               onClick={(e) => e.stopPropagation()}
             >
               <option value="high">{t('export.levelHigh')}</option>
@@ -128,7 +126,7 @@ export function ExportDialog({ open, t, fileName, fileSize, onClose, onExport }:
 
           {/* Section: File Formats */}
           <div className="mt-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-kumo-subtle">
+            <span className="text-xs font-bold uppercase tracking-wider text-kumo-subtle">
               {t('export.fileFormats')}
             </span>
           </div>
@@ -155,7 +153,7 @@ export function ExportDialog({ open, t, fileName, fileSize, onClose, onExport }:
               value={imageFormat}
               disabled={selectedKind !== 'images'}
               onChange={(e) => setImageFormat(e.target.value as 'png' | 'jpeg' | 'webp')}
-              className="rounded-md border border-kumo-line bg-kumo-base px-2 py-1 text-[11px] font-semibold text-kumo-strong outline-none focus:border-pdf-accent disabled:opacity-40"
+              className="rounded-md border border-kumo-line bg-kumo-base px-2 py-1 text-xs font-semibold text-kumo-strong outline-none focus:border-pdf-accent disabled:opacity-40"
               onClick={(e) => e.stopPropagation()}
             >
               <option value="png">{t('export.images.format.png')}</option>
@@ -187,7 +185,7 @@ export function ExportDialog({ open, t, fileName, fileSize, onClose, onExport }:
               disabled={selectedKind !== 'text'}
               onChange={(e) => setTextFormat(e.target.value as 'text' | 'markdown')}
               aria-label={t('export.textFormat')}
-              className="rounded-md border border-kumo-line bg-kumo-base px-2 py-1 text-[11px] font-semibold text-kumo-strong outline-none focus:border-pdf-accent disabled:opacity-40"
+              className="rounded-md border border-kumo-line bg-kumo-base px-2 py-1 text-xs font-semibold text-kumo-strong outline-none focus:border-pdf-accent disabled:opacity-40"
               onClick={(e) => e.stopPropagation()}
             >
               <option value="text">{t('export.text.format.text')}</option>
@@ -219,7 +217,7 @@ export function ExportDialog({ open, t, fileName, fileSize, onClose, onExport }:
                 disabled={selectedKind !== 'office'}
                 onChange={(e) => setOfficeFormat(e.target.value as 'docx' | 'xlsx' | 'csv')}
                 aria-label={t('export.office.format')}
-                className="rounded-md border border-kumo-line bg-kumo-base px-2 py-1 text-[11px] font-semibold uppercase text-kumo-strong outline-none focus:border-pdf-accent disabled:opacity-40"
+                className="rounded-md border border-kumo-line bg-kumo-base px-2 py-1 text-xs font-semibold uppercase text-kumo-strong outline-none focus:border-pdf-accent disabled:opacity-40"
                 onClick={(e) => e.stopPropagation()}
               >
                 <option value="docx">DOCX</option>
@@ -232,7 +230,7 @@ export function ExportDialog({ open, t, fileName, fileSize, onClose, onExport }:
                 value={officeLayout}
                 onChange={(e) => setOfficeLayout(e.target.value as OfficeLayout)}
                 aria-label={t('export.office.layout')}
-                className="w-full rounded-md border border-kumo-line bg-kumo-base px-2 py-1 text-[11px] font-semibold text-kumo-strong outline-none focus:border-pdf-accent"
+                className="w-full rounded-md border border-kumo-line bg-kumo-base px-2 py-1 text-xs font-semibold text-kumo-strong outline-none focus:border-pdf-accent"
                 onClick={(e) => e.stopPropagation()}
               >
                 <option value="layout">{t('export.office.layout.exact')}</option>

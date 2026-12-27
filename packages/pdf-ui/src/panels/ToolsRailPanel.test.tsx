@@ -25,7 +25,7 @@ function show(props: Partial<ToolsRailPanelProps> = {}) {
     onOpenDialog: vi.fn(),
     onPageAction: vi.fn(),
     onArmTool: vi.fn(),
-    onOpenPalette: vi.fn(),
+    onOpenLibrary: vi.fn(),
     onExportModal: vi.fn(),
   };
   render(<ToolsRailPanel t={t} {...handlers} {...props} />);
@@ -100,8 +100,8 @@ describe('ToolsRailPanel: the rail', () => {
     expect(titles('Numbering and watermark')).toEqual(['Page numbers and headers/footers', 'Add watermark']);
   });
 
-  it('sends page actions, the export modal and the palette to the shell', async () => {
-    const { user, onPageAction, onExportModal, onOpenPalette, onSelectTool } = show();
+  it('sends page actions, the export modal and the tool library to the shell', async () => {
+    const { user, onPageAction, onExportModal, onOpenLibrary, onSelectTool } = show();
     await user.click(screen.getByRole('button', { name: 'Rotate pages' }));
     await user.click(screen.getByRole('button', { name: 'Delete pages' }));
     expect(onPageAction.mock.calls).toEqual([[{ kind: 'rotate', direction: 'right' }], [{ kind: 'delete' }]]);
@@ -109,7 +109,7 @@ describe('ToolsRailPanel: the rail', () => {
     await user.click(screen.getByRole('button', { name: /Export options/ }));
     expect(onExportModal).toHaveBeenCalledOnce();
     await user.click(screen.getByRole('button', { name: 'Search all commands (Ctrl+K)' }));
-    expect(onOpenPalette).toHaveBeenCalledOnce();
+    expect(onOpenLibrary).toHaveBeenCalledOnce();
     expect(onSelectTool).not.toHaveBeenCalled();
   });
 

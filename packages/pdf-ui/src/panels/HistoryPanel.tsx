@@ -88,7 +88,7 @@ export function HistoryPanel({ t, entries, cursor, undoable, redoable, onUndo, o
         </StepButton>
       </div>
 
-      <p className="shrink-0 px-2 py-1 text-[11px] tabular-nums text-kumo-subtle">
+      <p className="shrink-0 px-2 py-1 text-xs tabular-nums text-kumo-subtle">
         {t('panel.history.undoable', { count: undoable })}
         {' · '}
         {t('panel.history.redoable', { count: redoable })}
@@ -108,7 +108,7 @@ export function HistoryPanel({ t, entries, cursor, undoable, redoable, onUndo, o
                 aria-current={index === cursor - 1 ? 'step' : undefined}
                 className="flex items-baseline gap-1.5 rounded-sm px-1.5 py-1"
               >
-                <span className="shrink-0 text-[11px] tabular-nums text-kumo-subtle">{index + 1}</span>
+                <span className="shrink-0 text-xs tabular-nums text-kumo-subtle">{index + 1}</span>
                 {/* Not truncated: the label *is* the record of what happened, and a
                     clipped sentence ("Rotated page …") is a hidden fact. */}
                 <span
@@ -119,7 +119,7 @@ export function HistoryPanel({ t, entries, cursor, undoable, redoable, onUndo, o
                   {t(entry.labelKey as MessageKey, labelParams(entry.labelParams))}
                 </span>
                 {index < cursor - undoable ? (
-                  <span className="shrink-0 text-[11px] text-kumo-subtle">{t('panel.history.final')}</span>
+                  <span className="shrink-0 text-xs text-kumo-subtle">{t('panel.history.final')}</span>
                 ) : null}
               </li>
             );

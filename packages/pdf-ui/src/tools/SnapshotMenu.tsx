@@ -314,7 +314,7 @@ export function SnapshotMenu({ viewer, read, open, onClose, t, onNotice }: Snaps
       ref={panelRef}
       role="dialog"
       aria-label={t('tools.snapshot')}
-      className="pdf-tools-snapshot pdf-overlay-shadow flex w-64 flex-col gap-2 rounded-md border border-kumo-line bg-kumo-base p-2"
+      className="pdf-tools-snapshot shadow-pdf-overlay flex w-64 flex-col gap-2 rounded-md border border-kumo-line bg-kumo-base p-2"
     >
       <p className="text-xs font-semibold text-kumo-strong">{t('tools.snapshot')}</p>
       <canvas ref={previewRef} className="pdf-tools-snapshot-preview self-center rounded-sm" />

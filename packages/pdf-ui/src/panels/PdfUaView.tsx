@@ -195,7 +195,7 @@ export function PdfUaView({
     return (
       <li key={`${inlineId}-${String(index)}`} className="flex flex-col gap-1 py-1">
         <div className="flex items-baseline gap-1.5">
-          <span className="min-w-0 flex-1 break-words text-[11px] text-kumo-default">
+          <span className="min-w-0 flex-1 break-words text-xs text-kumo-default">
             {t(
               // A rule that could not be checked says why in one shared sentence per reason,
               // whatever the rule: the reasons are the same for all of them.
@@ -209,7 +209,7 @@ export function PdfUaView({
             <button
               type="button"
               onClick={() => onGoToPage?.(instance.pageIndex as number)}
-              className="shrink-0 rounded-sm border border-kumo-line px-1 text-[10px] text-kumo-default tabular-nums hover:bg-kumo-recessed"
+              className="shrink-0 rounded-sm border border-kumo-line px-1 text-xs text-kumo-default tabular-nums hover:bg-kumo-recessed"
             >
               {t(key('ua.page'), { page: instance.pageIndex + 1 })}
             </button>
@@ -227,7 +227,7 @@ export function PdfUaView({
           )}
         </div>
         {instance.where === undefined ? null : (
-          <span className="text-[10px] text-kumo-subtle tabular-nums">{instance.where}</span>
+          <span className="text-xs text-kumo-subtle tabular-nums">{instance.where}</span>
         )}
         {rule.fix === 'link-contents' && instance.objectNumber !== undefined ? (
           <InlineFix
@@ -300,7 +300,7 @@ export function PdfUaView({
               onSave={() => void fix([{ kind: 'lang', lang: draft(id, fallback) }])}
               saveLabel={t(key('ua.fix.lang.save'))}
             />
-            <p className="text-[10px] text-kumo-subtle">{t(key('ua.fix.lang.hint'))}</p>
+            <p className="text-xs text-kumo-subtle">{t(key('ua.fix.lang.hint'))}</p>
           </div>
         );
       }
@@ -320,7 +320,7 @@ export function PdfUaView({
               </Button>
             </div>
             {kind === 'artifact-paths' || kind === 'tag-annots' ? (
-              <p className="text-[10px] text-kumo-subtle">{t(key(`ua.fix.${kind}.hint`))}</p>
+              <p className="text-xs text-kumo-subtle">{t(key(`ua.fix.${kind}.hint`))}</p>
             ) : null}
           </div>
         );
@@ -338,7 +338,7 @@ export function PdfUaView({
                 {t(key('ua.fix.mark-pdfua'))}
               </Button>
             </div>
-            <p className="text-[10px] text-kumo-subtle">
+            <p className="text-xs text-kumo-subtle">
               {t(key(allowed ? 'ua.fix.mark-pdfua.ready' : 'ua.fix.mark-pdfua.blocked'))}
             </p>
           </div>
@@ -350,7 +350,7 @@ export function PdfUaView({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-1 border-b border-kumo-line px-2 py-1.5">
-        <label className="flex min-w-0 flex-1 items-center gap-1 text-[11px] text-kumo-subtle">
+        <label className="flex min-w-0 flex-1 items-center gap-1 text-xs text-kumo-subtle">
           <span className="sr-only">{t(key('ua.filter.label'))}</span>
           <select
             value={filter}
@@ -374,22 +374,22 @@ export function PdfUaView({
         {busy && report === null ? <PanelLoading /> : null}
         {report === null ? null : (
           <>
-            <p className="px-1.5 pb-1 text-[11px] text-kumo-default" aria-live="polite" data-ua-summary="">
+            <p className="px-1.5 pb-1 text-xs text-kumo-default" aria-live="polite" data-ua-summary="">
               {t(key('ua.summary'), { ...report.summary })}
             </p>
-            <p className="px-1.5 pb-1 text-[11px] text-kumo-subtle">
+            <p className="px-1.5 pb-1 text-xs text-kumo-subtle">
               {report.declaredPart === null
                 ? t(key('ua.declared.no'))
                 : t(key('ua.declared.yes'), { part: report.declaredPart })}
             </p>
-            <p className="px-1.5 pb-1.5 text-[10px] text-kumo-subtle">{t(key('ua.disclaimer'))}</p>
+            <p className="px-1.5 pb-1.5 text-xs text-kumo-subtle">{t(key('ua.disclaimer'))}</p>
 
             {GROUP_ORDER.map((group) => {
               const rules = report.rules.filter((rule) => rule.group === group && visible(rule));
               if (rules.length === 0) return null;
               return (
                 <section key={group} className="pb-1">
-                  <h4 className="px-1.5 pb-0.5 text-[11px] font-semibold text-kumo-strong">
+                  <h4 className="px-1.5 pb-0.5 text-xs font-semibold text-kumo-strong">
                     {t(ruleKey.group(group))}
                   </h4>
                   <ul className="flex flex-col">
@@ -421,14 +421,14 @@ export function PdfUaView({
                             <span className="min-w-0 flex-1 text-xs break-words text-kumo-default">
                               {t(ruleKey.name(rule.id))}
                             </span>
-                            <span className={`shrink-0 text-[11px] font-semibold ${tone.tone}`}>
+                            <span className={`shrink-0 text-xs font-semibold ${tone.tone}`}>
                               <span aria-hidden="true">{tone.mark} </span>
                               {t(key(`ua.state.${rule.state}`))}
                               {rule.count > 0 && rule.state === 'fail' ? ` (${String(rule.count)})` : ''}
                             </span>
                           </button>
                           {expanded ? (
-                            <div className="flex flex-col gap-1.5 px-5 pb-2 text-[11px]">
+                            <div className="flex flex-col gap-1.5 px-5 pb-2 text-xs">
                               <p className="text-kumo-subtle">{t(ruleKey.why(rule.id))}</p>
                               {rule.state === 'pass' && OK_DETAIL.has(rule.id) ? (
                                 <p className="text-kumo-default">
@@ -456,7 +456,7 @@ export function PdfUaView({
                                 </p>
                               ) : null}
                               {fixControls(rule, report)}
-                              <p className="text-[10px] text-kumo-subtle">
+                              <p className="text-xs text-kumo-subtle">
                                 {t(key('ua.reference'), { matterhorn: rule.matterhorn, iso: rule.iso })}
                               </p>
                             </div>

@@ -249,7 +249,7 @@ export function SignatureDialog({
     >
       <Dialog
         size="lg"
-        className="pdf-floating-shadow flex max-h-[90vh] w-full flex-col gap-3 overflow-y-auto p-5"
+        className="shadow-pdf-overlay flex max-h-[90vh] w-full flex-col gap-3 overflow-y-auto p-5"
       >
         <Dialog.Title className="text-sm font-semibold text-kumo-strong">
           {t('sig.dialog.title')}
@@ -258,7 +258,7 @@ export function SignatureDialog({
 
         {saved.length > 0 ? (
           <section aria-label={t('sig.saved')} className="flex flex-col gap-1.5">
-            <h3 className="text-[11px] font-semibold tracking-wider text-kumo-subtle uppercase">
+            <h3 className="text-xs font-semibold tracking-wider text-kumo-subtle uppercase">
               {t('sig.saved')}
             </h3>
             <ul className="flex flex-wrap gap-2">
@@ -385,7 +385,7 @@ export function SignatureDialog({
                 setStrokeCount(strokes.current.length);
               }}
             />
-            <div className="flex items-center justify-between text-[11px] text-kumo-subtle">
+            <div className="flex items-center justify-between text-xs text-kumo-subtle">
               <span>{t('sig.draw.hint')}</span>
               <span className="flex gap-2">
                 <button
@@ -481,7 +481,7 @@ export function SignatureDialog({
                 }}
               />
             </label>
-            <p className="text-[11px] text-kumo-subtle">{t('sig.upload.hint')}</p>
+            <p className="text-xs text-kumo-subtle">{t('sig.upload.hint')}</p>
             <label className="flex items-center gap-2 text-xs text-kumo-default">
               {t('sig.upload.threshold')}
               <input
@@ -495,7 +495,7 @@ export function SignatureDialog({
             </label>
             <div className="flex aspect-[3/1] w-full items-center justify-center rounded-md border border-dashed border-kumo-line bg-white">
               {photoSource === null ? (
-                <span className="text-[11px] text-kumo-subtle">{photoError ?? t('sig.preview')}</span>
+                <span className="text-xs text-kumo-subtle">{photoError ?? t('sig.preview')}</span>
               ) : (
                 <img
                   src={photoSource.dataUrl}
@@ -532,12 +532,12 @@ export function SignatureDialog({
             />
             <span>
               {t('sig.remember')}
-              <span className="block text-[11px] text-kumo-subtle">{t('sig.remember.hint')}</span>
+              <span className="block text-xs text-kumo-subtle">{t('sig.remember.hint')}</span>
             </span>
           </label>
         ) : null}
 
-        <p className="rounded-md bg-kumo-recessed px-3 py-2 text-[11px] text-kumo-subtle">
+        <p className="rounded-md bg-kumo-recessed px-3 py-2 text-xs text-kumo-subtle">
           {t('sig.notCertified')}
         </p>
 
@@ -548,7 +548,7 @@ export function SignatureDialog({
         )}
 
         <div className="flex items-center justify-end gap-2 border-t border-kumo-line/60 pt-3">
-          {ready ? null : <span className="me-auto text-[11px] text-kumo-subtle">{t('sig.empty')}</span>}
+          {ready ? null : <span className="me-auto text-xs text-kumo-subtle">{t('sig.empty')}</span>}
           <Button size="sm" variant="outline" onClick={onClose}>
             {t('sig.cancel')}
           </Button>

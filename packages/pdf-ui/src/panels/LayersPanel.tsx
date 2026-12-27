@@ -229,7 +229,7 @@ function LayerLevel({
           // order left out arrive here under a `null` heading.
           <li key={`label-${node.name ?? ''}-${depth}`}>
             {node.name === null ? null : (
-              <p className="px-1 py-0.5 text-[11px] text-kumo-subtle" title={node.name}>
+              <p className="px-1 py-0.5 text-xs text-kumo-subtle" title={node.name}>
                 {node.name}
               </p>
             )}

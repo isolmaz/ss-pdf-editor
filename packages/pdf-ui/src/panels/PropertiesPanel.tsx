@@ -260,7 +260,7 @@ const PERMISSION_KEYS: Readonly<Record<keyof ProtectionPermissions, MessageKey>>
 
 const HEADING_CLASS = 'text-xs font-semibold text-kumo-subtle';
 const ROW_CLASS = 'flex flex-col gap-1 rounded-sm border border-kumo-line px-2 py-1.5';
-const META_CLASS = 'text-[11px] text-kumo-subtle';
+const META_CLASS = 'text-xs text-kumo-subtle';
 /** The one focus treatment every control in the panel shares (WCAG 2.2 AA). */
 const FOCUS_CLASS = 'focus-visible:outline-2 focus-visible:outline-kumo-focus';
 
@@ -371,7 +371,7 @@ function RevocationLine({
   let line: string;
   let tone = META_CLASS;
   if (check.status === 'revoked') {
-    tone = 'text-[11px] text-kumo-danger';
+    tone = 'text-xs text-kumo-danger';
     line = t('props.sig.rev.revoked', {
       role,
       subject: check.subject,
@@ -385,7 +385,7 @@ function RevocationLine({
       );
     }
   } else if (check.status === 'good') {
-    tone = 'text-[11px] text-kumo-success';
+    tone = 'text-xs text-kumo-success';
     line = t('props.sig.rev.good', {
       role,
       subject: check.subject,
@@ -439,7 +439,7 @@ function TimestampDetails({
         </p>
       )}
       {timestamp.reason === null ? null : (
-        <p className="text-[11px] text-kumo-danger">{t(TIMESTAMP_REASON_LABEL[timestamp.reason])}</p>
+        <p className="text-xs text-kumo-danger">{t(TIMESTAMP_REASON_LABEL[timestamp.reason])}</p>
       )}
       {timestamp.status !== 'valid' ? null : (
         <p className={META_CLASS}>
@@ -488,7 +488,7 @@ function SignatureRow({
           date: signature.signedAt ?? t('props.sig.dateUnknown'),
         })}
       </p>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-[11px]">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-xs">
         <SignatureState
           labelKey="props.sig.field.integrity"
           valueKey={INTEGRITY_LABEL[signature.integrity]}
@@ -554,11 +554,7 @@ function SignatureRow({
         </p>
       ) : null}
       {certificateDate === null ? null : (
-        <p
-          className={
-            signature.certificateValidity === 'expired' ? 'text-[11px] text-kumo-danger' : META_CLASS
-          }
-        >
+        <p className={signature.certificateValidity === 'expired' ? 'text-xs text-kumo-danger' : META_CLASS}>
           {t(
             signature.certificateValidity === 'expired'
               ? 'props.sig.certExpired'
@@ -578,7 +574,7 @@ function SignatureRow({
           ? t('props.sig.changesNone')
           : t('props.sig.changes', { count: signature.changesAfterSigning })}
       </p>
-      <p className="text-[11px] text-kumo-default">{t(signature.reasonKey)}</p>
+      <p className="text-xs text-kumo-default">{t(signature.reasonKey)}</p>
     </li>
   );
 }
@@ -738,7 +734,7 @@ export function PropertiesPanel({
                   {security.permissions.map((permission) => (
                     <li
                       key={permission}
-                      className="rounded-sm bg-kumo-tint px-1.5 py-0.5 text-[11px] text-kumo-default"
+                      className="rounded-sm bg-kumo-tint px-1.5 py-0.5 text-xs text-kumo-default"
                     >
                       {t(PERMISSION_KEYS[permission])}
                     </li>
@@ -777,13 +773,13 @@ export function PropertiesPanel({
         {/* The roots are the user's own decision, so they are listed with the control that
             removes them: a root that cannot be taken back is not a trust decision. */}
         <div className="flex flex-col gap-1 border-t border-kumo-line pt-1.5">
-          <p className="text-[11px] text-kumo-subtle">{t('props.sig.roots.title')}</p>
+          <p className="text-xs text-kumo-subtle">{t('props.sig.roots.title')}</p>
           {trustRoots.length === 0 ? (
             <p className={META_CLASS}>{t('props.sig.roots.empty')}</p>
           ) : (
             <ul className="flex flex-col gap-1">
               {trustRoots.map((root) => (
-                <li key={root.id} className="flex items-center gap-2 text-[11px]">
+                <li key={root.id} className="flex items-center gap-2 text-xs">
                   <span className="min-w-0 flex-1 truncate text-kumo-default" title={root.label}>
                     {root.label}
                   </span>
@@ -798,7 +794,7 @@ export function PropertiesPanel({
             <Button variant="outline" onClick={() => rootInput.current?.click()}>
               {t('props.sig.roots.import')}
             </Button>
-            {rootError === null ? null : <span className="text-[11px] text-kumo-danger">{rootError}</span>}
+            {rootError === null ? null : <span className="text-xs text-kumo-danger">{rootError}</span>}
           </div>
           <input
             ref={rootInput}
@@ -817,13 +813,13 @@ export function PropertiesPanel({
         {/* Imported CRLs: the only revocation evidence the user supplies. Each is listed with the
             dates the verifier will hold it to, and removable, like the roots above. */}
         <div className="flex flex-col gap-1 border-t border-kumo-line pt-1.5">
-          <p className="text-[11px] text-kumo-subtle">{t('props.sig.crls.title')}</p>
+          <p className="text-xs text-kumo-subtle">{t('props.sig.crls.title')}</p>
           {revocationLists.length === 0 ? (
             <p className={META_CLASS}>{t('props.sig.crls.empty')}</p>
           ) : (
             <ul aria-label={t('props.sig.crls.title')} className="flex flex-col gap-1">
               {revocationLists.map((list) => (
-                <li key={list.id} className="flex items-center gap-2 text-[11px]">
+                <li key={list.id} className="flex items-center gap-2 text-xs">
                   <span className="min-w-0 flex-1 text-kumo-default">
                     {t('props.sig.crls.item', {
                       issuer: list.label,
@@ -853,7 +849,7 @@ export function PropertiesPanel({
             <Button variant="outline" onClick={() => crlInput.current?.click()}>
               {t('props.sig.crls.import')}
             </Button>
-            {crlError === null ? null : <span className="text-[11px] text-kumo-danger">{crlError}</span>}
+            {crlError === null ? null : <span className="text-xs text-kumo-danger">{crlError}</span>}
           </div>
           <input
             ref={crlInput}

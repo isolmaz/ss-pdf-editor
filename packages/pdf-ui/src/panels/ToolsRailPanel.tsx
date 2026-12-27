@@ -42,7 +42,7 @@ export interface ToolsRailPanelProps {
   readonly onOpenDialog?: (id: string) => void;
   readonly onPageAction?: (action: { kind: string; direction?: string }) => void;
   readonly onArmTool?: (tool: string) => void;
-  readonly onOpenPalette?: () => void;
+  readonly onOpenLibrary?: () => void;
   /**
    * The groups the simple mode keeps (`commands.ts`'s split). Omitted means "show every
    * group", which is what the advanced mode and every existing caller get.
@@ -96,7 +96,7 @@ function InlineToolRunner({
   readonly onRunDropped?: () => void;
 }) {
   const titleRef = useRef<HTMLHeadingElement>(null);
-  // The control that opened the tool is often gone with the list this replaces (or was the palette):
+  // The control that opened the tool is often gone with the list this replaces (or was the tool library):
   // reading goes on at the tool's title, and Tab from there reaches its first field.
   useEffect(() => {
     titleRef.current?.focus();
@@ -147,7 +147,7 @@ export function ToolsRailPanel({
   onOpenDialog,
   onPageAction,
   onArmTool,
-  onOpenPalette,
+  onOpenLibrary,
   onExportModal,
   visibleGroups,
 }: ToolsRailPanelProps) {
@@ -429,11 +429,10 @@ export function ToolsRailPanel({
         })}
       </div>
 
-      {/* Bottom quick command palette launcher */}
       <div className="mt-auto pt-3 border-t border-kumo-line/60">
         <button
           type="button"
-          onClick={onOpenPalette}
+          onClick={onOpenLibrary}
           className="flex w-full items-center justify-center gap-1.5 rounded-md border border-kumo-line bg-kumo-recessed px-2 py-1.5 text-xs font-medium text-kumo-default hover:bg-kumo-tint hover:text-kumo-strong transition-colors"
         >
           <MagnifyingGlass size={14} />

@@ -201,12 +201,12 @@ export function ContextMenu({
       tabIndex={-1}
       onKeyDown={handleMenuKeyDown}
       style={position}
-      className="pdf-floating-shadow fixed z-50 flex min-w-[200px] flex-col rounded-lg border border-kumo-line bg-kumo-base p-1 text-xs outline-none select-none"
+      className="shadow-pdf-overlay fixed z-50 flex min-w-[200px] flex-col rounded-lg border border-kumo-line bg-kumo-base p-1 text-xs outline-none select-none"
     >
       {sections.map((section, index) => (
         <Fragment key={section.title}>
           {index > 0 ? <span aria-hidden="true" className="my-1 h-px w-full bg-kumo-line/60" /> : null}
-          <div className="px-2 py-1 text-[11px] font-bold tracking-wider text-kumo-subtle uppercase">
+          <div className="px-2 py-1 text-xs font-bold tracking-wider text-kumo-subtle uppercase">
             {t(section.title)}
           </div>
           {section.entries

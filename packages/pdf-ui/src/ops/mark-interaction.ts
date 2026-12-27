@@ -320,7 +320,7 @@ export function visibleMiddle(
  * The page's own surfaces, as pdf.js builds them (`.page` is `PageView.div`'s
  * class, `pdf_viewer.mjs:6543`). A gesture starts **only** inside one of these,
  * which is what keeps the shell's chrome out of it: the floating toolbar, the
- * rails, the menus, the palette, a dialog and a tooltip portal are not page
+ * rails, the menus, the tool library, a dialog and a tooltip portal are not page
  * content, and an overlay that read their clicks as page gestures would break
  * hover, tool switching and every menu at once.
  */
@@ -396,7 +396,7 @@ export function holdsKeyboard(target: EventTarget | null): boolean {
  */
 export function placesMark(event: KeyboardEvent, layer: Element): boolean {
   if (event.key !== 'Enter' || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false;
-  // An Enter still held from the menu or the palette that armed the tool is not a new one.
+  // An Enter still held from the menu or the library that armed the tool is not a new one.
   if (event.repeat) return false;
   const target = event.target;
   if (!(target instanceof Element)) return false;

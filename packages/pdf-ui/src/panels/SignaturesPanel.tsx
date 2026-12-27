@@ -80,7 +80,7 @@ export function SignaturesPanel({ document, t, onGoToPage, onNotice }: Signature
               className="w-full rounded-sm px-1.5 py-1 text-start hover:bg-kumo-tint disabled:hover:bg-transparent"
             >
               <span className="block truncate text-xs text-kumo-default">{field.name}</span>
-              <span className="block text-[11px] text-kumo-subtle">
+              <span className="block text-xs text-kumo-subtle">
                 {t(field.signed ? 'panel.signatures.signed' : 'panel.signatures.unsigned')}
               </span>
             </button>

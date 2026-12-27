@@ -134,7 +134,7 @@ export function StatusBar({
         >
           <Cpu size={12} aria-hidden="true" className="shrink-0 text-kumo-subtle" />
           {/* A measurement reads left to right in every interface direction. */}
-          <span dir="ltr" className="tabular-nums font-mono text-[11px] text-kumo-subtle">
+          <span dir="ltr" className="tabular-nums font-mono text-xs text-kumo-subtle">
             {formatBytes(memoryUsage.usedBytes, t.locale)} / {formatBytes(memoryUsage.budgetBytes, t.locale)}
           </span>
           <div className="h-1.5 w-10 overflow-hidden rounded-full border border-kumo-line bg-kumo-recessed">

@@ -230,7 +230,7 @@ export function CommentsPanel({
           id="ann-filter"
           value={filter}
           onChange={(event) => setFilter(event.target.value as AnnotationKind | 'all')}
-          className="h-6 min-w-0 flex-1 rounded-sm border border-kumo-line bg-kumo-base px-1 text-[11px] text-kumo-default"
+          className="h-6 min-w-0 flex-1 rounded-sm border border-kumo-line bg-kumo-base px-1 text-xs text-kumo-default"
         >
           <option value="all">{t('ann.filter.all')}</option>
           {FILTERS.map((kind) => (
@@ -243,7 +243,7 @@ export function CommentsPanel({
           type="button"
           disabled={disabled === true || marks.length === 0}
           onClick={onClear}
-          className="h-6 rounded-sm px-1.5 text-[11px] text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default disabled:opacity-40"
+          className="h-6 rounded-sm px-1.5 text-xs text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default disabled:opacity-40"
         >
           {t('ann.clear')}
         </button>
@@ -260,7 +260,7 @@ export function CommentsPanel({
           type="button"
           disabled={disabled === true || marks.length === 0}
           onClick={() => onExportData?.('json')}
-          className="h-6 rounded-sm px-1.5 text-[11px] text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default disabled:opacity-40"
+          className="h-6 rounded-sm px-1.5 text-xs text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default disabled:opacity-40"
         >
           {t('ann.data.exportJson')}
         </button>
@@ -268,7 +268,7 @@ export function CommentsPanel({
           type="button"
           disabled={disabled === true || marks.length === 0}
           onClick={() => onExportData?.('fdf')}
-          className="h-6 rounded-sm px-1.5 text-[11px] text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default disabled:opacity-40"
+          className="h-6 rounded-sm px-1.5 text-xs text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default disabled:opacity-40"
         >
           {t('ann.data.exportFdf')}
         </button>
@@ -277,11 +277,11 @@ export function CommentsPanel({
           type="button"
           disabled={disabled === true || (marks.length === 0 && fileComments === 0)}
           onClick={() => onExportData?.('xfdf')}
-          className="h-6 rounded-sm px-1.5 text-[11px] text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default disabled:opacity-40"
+          className="h-6 rounded-sm px-1.5 text-xs text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default disabled:opacity-40"
         >
           {t('ann.data.exportXfdf')}
         </button>
-        <label className="ms-auto flex h-6 cursor-pointer items-center rounded-sm px-1.5 text-[11px] text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default">
+        <label className="ms-auto flex h-6 cursor-pointer items-center rounded-sm px-1.5 text-xs text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default">
           {t('ann.data.import')}
           <input
             type="file"
@@ -340,22 +340,22 @@ export function CommentsPanel({
                       <span className="min-w-0 flex-1 truncate text-xs text-kumo-default">
                         {t(annotationKindKey(row.kind))}
                       </span>
-                      <span className="shrink-0 text-[10px] tabular-nums text-kumo-subtle">
+                      <span className="shrink-0 text-xs tabular-nums text-kumo-subtle">
                         {t('ann.page', { page: row.pageIndex + 1 })}
                       </span>
                     </span>
-                    <span className="mt-0.5 block truncate text-[11px] text-kumo-subtle">
+                    <span className="mt-0.5 block truncate text-xs text-kumo-subtle">
                       {row.contents.length === 0 ? t('ann.noComment') : row.contents}
                       {row.author.length === 0 ? '' : ` — ${row.author}`}
                     </span>
                   </button>
                   <span className="mt-0.5 flex flex-wrap items-center gap-1">
                     {row.pending ? (
-                      <span className="rounded-sm bg-kumo-tint px-1 text-[10px] text-kumo-subtle">
+                      <span className="rounded-sm bg-kumo-tint px-1 text-xs text-kumo-subtle">
                         {t('ann.pending')}
                       </span>
                     ) : (
-                      <span className="rounded-sm border border-kumo-line px-1 text-[10px] text-kumo-subtle">
+                      <span className="rounded-sm border border-kumo-line px-1 text-xs text-kumo-subtle">
                         {t('ann.inFile')}
                       </span>
                     )}
@@ -376,7 +376,7 @@ export function CommentsPanel({
                           setEditing(row.id);
                           setDraft(row.contents);
                         }}
-                        className="whitespace-nowrap rounded-sm px-1 text-[10px] text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default disabled:opacity-40"
+                        className="whitespace-nowrap rounded-sm px-1 text-xs text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default disabled:opacity-40"
                       >
                         {t(isEditing ? 'ann.editCancel' : 'ann.edit')}
                       </button>
@@ -386,7 +386,7 @@ export function CommentsPanel({
                         type="button"
                         disabled={disabled === true}
                         onClick={() => onRemove(row.id)}
-                        className="whitespace-nowrap rounded-sm px-1 text-[10px] text-kumo-danger hover:bg-kumo-tint disabled:opacity-40"
+                        className="whitespace-nowrap rounded-sm px-1 text-xs text-kumo-danger hover:bg-kumo-tint disabled:opacity-40"
                       >
                         {t('ann.remove')}
                       </button>
@@ -400,13 +400,13 @@ export function CommentsPanel({
                           setReplying(replying === row.id ? null : row.id);
                           setReplyDraft('');
                         }}
-                        className="whitespace-nowrap rounded-sm px-1 text-[10px] text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default disabled:opacity-40"
+                        className="whitespace-nowrap rounded-sm px-1 text-xs text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default disabled:opacity-40"
                       >
                         {t('ann.reply')}
                       </button>
                     ) : null}
                     {row.marked ? (
-                      <span className="rounded-sm border border-kumo-line px-1 text-[10px] text-kumo-subtle">
+                      <span className="rounded-sm border border-kumo-line px-1 text-xs text-kumo-subtle">
                         {t('ann.state.Marked')}
                       </span>
                     ) : null}
@@ -435,7 +435,7 @@ export function CommentsPanel({
                               event.target.value as ReviewState,
                             )
                           }
-                          className="ms-auto h-5 min-w-0 rounded-sm border border-kumo-line bg-kumo-base px-0.5 text-[10px] text-kumo-default disabled:opacity-40"
+                          className="ms-auto h-5 min-w-0 rounded-sm border border-kumo-line bg-kumo-base px-0.5 text-xs text-kumo-default disabled:opacity-40"
                         >
                           {REVIEW_STATES.map((state) => (
                             <option key={state} value={state}>
@@ -449,7 +449,7 @@ export function CommentsPanel({
                         </select>
                       </>
                     ) : row.review !== null ? (
-                      <span className="rounded-sm border border-kumo-line px-1 text-[10px] text-kumo-subtle">
+                      <span className="rounded-sm border border-kumo-line px-1 text-xs text-kumo-subtle">
                         {t(stateKey(row.review.state) ?? 'ann.state.None')}
                       </span>
                     ) : null}
@@ -462,7 +462,7 @@ export function CommentsPanel({
                       {row.replies.map((reply) => (
                         <li
                           key={reply.id}
-                          className="flex items-start gap-1 text-[11px] text-kumo-default"
+                          className="flex items-start gap-1 text-xs text-kumo-default"
                           style={{ marginLeft: `${(reply.depth - 1) * 8}px` }}
                         >
                           <span className="min-w-0 flex-1 break-words">
@@ -483,7 +483,7 @@ export function CommentsPanel({
                                   reply.id,
                                 )
                               }
-                              className="shrink-0 rounded-sm px-1 text-[10px] text-kumo-danger hover:bg-kumo-tint disabled:opacity-40"
+                              className="shrink-0 rounded-sm px-1 text-xs text-kumo-danger hover:bg-kumo-tint disabled:opacity-40"
                             >
                               ×
                             </button>
@@ -525,14 +525,14 @@ export function CommentsPanel({
                         <button
                           type="button"
                           onClick={() => setReplying(null)}
-                          className="h-6 rounded-sm px-1.5 text-[11px] text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
+                          className="h-6 rounded-sm px-1.5 text-xs text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
                         >
                           {t('ann.reply.cancel')}
                         </button>
                         <button
                           type="submit"
                           disabled={disabled === true || replyDraft.trim() === ''}
-                          className="h-6 rounded-sm border border-kumo-line px-2 text-[11px] font-medium text-kumo-default hover:bg-kumo-tint disabled:opacity-40"
+                          className="h-6 rounded-sm border border-kumo-line px-2 text-xs font-medium text-kumo-default hover:bg-kumo-tint disabled:opacity-40"
                         >
                           {t('ann.reply.send')}
                         </button>

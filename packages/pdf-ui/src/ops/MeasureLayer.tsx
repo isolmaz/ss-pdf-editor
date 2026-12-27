@@ -162,8 +162,8 @@ export interface MeasureLayerProps {
   /**
    * End the tool. Escape calls it once the chain is empty — an overlay that covers the
    * viewer and swallows every pointer event must have a way out that is not “find the
-   * settings strip” (with the tool armed, the command palette underneath it is unclickable, and the
-   * palette is the shell's own route to everything).
+   * settings strip” (with the tool armed, the tool library underneath it is unclickable, and the
+   * library is the shell's own route to everything).
    */
   readonly onStop?: () => void;
 }
@@ -211,8 +211,8 @@ const DEFAULT_GRID_SPACING = 10;
 const GRID_SPACINGS: readonly number[] = [5, 10, 20, 25, 50, 100];
 
 const PANEL_CLASS =
-  'flex h-full min-w-max flex-nowrap items-center gap-1.5 whitespace-nowrap px-1.5 text-[11px] text-kumo-subtle';
-const FIELD_CLASS = 'rounded-sm border border-kumo-line bg-kumo-base px-1 text-[11px] text-kumo-default';
+  'flex h-full min-w-max flex-nowrap items-center gap-1.5 whitespace-nowrap px-1.5 text-xs text-kumo-subtle';
+const FIELD_CLASS = 'rounded-sm border border-kumo-line bg-kumo-base px-1 text-xs text-kumo-default';
 
 // ---------------------------------------------------------------------------
 // the overlay
@@ -615,7 +615,7 @@ function MarkShape({
         )}
       </svg>
       <span
-        className="pdf-floating-shadow pointer-events-none absolute whitespace-nowrap rounded-sm bg-kumo-base px-1 text-[10px] text-kumo-default"
+        className="shadow-pdf-overlay pointer-events-none absolute whitespace-nowrap rounded-sm bg-kumo-base px-1 text-xs text-kumo-default"
         style={{ left: end.x, top: end.y - 14 }}
       >
         {value}
@@ -806,7 +806,7 @@ export function MeasureSettings({
           aria-pressed={mode === value}
           aria-label={label(t, MEASURE_KEYS[modeKey(value)])}
           onClick={() => onMode(mode === value ? null : value)}
-          className={`rounded-sm border px-1.5 py-0.5 text-[11px] ${
+          className={`rounded-sm border px-1.5 py-0.5 text-xs ${
             mode === value
               ? 'border-kumo-focus bg-kumo-focus/10 text-kumo-default'
               : 'border-kumo-line text-kumo-subtle'
@@ -932,7 +932,7 @@ export function MeasureSettings({
       <output
         aria-live="polite"
         aria-label={label(t, MEASURE_KEYS.readout)}
-        className="rounded-sm border border-kumo-line px-1.5 py-0.5 text-[11px] text-kumo-default"
+        className="rounded-sm border border-kumo-line px-1.5 py-0.5 text-xs text-kumo-default"
       >
         {reading === null
           ? label(t, MEASURE_KEYS.scaleHint)
@@ -943,7 +943,7 @@ export function MeasureSettings({
       <button
         type="button"
         onClick={onStop}
-        className="rounded-sm border border-kumo-line px-1.5 py-0.5 text-[11px]"
+        className="rounded-sm border border-kumo-line px-1.5 py-0.5 text-xs"
         aria-label={label(t, MEASURE_KEYS.close)}
         title={label(t, MEASURE_KEYS.stop)}
       >

@@ -49,7 +49,7 @@ export interface TooltipProps {
 }
 
 /** A rail is crossed in a few hundred milliseconds; the tip waits for the pointer to settle. */
-const HOVER_DELAY_MS = 250;
+const HOVER_DELAY_MS = 500;
 
 /**
  * The chip. Bounded at 15rem so a long label wraps instead of becoming a streak
@@ -59,7 +59,7 @@ const HOVER_DELAY_MS = 250;
  */
 const POPUP_CLASS = [
   'pointer-events-none z-50 max-w-[15rem] text-pretty rounded-md px-2 py-1',
-  'bg-kumo-contrast text-[11px] font-medium leading-snug text-kumo-inverse shadow-md',
+  'bg-kumo-contrast text-xs font-medium leading-snug text-kumo-inverse shadow-md',
 ].join(' ');
 
 export function Tooltip({

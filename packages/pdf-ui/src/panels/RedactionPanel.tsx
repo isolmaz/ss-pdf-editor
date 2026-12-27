@@ -63,7 +63,7 @@ export function RedactionPanel({ t, marks, onRemove, onClear, children }: Redact
                       {t(mark.labelKey, mark.labelParams)}
                     </span>
                   )}
-                  <span className="block text-[11px] tabular-nums text-kumo-subtle">{pageLabel}</span>
+                  <span className="block text-xs tabular-nums text-kumo-subtle">{pageLabel}</span>
                 </span>
                 <Button
                   shape="square"

@@ -1516,47 +1516,6 @@
         }
       ]
     },
-    "space-grotesk": {
-      "packages": [
-        {
-          "name": "@fontsource/space-grotesk",
-          "version": "5.3.0",
-          "license": "OFL-1.1"
-        }
-      ],
-      "files": [
-        {
-          "path": "fonts/space-grotesk/space-grotesk-latin-400-normal.woff2",
-          "bytes": 13388,
-          "sha256": "65fd17fcbd2e2f522940b5f67ead3d23329e02891aa5495e74d11a499c0b0673"
-        },
-        {
-          "path": "fonts/space-grotesk/space-grotesk-latin-500-normal.woff2",
-          "bytes": 13312,
-          "sha256": "1b1a8131d9edf975d9decee81e2f2bf504812f7a4f498e5500f28a613e22e64c"
-        },
-        {
-          "path": "fonts/space-grotesk/space-grotesk-latin-600-normal.woff2",
-          "bytes": 13284,
-          "sha256": "685bbbf69fa616df1ef81847c85fc76be097ddfb3468ff2257be54511ab3130f"
-        },
-        {
-          "path": "fonts/space-grotesk/space-grotesk-latin-ext-400-normal.woff2",
-          "bytes": 12256,
-          "sha256": "a6658ce608a36f9ece7a65842725deebeb5f01df2debeb696b79c8536bf2ddc8"
-        },
-        {
-          "path": "fonts/space-grotesk/space-grotesk-latin-ext-500-normal.woff2",
-          "bytes": 12272,
-          "sha256": "ed7e064eda944f88ce2f40101ec20e214004decdf5c0b9ad9219ae21be2dbf13"
-        },
-        {
-          "path": "fonts/space-grotesk/space-grotesk-latin-ext-600-normal.woff2",
-          "bytes": 12288,
-          "sha256": "0bdc872e2806e0eb2ecca08221ea0b49d36efd9b9239a5744b81afbc0376e9cf"
-        }
-      ]
-    },
     "tesseract": {
       "packages": [
         {

@@ -173,7 +173,7 @@ export function CameraView({ t, onPhotos, pageCount, onShowPages, disabled }: Ca
         {live ? (
           <p
             role="status"
-            className="pointer-events-none absolute top-2 start-2 rounded bg-black/55 px-2 py-0.5 text-[11px] text-white"
+            className="pointer-events-none absolute top-2 start-2 rounded bg-black/55 px-2 py-0.5 text-xs text-white"
           >
             {outline === null ? t('scan.live.searching') : t('scan.live.found')}
           </p>
@@ -197,7 +197,7 @@ export function CameraView({ t, onPhotos, pageCount, onShowPages, disabled }: Ca
           {failure}
         </p>
       )}
-      {live ? <p className="text-[11px] text-kumo-subtle">{t('scan.live.hint')}</p> : null}
+      {live ? <p className="text-xs text-kumo-subtle">{t('scan.live.hint')}</p> : null}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">

@@ -509,7 +509,7 @@ describe('PdfUaView: quick fixes on a rule', () => {
     });
     await tagged.user.click(tagAnnots);
     await waitFor(() => expect(lastFixes()).toEqual([{ kind: 'tag-annots' }]));
-    expect(screen.getAllByText(/./, { selector: 'p.text-\\[10px\\]' }).length).toBeGreaterThan(1);
+    expect(screen.getByText(t('ua.fix.tag-annots.hint'))).toBeTruthy();
     cleanup();
 
     await fixed(

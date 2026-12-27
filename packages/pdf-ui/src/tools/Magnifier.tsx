@@ -245,10 +245,10 @@ export function Magnifier({ viewer, active, t, zoom, onZoomChange }: MagnifierPr
     <>
       <canvas
         ref={lensRef}
-        className="pdf-tools-lens pdf-overlay-shadow border border-kumo-line bg-kumo-base"
+        className="pdf-tools-lens shadow-pdf-overlay border border-kumo-line bg-kumo-base"
         style={{ width: LENS_SIZE, height: LENS_SIZE, visibility: 'hidden' }}
       />
-      <div className="pdf-tools-magnifier pdf-floating-shadow flex items-center gap-2 rounded-md border border-kumo-line bg-kumo-base px-2 py-1">
+      <div className="pdf-tools-magnifier shadow-pdf-overlay flex items-center gap-2 rounded-md border border-kumo-line bg-kumo-base px-2 py-1">
         <label className="flex items-center gap-2">
           <span className="text-xs text-kumo-subtle">{t('tools.magnifier')}</span>
           <input

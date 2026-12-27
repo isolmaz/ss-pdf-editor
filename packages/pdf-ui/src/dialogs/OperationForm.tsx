@@ -329,7 +329,7 @@ export function OperationForm({
                   <p
                     data-dialog-diagnostic={error.diagnostic}
                     title={error.diagnostic}
-                    className="max-w-[60ch] break-words text-[11px] text-kumo-subtle/70"
+                    className="max-w-[60ch] break-words text-xs text-kumo-subtle/70"
                   />
                 )}
               </div>

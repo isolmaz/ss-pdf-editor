@@ -1,39 +1,202 @@
 /**
- * Our token layer on top of Kumo.
+ * The one place that defines a colour, a type size, a radius, a shadow or a chrome measure.
  *
- * Kumo's semantic tokens are the vocabulary; brand values override Kumo's CSS
- * custom properties instead of forking components. Rules that hold everywhere:
- * semantic tokens only (`bg-kumo-base`, `text-kumo-default`, …), never a raw
- * Tailwind colour, never a `dark:` variant — dark mode is automatic through
- * `light-dark()` and `color-scheme`.
+ * Kumo's semantic names are the vocabulary: `bg-kumo-base`, `text-kumo-subtle`, `border-kumo-line`.
+ * Their values are set here, once, so Kumo's own components and ours cannot differ. What Kumo has no
+ * name for is a `pdf-*` token. Never a raw colour and never a `dark:` variant: `light-dark()`
+ * follows `color-scheme`.
  *
- * Space Grotesk is the chosen self-hosted UI face. The system stack is
- * retained for readable fallback while font assets load.
+ * - Surfaces: `bg-kumo-base` for bars and panels, `bg-kumo-tint` under the pointer,
+ *   `bg-kumo-elevated` for menus, dialogs, sheets and toasts, `bg-pdf-surround` around the page.
+ * - Lines: `border-kumo-line` separates areas and carries no meaning; the edge of anything that is
+ *   operated is `border-pdf-control-line`.
+ * - Spacing is Tailwind's own rem scale, in the steps 1, 2, 3, 4, 6, 8 and 12 (4 to 48 px).
+ * - Type: `text-xs` 12 (the smallest), `text-sm` 13 for controls, `text-base` 14 for lists,
+ *   `text-lg` 16 for titles, `text-display` 26, at the default font size of the browser.
  */
 
-@theme {
-  /* Viewer surfaces: paper, the surround it floats on. */
-  --color-pdf-paper: light-dark(oklch(100% 0 0), oklch(96% 0 0));
-  --color-pdf-surround: light-dark(oklch(94% 0 0), oklch(18% 0 0));
-  --color-pdf-accent: light-dark(oklch(52% 0.16 255), oklch(72% 0.14 255));
-  --color-pdf-on-accent: light-dark(oklch(100% 0 0), oklch(15% 0 0));
+@theme static {
+  /* The page is white in both themes; everything drawn on it resolves to its light value. */
+  --color-pdf-paper: oklch(100% 0 0);
+  --color-pdf-surround: light-dark(oklch(93.5% 0.003 255), oklch(17% 0.004 255));
 
-  /* Chrome metrics: a professional tool is dense on purpose. */
-  --spacing-pdf-topbar: 2.5rem;
-  --spacing-pdf-tabstrip: 1.875rem;
-  --spacing-pdf-statusbar: 2rem;
+  --color-pdf-accent: light-dark(oklch(50% 0.16 255), oklch(76% 0.12 255));
+  --color-pdf-accent-hover: light-dark(oklch(44% 0.16 255), oklch(82% 0.1 255));
+  --color-pdf-accent-tint: light-dark(oklch(94.5% 0.028 255), oklch(33% 0.055 255));
+  --color-pdf-on-accent: light-dark(oklch(100% 0 0), oklch(18% 0.02 255));
+  --color-pdf-control-line: light-dark(oklch(60% 0.01 255), oklch(61% 0.01 255));
+  --color-pdf-scrim: oklch(0% 0 0 / 0.28);
 
-  /* Tokenized elevation: subtle hairlines and controlled elevation. */
-  --shadow-pdf-floating: light-dark(0 1px 3px 0 oklch(0% 0 0 / 0.1), 0 1px 2px -1px oklch(0% 0 0 / 0.1));
-  --shadow-pdf-overlay: light-dark(0 10px 15px -3px oklch(0% 0 0 / 0.1), 0 4px 6px -4px oklch(0% 0 0 / 0.1));
+  --shadow-pdf-page: 0 1px 2px oklch(0% 0 0 / 0.12), 0 2px 8px oklch(0% 0 0 / 0.06);
+  --shadow-pdf-overlay: 0 2px 6px oklch(0% 0 0 / 0.08), 0 12px 32px oklch(0% 0 0 / 0.16);
 
-  /* UI typefaces: Space Grotesk for Headings, DM Sans for Body.
-     Self-hosted from pinned assets, with system stack fallbacks. */
-  --font-heading:
-    "Space Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans",
-    sans-serif;
-  --font-sans:
-    "DM Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  /* Controls, and the panels, menus and dialogs that hold them. */
+  --radius-pdf-control: 6px;
+  --radius-pdf-panel: 10px;
+
+  --font-sans: "DM Sans", system-ui, "Segoe UI", Roboto, sans-serif;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.875rem;
+  --text-lg: 1rem;
+  --text-display: 1.625rem;
+
+  /* Chrome: the top bar, the task row and the tool row take 112 px above the page. */
+  --spacing-pdf-topbar: 2.75rem;
+  --spacing-pdf-tasks: 1.875rem;
+  --spacing-pdf-tools: 2.375rem;
+  --spacing-pdf-statusbar: 2.125rem;
+  /* A button or field, a button of the tool row, a row of the library. */
+  --spacing-pdf-control: 2rem;
+  --spacing-pdf-tool: 1.875rem;
+  --spacing-pdf-row: 1.875rem;
+  --spacing-pdf-panel-left: min(12.5rem, 24vw);
+  --spacing-pdf-panel-right: min(18rem, 34vw);
+  --container-pdf-library: 86rem;
+
+  /* `max-phone:` and `max-compact:` are those two layouts; below `panels` one side panel is open
+     at a time. A media query's rem is the browser's font size, so a larger one gets the narrow form. */
+  --breakpoint-phone: 37.5rem;
+  --breakpoint-compact: 56.25rem;
+  --breakpoint-panels: 75rem;
+
+  /* Kumo draws the edge of its fields, check boxes, radios and outline buttons with these. */
+  --ring-color-kumo-line: var(--color-pdf-control-line);
+  --ring-color-kumo-hairline: var(--color-pdf-control-line);
+  --border-color-kumo-hairline: var(--color-pdf-control-line);
+}
+
+/* Outside every layer: Kumo declares its values in `base`, which comes after `theme`. */
+:root {
+  color-scheme: light dark;
+
+  --color-kumo-base: light-dark(oklch(100% 0 0), oklch(23% 0.004 255));
+  --color-kumo-control: var(--color-kumo-base);
+  --color-kumo-tint: light-dark(oklch(95.5% 0.003 255), oklch(29% 0.005 255));
+  --color-kumo-recessed: var(--color-kumo-tint);
+  --color-kumo-fill-hover: var(--color-kumo-tint);
+  --color-kumo-elevated: light-dark(oklch(100% 0 0), oklch(26% 0.005 255));
+  --color-kumo-overlay: var(--color-kumo-elevated);
+  --color-kumo-canvas: var(--color-pdf-surround);
+  --color-kumo-line: light-dark(oklch(89.5% 0.004 255), oklch(33% 0.006 255));
+  --color-kumo-hairline: var(--color-kumo-line);
+  --color-kumo-fill: var(--color-kumo-line);
+
+  --text-color-kumo-default: light-dark(oklch(25% 0.008 255), oklch(94% 0.003 255));
+  --text-color-kumo-strong: var(--text-color-kumo-default);
+  --text-color-kumo-subtle: light-dark(oklch(47% 0.01 255), oklch(74% 0.008 255));
+  --text-color-kumo-inactive: var(--text-color-kumo-subtle);
+  --text-color-kumo-placeholder: var(--text-color-kumo-subtle);
+  --text-color-kumo-inverse: var(--color-kumo-base);
+  --color-kumo-contrast: var(--text-color-kumo-default);
+  /* A caution is told by its icon and its words. */
+  --text-color-kumo-warning: var(--text-color-kumo-default);
+
+  --color-kumo-brand: var(--color-pdf-accent);
+  --color-kumo-brand-hover: var(--color-pdf-accent-hover);
+  --color-kumo-focus: var(--color-pdf-accent);
+  --color-kumo-interact: var(--color-pdf-accent);
+  --text-color-kumo-brand: var(--color-pdf-accent);
+  --text-color-kumo-link: var(--color-pdf-accent);
+  --text-color-kumo-info: var(--color-pdf-accent);
+
+  /* Deleting, redacting and errors only. */
+  --color-kumo-danger: light-dark(oklch(50% 0.18 27), oklch(77% 0.13 27));
+  --text-color-kumo-danger: var(--color-kumo-danger);
+}
+
+/* Touch: every target is at least 44 px. */
+@media (pointer: coarse), (width < 37.5rem) {
+  :root {
+    --spacing-pdf-topbar: 3rem;
+    --spacing-pdf-tasks: 2.8125rem;
+    --spacing-pdf-tools: 2.8125rem;
+    --spacing-pdf-statusbar: 2.75rem;
+    --spacing-pdf-control: 2.75rem;
+    --spacing-pdf-tool: 2.75rem;
+    --spacing-pdf-row: 2.75rem;
+  }
+}
+
+/*
+ * The states every control shares. They are outside the layers so that no component's own class
+ * hides them.
+ */
+
+/* Keyboard focus: 2 px, 2 px away; `focus-inset` on a group draws it inside the edge. An element
+   that only a script focuses (`tabindex="-1"`) shows its state in its own way. */
+:focus-visible:not([tabindex="-1"]) {
+  outline: 2px solid var(--color-pdf-accent);
+  outline-offset: var(--pdf-focus-offset, 2px);
+  /* Kumo thickens its ring on focus, which would run into the outline. */
+  --tw-ring-shadow: 0 0 #0000;
+}
+:focus-visible.ring:not([tabindex="-1"]) {
+  --tw-ring-shadow: 0 0 0 1px var(--tw-ring-color);
+}
+.focus-inset {
+  --pdf-focus-offset: -2px;
+}
+
+/* A field made of several parts wears the outline of the input inside it. */
+.focus-frame:has(input:focus-visible) {
+  outline: 2px solid var(--color-pdf-accent);
+  outline-offset: -1px;
+}
+.focus-frame input:focus-visible {
+  outline: none;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+:is(input, select, textarea, button, label)[class*="border-kumo-line"] {
+  border-color: var(--color-pdf-control-line);
+}
+
+:is([role="checkbox"], [role="radio"]) {
+  --color-kumo-contrast: var(--color-pdf-accent);
+  --text-color-kumo-inverse: var(--color-pdf-on-accent);
+}
+
+/* The edge of a floating surface is a separator, not a control. */
+:is([role="dialog"], [role="alertdialog"], [role="listbox"]) {
+  --tw-ring-color: var(--color-kumo-line);
+}
+
+/* The veil behind a modal surface. */
+[data-base-ui-portal] > .fixed.inset-0 {
+  background: var(--color-pdf-scrim);
+  opacity: 1;
+}
+
+/* Fills and shadows disappear here, so an edge has to carry the state. */
+@media (forced-colors: active) {
+  .ring {
+    outline: 1px solid;
+    outline-offset: -1px;
+  }
+  :is([aria-selected="true"], [aria-pressed="true"], [data-active]) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+/* The reduced-motion override has to beat every component's own animation and transition,
+   whatever their specificity — the one place `!important` is the rule rather than a shortcut. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: reduced motion must override every component */
+    animation: none !important;
+    /* biome-ignore lint/complexity/noImportantStyles: reduced motion must override every component */
+    transition: none !important;
+    /* biome-ignore lint/complexity/noImportantStyles: reduced motion must override every component */
+    scroll-behavior: auto !important;
+  }
 }
 
 /*
@@ -47,73 +210,6 @@
   font-weight: 400;
   font-display: block;
   src: url("/fonts/noto/NotoSans-Regular.ttf") format("truetype");
-}
-
-/*
- * Space Grotesk — OFL-1.1, fetched by `pnpm fetch:engines` into `public/fonts/`
- * and pinned in `tools/asset-pins.json` (never bundled from node_modules, never
- * committed). Two subsets: `latin` and `latin-ext`; Turkish needs the second one
- * (Ğ/ğ U+011E/011F, İ/ı U+0130/0131, Ş/ş U+015E/015F all live in U+0100-02BA).
- */
-@font-face {
-  font-family: "Space Grotesk";
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url("/fonts/space-grotesk/space-grotesk-latin-400-normal.woff2") format("woff2");
-  unicode-range:
-    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
-    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: "Space Grotesk";
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url("/fonts/space-grotesk/space-grotesk-latin-ext-400-normal.woff2") format("woff2");
-  unicode-range:
-    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF,
-    U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-@font-face {
-  font-family: "Space Grotesk";
-  font-style: normal;
-  font-weight: 500;
-  font-display: swap;
-  src: url("/fonts/space-grotesk/space-grotesk-latin-500-normal.woff2") format("woff2");
-  unicode-range:
-    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
-    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: "Space Grotesk";
-  font-style: normal;
-  font-weight: 500;
-  font-display: swap;
-  src: url("/fonts/space-grotesk/space-grotesk-latin-ext-500-normal.woff2") format("woff2");
-  unicode-range:
-    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF,
-    U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-@font-face {
-  font-family: "Space Grotesk";
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-  src: url("/fonts/space-grotesk/space-grotesk-latin-600-normal.woff2") format("woff2");
-  unicode-range:
-    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
-    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: "Space Grotesk";
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-  src: url("/fonts/space-grotesk/space-grotesk-latin-ext-600-normal.woff2") format("woff2");
-  unicode-range:
-    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF,
-    U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
 /*
@@ -201,15 +297,9 @@
     U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
-:root {
-  color-scheme: light dark;
-}
-
-/* A finger needs a taller status bar than a pointer: its controls grow to 40 px (StatusBar). */
-@media (pointer: coarse) {
-  :root {
-    --spacing-pdf-statusbar: 2.75rem;
-  }
+/* The theme stops at the edge of the page. */
+.pdfViewer .page {
+  color-scheme: light;
 }
 
 /* pdf.js sizes pages as content boxes. Preflight's border-box shrinks only the
@@ -228,28 +318,4 @@
 }
 .pdfViewer .annotationLayer[data-main-rotation="270"] .textAnnotation.norotate {
   transform: rotate(90deg);
-}
-
-/* The reduced-motion override has to beat every component's own animation and transition,
-   whatever their specificity — the one place `!important` is the rule rather than a shortcut. */
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    /* biome-ignore lint/complexity/noImportantStyles: reduced motion must override every component */
-    animation: none !important;
-    /* biome-ignore lint/complexity/noImportantStyles: reduced motion must override every component */
-    transition: none !important;
-    /* biome-ignore lint/complexity/noImportantStyles: reduced motion must override every component */
-    scroll-behavior: auto !important;
-  }
-}
-
-/* Tokenized elevation utilities for floating chrome. */
-.pdf-floating-shadow {
-  box-shadow: var(--shadow-pdf-floating);
-}
-
-.pdf-overlay-shadow {
-  box-shadow: var(--shadow-pdf-overlay);
 }

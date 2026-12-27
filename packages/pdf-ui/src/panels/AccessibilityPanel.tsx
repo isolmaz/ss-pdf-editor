@@ -214,7 +214,7 @@ function AccessibilityReportView({ t, read, language, onTagged, onAltWritten, on
 
         {report === null ? null : (
           <>
-            <p className="px-1.5 pb-1 text-[11px] text-kumo-subtle" aria-live="polite">
+            <p className="px-1.5 pb-1 text-xs text-kumo-subtle" aria-live="polite">
               {t(key('panel.a11y.summary'), {
                 pages: report.pageCount,
                 problems: report.findings.filter((row) => row.state === 'problem').length,
@@ -227,9 +227,7 @@ function AccessibilityReportView({ t, read, language, onTagged, onAltWritten, on
               if (rows.length === 0) return null;
               return (
                 <section key={group.state} className="pb-1">
-                  <h4 className={`px-1.5 pb-0.5 text-[11px] font-semibold ${group.tone}`}>
-                    {t(group.label)}
-                  </h4>
+                  <h4 className={`px-1.5 pb-0.5 text-xs font-semibold ${group.tone}`}>{t(group.label)}</h4>
                   <ul className="flex flex-col">
                     {rows.map((row, index) => (
                       <li
@@ -238,14 +236,12 @@ function AccessibilityReportView({ t, read, language, onTagged, onAltWritten, on
                       >
                         <span className="min-w-0 flex-1 break-words">{t(row.key, row.params)}</span>
                         {row.pageIndex === undefined ? null : (
-                          <span className="shrink-0 text-[11px] tabular-nums text-kumo-subtle">
+                          <span className="shrink-0 text-xs tabular-nums text-kumo-subtle">
                             {t(key('panel.a11y.page'), { page: row.pageIndex + 1 })}
                           </span>
                         )}
                         {row.where === undefined ? null : (
-                          <span className="shrink-0 text-[11px] tabular-nums text-kumo-subtle">
-                            {row.where}
-                          </span>
+                          <span className="shrink-0 text-xs tabular-nums text-kumo-subtle">{row.where}</span>
                         )}
                       </li>
                     ))}
@@ -255,12 +251,12 @@ function AccessibilityReportView({ t, read, language, onTagged, onAltWritten, on
             })}
 
             <section className="border-t border-kumo-line pt-1 pb-1">
-              <h4 className="px-1.5 pb-0.5 text-[11px] font-semibold text-kumo-subtle">
+              <h4 className="px-1.5 pb-0.5 text-xs font-semibold text-kumo-subtle">
                 {t(key('panel.a11y.notChecked'))}
               </h4>
               <ul className="flex flex-col">
                 {report.notChecked.map((entry) => (
-                  <li key={entry} className="px-1.5 py-0.5 text-[11px] text-kumo-subtle">
+                  <li key={entry} className="px-1.5 py-0.5 text-xs text-kumo-subtle">
                     {t(entry)}
                   </li>
                 ))}
@@ -269,14 +265,14 @@ function AccessibilityReportView({ t, read, language, onTagged, onAltWritten, on
 
             {state.notes.length > 0 ? (
               <section className="border-t border-kumo-line pt-1 pb-1">
-                <h4 className="px-1.5 pb-0.5 text-[11px] font-semibold text-kumo-subtle">
+                <h4 className="px-1.5 pb-0.5 text-xs font-semibold text-kumo-subtle">
                   {t(key('panel.a11y.notes'))}
                 </h4>
                 <ul className="flex flex-col">
                   {state.notes.map((entry, index) => (
                     <li
                       key={`${entry.key}-${String(index)}`}
-                      className="px-1.5 py-0.5 text-[11px] text-kumo-default"
+                      className="px-1.5 py-0.5 text-xs text-kumo-default"
                     >
                       {t(entry.key, entry.params)}
                     </li>
@@ -287,7 +283,7 @@ function AccessibilityReportView({ t, read, language, onTagged, onAltWritten, on
 
             <section className="border-t border-kumo-line pt-1.5 pb-1">
               <div className="flex items-center gap-1 px-1.5 pb-1">
-                <h4 className="min-w-0 flex-1 text-[11px] font-semibold text-kumo-default">
+                <h4 className="min-w-0 flex-1 text-xs font-semibold text-kumo-default">
                   {t(key('panel.a11y.alt'))}
                 </h4>
                 <Button variant="outline" disabled={!writing || state.busy} onClick={() => void tag()}>
@@ -295,12 +291,12 @@ function AccessibilityReportView({ t, read, language, onTagged, onAltWritten, on
                 </Button>
               </div>
               {report.images.length === 0 ? (
-                <p className="px-1.5 text-[11px] text-kumo-subtle">{t(key('panel.a11y.alt.empty'))}</p>
+                <p className="px-1.5 text-xs text-kumo-subtle">{t(key('panel.a11y.alt.empty'))}</p>
               ) : (
                 <ul className="flex flex-col">
                   {report.images.map((image) => (
                     <li key={image.ref} className="flex flex-col gap-1 rounded-sm px-1.5 py-1">
-                      <span className="text-[11px] text-kumo-subtle">
+                      <span className="text-xs text-kumo-subtle">
                         {t(key('panel.a11y.alt.target'), {
                           name: image.name,
                           pages: image.pages.map((page) => page + 1).join(', '),
