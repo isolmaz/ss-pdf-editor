@@ -73,7 +73,7 @@ export async function settled(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: /^(Download|İndir)$/ })).toBeEnabled({ timeout: 30_000 });
   // The document's own words are not the shell's.
   const outside = page.locator(':not(.pdfViewer *)');
-  await expect(page.getByText(/^Opening | açılıyor$/).and(outside)).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByText(/^Opening | açılıyor…?$/).and(outside)).toHaveCount(0, { timeout: 30_000 });
 }
 
 /**

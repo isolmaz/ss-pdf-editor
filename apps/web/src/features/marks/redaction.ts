@@ -12,7 +12,9 @@ import { pendingOverlays } from '../../operations';
 import { coreStore } from '../core/core-store';
 import { type OverlayChange, writeOverlay } from '../core/overlays';
 import { showProblem } from '../core/toast-store';
+import type { ShellActions } from '../shell/shell-actions';
 import { openRightPanel, startCanvasTool } from '../shell/shell-store';
+import { redactionChoicesOf } from './redaction-store';
 
 /** Replace the active tab's redaction marks (a new list, or a function of the current one). */
 export function writeRedactions(
@@ -36,6 +38,12 @@ export function useRedactionMarks(session: SessionStore) {
 export function reviewRedactions(): void {
   startCanvasTool('redact');
   if (coreStore.get().compactViewport) openRightPanel('tools.redact');
+}
+
+/** Start erasing the active document's marked areas, the way chosen for that document. Every button that applies them calls this. */
+export function applyRedactions(session: SessionStore, openDialog: ShellActions['openDialog']): void {
+  const tab = session.active;
+  if (tab !== null) openDialog('redact', { ...redactionChoicesOf(tab.id) });
 }
 
 /**

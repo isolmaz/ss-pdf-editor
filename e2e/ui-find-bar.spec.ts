@@ -43,3 +43,39 @@ test('the search button of a narrow window opens the search with its field focus
   expect(texts[0]).toContain('Omega 1');
   expect(texts[0]).not.toContain('Alpha');
 });
+
+test('the count and the marks belong to the document in front; Enter searches it for the query that stays', async ({
+  page,
+}) => {
+  await openPdf(page, 'first.pdf', labelledPdf('Alpha', 3));
+  const box = page.getByRole('search').getByRole('textbox', { name: 'Find in document' });
+  const count = page.getByRole('search').getByRole('status');
+  const marks = page.locator('.pdfViewer[data-active-viewer] .textLayer .highlight');
+  await box.fill('Alpha');
+  await box.press('Enter');
+  await expect(count).toHaveText('1 / 3');
+  await expect(marks.first()).toBeVisible();
+
+  await page
+    .locator('input[type="file"][accept*="pdf"]')
+    .first()
+    .setInputFiles({
+      name: 'second.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from(labelledPdf('Alpha', 2)),
+    });
+  await expect(page.getByRole('button', { name: 'second.pdf' }).first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.pdfViewer[data-active-viewer] .textLayer').first()).toContainText('Alpha 1');
+  await expect(count).toHaveText('');
+  await expect(marks).toHaveCount(0);
+  await expect(box).toHaveValue('Alpha');
+  await box.press('Enter');
+  await expect(count).toHaveText('1 / 2');
+
+  await page.getByRole('button', { name: 'second.pdf' }).first().click();
+  await page.getByRole('menuitemradio', { name: 'first.pdf', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'first.pdf' }).first()).toBeVisible();
+  await expect(count).toHaveText('');
+  await box.press('Enter');
+  await expect(count).toHaveText('1 / 3');
+});

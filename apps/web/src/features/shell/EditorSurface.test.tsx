@@ -73,10 +73,10 @@ function stubWindow(phone: boolean) {
   };
 }
 
-const mount = () =>
+const mount = (session = new SessionStore()) =>
   render(
     <EditorSurface
-      session={new SessionStore()}
+      session={session}
       tier="desktop"
       t={t}
       {...(props as unknown as Omit<EditorSurfaceProps, 'session' | 'tier' | 't'>)}
@@ -187,14 +187,25 @@ describe('EditorSurface', () => {
 
   it('gives the pages the focus once a document is there, unless something else has it', () => {
     stubWindow(false);
-    mount();
+    const session = new SessionStore();
+    mount(session);
     const viewer = { document: {} } as unknown as ViewerApi;
+    const open = (name: string) =>
+      act(() => {
+        session.openDocument({ name, bytes: new Uint8Array([1]), sha256: name, pageCount: 1 });
+        viewerChanged({ ...viewer });
+      });
     part('TopBar').focus();
-    act(() => viewerChanged(viewer));
+    open('a.pdf');
     expect(document.activeElement).toBe(part('TopBar'));
     part('TopBar').blur();
-    act(() => viewerChanged({ ...viewer }));
+    open('b.pdf');
     expect(document.activeElement).toBe(screen.getByRole('main'));
+
+    // A new version of it: a control that was disabled meanwhile asks for the focus itself.
+    screen.getByRole('main').blur();
+    act(() => viewerChanged({ ...viewer }));
+    expect(document.activeElement).toBe(document.body);
   });
 
   it('starts with a link that moves the focus to the pages', () => {

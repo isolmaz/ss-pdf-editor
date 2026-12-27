@@ -236,6 +236,7 @@ it('opens the view sheet from the page button of the phone, with what the bar an
     .getAllByRole('button')
     .filter((entry) => entry.getAttribute('aria-label') === null);
   expect(rows.map((entry) => entry.textContent)).toEqual([
+    t('viewer.zoomReset'),
     'Fit width',
     'Fit page',
     'Outline',
@@ -255,6 +256,20 @@ it('opens the view sheet from the page button of the phone, with what the bar an
   await user.click(within(sheet).getByRole('button', { name: 'Outline' }));
   expect(calls).toEqual([['openLeftTab', 'outline']]);
   expect(screen.queryByRole('dialog', { name: 'View' })).toBeNull();
+});
+
+it('zooms in steps from the view sheet, which stays open, within the range of the viewer', async () => {
+  saveStore.set({ zoom: 0.9 });
+  const { user, calls } = showPageButton();
+  await user.click(button('Page 1 of 6. View options'));
+  const sheet = await screen.findByRole('dialog', { name: 'View' });
+  expect(within(sheet).getByText('90%')).toBeTruthy();
+  await user.click(button('Zoom in'));
+  await user.click(button('Zoom out'));
+  expect(calls.map(([name]) => name)).toEqual(['setZoom', 'setZoom']);
+  expect(screen.getByRole('dialog', { name: 'View' })).toBe(sheet);
+  act(() => saveStore.set({ zoom: 4 }));
+  expect([button('Zoom out').disabled, button('Zoom in').disabled]).toEqual([false, true]);
 });
 
 it('leaves the page button out of the page organiser', () => {

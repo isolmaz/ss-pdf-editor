@@ -12,6 +12,7 @@ import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { loadFreeTextCheck } from 'pdf-core/ops/annotation-freetext';
 import type { AnnotationKind, AnnotationMark } from 'pdf-core/ops/annotations';
 import { createTranslator } from 'pdf-shared';
+import { createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { removeFontOrigin, useFontOrigin } from '../pdf-fixtures';
 import type { ViewerApi } from '../viewer/PdfViewerPane';
@@ -20,6 +21,7 @@ import {
   type AnnotationLayerProps,
   type AnnotationTool,
   markVisual,
+  type OpenText,
 } from './AnnotationLayer';
 import { clientOf, type FakePage, fakeViewer } from './layer-viewer.fixtures';
 import { markPageFrameOf } from './mark-interaction';
@@ -1091,6 +1093,20 @@ describe('shapes and the link tool', () => {
     expect(content.querySelector(PREVIEW)).toBeNull();
   });
 
+  it('takes a click that trembles for a click, by its distance on the screen', async () => {
+    const { onCreate } = show({ tool: 'shapes' });
+    const trembling = async (from: Client) => {
+      await press(from);
+      await moveTo({ clientX: from.clientX + 4, clientY: from.clientY + 4 });
+      await release({ clientX: from.clientX + 4, clientY: from.clientY + 4 });
+    };
+    // 4 px are 8 pt on this page, drawn at half its size.
+    await trembling(at(100, 100));
+    expect(onCreate).not.toHaveBeenCalled();
+    await trembling(at(300, 200));
+    expect(onCreate.mock.calls.map(([mark]) => mark.quads[0])).toEqual([[100, 100, 308, 208]]);
+  });
+
   it('forgets a drag too flat to be a box, so the next drag marks its own area', async () => {
     const { opened } = linkOnPage();
     const { onCreate, content } = show({ tool: 'shapes' });
@@ -1657,6 +1673,45 @@ describe('placing a mark with Enter', () => {
   });
 });
 
+describe('a text box and a command that writes the document', () => {
+  const editor = () => screen.queryByRole<HTMLTextAreaElement>('textbox');
+
+  it('puts the typed text on the page once, with the caret still in the box', async () => {
+    const openText = createRef<OpenText>();
+    const { onCreate } = show({ tool: 'freetext', openText });
+    expect(openText.current?.commit()).toBe(true);
+    expect(onCreate).not.toHaveBeenCalled();
+    await click(at(100, 100));
+    await user().keyboard('plain words');
+    act(() => expect(openText.current?.commit()).toBe(true));
+    expect(onCreate.mock.calls.map(([mark]) => mark.contents)).toEqual(['plain words']);
+    expect(editor()).toBeNull();
+    act(() => expect(openText.current?.commit()).toBe(true));
+    expect(onCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the box, unchanged, while an operation holds the document, and commits it afterwards', async () => {
+    const { onCreate, rerender } = show({ tool: 'freetext' });
+    await click(at(100, 100));
+    await user().keyboard('plain words');
+    rerender({ tool: 'freetext', suspended: true });
+    expect(editor()?.value).toBe('plain words');
+    expect(editor()?.readOnly).toBe(true);
+    fireEvent.blur(editor() as HTMLElement);
+    expect(onCreate).not.toHaveBeenCalled();
+    rerender({ tool: 'freetext' });
+    expect(editor()?.value).toBe('plain words');
+    fireEvent.blur(editor() as HTMLElement);
+    expect(onCreate.mock.calls.map(([mark]) => mark.contents)).toEqual(['plain words']);
+  });
+
+  it('draws nothing while it is suspended', async () => {
+    const { onCreate } = show({ tool: 'shapes', suspended: true });
+    await drag(at(100, 100), at(300, 200));
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+});
+
 describe('typed text the font cannot write', () => {
   beforeEach(useFontOrigin);
 
@@ -1688,6 +1743,37 @@ describe('typed text the font cannot write', () => {
     expect(editor().getAttribute('aria-invalid')).toBeNull();
     await user().keyboard('{Control>}{Enter}{/Control}');
     expect(onCreate.mock.calls[0]?.[0].contents).toBe('10 to 20');
+  });
+
+  it('takes the caret back when the page is pressed after the focus went elsewhere', async () => {
+    const { onCreate } = await type('10 → 20');
+    const button = document.createElement('button');
+    document.body.append(button);
+    act(() => button.focus());
+    await click(at(300, 300));
+    expect(document.activeElement).toBe(editor());
+    expect(editor().value).toBe('10 → 20');
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+
+  it('answers a command that writes the document with no, until it is corrected', async () => {
+    const openText = createRef<OpenText>();
+    const { onCreate } = await type('10 → 20', { openText });
+    act(() => expect(openText.current?.commit()).toBe(false));
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(document.activeElement).toBe(editor());
+    await user().clear(editor());
+    await user().keyboard('10 to 20');
+    act(() => expect(openText.current?.commit()).toBe(true));
+    expect(onCreate.mock.calls.map(([mark]) => mark.contents)).toEqual(['10 to 20']);
+  });
+
+  it('answers no while the tool is suspended too', async () => {
+    const openText = createRef<OpenText>();
+    const { rerender } = await type('10 → 20{Control>}{Enter}{/Control}', { openText });
+    rerender({ tool: 'freetext', openText, suspended: true });
+    expect(openText.current?.commit()).toBe(false);
+    expect(editor().value).toBe('10 → 20');
   });
 
   it('is kept when another tool is armed, and goes with Escape', async () => {

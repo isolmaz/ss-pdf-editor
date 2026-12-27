@@ -6,15 +6,21 @@
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import { SessionStore } from 'pdf-model';
+import { dialogById } from 'pdf-ui/ui';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pendingOverlays } from '../../operations';
 import { coreStore, initialCoreState, selectTool } from '../core/core-store';
+import { adoptHandle, dropHandle } from '../core/handles';
+import { viewerChanged } from '../save/save-store';
 import { existingTarget, redactionTarget, t } from './marks-fixtures';
 import { initialMarksState, marksStore } from './marks-store';
 import { RedactionMarkLayer, RedactionSettings } from './RedactionSurfaces';
 import { writeRedactions } from './redaction';
+import { DEFAULT_REDACTION_CHOICES, initialRedactionState, redactionStore } from './redaction-store';
+import { resizeTarget } from './resize-target';
 
 const viewer = {
   pointToPage: vi.fn<ViewerApi['pointToPage']>(() => null),
@@ -31,6 +37,7 @@ beforeAll(async () => {
 beforeEach(() => {
   coreStore.set(initialCoreState());
   marksStore.set(initialMarksState());
+  redactionStore.set(initialRedactionState());
 });
 afterEach(cleanup);
 
@@ -83,9 +90,11 @@ describe('RedactionSettings', () => {
     ]);
     marksStore.set({ targets: [redactionTarget('r1'), existingTarget('e1'), redactionTarget('r2')] });
     const actions = { removeTargets: vi.fn(() => true), openDialog: vi.fn() };
-    render(<RedactionSettings t={t} session={session} canEdit={over.canEdit ?? true} actions={actions} />);
+    const open = () =>
+      render(<RedactionSettings t={t} session={session} canEdit={over.canEdit ?? true} actions={actions} />);
+    open();
     await screen.findByRole('list', { name: t('redact.count', { count: 2 }) });
-    return actions;
+    return { ...actions, session, open };
   }
 
   it('removes one area through the one removal intent', async () => {
@@ -106,6 +115,89 @@ describe('RedactionSettings', () => {
     const { openDialog } = await mount();
     await userEvent.click(screen.getByRole('button', { name: t('tool.redact.apply') }));
     expect(openDialog).toHaveBeenCalledExactlyOnceWith('redact', { imageMethod: 'pixels', clean: [] });
+  });
+
+  /** The panel as it opens: its picture choice and which boxes are ticked. */
+  const shownChoices = () => [
+    screen.getByRole<HTMLSelectElement>('combobox', { name: t('redact.images') }).value,
+    ...[t('redact.alsoInfo'), t('redact.alsoAttachments')].map(
+      (name) => screen.getByRole<HTMLInputElement>('checkbox', { name }).checked,
+    ),
+  ];
+
+  it('keeps what was chosen for the document while the panel is closed, and starts another from the defaults', async () => {
+    const { session, openDialog, open } = await mount();
+    const first = session.active?.id ?? '';
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: t('redact.images') }), 'remove');
+    await userEvent.click(screen.getByRole('checkbox', { name: t('redact.alsoInfo') }));
+    await userEvent.click(screen.getByRole('checkbox', { name: t('redact.alsoAttachments') }));
+
+    cleanup();
+    open();
+    expect(shownChoices()).toEqual(['remove', true, true]);
+    await userEvent.click(screen.getByRole('button', { name: t('tool.redact.apply') }));
+    expect(openDialog).toHaveBeenLastCalledWith('redact', {
+      imageMethod: 'remove',
+      clean: ['info', 'attachments'],
+    });
+
+    act(() => {
+      session.openDocument({ name: 'b.pdf', bytes: new Uint8Array([2]), sha256: 'i', pageCount: 1 });
+    });
+    expect(shownChoices()).toEqual(['pixels', false, false]);
+    act(() => session.setActive(first));
+    expect(shownChoices()).toEqual(['remove', true, true]);
+  });
+
+  it('names a mark by the words it covers now, after a resize and after undoing it', async () => {
+    const { session } = await mount();
+    // One line of ten glyphs, each 10 px wide, at the top of page 1.
+    const text = document.createElement('div');
+    text.className = 'textLayer';
+    text.innerHTML = '<span>abcdefghij</span>';
+    document.body.append(text);
+    const line = text.querySelector('span') as HTMLElement;
+    line.getBoundingClientRect = () => new DOMRect(0, 0, 100, 10);
+    vi.spyOn(Range.prototype, 'getBoundingClientRect').mockImplementation(function (this: Range) {
+      return new DOMRect(this.startOffset * 10, 0, 10, 10);
+    });
+    const row = () => screen.getAllByRole('listitem')[0]?.textContent;
+    const named = (words: string) => t('redact.rowText', { page: 1, text: words });
+    const tabId = session.active?.id ?? '';
+    const handle = { numPages: 3 } as unknown as PdfDocumentHandle;
+    adoptHandle(tabId, handle);
+    let onScreen = true;
+    const pageRect = () => (onScreen ? viewer.pageRect(0) : null);
+    act(() => viewerChanged({ ...viewer, document: handle, pageRect }));
+    act(() => writeRedactions(session, (marks) => [...marks]));
+    expect(row()).toBe(named('a'));
+
+    marksStore.set({ targets: [redactionTarget('r1')] });
+    const host = { session, t, writeFileAnnotation: vi.fn() };
+    act(() => resizeTarget(host, redactionTarget('r1').key, [0, 0, 40, 10]));
+    expect(row()).toBe(named('abcd'));
+    act(() => void session.undo(tabId));
+    expect(row()).toBe(named('a'));
+
+    // A page that is not on the screen shows no words: the row does not keep the old ones.
+    onScreen = false;
+    act(() => resizeTarget(host, redactionTarget('r1').key, [0, 0, 60, 10]));
+    expect(row()).toBe(t('redact.row', { page: 1 }));
+    act(() => viewerChanged(null));
+    dropHandle(tabId);
+    text.remove();
+    vi.restoreAllMocks();
+  });
+
+  it('starts from what the operation itself starts from', async () => {
+    const operation = await dialogById('redact');
+    const defaults = Object.fromEntries(
+      (operation?.fields ?? []).map((field) => [
+        field.id,
+        'defaultValue' in field ? field.defaultValue : null,
+      ]),
+    );
+    expect(defaults).toEqual(DEFAULT_REDACTION_CHOICES);
   });
 
   it('erases nothing on a document that cannot be edited', async () => {

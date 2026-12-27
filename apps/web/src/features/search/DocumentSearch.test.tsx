@@ -112,6 +112,26 @@ describe('stepping', () => {
     expect(asked).toEqual(['find sulama 0']);
   });
 
+  it('drops the count of the document that has left the screen, and searches the next one for the same query', () => {
+    render(<DocumentSearch t={t} />);
+    act(() => findInDocument('sulama'));
+    report({ matches: 22, current: 1 });
+    asked = [];
+    const next: string[] = [];
+    act(() =>
+      viewerChanged({
+        find: (query: string) => next.push(`find ${query}`),
+        findAgain: () => next.push('again'),
+        stopFind: () => next.push('stop'),
+      } as unknown as ViewerApi),
+    );
+    expect(counter()).toBe('');
+    expect(field().value).toBe('sulama');
+    press('Enter', {}, field());
+    expect(next).toEqual(['find sulama']);
+    expect(asked).toEqual([]);
+  });
+
   it('has its arrows off with nothing to step through', () => {
     render(<DocumentSearch t={t} />);
     act(() => openFind());

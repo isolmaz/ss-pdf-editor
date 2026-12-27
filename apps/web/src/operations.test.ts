@@ -1318,6 +1318,33 @@ describe('applyProducedBytes', () => {
     }
   });
 
+  it('mounts a result in a document behind another one only when it is made for that', async () => {
+    const source = await threePageDocument(1);
+    const { store, handle, context } = await openSession(source.bytes, 1);
+    try {
+      const own = context();
+      const front = store.openDocument({
+        name: 'front.pdf',
+        bytes: source.bytes,
+        sha256: 'front',
+        pageCount: 1,
+      });
+      const label = { key: 'pages.moved' as const };
+      await expect(applyProducedBytes(own, source.bytes, 1, label, 'mupdf', [])).rejects.toMatchObject({
+        code: 'aborted',
+      });
+      const mounted = await applyProducedBytes({ ...own, behind: true }, source.bytes, 1, label, 'mupdf', []);
+      const produced = (id: string) =>
+        store.getSnapshot().tabs.find((tab) => tab.id === id)?.working.produced?.bytes;
+      expect(produced(own.tab.id)).toBe(source.bytes);
+      expect(produced(front.id)).toBeUndefined();
+      expect(store.active?.id).toBe(front.id);
+      await mounted.destroy();
+    } finally {
+      await handle.destroy();
+    }
+  });
+
   it('refuses to mount a result whose operation was aborted, or whose tab is no longer current', async () => {
     const source = await threePageDocument(1);
     const { store, handle, context } = await openSession(source.bytes, 1);

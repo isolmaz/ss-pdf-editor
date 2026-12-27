@@ -4,9 +4,9 @@
  * Both are lists of commands, so each entry has the name, key and state it has in the tool library.
  */
 
-import { CaretDown, Eye, type Icon } from '@phosphor-icons/react';
+import { CaretDown, Eye, type Icon, Minus, Plus } from '@phosphor-icons/react';
 import type { SessionStore } from 'pdf-model';
-import type { DeviceTier, Translator } from 'pdf-shared';
+import { type DeviceTier, formatPercent, type Translator, ZOOM_MAX, ZOOM_MIN } from 'pdf-shared';
 import type { Command } from 'pdf-ui';
 import { Menu, MenuItem, MenuSeparator } from 'pdf-ui/menu';
 import { PanelSurface } from 'pdf-ui/panel-surface';
@@ -27,6 +27,7 @@ const MODES = [
   'view.snapshot',
 ] as const satisfies readonly PlacedId[];
 const PHONE_ONLY = [
+  'view.zoom-reset',
   'view.fit-width',
   'view.fit-page',
   'view.outline',
@@ -116,6 +117,7 @@ export interface PageButtonProps {
 export function PageButton({ session, tier, t, commands }: PageButtonProps) {
   const { activeTab, pageCount, verdict } = useEditState(session, tier);
   const currentPage = useSave((state) => state.currentPage);
+  const zoom = useSave((state) => state.zoom);
   const organising = useShell((state) => state.task === 'pages');
   const [open, setOpen] = useState(false);
   // The page organiser has no page on screen, and the button would lie over its pages.
@@ -141,6 +143,20 @@ export function PageButton({ session, tier, t, commands }: PageButtonProps) {
         </button>
       );
     });
+  // The sheet stays open for these: a zoom is found in steps.
+  const step = (id: PlacedId, Glyph: Icon, atEnd: boolean) =>
+    entries(commands, [id]).map(({ command }) => (
+      <button
+        key={id}
+        type="button"
+        aria-label={t(command.labelKey)}
+        disabled={atEnd || command.disabled}
+        onClick={command.run}
+        className="flex size-11 items-center justify-center rounded-pdf-control hover:bg-kumo-tint"
+      >
+        <Glyph aria-hidden="true" className="size-4.5" />
+      </button>
+    ));
   return (
     <>
       <button
@@ -169,6 +185,14 @@ export function PageButton({ session, tier, t, commands }: PageButtonProps) {
                   currentViewer()?.goToPage(page);
                 }}
               />
+            </div>
+            <div className="flex items-center px-2 pb-1">
+              <span className="flex-1">{t('nav.zoomMenu')}</span>
+              {step('view.zoom-out', Minus, zoom <= ZOOM_MIN)}
+              <span aria-live="polite" className="min-w-12 text-center tabular-nums">
+                {formatPercent(zoom, t.locale)}
+              </span>
+              {step('view.zoom-in', Plus, zoom >= ZOOM_MAX)}
             </div>
             {rows(PHONE_ONLY, () => undefined)}
             <hr className="my-1 border-kumo-line" />

@@ -368,7 +368,7 @@ export const en: Record<MessageKey, string> = {
   'tools.group.pages': 'Organize pages',
   'tools.group.sign': 'Fill and sign',
 
-  // Export Dialog
+  // Download in other formats
   'export.compressed': 'Smaller PDF',
   'export.compressedDone':
     'Smaller copy downloaded: {name} ({before:bytes} → {after:bytes}). The open document is unchanged.',

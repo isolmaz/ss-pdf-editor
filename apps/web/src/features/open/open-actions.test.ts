@@ -955,6 +955,56 @@ describe('openFilesFromSurface', () => {
       await answer('secret');
       expect(notice()).toBe('limit.warn.pages');
     });
+
+    it('names no file when it is the only one, also after a refused password', async () => {
+      outside.openWithPdfjs
+        .mockRejectedValueOnce(protectedFile())
+        .mockRejectedValueOnce(new ToolError('wrong-password', { engine: 'pdfjs' }))
+        .mockResolvedValueOnce(fakeHandle(1600));
+      await actions().openFile(locked);
+      await answer('wrong');
+      expect(notice()).toBeNull();
+      await answer('secret');
+      expect(notice()).toBe('limit.warn.pages');
+    });
+
+    it('takes in a file dropped while the password is asked for, and says what came of each', async () => {
+      outside.openWithPdfjs
+        .mockRejectedValueOnce(protectedFile())
+        .mockRejectedValueOnce(tooLong())
+        .mockRejectedValueOnce(tooLong())
+        .mockResolvedValueOnce(fakeHandle(1600));
+      await actions().openFilesFromSurface([locked, pdfFile('broken.pdf')]);
+      await actions().openFile(pdfFile('dropped.pdf'));
+      expect(openStore.get().failures.map(({ name }) => name)).toEqual(['broken.pdf', 'dropped.pdf']);
+      await answer('secret');
+
+      const { toast, waiting } = toastStore.get();
+      expect(toast?.text).toBe(`${BROKEN} start.failed {"name":"dropped.pdf"}. ${PAGE_LIMIT}`);
+      expect(waiting.map(({ text }) => text)).toEqual(['locked.pdf: limit.warn.pages']);
+    });
+
+    it('keeps the note of a file dropped meanwhile apart from the one the password opens', async () => {
+      outside.openWithPdfjs.mockRejectedValueOnce(protectedFile()).mockResolvedValue(fakeHandle(1600));
+      await actions().openFile(locked);
+      await actions().openFile(pdfFile('dropped.pdf'));
+      await answer('secret');
+      expect(notice()).toBe('dropped.pdf: limit.warn.pages locked.pdf: limit.warn.pages');
+    });
+
+    it('says nothing of an earlier open once its question was cancelled', async () => {
+      outside.openWithPdfjs
+        .mockRejectedValueOnce(protectedFile())
+        .mockRejectedValueOnce(tooLong())
+        .mockRejectedValueOnce(protectedFile())
+        .mockResolvedValueOnce(fakeHandle(1600));
+      await actions().openFilesFromSurface([pdfFile('first.pdf'), pdfFile('broken.pdf')]);
+      dismissPasswordPrompt();
+      await actions().openFile(locked);
+      expect(failed()).toEqual([]);
+      await answer('secret');
+      expect(toastStore.get()).toMatchObject({ toast: { text: 'limit.warn.pages' }, waiting: [] });
+    });
   });
 
   it('asks for the password of each protected file, one after the other', async () => {

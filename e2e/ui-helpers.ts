@@ -41,9 +41,10 @@ export async function openPdf(
 export async function exportBytes(page: Page, name: string): Promise<Uint8Array> {
   const download = page.waitForEvent('download', { timeout: 120_000 });
   const button = page.getByRole('button', { name: 'Download', exact: true });
+  // Asked first: the menu is a sheet, and the button behind it is hidden from a screen reader.
+  const opensMenu = (await button.getAttribute('aria-haspopup')) === 'menu';
   await button.click();
-  if ((await button.getAttribute('aria-haspopup')) === 'menu')
-    await page.getByRole('menuitem', { name: 'Download as PDF', exact: true }).click();
+  if (opensMenu) await page.getByRole('menuitem', { name: 'Download as PDF', exact: true }).click();
   const path = test.info().outputPath(name);
   await (await download).saveAs(path);
   return new Uint8Array(readFileSync(path));

@@ -172,7 +172,7 @@ test('a redaction box removes the text under it from the exported file', async (
   await page.mouse.up();
 
   const panel = rightPanel(page, 'Redact');
-  await expect(panel.getByText('1 areas marked')).toBeVisible();
+  await expect(panel.getByText('1 area(s) marked')).toBeVisible();
   await panel.getByRole('button', { name: 'Apply redaction' }).click();
   await expect(notice(page, 'No text or image is left where you marked.')).toBeVisible({ timeout: 60_000 });
 

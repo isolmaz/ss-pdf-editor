@@ -6,15 +6,21 @@
 import type { SessionStore } from 'pdf-model';
 import type { Translator } from 'pdf-shared';
 import { markTargetKey } from 'pdf-ui/tools';
-import { RedactionLayer } from 'pdf-ui/ui';
+import { RedactionLayer, wordsUnderMark } from 'pdf-ui/ui';
 import type { ViewerApi } from 'pdf-ui/viewer';
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { useCore } from '../core/core-store';
 import { currentViewer, useSave } from '../save/save-store';
 import type { ShellActions } from '../shell/shell-actions';
 import { useMarks } from './marks-store';
-import { useRedactionMarks, writeRedactions } from './redaction';
-import { markedWordsRead, useMarkedWords } from './redaction-store';
+import { applyRedactions, useRedactionMarks, writeRedactions } from './redaction';
+import {
+  markedWordsRead,
+  redactionChoicesChanged,
+  useMarkedWords,
+  useRedactionChoices,
+  wordsAt,
+} from './redaction-store';
 
 const RedactionPanel = lazy(async () => {
   const module = await import('pdf-ui/panels');
@@ -48,7 +54,7 @@ export function RedactionMarkLayer({
       currentPage={currentPage}
       onMark={(mark, words) => {
         const id = crypto.randomUUID();
-        if (session.active !== null) markedWordsRead(session.active.id, id, words);
+        if (session.active !== null) markedWordsRead(session.active.id, id, mark, words);
         writeRedactions(session, (marks) => [...marks, { id, mark }]);
       }}
     />
@@ -72,7 +78,22 @@ export function RedactionSettings({
   };
 }) {
   const { redactionMarks } = useRedactionMarks(session);
-  const words = useMarkedWords(session.active?.id ?? '');
+  const tabId = session.active?.id ?? '';
+  const words = useMarkedWords(tabId);
+  const choices = useRedactionChoices(tabId);
+  const layout = useSave((state) => state.layoutRevision);
+  // Moving, resizing and undoing change what a mark covers. The words are read again from its page,
+  // and until that page is on the screen the row names the page alone.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new layout is when a page can have come on the screen.
+  useEffect(() => {
+    const viewer = currentViewer();
+    if (viewer === null) return;
+    for (const { id, mark } of redactionMarks) {
+      if (wordsAt(words?.get(id), mark) === undefined) {
+        markedWordsRead(tabId, id, mark, wordsUnderMark(viewer, mark));
+      }
+    }
+  }, [layout, redactionMarks, tabId, words]);
   const targets = useMarks((state) => state.targets);
   return (
     <Suspense
@@ -87,8 +108,10 @@ export function RedactionSettings({
         marks={redactionMarks.map(({ id, mark }) => ({
           id,
           pageIndex: mark.pageIndex,
-          words: words?.get(id),
+          words: wordsAt(words?.get(id), mark),
         }))}
+        choices={choices}
+        onChoicesChange={(next) => redactionChoicesChanged(tabId, next)}
         canEdit={canEdit}
         onRemove={(id) => void actions.removeTargets([markTargetKey('redaction', id, 0)])}
         onClear={() =>
@@ -97,7 +120,7 @@ export function RedactionSettings({
           )
         }
         onGoToPage={(pageIndex) => currentViewer()?.goToPage(pageIndex)}
-        onApply={(values) => actions.openDialog('redact', values)}
+        onApply={() => applyRedactions(session, actions.openDialog)}
       />
     </Suspense>
   );

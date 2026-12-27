@@ -705,18 +705,28 @@ describe('the keyboard', () => {
     expect(view.container.querySelectorAll('circle')).toHaveLength(3);
   });
 
-  it('leaves Enter and Escape in a text field to the field: the chain is not written and the tool stays', async () => {
+  it('hears one key from a text field: Escape, which drops the unfinished line and leaves the tool', async () => {
     const { onCreate, onStop, view } = show({ mode: 'perimeter' });
     await clickAt(at(0, 0));
     await clickAt(at(72, 0));
     const field = textField();
     await pointer.click(field);
-    await press('{Enter}{Escape}{Escape}');
+    await press('{Enter}');
     expect(onCreate).not.toHaveBeenCalled();
-    expect(onStop).not.toHaveBeenCalled();
     expect(view.container.querySelectorAll('circle')).toHaveLength(3);
-    // Back on the page the same keys are the tool's again.
+    // A field that uses the key itself keeps it.
+    field.addEventListener('keydown', (event) => event.preventDefault(), { once: true });
+    await press('{Escape}');
+    expect(view.container.querySelectorAll('circle')).toHaveLength(3);
+    await press('{Escape}');
+    expect(view.container.querySelectorAll('circle')).toHaveLength(0);
+    // With no line left the key is the shell's.
+    await press('{Escape}');
+    expect(onStop).not.toHaveBeenCalled();
+    // Back on the page the keys are the tool's again.
     field.blur();
+    await clickAt(at(0, 0));
+    await clickAt(at(72, 0));
     await press('{Enter}');
     expect(onCreate).toHaveBeenCalledOnce();
   });

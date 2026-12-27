@@ -25,6 +25,7 @@ import { initialShellState, shellStore } from '../shell/shell-store';
 import { createDialogOpeners, createDialogRuns } from './dialog-actions';
 import {
   dialogsStore,
+  fieldTyped,
   initialDialogsState,
   operationDialogOpened,
   shortcutsOpened,
@@ -418,6 +419,17 @@ describe('openDialog', () => {
     expect(dialogsStore.get().dialogSpec).toBeNull();
   });
 
+  it('opens nothing and says nothing more when the user cancelled while the bytes were being frozen', async () => {
+    const frozen = deferred<Uint8Array>();
+    mocks.materializeBase.mockReturnValue(frozen.promise);
+    openers().openDialog('compress');
+    cancelOperation();
+    frozen.resolve(bytes);
+    await settled();
+    expect(dialogsStore.get().dialogSpec).toBeNull();
+    expect(notice()).toBeNull();
+  });
+
   it('leaves the gate to the run that took it over', async () => {
     const frozen = deferred<Uint8Array>();
     mocks.materializeBase.mockReturnValue(frozen.promise);
@@ -575,6 +587,25 @@ describe('dialogResult', () => {
     expect(dialogsStore.get().dialogSpec).toBeNull();
     expect(busy()).toBe(false);
     expect(operationRunning()).toBe(false);
+  });
+
+  it('is the answer to what was typed in the form; a result that came too late is none', async () => {
+    const typed = () => dialogsStore.get().typed.get(tab.id);
+    openFrozen();
+    fieldTyped('quality', 60);
+    bump();
+    await runs().dialogResult(result());
+    expect(notice()).toBe('op.runDropped');
+    expect(typed()).toEqual({ compress: { quality: 60 } });
+
+    const current = session.active as SessionTab;
+    operationDialogOpened(
+      { tabId: tab.id, workingId: current.working.id, name: tab.name, pageCount: 4, bytes },
+      spec(),
+    );
+    await runs().dialogResult(result());
+    expect(dialogsStore.get().dialogSpec).toBeNull();
+    expect(typed()).toEqual({});
   });
 
   it('says what the dialog asked it to say, as a change, when it is a replace result', async () => {

@@ -53,6 +53,7 @@ import {
   dialogsStore,
   dismissOperationDialog,
   operationApplied,
+  operationDialogDone,
   operationDialogOpened,
   reportOpened,
   shortcutsClosed,
@@ -300,7 +301,7 @@ export function createDialogRuns(deps: DialogRunDeps) {
     const first = result.files[0];
     if (first === undefined) {
       showResult(emptyNotice(result));
-      dismissOperationDialog();
+      operationDialogDone();
       return;
     }
     if (isBusy() || operationRunning()) {
@@ -327,7 +328,7 @@ export function createDialogRuns(deps: DialogRunDeps) {
           t(spec.titleKey),
           result.report,
         );
-        dismissOperationDialog();
+        operationDialogDone();
         return;
       }
       if (kind === 'new-tab') {
@@ -342,7 +343,7 @@ export function createDialogRuns(deps: DialogRunDeps) {
           t(spec.titleKey),
           result.report,
         );
-        dismissOperationDialog();
+        operationDialogDone();
         return;
       }
       const next = await applyProducedBytes(
@@ -377,7 +378,7 @@ export function createDialogRuns(deps: DialogRunDeps) {
         deps.session,
         tab.id,
       );
-      dismissOperationDialog();
+      operationDialogDone();
       return;
     } catch (error) {
       if (controller.signal.aborted) return;

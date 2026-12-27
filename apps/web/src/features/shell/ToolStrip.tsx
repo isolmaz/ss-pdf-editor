@@ -1,7 +1,8 @@
 /**
  * The strip under the page of a narrow window. The page has to stay free while someone marks it, so
  * the settings do not open by themselves there: the strip says what the armed tool waits for or what
- * is selected, and holds the way to the settings and the main action.
+ * is selected, and holds the way to the settings and the main action. Areas marked for redaction stay
+ * named in a line above that until they are erased or taken back: their content is still in the file.
  */
 
 import type { SessionStore } from 'pdf-model';
@@ -11,7 +12,7 @@ import type { ReactNode } from 'react';
 import { styledToolOf } from '../annotations/annotation-style';
 import { useToolStyle } from '../annotations/annotations-store';
 import { selectTool, useCore } from '../core/core-store';
-import { reviewRedactions, useRedactionMarks } from '../marks/redaction';
+import { applyRedactions, reviewRedactions, useRedactionMarks } from '../marks/redaction';
 import type { MarkActions } from '../marks/use-mark-actions';
 import { useSelection } from '../selection/selection-store';
 import { applyTextEdit, discardTextEdit } from '../selection/text-edit-actions';
@@ -74,6 +75,18 @@ function StripButton({
   );
 }
 
+/** One line of the strip: what is the case, and what can be done about it. */
+function StripRow({ text, children }: { readonly text: string; readonly children: ReactNode }) {
+  return (
+    <div className="flex h-12 items-center gap-1 ps-4 pe-1">
+      <p aria-live="polite" className="min-w-0 flex-1 truncate font-medium">
+        {text}
+      </p>
+      {children}
+    </div>
+  );
+}
+
 export function ToolStrip({ session, tier, t, actions }: ToolStripProps) {
   const { activeTab, canEdit } = useEditState(session, tier);
   const compact = useCore((state) => state.compactViewport);
@@ -103,15 +116,15 @@ export function ToolStrip({ session, tier, t, actions }: ToolStripProps) {
   const hint = HINTS[tool];
   // The page organiser covers the marks.
   const keys = organizing ? [] : selectedKeys;
-  let text: string;
-  let controls: ReactNode;
+  let text: string | null = null;
+  let controls: ReactNode = null;
   let details: ReactNode = null;
   if (tool === 'redact' && waiting > 0) {
     text = t('redact.count', { count: waiting });
     controls = (
       <>
         <StripButton onClick={reviewRedactions}>{t('redact.review')}</StripButton>
-        <StripButton danger disabled={!canEdit} onClick={() => actions.openDialog('redact', {})}>
+        <StripButton danger disabled={!canEdit} onClick={() => applyRedactions(session, actions.openDialog)}>
           {t('op.apply')}
         </StripButton>
       </>
@@ -161,23 +174,23 @@ export function ToolStrip({ session, tier, t, actions }: ToolStripProps) {
       ) : (
         <StripButton onClick={() => selectTool('select')}>{t('op.cancel')}</StripButton>
       );
-  } else if (waiting > 0) {
-    text = t('redact.waiting', { count: waiting });
-    controls = <StripButton onClick={reviewRedactions}>{t('redact.review')}</StripButton>;
-  } else return null;
+  }
+  // The row of the redaction tool counts them itself.
+  const reminds = waiting > 0 && tool !== 'redact';
+  if (text === null && !reminds) return null;
 
   return (
     <section
       aria-label={t('panel.toolSettings')}
       className="shrink-0 border-t border-kumo-line bg-kumo-base text-sm text-kumo-default"
     >
+      {reminds ? (
+        <StripRow text={t('redact.waiting', { count: waiting })}>
+          <StripButton onClick={reviewRedactions}>{t('redact.review')}</StripButton>
+        </StripRow>
+      ) : null}
       {details === null ? null : <div className="px-4 pt-2">{details}</div>}
-      <div className="flex h-12 items-center gap-1 ps-4 pe-1">
-        <p aria-live="polite" className="min-w-0 flex-1 truncate font-medium">
-          {text}
-        </p>
-        {controls}
-      </div>
+      {text === null ? null : <StripRow text={text}>{controls}</StripRow>}
     </section>
   );
 }

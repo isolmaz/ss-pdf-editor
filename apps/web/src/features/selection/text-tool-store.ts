@@ -19,12 +19,21 @@ export interface TextEdit {
   readonly caret: number;
 }
 
+export type TextEditsByTab = Readonly<Record<string, TextEdit>>;
+
 export interface TextToolState {
   readonly edit: TextEdit | null;
   /** The draft is being written to the file. */
   readonly applying: boolean;
   /** Why the paragraph the user pointed at cannot be edited. */
   readonly refusal: MessageKey | null;
+  /**
+   * What was being typed in documents that are behind another one, by document: it is on its way into
+   * its document, or waits there because the document could not take it.
+   */
+  readonly waiting: TextEditsByTab;
+  /** What was left without being applied, by document, until the next edit of that document. */
+  readonly discarded: TextEditsByTab;
   /**
    * The working bytes the page model is read from. Materialised when the tool is armed rather
    * than on every render: `materializeBase` runs the engine's own deltas, which is real work,
@@ -35,7 +44,7 @@ export interface TextToolState {
 
 /** The state a fresh page starts in: no paragraph open, no bytes frozen. */
 export function initialTextToolState(): TextToolState {
-  return { edit: null, applying: false, refusal: null, bytes: null };
+  return { edit: null, applying: false, refusal: null, waiting: {}, discarded: {}, bytes: null };
 }
 
 export const textToolStore = createStore<TextToolState>(initialTextToolState());
@@ -81,6 +90,30 @@ export function draftChanged(change: Partial<TextDraft>): void {
 /** Leave the paragraph, and the reason another one could not be edited. */
 export function paragraphClosed(): void {
   textToolStore.set({ edit: null, refusal: null });
+}
+
+const without = (edits: TextEditsByTab, tabId: string): TextEditsByTab =>
+  Object.fromEntries(Object.entries(edits).filter(([id]) => id !== tabId));
+
+/** The document of `edit` is behind another one: the text waits for it. */
+export function editWaits(edit: TextEdit): void {
+  textToolStore.set(({ waiting }) => ({
+    edit: null,
+    refusal: null,
+    waiting: { ...waiting, [edit.tabId]: edit },
+  }));
+}
+
+export function waitingOver(tabId: string): void {
+  textToolStore.set(({ waiting }) => ({ waiting: without(waiting, tabId) }));
+}
+
+export function editDiscarded(edit: TextEdit): void {
+  textToolStore.set(({ discarded }) => ({ discarded: { ...discarded, [edit.tabId]: edit } }));
+}
+
+export function discardedForgotten(tabId: string): void {
+  textToolStore.set(({ discarded }) => ({ discarded: without(discarded, tabId) }));
 }
 
 /** The working bytes the tool was armed on, or `null` once it is not armed or they could not be read. */

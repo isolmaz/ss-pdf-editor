@@ -50,7 +50,7 @@ export const pageopsPart = {
   'op.note.merge.sharedFields':
     '{count} form alanı adı birden fazla birleştirilen belgede geçiyor; aynı adı taşıyan alanlar artık tek bir değeri paylaşır.',
   'op.note.merge.fieldsRenamed':
-    'Adı başka bir alanla aynı, değeri veya türü farklı olan form alanlarına yeni ad verildi: {names}.',
+    'Adı başka bir alanla aynı, değeri, türü veya ayarı farklı olan form alanlarına yeni ad verildi: {names}.',
   'op.note.merge.verified': 'Birleştirme doğrulandı: {pages} sayfa.',
   'op.note.merge.interleaved': 'Ön ve arka yüzler sırayla birleştirildi: {fronts} ön, {backs} arka sayfa.',
   'op.note.merge.backsReversed': 'Arka yüzler son sayfadan ilk sayfaya doğru alındı.',

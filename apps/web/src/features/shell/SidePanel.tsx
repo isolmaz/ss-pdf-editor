@@ -12,7 +12,15 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useCore } from '../core/core-store';
 import { showProblem, showResult } from '../core/toast-store';
-import { dialogRunChanged, dismissOperationDialog, useDialogs } from '../dialogs/dialogs-store';
+import {
+  dialogRunChanged,
+  dismissOperationDialog,
+  fieldTyped,
+  forgetTyped,
+  operationDialogDone,
+  typedInForm,
+  useDialogs,
+} from '../dialogs/dialogs-store';
 import type { MarkActions } from '../marks/use-mark-actions';
 import { ParagraphPanel } from '../selection/ParagraphPanel';
 import { focusCanvas } from './canvas-focus';
@@ -95,6 +103,9 @@ function identityOf(subject: PanelSubject | null): string | null {
   if (subject === null) return null;
   // The facts of the document stay when the form above them goes.
   if (showsFacts(subject)) return 'tools.properties';
+  // Erasing the marked areas begins and ends in their panel, which stays where it is.
+  if (subject.kind === 'operation' && subject.spec.id === 'redact') return 'tools.redact';
+  if (subject.kind === 'tool' && subject.tool === 'redact') return 'tools.redact';
   if (subject.kind === 'operation') return `form:${subject.spec.id}`;
   if (subject.kind === 'view') return subject.command;
   return subject.kind === 'tool' ? subject.tool : subject.kind;
@@ -110,6 +121,7 @@ export function SidePanel({ session, tier, t, dialogContext, actions }: SidePane
   const { activeTab } = useEditState(session, tier);
   const command = useShell((state) => state.rightPanel.command);
   const spec = useDialogs((state) => state.dialogSpec);
+  const typed = useDialogs(typedInForm);
   const compact = useCore((state) => state.compactViewport);
   const subject = usePanelSubject();
   const open = useRightPanelOpen();
@@ -160,7 +172,7 @@ export function SidePanel({ session, tier, t, dialogContext, actions }: SidePane
   const leaveForm = () => {
     // The fields of the form and the marked areas are behind their forms.
     if (command !== 'tools.form-fields' && command !== 'tools.redact') hideRightPanel();
-    dismissOperationDialog();
+    operationDialogDone();
   };
   const view = (id: ViewPanelId) => (
     <PanelView view={id} tab={activeTab} session={session} tier={tier} t={t} actions={actions} />
@@ -186,6 +198,8 @@ export function SidePanel({ session, tier, t, dialogContext, actions }: SidePane
                 // The panel of the marks has asked for everything; its button starts the run.
                 startNow={spec.id === 'redact'}
                 after={spec.id === 'properties' ? factsSlot : undefined}
+                typed={typed}
+                onTyped={fieldTyped}
                 onClose={leaveForm}
                 onResult={actions.dialogResult}
                 onRunChange={dialogRunChanged}
@@ -212,17 +226,21 @@ export function SidePanel({ session, tier, t, dialogContext, actions }: SidePane
   return (
     <>
       {form}
-      {showsFacts(subject) ? createPortal(view('tools.properties'), factsHost) : null}
+      {showsFacts(subject)
+        ? // The portal is a child of this component, not of the panel it is shown in.
+          createPortal(<PanelBoundary t={t}>{view('tools.properties')}</PanelBoundary>, factsHost)
+        : null}
       <PanelSurface
         key={identity}
         t={t}
         title={title}
         sheet={compact}
-        takesFocus={
-          subject.kind === 'operation' || (subject.kind === 'view' && subject.command !== 'tools.redact')
-        }
+        takesFocus={identity !== 'tools.redact' && (subject.kind === 'operation' || subject.kind === 'view')}
         onFocusLost={focusCanvas}
-        onClose={hideRightPanel}
+        onClose={(byEscape) => {
+          if (byEscape) forgetTyped();
+          hideRightPanel();
+        }}
       >
         {compact ? null : <BesidePage />}
         {/* A panel that cannot load (offline, a replaced chunk) is a sentence in its place. */}

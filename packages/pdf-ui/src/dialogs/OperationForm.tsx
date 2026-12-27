@@ -82,6 +82,10 @@ export interface OperationFormProps {
   /** The host's own title and description elements (the modal's are its accessible name). */
   readonly renderTitle: (text: string) => ReactNode;
   readonly renderIntro: (text: string) => ReactNode;
+  /** What the user had set when the form was last open: those fields open on it. */
+  readonly typed?: DialogParams | undefined;
+  /** Told each field the user sets, for a host that opens the form on it again. */
+  readonly onTyped?: (id: string, value: FieldValue) => void;
   /** Told how a run stands whenever that changes, and `null` when it is over. */
   readonly onRunChange?: (run: FormRun | null) => void;
   /** Beside the page: the head is the host's, one solid button on the screen is the download. */
@@ -114,6 +118,24 @@ function contextValues(spec: OperationDialogSpec, context: OperationRunContext):
   return { ...values, ...(spec.initialValues?.(context) ?? {}), ...(context.presets ?? {}) };
 }
 
+/**
+ * What of `typed` still applies. A value the opener chose for this opening is newer, and an option
+ * the document no longer offers cannot be chosen.
+ */
+function restorable(
+  spec: OperationDialogSpec,
+  context: OperationRunContext,
+  typed: DialogParams | undefined,
+): DialogParams {
+  if (typed === undefined) return {};
+  const kept = spec.fields.filter((field) => {
+    const value = typed[field.id];
+    if (value === undefined || (context.presets?.[field.id] ?? '') !== '') return false;
+    return field.kind !== 'choice' || field.options(context).some((option) => option.value === value);
+  });
+  return Object.fromEntries(kept.map((field) => [field.id, typed[field.id] as FieldValue]));
+}
+
 export function OperationForm({
   t,
   spec,
@@ -122,6 +144,8 @@ export function OperationForm({
   onResult,
   renderTitle,
   renderIntro,
+  typed,
+  onTyped,
   onRunChange,
   onDropped,
   inPanel = false,
@@ -129,9 +153,14 @@ export function OperationForm({
   after,
 }: OperationFormProps) {
   const seeded = useMemo(() => contextValues(spec, context), [spec, context]);
-  const [values, setValues] = useState<DialogParams>(() => ({ ...initialParams(spec.fields), ...seeded }));
+  const [restored] = useState(() => restorable(spec, context, typed));
+  const [values, setValues] = useState<DialogParams>(() => ({
+    ...initialParams(spec.fields),
+    ...seeded,
+    ...restored,
+  }));
   /** The fields the user has changed: the context no longer decides what they hold. */
-  const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set());
+  const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set(Object.keys(restored)));
   const [seen, setSeen] = useState(seeded);
   // The form stays open while the reader moves on (another page, another selection, another
   // preset): a field the user has not touched follows what it was seeded from.
@@ -257,9 +286,10 @@ export function OperationForm({
     (id: string, value: FieldValue) => {
       setValues((previous) => ({ ...previous, [id]: value }));
       setTouched((previous) => new Set(previous).add(id));
+      onTyped?.(id, value);
       if (id === error?.field) setAnswered(error);
     },
-    [error],
+    [error, onTyped],
   );
 
   const close = () => {

@@ -82,6 +82,15 @@ export function findInDocument(query: string, occurrence = 0): void {
   search(occurrence);
 }
 
+/**
+ * Another document, or another version of it, is on screen: the count and the marks were the last one's.
+ * The query stays, and the next step searches the new one for it.
+ */
+export function searchedDocumentLeft(): void {
+  clearTimeout(pause);
+  findStore.set({ status: 'idle', matches: 0, current: 0 });
+}
+
 /** The viewer says how the search goes. */
 export function findReported({ status, matches, current }: FindReport): void {
   if (findStore.get().open) findStore.set({ status, matches, current });

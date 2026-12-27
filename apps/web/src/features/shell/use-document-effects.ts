@@ -21,6 +21,7 @@ import { useMarkTargets } from '../marks/mark-targets';
 import { useRedactionMarks } from '../marks/redaction';
 import { useDocumentLanguage } from '../reading/use-document-language';
 import { useSave } from '../save/save-store';
+import { useOpenParagraph } from '../selection/use-open-paragraph';
 import { useSelectionEffects } from '../selection/use-selection';
 import { useTextToolBytes } from '../selection/use-text-tool-bytes';
 import { useEditState } from './use-edit-state';
@@ -92,6 +93,7 @@ export function useDocumentEffects({ session, t, tab, handle }: DocumentEffectsH
   useStoredTrust(t);
   useDocumentFacts({ store: session, t, tab, handle, revision: inspectionRevision });
   useTextToolBytes(session, tab, handle, t);
+  useOpenParagraph(session, t);
   useSelectionEffects({
     markMode: canvasTool === 'select' ? 'select' : null,
     tabId: tab?.id,

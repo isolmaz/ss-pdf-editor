@@ -13,9 +13,12 @@ import { createTranslator, type Translator } from 'pdf-shared';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
+import { openText } from './features/annotations/open-text';
 import { coreStore, initialCoreState } from './features/core/core-store';
+import { toastStore } from './features/core/toast-store';
 import { persistenceStore } from './features/persistence/persistence-store';
 import { memoryStorage } from './features/persistence/vault.fixtures';
+import { resultsStore } from './features/results/results-store';
 import { initialSaveState, saveStore, viewerChanged } from './features/save/save-store';
 import type * as DocumentEffectsModule from './features/shell/use-document-effects';
 
@@ -103,6 +106,7 @@ function idleViewer() {
 
 beforeEach(() => {
   coreStore.set(initialCoreState());
+  toastStore.set({ toast: null });
   saveStore.set(initialSaveState());
   persistenceStore.set({ draftStorage: memoryStorage() });
   for (const mock of Object.values(open)) mock.mockReset();
@@ -169,6 +173,76 @@ describe('a drop on the window', () => {
 
     await waitFor(() => expect(open.openFilesFromSurface).toHaveBeenCalledTimes(1));
     expect(open.openFilesFromSurface).toHaveBeenCalledWith([file], [null]);
+  });
+});
+
+describe('a text box that is still being typed', () => {
+  const t = createTranslator('en');
+  type Actions = Record<string, (...args: unknown[]) => unknown>;
+  const editorOf = () => propsOf('body').editor as Record<string, Actions>;
+  const command = (id: string) => {
+    const found = (propsOf('body').editor as { commands: { id: string; run: () => void }[] }).commands.find(
+      (c) => c.id === id,
+    );
+    if (found === undefined) throw new Error(`no command ${id}`);
+    found.run();
+  };
+  const press = (key: string, shiftKey = false) =>
+    fireEvent.keyDown(document.body, { key, ctrlKey: true, shiftKey });
+
+  function openDocument(): string {
+    return store.openDocument({ name: 'a.pdf', bytes: new Uint8Array([1]), sha256: 'a', pageCount: 1 }).id;
+  }
+
+  afterEach(() => {
+    openText.current = null;
+  });
+
+  it.each<[string, (id: string) => void]>([
+    ['Ctrl+S', () => press('s')],
+    ['Ctrl+Shift+S', () => press('s', true)],
+    ['Ctrl+P', () => press('p')],
+    ['Save as, and Save and close', (id) => void editorOf().bar?.saveActive?.(id, { saveAs: true })],
+    ['Snapshot', () => command('view.snapshot')],
+    ['closing the document', (id) => editorOf().bar?.closeTab?.(id)],
+    ['an operation dialog', () => editorOf().bar?.openDialog?.('compress')],
+    ['a page action', () => editorOf().dock?.runPageAction?.({ kind: 'rotate' })],
+    ['Undo', () => press('z')],
+  ])('stops %s while its text is refused, and says why', (_name, run) => {
+    const picker = vi.fn();
+    vi.stubGlobal('showSaveFilePicker', picker);
+    const commit = vi.fn(() => false);
+    render(<App store={store} />);
+    openText.current = { commit };
+    let id = '';
+    act(() => {
+      id = openDocument();
+    });
+    act(() => run(id));
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(toastStore.get().toast).toMatchObject({ kind: 'problem', text: t('ann.freetext.unfinished') });
+    expect(coreStore.get().busy).toBe(false);
+    expect(picker).not.toHaveBeenCalled();
+    expect(resultsStore.get().printOpen).toBe(false);
+    expect(store.getSnapshot().tabs.map((tab) => tab.id)).toEqual([id]);
+  });
+
+  it('is committed before a save holds the document and asks for a file', async () => {
+    const order: string[] = [];
+    vi.stubGlobal('showSaveFilePicker', async () => {
+      order.push('picker');
+      throw new DOMException('dismissed', 'AbortError');
+    });
+    render(<App store={store} />);
+    openText.current = {
+      commit: () => {
+        order.push(coreStore.get().busy ? 'commit while busy' : 'commit');
+        return true;
+      },
+    };
+    act(() => void openDocument());
+    act(() => void press('s'));
+    await waitFor(() => expect(order).toEqual(['commit', 'picker']));
   });
 });
 

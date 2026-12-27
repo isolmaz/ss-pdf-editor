@@ -37,6 +37,8 @@ export interface ParagraphSettingsProps {
   readonly draft: TextDraft;
   /** The text is being written to the file. */
   readonly busy: boolean;
+  /** Brings back the text that was left without being applied; absent when there is none. */
+  readonly onRestore?: (() => void) | undefined;
   readonly onChange: (change: Partial<TextDraft>) => void;
   readonly onDelete: () => void;
   readonly onCancel: () => void;
@@ -48,6 +50,7 @@ export function ParagraphSettings({
   target,
   draft,
   busy,
+  onRestore,
   onChange,
   onDelete,
   onCancel,
@@ -61,6 +64,14 @@ export function ParagraphSettings({
     <>
       <PanelBody>
         <p className="text-kumo-subtle">{t('text.help')}</p>
+        {onRestore === undefined ? null : (
+          <div className="flex items-center justify-between gap-2">
+            <p>{t('text.discarded')}</p>
+            <Button variant="outline" size="base" disabled={busy} onClick={onRestore}>
+              {t('text.restore')}
+            </Button>
+          </div>
+        )}
         <fieldset disabled={busy} aria-label={t('text.title')} className="flex flex-col gap-4">
           <Field label={t('textedit.field.font')}>
             <select

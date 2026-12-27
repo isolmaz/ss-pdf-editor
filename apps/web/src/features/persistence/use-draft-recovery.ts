@@ -88,7 +88,7 @@ export function useDraftRecovery({ store, translator, openAndFingerprint }: Reco
       if (!(await restoreAll(waiting.filter((_draft, index) => free[index])))) return;
       const held = waiting.filter((_draft, index) => !free[index]);
       const freed = await Promise.all(held.map((draft) => claimWithPatience(draft.id, () => disposed)));
-      if (!(await restoreAll(held.filter((_draft, index) => freed[index])))) return;
+      await restoreAll(held.filter((_draft, index) => freed[index]));
       // After the restore, which reads the handles.
       if (!disposed) {
         await forgetUnneededHandles(new Set(store.getSnapshot().tabs.map((tab) => tab.id)), inventory);

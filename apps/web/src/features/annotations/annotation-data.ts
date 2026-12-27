@@ -39,6 +39,14 @@ export async function exportAnnotationData(host: DataHost, format: AnnotationDat
   }
 }
 
+/** The page tops the viewer measures; `null` for a page it cannot measure. */
+const pageTopIn =
+  (viewer: DataHost['viewer']) =>
+  (pageIndex: number): number | null => {
+    const geometry = viewer.current?.pageGeometry(pageIndex) ?? null;
+    return geometry === null ? null : geometry.y + geometry.height;
+  };
+
 async function writeReview(host: DataHost, format: AnnotationDataFormat): Promise<void> {
   const { session, t } = host;
   const tab = session.active;
@@ -49,10 +57,7 @@ async function writeReview(host: DataHost, format: AnnotationDataFormat): Promis
   let message: string;
   // XFDF and FDF carry PDF user space, so a mark leaves through its page's top edge; a page the
   // viewer cannot measure is not guessed at.
-  const pageTop = (pageIndex: number): number | null => {
-    const geometry = host.viewer.current?.pageGeometry(pageIndex) ?? null;
-    return geometry === null ? null : geometry.y + geometry.height;
-  };
+  const pageTop = pageTopIn(host.viewer);
   if (format === 'xfdf') {
     // XFDF is the whole review: the file's own comments and their threads as well as the
     // session's marks, so it is loaded only when asked for.
@@ -134,10 +139,17 @@ function saysNothingNew(mark: AnnotationMark, known: AnnotationMark): boolean {
 }
 
 /** `marks` without the comments the open file already carries, each of which excuses one mark. */
-async function withoutKnown(marks: readonly AnnotationMark[]): Promise<readonly AnnotationMark[]> {
+async function withoutKnown(
+  marks: readonly AnnotationMark[],
+  viewer: DataHost['viewer'],
+): Promise<readonly AnnotationMark[]> {
   const { parseXfdf, serializeXfdf } = await import('pdf-core/ops/annotation-xfdf');
   // The file's comments through the same writer and reader, so both sides are described alike.
-  const own = serializeXfdf({ marks: [], existing: knownExistingAnnotations() ?? [], pageTop: () => null });
+  const own = serializeXfdf({
+    marks: [],
+    existing: knownExistingAnnotations() ?? [],
+    pageTop: pageTopIn(viewer),
+  });
   const known = [...(await parseXfdf(own.bytes)).marks];
   return marks.filter((mark) => {
     const at = known.findIndex((item) => saysNothingNew(mark, item));
@@ -176,7 +188,7 @@ export async function importAnnotationData(host: DataHost, file: File): Promise<
     const onPages = target === null ? read : data.keepMarksOnPages(read, workingPageCount(target));
     // Only a file from another tool, or the whole review, can hold the PDF's own comments; both are
     // in PDF space. This app's JSON holds the session's marks alone.
-    const marks = onPages.space === 'app' ? onPages.marks : await withoutKnown(onPages.marks);
+    const marks = onPages.space === 'app' ? onPages.marks : await withoutKnown(onPages.marks, host.viewer);
     const parsed = { ...onPages, marks };
     if (session.active?.id !== target?.id) {
       showProblem(t('ann.data.otherDocument'));

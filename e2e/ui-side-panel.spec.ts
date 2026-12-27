@@ -170,7 +170,7 @@ test('marked areas hold the download back until they are erased', async ({ page 
   await expect(panel.getByRole('listitem')).toHaveCount(1);
 
   await page.keyboard.press('Escape');
-  await expect(page.getByText('1 redaction areas not applied')).toBeVisible();
+  await expect(page.getByText('1 redaction area(s) not applied')).toBeVisible();
   let downloads = 0;
   page.on('download', () => {
     downloads += 1;

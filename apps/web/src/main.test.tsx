@@ -125,9 +125,18 @@ describe('the entry point', () => {
 
   it('keeps warming and checking for updates when a lazy chunk cannot be fetched', async () => {
     outside.loadEditor.mockRejectedValue(new Error('the editor chunk is not cached'));
-    await runMain();
-    // Let the three rejected imports settle: an unhandled one would fail the run.
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      await runMain();
+      await expect(import('pdf-ui/printing')).rejects.toThrow();
+      await expect(import('./features/shell/LibrarySurface')).rejects.toThrow();
+      // Only a later task shows whether a failed load was left unhandled.
+      await new Promise<void>((resolve) => setTimeout(resolve, 50));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
 
     expect(outside.warmPdfjs).toHaveBeenCalledTimes(1);
     expect(outside.loadEditor).toHaveBeenCalledTimes(1);

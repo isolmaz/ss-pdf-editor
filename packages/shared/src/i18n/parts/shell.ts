@@ -1,5 +1,5 @@
 /**
- * Shell vocabulary: menu bar, right dock, progress
+ * Shell vocabulary: tasks, panels, progress
  * and history.
  */
 

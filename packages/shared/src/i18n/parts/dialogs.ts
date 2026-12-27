@@ -6,7 +6,7 @@
  * capability's own labels (`stamp.format`, `redact.mode.*`) stay in that
  * capability's part — this file is the framework's share of the dictionary, and
  * every key here is used by `packages/pdf-ui/src/dialogs/**`, `commands/**`,
- * `shell/Dock.tsx` or `panels/**`.
+ * `shell/**` or `panels/**`.
  *
  * The cross-cutting vocabulary (`op.*`, `progress.*`, `dock.*`) lives in other parts;
  * this one holds the sentences the framework alone says: the second half of a destructive

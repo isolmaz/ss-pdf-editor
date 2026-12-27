@@ -13,7 +13,7 @@ import { applyProducedBytes, materializeBase } from '../../operations';
 import { coreStore, initialCoreState, isBusy, selectTool, setBusy } from '../core/core-store';
 import { adoptHandle, dropHandle, handleFor } from '../core/handles';
 import { initialToastState, toastStore } from '../core/toast-store';
-import { afterTextEdit, applyTextEdit, discardTextEdit } from './text-edit-actions';
+import { afterTextEdit, applyTextEdit, discardTextEdit, restoreTextEdit } from './text-edit-actions';
 import { openEdit } from './text-edit-fixtures';
 import { initialTextToolState, paragraphClosed, paragraphOpened, textToolStore } from './text-tool-store';
 
@@ -48,6 +48,7 @@ function press(label: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  ready.documentReady.mockResolvedValue(undefined);
   coreStore.set({ ...initialCoreState(), canvasTool: 'text' });
   toastStore.set(initialToastState());
   textToolStore.set(initialTextToolState());
@@ -178,6 +179,15 @@ describe('what the user does while a paragraph is open', () => {
     await vi.waitFor(() => expect(action).toHaveBeenCalledOnce());
   });
 
+  it('waits for a text that is on its way already', async () => {
+    const action = vi.fn();
+    paragraphOpened(openEdit(tab, 'New words'));
+    void applyTextEdit(host());
+    afterTextEdit(host(), action);
+    await vi.waitFor(() => expect(action).toHaveBeenCalledOnce());
+    expect(applyProducedBytes).toHaveBeenCalledOnce();
+  });
+
   it('does not happen when the text cannot be written, and happens at once with none open', async () => {
     const action = vi.fn();
     engine.writeTextEdit.mockRejectedValue(new ToolError('text-overflow', { engine: 'pdf-text-engine' }));
@@ -220,6 +230,22 @@ describe('dropping the paragraph', () => {
     expect(edit()?.draft.text).toBe('New words');
     press(t('text.restore'));
     expect(edit()?.draft.text).toBe('Other words');
+  });
+
+  it('keeps the text for the document after the message is gone, until the next edit of it', async () => {
+    const typed = openEdit(tab, 'New words');
+    paragraphOpened(typed);
+    discardTextEdit(host());
+    toastStore.set(initialToastState());
+    expect(textToolStore.get().discarded[tab.id]).toBe(typed);
+    restoreTextEdit(host(), typed);
+    expect(edit()?.draft.text).toBe('New words');
+    expect(textToolStore.get().discarded).toEqual({});
+
+    discardTextEdit(host());
+    paragraphOpened(openEdit(tab, 'Other words'));
+    await applyTextEdit(host());
+    expect(textToolStore.get().discarded).toEqual({});
   });
 
   it('goes back to the document of the text, unless that has changed', () => {

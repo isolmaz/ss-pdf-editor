@@ -153,8 +153,10 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
    * start screen goes with that screen, so it is taken along and said over the document.
    */
   function inTurn(file: File, open: () => Promise<OpenOutcome>, answered = false): Promise<void> {
-    const { queue, unanswered, failures: listed } = openStore.get();
-    const before = queue ?? (answered && unanswered !== null ? { ...unanswered, failures: listed } : null);
+    const { queue, unanswered, passwordPrompt, failures: listed } = openStore.get();
+    // A file dropped while a password is asked for joins the files that question came with.
+    const joins = answered || passwordPrompt !== null;
+    const before = queue ?? (joins && unanswered !== null ? { ...unanswered, failures: listed } : null);
     if (before === null) {
       clearToasts();
       openingFailed([]);

@@ -140,7 +140,7 @@ test('Save is held back while a redaction mark is unapplied, and the file on dis
   // press is repeated until the refusal that names them shows.
   await expect(async () => {
     await page.keyboard.press('Control+s');
-    await expect(notice(page, 'Not downloaded: 1 redaction areas are not applied yet.')).toBeVisible({
+    await expect(notice(page, 'Not downloaded: 1 redaction area(s) not applied yet.')).toBeVisible({
       timeout: 2_000,
     });
   }).toPass({ timeout: 60_000 });

@@ -7,7 +7,7 @@
  */
 
 import type { FieldValue } from 'pdf-ui';
-import type { FormRun, OperationDialogSpec, OpRunResult } from 'pdf-ui/ui';
+import type { DialogParams, FormRun, OperationDialogSpec, OpRunResult } from 'pdf-ui/ui';
 import { formRunChanged } from '../core/core-store';
 import { createStore, type Equality, useStore } from '../store';
 
@@ -39,6 +39,13 @@ export interface DialogsState {
    * silent mismatch.
    */
   readonly dialogInput: DialogInput | null;
+  /**
+   * What the user has set in the operation forms of each open document, by tab and operation. A form
+   * closes for many reasons that are no answer to it (another task, tool, panel or document, a new
+   * version of its document), and finds its values here when it opens again. Cancel, Escape and a
+   * delivered result are answers: they clear them.
+   */
+  readonly typed: ReadonlyMap<string, Readonly<Record<string, DialogParams>>>;
   /** The run of the operation in the panel, until its result is delivered; it goes on while the panel is closed. */
   readonly dialogRun: FormRun | null;
   /** The standalone operation shown in its modal (`StartDialog`), or `null`. */
@@ -68,6 +75,7 @@ export const initialDialogsState = (): DialogsState => ({
   batchOpen: false,
   dialogSpec: null,
   dialogInput: null,
+  typed: new Map(),
   dialogRun: null,
   startSpec: null,
   reportView: null,
@@ -96,9 +104,48 @@ export function operationDialogOpened(input: DialogInput, spec: OperationDialogS
   dialogsStore.set({ dialogInput: input, dialogSpec: spec });
 }
 
-/** The operation dialog is done, or was dismissed: nothing stays frozen. */
+/** The operation dialog is off the screen: nothing stays frozen. What was set in it is kept. */
 export function dismissOperationDialog(): void {
   dialogsStore.set({ dialogInput: null, dialogSpec: null });
+}
+
+/** The operation dialog was answered: its result was taken, or the user refused it. */
+export function operationDialogDone(): void {
+  forgetTyped();
+  dismissOperationDialog();
+}
+
+/** What the user has set in the open operation form, now or when it was last open on this document. */
+export function typedInForm({ dialogInput, dialogSpec, typed }: DialogsState): DialogParams | undefined {
+  return dialogInput === null || dialogSpec === null
+    ? undefined
+    : typed.get(dialogInput.tabId)?.[dialogSpec.id];
+}
+
+/** The user set the field `id` of the open operation form. */
+export function fieldTyped(id: string, value: FieldValue): void {
+  const { dialogInput, dialogSpec, typed } = dialogsStore.get();
+  if (dialogInput === null || dialogSpec === null) return;
+  const forms = typed.get(dialogInput.tabId);
+  const values = { ...forms?.[dialogSpec.id], [id]: value };
+  dialogsStore.set({
+    typed: new Map(typed).set(dialogInput.tabId, { ...forms, [dialogSpec.id]: values }),
+  });
+}
+
+/** The user refuses the open operation form: it opens on its own values the next time. */
+export function forgetTyped(): void {
+  const { dialogInput, dialogSpec, typed } = dialogsStore.get();
+  if (dialogInput === null || dialogSpec === null) return;
+  const { [dialogSpec.id]: values, ...others } = typed.get(dialogInput.tabId) ?? {};
+  if (values !== undefined) dialogsStore.set({ typed: new Map(typed).set(dialogInput.tabId, others) });
+}
+
+/** Documents were closed: only the forms of the tabs `open` keep their values. */
+export function keepTypedOf(open: ReadonlySet<string>): void {
+  const { typed } = dialogsStore.get();
+  const kept = [...typed].filter(([tabId]) => open.has(tabId));
+  if (kept.length < typed.size) dialogsStore.set({ typed: new Map(kept) });
 }
 
 /** How the run of the operation in the panel stands; `null` when it is over. */

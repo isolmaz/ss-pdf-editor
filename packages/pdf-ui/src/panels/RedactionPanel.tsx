@@ -6,10 +6,9 @@
 
 import { X } from '@phosphor-icons/react';
 import type { MessageKey, Translator } from 'pdf-shared';
-import { useId, useState } from 'react';
+import { useId } from 'react';
 import { Button } from '../components/Button';
 import { PanelBody, PanelFoot } from '../components/PanelSurface';
-import type { FieldValue } from '../dialogs/types';
 import { CheckField, FIELD_CLASS, Field } from '../tools/SettingControls';
 
 export interface RedactionMark {
@@ -20,16 +19,27 @@ export interface RedactionMark {
   readonly words?: string | undefined;
 }
 
+/** How a redaction treats what is beside the words: the values of the operation's fields (`ops/redact.ts`). */
+export interface RedactionChoices {
+  /** What happens to an image under a mark. */
+  readonly imageMethod: string;
+  /** What else is removed from the document: `info`, `attachments`. */
+  readonly clean: readonly string[];
+}
+
 export interface RedactionPanelProps {
   readonly t: Translator;
   readonly marks: readonly RedactionMark[];
+  /** The choices made for this document; the caller keeps them, so they outlive the panel. */
+  readonly choices: RedactionChoices;
+  readonly onChoicesChange: (choices: RedactionChoices) => void;
   /** The document can be changed now. */
   readonly canEdit: boolean;
   readonly onRemove: (id: string) => void;
   readonly onClear: () => void;
   readonly onGoToPage: (pageIndex: number) => void;
-  /** Erase the marked content, with the values of the operation's fields (`ops/redact.ts`). */
-  readonly onApply: (values: Readonly<Record<string, FieldValue>>) => void;
+  /** Erase the marked content the way the choices say. */
+  readonly onApply: () => void;
 }
 
 /** As many words as a row can show. */
@@ -41,19 +51,29 @@ const IMAGE_CHOICES: readonly { readonly value: string; readonly key: MessageKey
   { value: 'none', key: 'redact.imageMethod.none' },
 ];
 
+/** What a redaction can remove besides the marked areas, in the order the operation names it. */
+const CLEAN_PARTS = ['info', 'attachments'];
+
 export function RedactionPanel({
   t,
   marks,
+  choices,
+  onChoicesChange,
   canEdit,
   onRemove,
   onClear,
   onGoToPage,
   onApply,
 }: RedactionPanelProps) {
-  const [images, setImages] = useState('pixels');
-  const [info, setInfo] = useState(false);
-  const [attachments, setAttachments] = useState(false);
   const countId = useId();
+  const cleans = (part: string) => ({
+    checked: choices.clean.includes(part),
+    onChange: (on: boolean) =>
+      onChoicesChange({
+        ...choices,
+        clean: CLEAN_PARTS.filter((item) => (item === part ? on : choices.clean.includes(item))),
+      }),
+  });
   const nameOf = (mark: RedactionMark) => {
     const page = mark.pageIndex + 1;
     if (mark.words === undefined || mark.words === '') return t('redact.row', { page });
@@ -103,9 +123,9 @@ export function RedactionPanel({
         )}
         <Field label={t('redact.images')}>
           <select
-            value={images}
+            value={choices.imageMethod}
             aria-label={t('redact.images')}
-            onChange={(event) => setImages(event.target.value)}
+            onChange={(event) => onChoicesChange({ ...choices, imageMethod: event.target.value })}
             className={FIELD_CLASS}
           >
             {IMAGE_CHOICES.map(({ value, key }) => (
@@ -116,8 +136,8 @@ export function RedactionPanel({
           </select>
         </Field>
         <div className="flex flex-col gap-2">
-          <CheckField label={t('redact.alsoInfo')} checked={info} onChange={setInfo} />
-          <CheckField label={t('redact.alsoAttachments')} checked={attachments} onChange={setAttachments} />
+          <CheckField label={t('redact.alsoInfo')} {...cleans('info')} />
+          <CheckField label={t('redact.alsoAttachments')} {...cleans('attachments')} />
         </div>
       </PanelBody>
       <PanelFoot>
@@ -125,12 +145,7 @@ export function RedactionPanel({
           variant="secondary-destructive"
           size="base"
           disabled={!canEdit || marks.length === 0}
-          onClick={() =>
-            onApply({
-              imageMethod: images,
-              clean: [...(info ? ['info'] : []), ...(attachments ? ['attachments'] : [])],
-            })
-          }
+          onClick={onApply}
         >
           {t('tool.redact.apply')}
         </Button>

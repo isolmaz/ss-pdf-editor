@@ -13,14 +13,19 @@ import {
   type DialogInput,
   dialogsStore,
   dismissOperationDialog,
+  fieldTyped,
+  forgetTyped,
   initialDialogsState,
+  keepTypedOf,
   openBatchDialog,
+  operationDialogDone,
   operationDialogOpened,
   reportClosed,
   reportOpened,
   shortcutsClosed,
   shortcutsOpened,
   startDialogOpened,
+  typedInForm,
   useDialogs,
 } from './dialogs-store';
 
@@ -43,6 +48,7 @@ describe('the dialogs store', () => {
       batchOpen: false,
       dialogSpec: null,
       dialogInput: null,
+      typed: new Map(),
       dialogRun: null,
       startSpec: null,
       reportView: null,
@@ -64,6 +70,37 @@ describe('the dialogs store', () => {
     expect(dialogsStore.get()).toMatchObject({ dialogInput: input, dialogSpec: spec });
     dismissOperationDialog();
     expect(dialogsStore.get()).toMatchObject({ dialogInput: null, dialogSpec: null });
+  });
+
+  it('keeps what was set in a form per document and operation until the form is answered', () => {
+    const typed = () => typedInForm(dialogsStore.get());
+    const elsewhere = { ...input, tabId: 'tab-2' };
+    operationDialogOpened(input, spec);
+    fieldTyped('quality', 60);
+    fieldTyped('mode', 'raster');
+    dismissOperationDialog();
+    expect(typed()).toBeUndefined();
+
+    operationDialogOpened(elsewhere, spec);
+    expect(typed()).toBeUndefined();
+    fieldTyped('quality', 10);
+    operationDialogOpened(input, other);
+    expect(typed()).toBeUndefined();
+    fieldTyped('order', 'name');
+    operationDialogOpened(input, spec);
+    expect(typed()).toEqual({ quality: 60, mode: 'raster' });
+
+    forgetTyped();
+    expect(typed()).toBeUndefined();
+    operationDialogOpened(input, other);
+    expect(typed()).toEqual({ order: 'name' });
+    operationDialogDone();
+    operationDialogOpened(input, other);
+    expect(typed()).toBeUndefined();
+
+    keepTypedOf(new Set(['tab-1']));
+    operationDialogOpened(elsewhere, spec);
+    expect(typed()).toBeUndefined();
   });
 
   it('keeps the standalone operation apart from the operation dialog', () => {

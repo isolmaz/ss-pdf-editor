@@ -127,6 +127,21 @@ describe('LibraryHost', () => {
     expect(screen.queryByLabelText('library')).toBeNull();
   });
 
+  it('gives the focus back to where the user was when its shortcut is pressed inside it', async () => {
+    const user = userEvent.setup();
+    let returnTo: Element | null = null;
+    mount(() => {
+      returnTo = document.activeElement;
+    });
+    const thumbnail = screen.getByRole('button', { name: 'thumbnail' });
+    thumbnail.focus();
+    act(() => openLibrary());
+    (await screen.findByRole('button', { name: 'close library' })).focus();
+    act(() => openLibrary());
+    await user.click(screen.getByRole('button', { name: 'choose' }));
+    expect(returnTo).toBe(thumbnail);
+  });
+
   it('is closed, with the focus back where the user was, before the chosen tool runs', async () => {
     const user = userEvent.setup();
     // A dialog the tool opens takes what has the focus now as the place to return it to.

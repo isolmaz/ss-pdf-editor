@@ -4,7 +4,8 @@
  */
 
 import { expect, test } from './test';
-import { chooseTool, drag, openPdf, pageFrame, toClient } from './ui-helpers';
+import { readProducedPdf, toolFixturePdf } from './tool-fixture';
+import { chooseTool, drag, exportBytes, openPdf, pageFrame, rightPanel, toClient } from './ui-helpers';
 import { expectNear } from './ui-layers-helpers';
 
 test.use({ viewport: { width: 1440, height: 1000 } });
@@ -56,4 +57,27 @@ test('a drag marks a pending area where it was drawn and the tool stays armed; a
   // A drag that ends off every page is not a mark.
   await drag(page, toClient(frame, 300, 300), { x: 5, y: 300 });
   await expect(areas).toHaveCount(1);
+});
+
+test('Apply in the strip of a narrow window does what was chosen in the panel, which is closed by then', async ({
+  page,
+}) => {
+  const original = toolFixturePdf();
+  expect((await readProducedPdf(original)).title).toBe('tool-interaction fixture');
+
+  await openPdf(page, 'doc.pdf', original);
+  await chooseTool(page, 'Redact and protect', 'Redact');
+  const panel = rightPanel(page, 'Redact');
+  await panel.getByRole('checkbox', { name: 'Clean the document information too' }).check();
+  const frame = await pageFrame(page);
+  await drag(page, toClient(frame, 72, 760), toClient(frame, 260, 700));
+  await expect(page.locator('[data-mark-family="redaction"]')).toHaveCount(1);
+
+  await page.setViewportSize({ width: 390, height: 780 });
+  await expect(panel).toHaveCount(0);
+  await page.getByRole('region', { name: 'Tool settings' }).getByRole('button', { name: 'Apply' }).click();
+  await expect(page.locator('[data-mark-family="redaction"]')).toHaveCount(0, { timeout: 60_000 });
+  await page.getByRole('dialog', { name: 'Redact' }).getByRole('button', { name: 'Close panel' }).click();
+
+  expect((await readProducedPdf(await exportBytes(page, 'redacted.pdf'))).title).toBeNull();
 });

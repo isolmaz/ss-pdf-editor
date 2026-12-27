@@ -788,7 +788,7 @@ test('the redaction panel counts the marked areas and Apply redaction removes th
   // Over the fourth text line of the fixture.
   await dragPage(page, [72, 594], [320, 574]);
   await expect(page.locator('[data-mark-family="redaction"]')).toHaveCount(1);
-  await expect(panel.getByText('1 areas marked')).toBeVisible();
+  await expect(panel.getByText('1 area(s) marked')).toBeVisible();
   await expect(panel.getByRole('listitem')).toContainText('Fourth line');
   await expect(apply).toBeEnabled();
   await apply.click();

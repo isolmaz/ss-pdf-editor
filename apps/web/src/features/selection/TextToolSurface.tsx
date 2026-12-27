@@ -9,15 +9,12 @@
 import type { SessionStore } from 'pdf-model';
 import type { Translator } from 'pdf-shared';
 import type { ViewerApi } from 'pdf-ui/viewer';
-import { lazy, Suspense, useEffect, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { useCore } from '../core/core-store';
-import { showProblem } from '../core/toast-store';
-import { applyTextEdit, discardTextEdit } from './text-edit-actions';
+import { applyTextEdit } from './text-edit-actions';
 import {
   draftChanged,
   draftOf,
-  isChanged,
-  paragraphClosed,
   paragraphOpened,
   paragraphRefused,
   textToolStore,
@@ -56,28 +53,8 @@ export function TextToolSurface({
   const bytes = useTextTool((state) => state.bytes);
   const edit = useTextTool((state) => state.edit);
   const applying = useTextTool((state) => state.applying);
-  const { activeId, tabs } = useSyncExternalStore(session.subscribe, session.getSnapshot);
-  const workingId = tabs.find((tab) => tab.id === activeId)?.working.id;
   const typing = armed && edit !== null;
   useKeyboardInset(typing);
-
-  // Another tool keeps what was typed, as a click outside the paragraph does.
-  useEffect(() => {
-    if (armed) return;
-    if (textToolStore.get().edit === null) paragraphClosed();
-    else void applyTextEdit({ session, t });
-  }, [armed, session, t]);
-
-  // The paragraph belongs to one version of one document.
-  useEffect(() => {
-    const { edit: open } = textToolStore.get();
-    if (open === null || applying) return;
-    if (open.tabId !== activeId) discardTextEdit({ session, t });
-    else if (open.workingId !== workingId) {
-      paragraphClosed();
-      if (isChanged(open)) showProblem(t('op.runDropped'));
-    }
-  }, [activeId, workingId, applying, session, t]);
 
   // A click on the pages outside the paragraph applies it. A drag that scrolls or selects does not.
   useEffect(() => {

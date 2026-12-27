@@ -6,6 +6,8 @@ export const texteditPart = {
   'text.deleted': 'Paragraph deleted.',
   'text.discarded': 'Text change discarded.',
   'text.restore': 'Restore',
+  'text.appliedBehind': 'Text updated in {name}.',
+  'text.notApplied': 'The text you typed in {name} was not applied. {reason}',
   'textedit.title': 'Edit text',
   'textedit.field.align': 'Alignment',
   'textedit.field.fontSize': 'Font size',

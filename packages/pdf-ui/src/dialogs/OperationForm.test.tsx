@@ -75,11 +75,12 @@ function job(overrides: Partial<OperationDialogSpec> = {}) {
   };
 }
 
-function show(spec: OperationDialogSpec, overrides: Partial<OperationRunContext> = {}) {
+function show(spec: OperationDialogSpec, overrides: Partial<OperationRunContext> = {}, typed?: DialogParams) {
   const handlers = {
     onClose: vi.fn(),
     onResult: vi.fn<(result: OpRunResult) => void | Promise<void>>(),
     onRunChange: vi.fn(),
+    onTyped: vi.fn(),
     onDropped: vi.fn(),
   };
   const form = (onResult: typeof handlers.onResult, changes: Partial<OperationRunContext> = overrides) => (
@@ -90,6 +91,7 @@ function show(spec: OperationDialogSpec, overrides: Partial<OperationRunContext>
       renderTitle={(text) => <h2>{text}</h2>}
       renderIntro={(text) => <p data-testid="intro">{text}</p>}
       {...handlers}
+      typed={typed}
       onResult={onResult}
     />
   );
@@ -126,6 +128,35 @@ describe('OperationForm settings step', () => {
     cleanup();
     show(spec, { presets: { label: 'preset' } });
     expect((field() as HTMLInputElement).value).toBe('preset');
+  });
+
+  it('tells what the user sets, and opens on it again unless the opener or the document says otherwise', async () => {
+    const options = [{ value: 'a', label: 'A' }];
+    const { spec } = job({
+      initialValues: (runContext) => ({ label: runContext.name }),
+      fields: [
+        { kind: 'text', id: 'label', labelKey: 'op.scope', defaultValue: 'plain' },
+        { kind: 'choice', id: 'image', labelKey: 'image.target', options: () => options },
+      ] as OperationDialogSpec['fields'],
+    });
+    const { onTyped } = show(spec);
+    fireEvent.change(field(), { target: { value: 'mine' } });
+    expect(onTyped).toHaveBeenCalledExactlyOnceWith('label', 'mine');
+    cleanup();
+
+    const typed = { label: 'mine', image: 'gone' };
+    const again = show(spec, {}, typed);
+    expect((field() as HTMLInputElement).value).toBe('mine');
+    // It is the user's value: the context it was seeded from does not take it back.
+    again.contextChanged({ name: 'b.pdf' });
+    expect((field() as HTMLInputElement).value).toBe('mine');
+    expect(screen.getByRole('combobox').textContent).not.toContain('gone');
+    cleanup();
+    show(spec, { presets: { label: 'preset' } }, typed);
+    expect((field() as HTMLInputElement).value).toBe('preset');
+    cleanup();
+    show(spec, { presets: { label: '' } }, typed);
+    expect((field() as HTMLInputElement).value).toBe('mine');
   });
 
   it('opens a selection scope on the current page when nothing is selected, and on the selection otherwise', async () => {

@@ -2,11 +2,14 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  DEFAULT_REDACTION_CHOICES,
   erasedWordsOf,
   initialRedactionState,
   markedWordsRead,
   redactedWordsForgotten,
   redactedWordsRead,
+  redactionChoicesChanged,
+  redactionChoicesOf,
   redactionStore,
 } from './redaction-store';
 
@@ -48,11 +51,14 @@ describe('the erased words', () => {
 
 describe('the words under the marks that wait', () => {
   it('are kept by mark, a mark over no words has none, and closing the tab forgets them', () => {
-    markedWordsRead('a', 'm1', 'alpha');
-    markedWordsRead('a', 'm2', '');
-    markedWordsRead('b', 'm3', 'delta');
-    expect([...(redactionStore.get().marked.get('a') ?? [])]).toEqual([['m1', 'alpha']]);
+    const area = { pageIndex: 0, space: 'app-v1', rect: [0, 0, 10, 10] } as const;
+    markedWordsRead('a', 'm1', area, 'alpha');
+    markedWordsRead('a', 'm2', area, '');
+    markedWordsRead('b', 'm3', area, 'delta');
+    expect([...(redactionStore.get().marked.get('a') ?? [])]).toEqual([['m1', { area, words: 'alpha' }]]);
+    redactionChoicesChanged('a', { imageMethod: 'none', clean: ['info'] });
     redactedWordsForgotten('a');
+    expect(redactionChoicesOf('a')).toEqual(DEFAULT_REDACTION_CHOICES);
     expect([...redactionStore.get().marked.keys()]).toEqual(['b']);
   });
 });

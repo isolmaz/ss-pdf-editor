@@ -44,6 +44,8 @@ test('undo and redo keep the focus when they take the last step', async ({ page 
 });
 
 test("'Move right' keeps the focus, so a second press moves the selected mark again", async ({ page }) => {
+  // The place of the picture lies above the status bar.
+  await page.setViewportSize({ width: 1440, height: 900 });
   await openPdf(page);
   await framed(page);
   await placePicture(page, 400, 200, 300, 400);

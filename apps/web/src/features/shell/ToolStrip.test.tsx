@@ -16,6 +16,7 @@ import { adoptHandle, dropHandle } from '../core/handles';
 import { toastStore } from '../core/toast-store';
 import { annotationMark, redactionMark, t, writeMarks } from '../marks/marks-fixtures';
 import { initialMarksState, marksStore } from '../marks/marks-store';
+import { redactionChoicesChanged } from '../marks/redaction-store';
 import { initialSaveState, saveStore, viewerChanged } from '../save/save-store';
 import { initialSelectionState, selectionStore } from '../selection/selection-store';
 import { openEdit } from '../selection/text-edit-fixtures';
@@ -102,19 +103,42 @@ describe('ToolStrip', () => {
   it('counts the marked areas, erases them, and leads to their list', async () => {
     selectTool('redact');
     markAreas(2);
+    // Chosen in the panel, which is closed again.
+    redactionChoicesChanged(tabId, { imageMethod: 'remove', clean: ['info', 'attachments'] });
     show();
     expect(screen.getByText(t('redact.count', { count: 2 }))).toBeTruthy();
     await userEvent.click(button(t('op.apply')));
-    expect(actions.openDialog).toHaveBeenCalledExactlyOnceWith('redact', {});
+    expect(actions.openDialog).toHaveBeenCalledExactlyOnceWith('redact', {
+      imageMethod: 'remove',
+      clean: ['info', 'attachments'],
+    });
     await userEvent.click(button(t('redact.review')));
     expect(shellStore.get().rightPanel.command).toBe('tools.redact');
   });
 
-  it('still says that areas wait once another tool is chosen', () => {
-    markAreas(1);
+  it('says that areas wait beside whatever else there is to say, and leads back to them', async () => {
+    writeMarks(session, tabId, {
+      annotations: [annotationMark('a1')],
+      measures: [],
+      redactions: [redactionMark('r0', 0)],
+    });
+    const waiting = () => screen.queryByText(t('redact.waiting', { count: 1 }));
     show();
-    expect(screen.getByText(t('redact.waiting', { count: 1 }))).toBeTruthy();
+    expect(waiting()).toBeTruthy();
     expect(screen.queryByRole('button', { name: t('op.apply') })).toBeNull();
+    act(() => selectTool('highlight'));
+    expect(waiting()).toBeTruthy();
+    expect(screen.getByText(t('tool.tools.highlight.hint'))).toBeTruthy();
+    act(() => {
+      selectTool('select');
+      selectionStore.set({ selectedKeys: [markTargetKey('annotation', 'a1', 0)] });
+    });
+    expect(waiting()).toBeTruthy();
+    expect(button(t('mark.delete'))).toBeTruthy();
+    await userEvent.click(button(t('redact.review')));
+    expect(coreStore.get().canvasTool).toBe('redact');
+    // The tool's own row counts them now.
+    expect(waiting()).toBeNull();
   });
 
   it('holds the settings, cancel and apply of the paragraph being typed in', async () => {

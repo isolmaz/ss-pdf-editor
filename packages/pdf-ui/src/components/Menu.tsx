@@ -10,7 +10,7 @@
 import { Menu as BaseMenu } from '@cloudflare/kumo/primitives/menu';
 import { Check, type Icon, X } from '@phosphor-icons/react';
 import type { Translator } from 'pdf-shared';
-import { type ReactElement, type ReactNode, useRef } from 'react';
+import { type ReactElement, type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from 'react';
 
 export interface MenuProps {
   readonly t: Translator;
@@ -29,6 +29,34 @@ export interface MenuProps {
 const SHEET_POSITION =
   'max-phone:fixed! max-phone:inset-x-0! max-phone:top-auto! max-phone:bottom-0! max-phone:transform-none!';
 
+/** Where the menu is a sheet: the `phone` breakpoint of `tokens.css`. */
+const SHEET_QUERY = '(width < 37.5em)';
+
+/**
+ * The sheet covers the page, so while it is open the page is hidden from a screen reader too. The
+ * primitive does that for a dialog, not for a menu, and a menu has no `aria-modal` to say it with.
+ * It happens once the focus is in the menu: Chrome does not hide what holds the focus.
+ */
+function useHiddenPage(open: boolean, popup: RefObject<HTMLElement | null>): void {
+  useLayoutEffect(() => {
+    if (!open || !window.matchMedia(SHEET_QUERY).matches) return;
+    let page: readonly Element[] = [];
+    const hide = (event: FocusEvent) => {
+      const menu = popup.current;
+      if (page.length > 0 || menu?.contains(event.target as Node) !== true) return;
+      page = [...document.body.children].filter(
+        (element) => !element.contains(menu) && !element.hasAttribute('aria-hidden'),
+      );
+      for (const element of page) element.setAttribute('aria-hidden', 'true');
+    };
+    document.addEventListener('focusin', hide);
+    return () => {
+      document.removeEventListener('focusin', hide);
+      for (const element of page) element.removeAttribute('aria-hidden');
+    };
+  }, [open, popup]);
+}
+
 export function Menu({
   t,
   trigger,
@@ -41,6 +69,8 @@ export function Menu({
 }: MenuProps) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
+  const [shown, setShown] = useState(false);
+  useHiddenPage(open ?? shown, popupRef);
   /**
    * The focus goes back to the trigger unless the item put it elsewhere: in a pane it opened, or in a
    * field in the place of the trigger. What an item opens takes the focus after the primitive has
@@ -61,7 +91,10 @@ export function Menu({
   return (
     <BaseMenu.Root
       {...(open === undefined ? {} : { open })}
-      {...(onOpenChange === undefined ? {} : { onOpenChange: (next: boolean) => onOpenChange(next) })}
+      onOpenChange={(next: boolean) => {
+        setShown(next);
+        onOpenChange?.(next);
+      }}
     >
       <BaseMenu.Trigger ref={triggerRef} render={trigger} />
       <BaseMenu.Portal>

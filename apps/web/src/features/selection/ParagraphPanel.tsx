@@ -6,7 +6,7 @@ import { PanelBody } from 'pdf-ui/panel-surface';
 import { lazy, Suspense } from 'react';
 import { useCore } from '../core/core-store';
 import { closeRightPanel } from '../shell/shell-store';
-import { applyTextEdit, discardTextEdit } from './text-edit-actions';
+import { applyTextEdit, discardTextEdit, restoreTextEdit } from './text-edit-actions';
 import { draftChanged, useTextTool } from './text-tool-store';
 
 const ParagraphSettings = lazy(async () => {
@@ -15,11 +15,12 @@ const ParagraphSettings = lazy(async () => {
 });
 
 export function ParagraphPanel({ session, t }: { readonly session: SessionStore; readonly t: Translator }) {
-  const { edit, applying, refusal } = useTextTool((state) => state);
+  const { edit, applying, refusal, discarded } = useTextTool((state) => state);
   const compact = useCore((state) => state.compactViewport);
   if (edit === null) {
     return <PanelBody>{refusal === null ? null : <p role="status">{t(refusal)}</p>}</PanelBody>;
   }
+  const left = discarded[edit.tabId];
   const apply = () => {
     // Over the page the sheet would hide the text and what is said about it.
     if (compact) closeRightPanel();
@@ -32,6 +33,10 @@ export function ParagraphPanel({ session, t }: { readonly session: SessionStore;
         target={edit.target}
         draft={edit.draft}
         busy={applying}
+        // The message that offers it first is gone in seconds, and with the next message.
+        onRestore={
+          left?.workingId === edit.workingId ? () => restoreTextEdit({ session, t }, left) : undefined
+        }
         onChange={draftChanged}
         onDelete={() => {
           draftChanged({ text: '' });

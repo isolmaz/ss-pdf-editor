@@ -21,6 +21,7 @@ import { adjustsSelection, afterDrawing } from '../annotations/after-drawing';
 import { useAnnotationMarks } from '../annotations/annotation-marks';
 import { styledToolOf } from '../annotations/annotation-style';
 import { useAnnotationAuthor, useToolStyle } from '../annotations/annotations-store';
+import { openText } from '../annotations/open-text';
 import { selectTool, useCore } from '../core/core-store';
 import { FieldCandidateHost } from '../forms/FormsSurface';
 import { useExistingAnnotations } from '../forms/forms-store';
@@ -161,13 +162,15 @@ export function ViewerArea({ session, tier, t, actions }: ViewerAreaProps) {
               />
             </LayerBoundary>
             {/* The visual layer survives transient edit locks. Only its creator is
-                  disarmed: unmounting the marks during a checkpoint would make them flash. */}
+                  suspended: unmounting the marks during a checkpoint would make them flash. */}
             <AnnotationLayer
               t={t}
               viewer={viewer}
               currentPage={currentPage}
               layout={layout}
-              tool={canEdit ? annotationLayerTool : null}
+              tool={annotationLayerTool}
+              suspended={!canEdit}
+              openText={openText}
               marks={visibleMarks.annotations}
               color={color}
               opacity={opacity}

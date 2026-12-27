@@ -4,10 +4,11 @@
  * Every copy of a page and every added document brings its own field, and ISO 32000-1
  * §12.7.3.2 gives fields of one name one value. Two rules keep every value:
  *
- *  - Fields that agree in kind, choices, value and scripts become one field. The copies of one
- *    page always agree.
+ *  - Fields that agree in kind, settings, choices, value and scripts become one field. The
+ *    copies of one page always agree.
  *  - Any other field gets a name of its own (`ad` becomes `ad_2`), and the scripts of its
- *    document follow it there. The report names it.
+ *    document follow it there. The report names it. A group whose name a script reads
+ *    (`"SUM", "line"`) is renamed as a whole.
  *
  * Joined fields have equal values, so nothing here changes what a page shows.
  */
@@ -26,8 +27,11 @@ const INHERITED_ENTRIES = ['FT', 'Ff', 'V', 'DV', 'DA', 'Q', 'Opt', 'MaxLen'];
 /** Keystroke, format, validate, calculate: the actions of a field; the others are a widget's. */
 const FIELD_TRIGGERS = ['K', 'F', 'V', 'C'];
 
-/** Radio, push button and combo: the flags that make one `/FT` several kinds of field. */
-const KIND_FLAGS = (1 << 15) | (1 << 16) | (1 << 17);
+/**
+ * No export, sorted options, no spell check, commit on selection: the flags that change neither
+ * what a field shows nor what it takes.
+ */
+const SILENT_FLAGS = (1 << 2) | (1 << 19) | (1 << 22) | (1 << 26);
 
 /** Fields handled between two turns of the event loop. */
 const FIELDS_PER_TURN = 500;
@@ -47,8 +51,9 @@ interface FieldNode {
   readonly name: string | null;
   /** The full name, `person.name`. */
   readonly path: string;
-  /** The document it comes from, -1 when no page shows it. */
-  readonly source: number;
+  /** The document it comes from, -1 when no page shows it; a group has the one of its fields. */
+  source: number;
+  readonly parent: FieldNode | null;
   /** The fields of a group, `null` for a field itself. */
   readonly kids: FieldNode[] | null;
   readonly scripts: readonly string[];
@@ -93,10 +98,11 @@ export async function joinFields(
       if (widget.isIndirect()) sources.set(widget.asIndirect(), source);
     }
   }
-  const { roots, fields } = await readFields(form, sources, context);
-  const levels = groupFields(roots, fields);
+  const { roots, nodes: all } = await readFields(form, sources, context);
+  const levels = groupFields(roots, all);
 
-  const names = namesBySource(fields);
+  const fields = all.filter((node) => node.kids === null);
+  const names = namesBySource(all);
   const rewritten = new Set<number>();
   for (const { dict, source } of fields) {
     const known = names.get(source) as Names;
@@ -126,25 +132,27 @@ export async function joinFields(
 // reading
 // ---------------------------------------------------------------------------
 
-/** The field tree, level by level; an entry that stands in it twice is read once. */
+/** The field tree, and its nodes level by level; an entry that stands in it twice is read once. */
 async function readFields(
   form: PDFObject,
   sources: ReadonlyMap<number, number>,
   context: OperationContext,
-): Promise<{ readonly roots: FieldNode[]; readonly fields: FieldNode[] }> {
+): Promise<{ readonly roots: FieldNode[]; readonly nodes: FieldNode[] }> {
   const roots: FieldNode[] = [];
-  const fields: FieldNode[] = [];
+  const nodes: FieldNode[] = [];
   const seen = new Set<number>();
   let read = 0;
-  const pending = [{ entries: entriesOf(form.get('Fields')), prefix: '', into: roots }];
-  for (const { entries, prefix, into } of pending) {
+  const pending: { entries: PDFObject[]; parent: FieldNode | null; into: FieldNode[] }[] = [
+    { entries: entriesOf(form.get('Fields')), parent: null, into: roots },
+  ];
+  for (const { entries, parent, into } of pending) {
     for (const dict of entries) {
       read += 1;
       if (read % FIELDS_PER_TURN === 0) await nextTurn(context);
       if (!dict.isDictionary() || seen.has(dict.asIndirect())) continue;
       if (dict.isIndirect()) seen.add(dict.asIndirect());
       const name = readText(dict.get('T'));
-      const path = [prefix, name ?? ''].filter((part) => part !== '').join('.');
+      const path = [parent?.path ?? '', name ?? ''].filter((part) => part !== '').join('.');
       const children = entriesOf(dict.get('Kids'));
       const kids = children.some((kid) => !kid.get('T').isNull()) ? [] : null;
       const shown = widgetsOf(dict).find((widget) => sources.has(widget.asIndirect()));
@@ -153,17 +161,22 @@ async function readFields(
         name,
         path,
         source: shown === undefined ? -1 : (sources.get(shown.asIndirect()) as number),
+        parent,
         kids,
         scripts: kids === null ? scriptsOf(dict) : [],
         key: 0,
         newPath: path,
       };
       into.push(node);
-      if (kids === null) fields.push(node);
-      else pending.push({ entries: children, prefix: path, into: kids });
+      nodes.push(node);
+      if (kids !== null) pending.push({ entries: children, parent: node, into: kids });
     }
   }
-  return { roots, fields };
+  // From the deepest level up, so every group knows its document before the group above it asks.
+  for (const { source, parent } of nodes.toReversed()) {
+    if (parent !== null && source !== -1) parent.source = source;
+  }
+  return { roots, nodes };
 }
 
 /** A value to compare; a blank one is `null`. */
@@ -216,8 +229,11 @@ function describeFields(fields: readonly FieldNode[]): string[] {
     const flags = resolved(dict.getInheritable('Ff'));
     const kind = [
       readName(dict.getInheritable('FT')),
-      flags?.isNumber() === true ? flags.asNumber() & KIND_FLAGS : 0,
+      flags?.isNumber() === true ? flags.asNumber() & ~SILENT_FLAGS : 0,
+      String(resolved(dict.getInheritable('MaxLen'))),
       plainValue(dict.getInheritable('Opt')),
+      // What a reset puts back.
+      plainValue(dict.getInheritable('DV')),
     ];
     const value = plainValue(dict.getInheritable('V'));
     if (!isButton(node)) return JSON.stringify([...kind, value]);
@@ -235,7 +251,8 @@ function describeFields(fields: readonly FieldNode[]): string[] {
  * field differs from the script of another document that names the kept one, so its field needs
  * a name of its own too: the grouping is repeated until no name changes.
  */
-function groupFields(roots: readonly FieldNode[], fields: readonly FieldNode[]): FieldLevel[] {
+function groupFields(roots: readonly FieldNode[], nodes: readonly FieldNode[]): FieldLevel[] {
+  const fields = nodes.filter((node) => node.kids === null);
   const keys = new Map<string, number>();
   const keyOf = (text: string): number => {
     const key = keys.get(text) ?? keys.size;
@@ -245,19 +262,54 @@ function groupFields(roots: readonly FieldNode[], fields: readonly FieldNode[]):
   for (const [index, description] of describeFields(fields).entries()) {
     (fields[index] as FieldNode).key = keyOf(description);
   }
-  let levels = groupLevels(roots);
+  const read = new Set<string>();
+  for (const script of fields.flatMap((node) => node.scripts)) {
+    mapNames(script, (name) => {
+      read.add(name);
+      return name;
+    });
+  }
+  const readGroups = nodes.filter((node) => node.kids !== null && read.has(node.path));
+  const regroup = () => {
+    keyGroups(readGroups, fields, keyOf);
+    return groupLevels(roots);
+  };
+  let levels = regroup();
   for (let changed = true; changed; ) {
-    const names = namesBySource(fields);
+    const names = namesBySource(nodes);
     const before = fields.map((node) => node.newPath);
     for (const node of fields) {
       const known = names.get(node.source) as Names;
       const scripts = node.scripts.map((script) => renameInScript(script, known));
       node.key = keyOf(JSON.stringify([node.key, scripts]));
     }
-    levels = groupLevels(roots);
+    levels = regroup();
     changed = fields.some((node, index) => node.newPath !== before[index]);
   }
   return levels;
+}
+
+/**
+ * A script that names a group reads every field in it, so `groups`, the ones a script names, are
+ * one group only where they hold the same. Any other group is one for all documents.
+ */
+function keyGroups(
+  groups: readonly FieldNode[],
+  fields: readonly FieldNode[],
+  keyOf: (text: string) => number,
+): void {
+  // The fields of one group may stand on several pages, and a copy of one page has only some.
+  const contents = new Map<string, Set<string>>();
+  const placeOf = ({ source, path }: FieldNode) => `${source} ${path}`;
+  for (const group of groups) contents.set(placeOf(group), new Set());
+  for (const { key, path, parent } of groups.length === 0 ? [] : fields) {
+    for (let group = parent; group !== null; group = group.parent) {
+      contents.get(placeOf(group))?.add(`${key} ${path}`);
+    }
+  }
+  for (const group of groups) {
+    group.key = keyOf(JSON.stringify([...(contents.get(placeOf(group)) as Set<string>)].sort()));
+  }
 }
 
 function groupLevels(roots: readonly FieldNode[]): FieldLevel[] {
@@ -271,7 +323,7 @@ function groupLevels(roots: readonly FieldNode[]): FieldLevel[] {
     const known = new Map<string, FieldGroup>();
     const groups: FieldGroup[] = [];
     for (const node of nodes) {
-      const key = `${node.kids === null ? node.key : 'group'} ${node.name}`;
+      const key = `${node.kids === null ? 'field' : 'group'} ${node.key} ${node.name}`;
       const present = node.name === null ? undefined : known.get(key);
       if (present !== undefined) {
         present.nodes.push(node);
@@ -304,10 +356,10 @@ function groupLevels(roots: readonly FieldNode[]): FieldLevel[] {
   return levels;
 }
 
-/** The new names of each document's fields. A name one of its fields still has stands for that one. */
-function namesBySource(fields: readonly FieldNode[]): Map<number, Names> {
+/** The new names of each document's fields and groups. A name one of them still has stands for that one. */
+function namesBySource(nodes: readonly FieldNode[]): Map<number, Names> {
   const bySource = new Map<number, Map<string, string>>();
-  for (const { source, path, newPath } of fields) {
+  for (const { source, path, newPath } of nodes) {
     const names = bySource.get(source) ?? new Map<string, string>();
     bySource.set(source, names);
     if (newPath === path || !names.has(path)) names.set(path, newPath);
@@ -372,21 +424,24 @@ function scriptsOf(field: PDFObject): string[] {
 }
 
 /**
- * A script with the new names of the fields it reads. Only a script that looks a field up is
+ * A script with other names for the fields it reads. Only a script that looks a field up is
  * touched, and in it only whole names in quotes, alone or in a list (`"price, tax"`).
  */
-function renameInScript(script: string, names: Names): string {
-  if (names.size === 0 || !/AFSimple_Calculate|getField/.test(script)) return script;
+function mapNames(script: string, nameFor: (name: string) => string): string {
+  if (!/AFSimple_Calculate|getField/.test(script)) return script;
   // The closing quote is optional, so a stray one never makes the search start over.
   const quoted = /(["'])((?:\\.|(?!\1)[^\\\r\n])*)(\1?)/g;
   return script.replace(quoted, (_whole, open: string, content: string, close: string) => {
     const parts = content.split(',').map((part) => {
       const name = part.trim();
-      return part.replace(name, () => names.get(name) ?? name);
+      return part.replace(name, () => nameFor(name));
     });
     return `${open}${parts.join(',')}${close}`;
   });
 }
+
+const renameInScript = (script: string, names: Names): string =>
+  names.size === 0 ? script : mapNames(script, (name) => names.get(name) ?? name);
 
 /** Point the actions of a field and of its widgets at the new names. */
 function renameInActions(out: PDFDocument, field: PDFObject, names: Names, seen: Set<number>): void {

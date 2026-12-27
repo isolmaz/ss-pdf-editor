@@ -1,14 +1,13 @@
 /**
  * Escape, one step back per press: an open menu, dialog or sheet, then a drag or an unfinished line,
- * then text editing, then the document search, then a field of the active tool's settings, then the tool,
- * then the selection.
+ * then text editing, then the document search, then the tool with its panel, then the selection.
  *
  * The first two are the business of what is open, and whoever answers the key says so with
  * `preventDefault`. The shell answers only a key that nobody took.
  */
 
 import { useEffect } from 'react';
-import { coreStore } from '../core/core-store';
+import { forgetTyped } from '../dialogs/dialogs-store';
 import { clearPageSelection, openStore } from '../open/open-store';
 import { closeFind } from '../search/find-store';
 import { clearMarkSelection, selectedMarkKeys } from '../selection/selection-store';
@@ -24,11 +23,8 @@ const OVERLAYS =
 export function stepBack(host: TextEditHost): boolean {
   if (discardTextEdit(host)) return true;
   if (closeFind()) return true;
-  // Typed in the settings, the key is about what was typed: the tool stays, with the line it is drawing.
-  if (coreStore.get().canvasTool !== 'select' && document.activeElement?.matches('input, textarea, select')) {
-    focusCanvas();
-    return true;
-  }
+  // The key refuses an open form, as its Cancel does.
+  if (shellStore.get().rightPanel.command !== null) forgetTyped();
   if (putToolAway()) {
     // The panel that had the focus is gone with the tool.
     if (document.activeElement?.closest('[role="toolbar"]') === null) focusCanvas();

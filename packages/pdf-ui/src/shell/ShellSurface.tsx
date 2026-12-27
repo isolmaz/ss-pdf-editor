@@ -54,8 +54,9 @@ export {
   AnnotationLayer,
   type AnnotationLayerProps,
   type AnnotationTool,
+  type OpenText,
 } from '../ops/AnnotationLayer';
-export { RedactionLayer, type RedactionLayerProps } from '../ops/RedactionLayer';
+export { RedactionLayer, type RedactionLayerProps, wordsUnderMark } from '../ops/RedactionLayer';
 export type { TextSelection } from '../ops/selection-boxes';
 export { HistoryPanel, type HistoryPanelProps, stepLabel } from '../panels/HistoryPanel';
 export { ContextMenu, type ContextMenuProps } from '../viewer/ContextMenu';

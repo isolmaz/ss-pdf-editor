@@ -4,8 +4,15 @@
 import { cleanup, renderHook } from '@testing-library/react';
 import { SessionStore } from 'pdf-model';
 import { createTranslator } from 'pdf-shared';
+import type { OperationDialogSpec } from 'pdf-ui/ui';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { coreStore, initialCoreState, selectTool } from '../core/core-store';
+import {
+  dialogsStore,
+  fieldTyped,
+  initialDialogsState,
+  operationDialogOpened,
+} from '../dialogs/dialogs-store';
 import { initialOpenState, openStore, selectPages } from '../open/open-store';
 import { closeFind, findStore, openFind } from '../search/find-store';
 import { initialSelectionState, selectionStore, selectMarks } from '../selection/selection-store';
@@ -35,6 +42,7 @@ function press(target: EventTarget = document.body): boolean {
 beforeEach(() => {
   coreStore.set(initialCoreState());
   shellStore.set(initialShellState());
+  dialogsStore.set(initialDialogsState());
   openStore.set(initialOpenState());
   selectionStore.set(initialSelectionState());
   textToolStore.set(initialTextToolState());
@@ -93,16 +101,32 @@ describe('Escape', () => {
     expect(document.activeElement).toBe(button);
   });
 
-  it('leaves a field of the tool settings before it puts the tool away', () => {
+  it('puts the tool away from a field of its settings, unless the field used the key', () => {
     document.body.innerHTML = `<main id="${CANVAS_ID}" tabindex="-1"></main><input>`;
     const field = document.querySelector('input') as HTMLInputElement;
     selectTool('measure');
     field.focus();
-    expect(press(field)).toBe(true);
-    expect(document.activeElement?.id).toBe(CANVAS_ID);
+    field.addEventListener('keydown', (event) => event.preventDefault(), { once: true });
+    press(field);
     expect(state().tool).toBe('measure');
-    press();
+    expect(document.activeElement).toBe(field);
+    press(field);
     expect(state().tool).toBe('select');
+    expect(document.activeElement?.id).toBe(CANVAS_ID);
+  });
+
+  it('refuses the open form: what was typed in it does not come back', () => {
+    operationDialogOpened(
+      { tabId: 'tab', workingId: 'w', name: 'a.pdf', pageCount: 1, bytes: new Uint8Array([1]) },
+      { id: 'split' } as unknown as OperationDialogSpec,
+    );
+    fieldTyped('page', '2');
+    openRightPanel('page.split');
+    openFind();
+    press();
+    expect(dialogsStore.get().typed.get('tab')).toEqual({ split: { page: '2' } });
+    press();
+    expect(dialogsStore.get().typed.get('tab')).toEqual({});
   });
 
   it('clears the pages, not the marks, in the page organiser', () => {

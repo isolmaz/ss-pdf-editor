@@ -438,11 +438,13 @@ export function MeasureLayer({
   // They are the tool's only while the keyboard is not in a field: the strip's own
   // Scale input sits on the same page, and a Backspace taken from them
   // would leave a typo that cannot be deleted (Enter would write the chain, Escape
-  // end the tool, from inside a text box).
+  // end the tool, from inside a text box). Only an unfinished line hears Escape from there too:
+  // the shell would put the tool away, and the line with it.
   useEffect(() => {
     if (mode === null) return undefined;
     const onKey = (event: KeyboardEvent) => {
-      if (holdsKeyboard(event.target)) return;
+      const dropsLine = event.key === 'Escape' && chain !== null && !event.defaultPrevented;
+      if (holdsKeyboard(event.target) && !dropsLine) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         // First Escape clears the chain, a second one ends the tool: two different

@@ -2,10 +2,10 @@
 /**
  * The text tool as the user meets it: nothing until the tool is armed on a document whose bytes are
  * frozen, then the outlines; a paragraph that is pointed at opens in its place, and a click on the
- * pages, another tool or another document leaves it.
+ * pages leaves it.
  */
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { SessionStore } from 'pdf-model';
 import { createTranslator } from 'pdf-shared';
@@ -150,8 +150,6 @@ describe('TextToolSurface', () => {
     await userEvent.click(await button('turned paragraph'));
     expect(textToolStore.get()).toMatchObject({ edit: null, refusal: 'textedit.reason.rotated' });
     expect(screen.queryByRole('textbox')).toBeNull();
-    act(() => selectTool('select'));
-    expect(textToolStore.get().refusal).toBeNull();
   });
 
   it('applies on a click on the pages outside the paragraph, and on no other', async () => {
@@ -178,28 +176,5 @@ describe('TextToolSurface', () => {
     await userEvent.click(await button('paragraph'));
     expect(edit()?.draft.text).toBe('New words');
     expect(applyTextEdit).toHaveBeenCalledTimes(2);
-  });
-
-  it('applies when another tool is chosen', async () => {
-    render(<Surface />);
-    arm();
-    await userEvent.click(await button('paragraph'));
-    act(() => selectTool('highlight'));
-    await waitFor(() => expect(applyTextEdit).toHaveBeenCalledExactlyOnceWith({ session, t }));
-  });
-
-  it('drops the paragraph with its document, offering the typed text back', async () => {
-    render(<Surface />);
-    arm();
-    await userEvent.click(await button('paragraph'));
-    act(() => draftChanged({ text: 'New words' }));
-    act(() => {
-      session.openDocument({ name: 'b.pdf', bytes: new Uint8Array([1]), sha256: 'b', pageCount: 1 });
-    });
-    expect(edit()).toBeNull();
-    expect(toastStore.get().toast).toMatchObject({
-      text: t('text.discarded'),
-      actions: [{ label: t('text.restore') }],
-    });
   });
 });

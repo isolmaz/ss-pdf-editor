@@ -7,8 +7,9 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createTranslator } from 'pdf-shared';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { RedactionPanel, type RedactionPanelProps } from './RedactionPanel';
+import { type RedactionChoices, RedactionPanel, type RedactionPanelProps } from './RedactionPanel';
 
 afterEach(cleanup);
 
@@ -19,8 +20,20 @@ const MARKS = [
 ];
 
 function show(props: Partial<RedactionPanelProps> = {}) {
-  const handlers = { onRemove: vi.fn(), onClear: vi.fn(), onGoToPage: vi.fn(), onApply: vi.fn() };
-  render(<RedactionPanel t={t} marks={MARKS} canEdit {...handlers} {...props} />);
+  const handlers = {
+    onRemove: vi.fn(),
+    onClear: vi.fn(),
+    onGoToPage: vi.fn(),
+    onApply: vi.fn(),
+    onChoicesChange: vi.fn(),
+  };
+  /** The caller keeps the choices, as the shell does. */
+  function Held() {
+    const [choices, setChoices] = useState<RedactionChoices>({ imageMethod: 'pixels', clean: [] });
+    handlers.onChoicesChange.mockImplementation(setChoices);
+    return <RedactionPanel t={t} marks={MARKS} canEdit choices={choices} {...handlers} {...props} />;
+  }
+  render(<Held />);
   return { ...handlers, user: userEvent.setup() };
 }
 
@@ -57,15 +70,25 @@ describe('RedactionPanel', () => {
     expect(onClear).toHaveBeenCalledOnce();
   });
 
-  it('erases with the values of the operation, and by default only what lies under the marks', async () => {
-    const { onApply, user } = show();
-    await user.click(button(APPLY));
-    expect(onApply).toHaveBeenLastCalledWith({ imageMethod: 'pixels', clean: [] });
+  it('reports each choice as the values of the operation, and shows the ones it is given', async () => {
+    const { onApply, onChoicesChange, user } = show();
+    const box = (name: string) => screen.getByRole<HTMLInputElement>('checkbox', { name });
     await user.selectOptions(screen.getByRole('combobox', { name: t('redact.images') }), 'remove');
-    await user.click(screen.getByRole('checkbox', { name: t('redact.alsoInfo') }));
-    await user.click(screen.getByRole('checkbox', { name: t('redact.alsoAttachments') }));
+    expect(onChoicesChange).toHaveBeenLastCalledWith({ imageMethod: 'remove', clean: [] });
+    await user.click(box(t('redact.alsoAttachments')));
+    await user.click(box(t('redact.alsoInfo')));
+    expect(onChoicesChange).toHaveBeenLastCalledWith({
+      imageMethod: 'remove',
+      clean: ['info', 'attachments'],
+    });
+    expect([box(t('redact.alsoInfo')).checked, box(t('redact.alsoAttachments')).checked]).toEqual([
+      true,
+      true,
+    ]);
+    await user.click(box(t('redact.alsoInfo')));
+    expect(onChoicesChange).toHaveBeenLastCalledWith({ imageMethod: 'remove', clean: ['attachments'] });
     await user.click(button(APPLY));
-    expect(onApply).toHaveBeenLastCalledWith({ imageMethod: 'remove', clean: ['info', 'attachments'] });
+    expect(onApply).toHaveBeenCalledTimes(1);
   });
 
   it('neither erases nor drops a mark while the document cannot be changed', () => {

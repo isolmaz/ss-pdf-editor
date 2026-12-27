@@ -11,8 +11,18 @@ import type { FindReport } from 'pdf-ui/viewer';
 import { type FocusEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { chordLabel, dialogOwnsKey, withShortcut } from '../../useShortcuts';
 import { COMPACT_QUERY, useMediaQuery } from '../core/use-media-query';
+import { currentViewer, saveStore } from '../save/save-store';
 import { openLeftPanel } from '../shell/shell-store';
-import { closeFind, findStore, openFind, showFind, stepFind, typeFindQuery, useFind } from './find-store';
+import {
+  closeFind,
+  findStore,
+  openFind,
+  searchedDocumentLeft,
+  showFind,
+  stepFind,
+  typeFindQuery,
+  useFind,
+} from './find-store';
 
 const FIND_KEYS = chordLabel({ key: 'f', accel: true });
 
@@ -80,6 +90,15 @@ export function DocumentSearch({ t, onReplace }: DocumentSearchProps) {
       window.removeEventListener('keydown', onKeyDown);
       closeFind();
     };
+  }, []);
+
+  useEffect(() => {
+    let searched = currentViewer();
+    return saveStore.subscribe(() => {
+      if (currentViewer() === searched) return;
+      searched = currentViewer();
+      searchedDocumentLeft();
+    });
   }, []);
 
   useEffect(() => {

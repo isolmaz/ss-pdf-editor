@@ -20,7 +20,8 @@ export interface PanelSurfaceProps {
   readonly takesFocus: boolean;
   /** Takes the focus when the control that opened the panel is gone or covered. */
   readonly onFocusLost?: () => void;
-  readonly onClose: () => void;
+  /** `byEscape` for a sheet that was closed with that key. */
+  readonly onClose: (byEscape: boolean) => void;
   readonly children: ReactNode;
 }
 
@@ -129,7 +130,12 @@ export function PanelSurface({
           >
             {title}
           </h2>
-          <button type="button" aria-label={t('panel.close')} onClick={onClose} className={CLOSE_CLASS}>
+          <button
+            type="button"
+            aria-label={t('panel.close')}
+            onClick={() => onClose(false)}
+            className={CLOSE_CLASS}
+          >
             <X aria-hidden="true" className="size-4" />
           </button>
         </header>
@@ -142,8 +148,8 @@ export function PanelSurface({
   return (
     <Dialog.Root
       open
-      onOpenChange={(open) => {
-        if (!open) onClose();
+      onOpenChange={(open, { reason }) => {
+        if (!open) onClose(reason === 'escape-key');
       }}
     >
       <Dialog.Portal>

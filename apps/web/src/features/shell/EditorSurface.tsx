@@ -8,7 +8,7 @@ import type { SessionStore } from 'pdf-model';
 import type { DeviceTier, Translator } from 'pdf-shared';
 import type { Command } from 'pdf-ui';
 import { useLocale } from 'pdf-ui/ui';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { PHONE_QUERY, useMediaQuery } from '../core/use-media-query';
 import { showContextMenu } from '../export/export-actions';
 import { DropTarget } from '../open/DropTarget';
@@ -67,10 +67,15 @@ export function EditorSurface({
   const currentPage = useSave((state) => state.currentPage);
   const organizing = useShell((state) => state.task === 'pages');
   const phone = useMediaQuery(PHONE_QUERY);
-  // The start screen took the focus with it; the pages have it as soon as they are there.
+  // The start screen took the focus with it; the pages of a document have it as soon as they are there.
+  // A new version of the same document leaves it alone: the control that made it takes it back.
+  const shownTab = useRef<string | null>(null);
   useEffect(() => {
-    if (handle !== null && document.activeElement === document.body) focusCanvas();
-  }, [handle]);
+    const id = session.active?.id ?? null;
+    if (handle === null || id === shownTab.current) return;
+    shownTab.current = id;
+    if (document.activeElement === document.body) focusCanvas();
+  }, [handle, session]);
   const tasks = <TaskRow t={t} />;
   const tools = <ToolRow t={t} commands={commands} runTool={runTool} />;
   return (

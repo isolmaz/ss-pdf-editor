@@ -27,7 +27,10 @@ import { fakeChannel, openTab } from './vault.fixtures';
 
 const t = createTranslator('en');
 
-/** One IndexedDB database per name, each a set of object stores; `failing` ones abort their transaction. */
+/**
+ * One IndexedDB database per name, each a set of object stores. A name in `failing` aborts its
+ * transaction and is blocked when deleted; `open <name>` and `delete <name>` refuse that request.
+ */
 function fakeIndexedDb(databases: Map<string, Map<string, Map<string, unknown>>>, failing: Set<string>) {
   return {
     open: (name: string) => {
@@ -71,6 +74,10 @@ function fakeIndexedDb(databases: Map<string, Map<string, Map<string, unknown>>>
         {};
       queueMicrotask(() => {
         if (failing.has(name)) return request.onblocked?.();
+        if (failing.has(`delete ${name}`)) {
+          request.error = new Error('refused');
+          return request.onerror?.();
+        }
         databases.delete(name);
         request.onsuccess?.();
       });
@@ -182,6 +189,24 @@ describe('deleteLocalData', () => {
     expect([...cacheNames]).toEqual(['landing-1']);
     // The certificates are still stored, so they are still in use.
     expect(trustStore.get().roots).toHaveLength(1);
+  });
+
+  it.each([
+    { what: 'the handles, when their transaction aborts', fails: 'pdf-editor-recent', store: 'handles' },
+    { what: 'the models, when the browser refuses', fails: 'delete keyval-store', store: 'models' },
+  ] as const)('names what the browser kept: $what', async ({ fails, store }) => {
+    failing.add(fails);
+    await deleteLocalData(new SessionStore(), t);
+    expect(notice()).toBe(t('vault.allDeletedPartly', { items: t(`vault.store.${store}`) }));
+    expect([...cacheNames]).toEqual(['landing-1']);
+  });
+
+  it('leaves a store for the next file handle on a device that holds none yet', async () => {
+    databases.delete('pdf-editor-recent');
+    await deleteLocalData(new SessionStore(), t);
+    // The recent list opens the same version, so it adds no store to a database that lacks it.
+    expect(databases.get('pdf-editor-recent')?.has('handles')).toBe(true);
+    expect(notice()).toBe(t('vault.allDeleted'));
   });
 
   it('deletes nothing while another window of the editor is open: its drafts protect its unsaved work', async () => {

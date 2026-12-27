@@ -22,7 +22,7 @@ const start: TextDraft = {
   hyphenate: false,
 };
 
-function show(busy = false) {
+function show(busy = false, onRestore?: () => void) {
   const seen = { draft: start };
   const calls = { onDelete: vi.fn(), onCancel: vi.fn(), onApply: vi.fn() };
   function Host() {
@@ -34,6 +34,7 @@ function show(busy = false) {
         target={target}
         draft={draft}
         busy={busy}
+        onRestore={onRestore}
         onChange={(change) => setDraft((now) => ({ ...now, ...change }))}
         {...calls}
       />
@@ -81,6 +82,17 @@ describe('ParagraphSettings', () => {
       color: '#cc0000',
       hyphenate: true,
     });
+  });
+
+  it('offers the text that was left only while there is one', async () => {
+    show();
+    expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull();
+    cleanup();
+    const onRestore = vi.fn();
+    show(false, onRestore);
+    expect(screen.getByText('Text change discarded.')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Restore' }));
+    expect(onRestore).toHaveBeenCalledOnce();
   });
 
   it('deletes, cancels and applies, and none of them while the text is being written', async () => {

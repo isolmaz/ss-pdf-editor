@@ -22,5 +22,5 @@ export { PdfAPanel, type PdfAPanelProps } from './PdfAPanel';
 export { PropertiesPanel, type PropertiesPanelProps } from './PropertiesPanel';
 export { ReadingOrderLayer, type ReadingOrderLayerProps } from './ReadingOrderLayer';
 export { RedactionAuditPanel, type RedactionAuditPanelProps } from './RedactionAuditPanel';
-export { RedactionPanel, type RedactionPanelProps } from './RedactionPanel';
+export { type RedactionChoices, RedactionPanel, type RedactionPanelProps } from './RedactionPanel';
 export { type AccessibilityView, readingOrderStore, useReadingOrder } from './reading-order-store';

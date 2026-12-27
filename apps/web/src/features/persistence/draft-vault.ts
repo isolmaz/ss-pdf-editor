@@ -7,7 +7,6 @@
  */
 
 import {
-  type Draft,
   type DraftInventory,
   isRestorable,
   keysForDraft,
@@ -19,7 +18,7 @@ import {
   sourceKeyFor,
 } from 'pdf-model';
 import type { Translator } from 'pdf-shared';
-import { loadRecentDocuments, type RecentDocumentItem, removeRecentDocument } from '../../recent';
+import { loadRecentDocuments, removeRecentDocument } from '../../recent';
 import { deleteRecentHandle, pruneRecentHandles, recentHandlesOf } from '../../recent-handles';
 import { showFailure, showProblem, showResult } from '../core/toast-store';
 import {
@@ -155,22 +154,25 @@ export interface DocumentRemoval {
 
 /**
  * Removes everything this origin keeps of the document `tab` shows, not only what the tab itself
- * stored: the drafts windows that have closed left of the same file, an unreadable draft file that
- * names it, its recent entries and the handles that reopen it. An entry is the document's when it
- * holds the same content, as opened or as last saved, or reopens the same file; one stored without
- * a fingerprint goes by its name and size. What another open tab or window holds is that one's own
- * and stays, and the answer says so. Where nobody can say which windows are open, every other draft
- * and recent entry of the file may be an open window's: they stay too, and the copy counts as
- * unchecked.
+ * stored: the drafts windows that have closed left of it, its recent entries and the handles that
+ * reopen it. A draft or an entry is the document's when it names a content the document has had here,
+ * as opened or as saved, or when its handle reopens the same file. A name says nothing of a draft,
+ * and only an entry stored without a fingerprint and without a draft goes by its name and size.
+ *
+ * What another open tab or window holds is that one's own and stays, and the answer says so. Where
+ * nobody can say which windows are open, every other draft and recent entry of the document may be
+ * an open window's: they stay too, and the copy counts as unchecked.
  *
  * An unreadable draft file protects nothing here, unlike in the sweep: no draft comes back from it,
  * and a document the user wants off the device must not stay for its sake.
+ *
+ * What the content finds is deleted before a stored handle is read: Chromium 153 ends a private
+ * window that reads one.
  */
 export async function forgetDocument(session: SessionStore, tab: SessionTab): Promise<DocumentRemoval> {
   const { channel } = persistenceStore.get();
   const storage = draftStorage();
   const inventory = await readInventory();
-  const source = sourceKeyFor(tab.id, tab.source.sha256);
   const open = new Set(session.getSnapshot().tabs.map((item) => item.id));
   /** The channel where a granted claim proves that the draft's window has closed. */
   const prover = channel !== null && (await channel.otherWindowsOpen()) !== null ? channel : null;
@@ -187,60 +189,84 @@ export async function forgetDocument(session: SessionStore, tab: SessionTab): Pr
     return true;
   };
 
-  const closed: Draft[] = [];
-  for (const draft of inventory.drafts) {
-    if (draft.sourceKey === source && (await abandoned(draft.id))) closed.push(draft);
-  }
-  const ids = new Set([tab.id, ...closed.map((draft) => draft.id)]);
-  const contents: readonly (string | undefined)[] = [tab.source.sha256, tab.lastWrittenSha256];
-  const isDocument = (item: RecentDocumentItem): boolean =>
-    item.sha256 === undefined
-      ? item.name === tab.source.name && item.sizeBytes === tab.source.size
-      : contents.includes(item.sha256);
-  const file = tab.source.handle;
-  for (const id of [
-    ...loadRecentDocuments()
-      .filter(isDocument)
-      .map((item) => item.id),
-    ...(file === undefined ? [] : await recentHandlesOf(file)),
-  ]) {
-    if (!ids.has(id) && (await abandoned(id))) ids.add(id);
-  }
-  for (const id of ids) {
+  const contents = new Set<string | undefined>([
+    tab.source.sha256,
+    tab.lastWrittenSha256,
+    ...tab.outputs.map((output) => output.writtenTo?.sha256),
+  ]);
+  contents.delete(undefined);
+  const hashes = [...contents] as string[];
+  const sources = hashes.map((sha256) => sourceKeyFor(tab.id, sha256));
+  const texts = Object.entries(inventory.unreadableText ?? {}).filter(([, text]) =>
+    hashes.some((sha256) => text.includes(sha256)),
+  );
+  const drafted = new Set([
+    ...inventory.drafts.map((draft) => draft.id),
+    ...inventory.unreadable.map(draftIdOf),
+  ]);
+  const own = inventory.drafts.find((draft) => draft.id === tab.id);
+
+  /** The document's ids whose drafts are gone: its own, and those of closed windows. */
+  const gone = new Set([tab.id]);
+  let stored = 0;
+  let deleted = 0;
+  let unplanned = false;
+  let inUse = false;
+  const forgetEntry = async (id: string): Promise<void> => {
     removeRecentDocument(id);
     await deleteRecentHandle(id);
+  };
+  /** Remove the drafts `ids` of closed windows, their entries, and the blobs only they and `keys` name. */
+  const remove = async (ids: readonly string[], keys: readonly string[]): Promise<void> => {
+    const closed = new Set<string>();
+    for (const id of new Set(ids)) {
+      if (gone.has(id)) continue;
+      if (await abandoned(id)) closed.add(id);
+      else if (drafted.has(id)) inUse = true;
+    }
+    for (const id of closed) gone.add(id);
+    const found: string[] = [];
+    const named = inventory.drafts.filter((draft) => closed.has(draft.id)).flatMap(keysForDraft);
+    for (const key of new Set([...keys, ...named])) if (await storage.hasSource(key)) found.push(key);
+    // The manifests go before the blobs they name: one left without its blob reads as a damaged draft.
+    for (const id of closed) await storage.deleteDraft(id);
+    const kept = texts.filter(([name]) => !gone.has(draftIdOf(name)));
+    const removed = await removeStored(session, tab.id, found, {
+      ...inventory,
+      drafts: inventory.drafts.filter((draft) => !gone.has(draft.id)),
+      unreadable: kept.map(([name]) => name),
+      unreadableText: Object.fromEntries(kept),
+    });
+    stored += found.length;
+    deleted += removed?.length ?? 0;
+    if (removed === null) unplanned = true;
+    for (const id of closed) await forgetEntry(id);
+  };
+
+  const entries = loadRecentDocuments();
+  await remove(
+    [
+      ...inventory.drafts
+        .filter((draft) => sources.includes(draft.sourceKey) || contents.has(draft.lastWrittenSha256))
+        .map((draft) => draft.id),
+      ...texts.map(([name]) => draftIdOf(name)),
+      ...entries.filter((item) => contents.has(item.sha256)).map((item) => item.id),
+    ],
+    [...sources, ...(own === undefined ? persistedKeysFor(tab.id) : keysForDraft(own))],
+  );
+  await forgetEntry(tab.id);
+  for (const { id, name, sizeBytes, sha256 } of entries) {
+    const alike = sha256 === undefined && name === tab.source.name && sizeBytes === tab.source.size;
+    if (alike && !gone.has(id) && !drafted.has(id) && (await abandoned(id))) await forgetEntry(id);
   }
+  const file = tab.source.handle;
+  if (file !== undefined) await remove(await recentHandlesOf(file), []);
   await forgetUnneededHandles(open, inventory);
 
-  const own = inventory.drafts.find((draft) => draft.id === tab.id);
-  const stored: string[] = [];
-  for (const key of new Set([
-    source,
-    ...(own === undefined ? persistedKeysFor(tab.id) : keysForDraft(own)),
-    ...closed.flatMap(keysForDraft),
-  ])) {
-    if (await storage.hasSource(key)) stored.push(key);
-  }
-  // The manifests go before the blobs they name: one left without its blob reads as a damaged draft.
-  for (const draft of closed) await storage.deleteDraft(draft.id);
-  /** The unreadable drafts of the document that an open tab or window goes on using. */
-  const inUse: Record<string, string> = {};
-  for (const [name, text] of Object.entries(inventory.unreadableText ?? {})) {
-    const id = draftIdOf(name);
-    if (id === tab.id || !text.includes(source)) continue;
-    if (await abandoned(id)) await storage.deleteDraft(id);
-    else inUse[name] = text;
-  }
-  const removed = await removeStored(session, tab.id, stored, {
-    ...inventory,
-    drafts: inventory.drafts.filter((draft) => !closed.includes(draft)),
-    unreadable: Object.keys(inUse),
-    unreadableText: inUse,
-  });
   return {
-    deleted: removed?.length ?? 0,
-    closedDrafts: closed.length,
-    copy: removed === null || undecided ? 'unchecked' : removed.length === stored.length ? 'gone' : 'used',
+    deleted,
+    closedDrafts: inventory.drafts.filter((draft) => draft.id !== tab.id && gone.has(draft.id)).length,
+    copy: unplanned || undecided ? 'unchecked' : inUse || deleted < stored ? 'used' : 'gone',
   };
 }
 

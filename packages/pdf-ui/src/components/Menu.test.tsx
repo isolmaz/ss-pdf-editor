@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
-/** Where the focus is once a menu has closed. */
+/** Where the focus is once a menu has closed, and what is behind the sheet of the phone. */
 
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createTranslator } from 'pdf-shared';
 import { useEffect, useRef, useState } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Menu, MenuItem } from './Menu';
 
 const t = createTranslator('en');
@@ -51,7 +51,41 @@ async function settle(): Promise<void> {
   await promise;
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('the page behind an open menu', () => {
+  it.each([
+    ['is hidden from a screen reader on the phone, where the menu is a sheet', true],
+    ['stays there beside a menu that covers little of it', false],
+  ])('%s', async (_what, phone) => {
+    vi.stubGlobal('matchMedia', () => ({ matches: phone }));
+    const user = userEvent.setup();
+    render(<Renaming />);
+    const page = () => screen.queryByRole('button', { name: 'report.pdf' });
+    const trigger = page();
+    // Chrome does not hide what holds the focus, so the page may not be hidden before it has moved.
+    const focusedWhenHidden: boolean[] = [];
+    const setAttribute = Element.prototype.setAttribute;
+    vi.spyOn(Element.prototype, 'setAttribute').mockImplementation(function (this: Element, name, value) {
+      if (name === 'aria-hidden' && this.parentElement === document.body && this.contains(trigger))
+        focusedWhenHidden.push(this.contains(document.activeElement));
+      setAttribute.call(this, name, value);
+    });
+    await user.click(trigger as HTMLElement);
+    const menu = await screen.findByRole('menu');
+    expect(screen.getByRole('menuitem', { name: 'Pin' })).toBeTruthy();
+    await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true));
+    expect(focusedWhenHidden).toEqual(phone ? [false] : []);
+    expect(page()).toBe(phone ? null : trigger);
+    await user.keyboard('{Escape}');
+    expect(page()).toBe(trigger);
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+});
 
 describe('the focus after a menu', () => {
   it('goes back to the trigger', async () => {

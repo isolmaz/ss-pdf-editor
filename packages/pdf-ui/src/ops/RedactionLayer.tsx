@@ -13,7 +13,7 @@
  * the finished mark to the app. It never touches the document (state
  * changes go through the model).
  *
- * A drawn box smaller than `MIN_MARK_SIZE` is no redaction mark: a 1-pixel mark would erase
+ * A drawn box smaller than `MARK_DRAG_PX` is no redaction mark: a 1-pixel mark would erase
  * nothing while looking like it did. Such a click places the box's first corner instead, and a
  * click on the opposite corner finishes it; a press that moves is a drag of its own and marks what
  * it covers. Enter marks a box in the middle of the visible part
@@ -26,15 +26,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ViewerApi } from '../viewer/PdfViewerPane';
 import {
   KEYBOARD_BOX,
+  MARK_DRAG_PX,
   type MarkPoint,
   markPageFrameOf,
   pageFramesAt,
   placesMark,
   visibleMiddle,
 } from './mark-interaction';
-
-/** Below this (in CSS pixels) a drag is a click, not a rectangle. */
-const MIN_MARK_SIZE = 6;
 
 export interface RedactionLayerProps {
   readonly t: Translator;
@@ -68,7 +66,7 @@ interface DragState {
 }
 
 /** The text the page shows inside a box of client pixels, read glyph by glyph off its text layer. */
-export function wordsUnder(box: {
+function wordsUnder(box: {
   readonly left: number;
   readonly top: number;
   readonly right: number;
@@ -104,6 +102,18 @@ export function wordsUnder(box: {
   return runs.join(' ');
 }
 
+/** The text the page shows under a mark; none while its page is not on the screen. */
+export function wordsUnderMark(viewer: ViewerApi, mark: RedactRect): string {
+  const frame = markPageFrameOf(viewer, mark.pageIndex);
+  if (frame === null) return '';
+  // The box is placed from the scrolled content's origin, the glyphs from the window's.
+  const content = viewer.containerRect();
+  const box = frame.toScreenBox(mark.rect);
+  const left = content.x + box.left;
+  const top = content.y + box.top;
+  return wordsUnder({ left, top, right: left + box.width, bottom: top + box.height });
+}
+
 /** The box being drawn, as two opposite corners in page points. */
 interface Preview {
   readonly pageIndex: number;
@@ -124,10 +134,7 @@ function boxBetween(from: MarkPoint, to: MarkPoint) {
 /** A press that moves is a drag of its own, whatever was clicked before it: its box starts at the press. */
 function follow(drag: DragState, event: React.PointerEvent): void {
   const { press } = drag;
-  if (
-    !drag.held ||
-    Math.hypot(event.clientX - press.clientX, event.clientY - press.clientY) < MIN_MARK_SIZE
-  ) {
+  if (!drag.held || Math.hypot(event.clientX - press.clientX, event.clientY - press.clientY) < MARK_DRAG_PX) {
     return;
   }
   drag.moved = true;
@@ -235,21 +242,15 @@ export function RedactionLayer({ t, viewer, layout, currentPage, onMark }: Redac
       const frame = markPageFrameOf(viewer, start.pageIndex);
       if (end === null || frame === null || start.pageIndex !== end.pageIndex) return;
       const box = boxBetween(frame.toScreen(start), frame.toScreen(end));
-      if (box.width < MIN_MARK_SIZE || box.height < MIN_MARK_SIZE) {
+      if (box.width < MARK_DRAG_PX || box.height < MARK_DRAG_PX) {
         if (moved) return; // too flat to be a box
         // A click placed the first corner: the box waits for the opposite one.
         dragRef.current = { ...drag, held: false };
         showPreview(start, event);
         return;
       }
-      // The box is placed from the scrolled content's origin, the glyphs from the window's.
-      const content = viewer.containerRect();
-      const left = content.x + box.left;
-      const top = content.y + box.top;
-      onMark(
-        redactionMark(start.pageIndex, start, end),
-        wordsUnder({ left, top, right: left + box.width, bottom: top + box.height }),
-      );
+      const mark = redactionMark(start.pageIndex, start, end);
+      onMark(mark, wordsUnderMark(viewer, mark));
     },
     [endDrag, onMark, showPreview, viewer],
   );
@@ -279,7 +280,8 @@ export function RedactionLayer({ t, viewer, layout, currentPage, onMark }: Redac
       const middle = visibleMiddle(viewer, currentPage, layer, KEYBOARD_BOX);
       if (middle === null) return;
       event.preventDefault();
-      onMark(redactionMark(currentPage, ...middle), '');
+      const mark = redactionMark(currentPage, ...middle);
+      onMark(mark, wordsUnderMark(viewer, mark));
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);

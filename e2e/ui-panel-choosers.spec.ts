@@ -76,7 +76,7 @@ test('a marked area is listed in the redaction panel with its page and the remov
   await expect(panel.getByRole('button', { name: 'Clear all' })).toHaveCount(0);
   await expect(panel.getByRole('button', { name: 'Apply redaction' })).toBeDisabled();
   await dragPage(page, [72, 594], [320, 574]);
-  const list = panel.getByRole('list', { name: '1 areas marked' });
+  const list = panel.getByRole('list', { name: '1 area(s) marked' });
   await expect(list.getByRole('listitem')).toHaveCount(1);
   await expect(list).toContainText('Page 1');
   await expect(panel.getByRole('button', { name: 'Clear all' })).toBeEnabled();

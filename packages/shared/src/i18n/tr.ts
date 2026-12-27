@@ -371,7 +371,7 @@ export const tr = {
   'tools.group.pages': 'Sayfaları düzenle',
   'tools.group.sign': 'Doldur ve imzala',
 
-  // Export Dialog
+  // Download in other formats
   'export.compressed': 'Küçültülmüş PDF',
   'export.compressedDone':
     'Küçültülmüş kopya indirildi: {name} ({before:bytes} → {after:bytes}). Açık belge değişmedi.',

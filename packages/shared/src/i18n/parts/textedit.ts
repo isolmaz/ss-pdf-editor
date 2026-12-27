@@ -20,6 +20,8 @@ export const texteditPart = {
   'text.deleted': 'Paragraf silindi.',
   'text.discarded': 'Metin değişikliği bırakıldı.',
   'text.restore': 'Geri getir',
+  'text.appliedBehind': '{name} belgesinde metin güncellendi.',
+  'text.notApplied': '{name} belgesine yazdığınız metin uygulanmadı. {reason}',
   'textedit.title': 'Metni düzenle',
   'textedit.field.align': 'Hizalama',
   'textedit.field.fontSize': 'Yazı boyutu',

@@ -40,7 +40,7 @@ export function reactCompiler() {
                 ],
                 exclude: [
                   /\.test\.tsx?$/,
-                  /[\\/]components[\\/](?:StartScreen|OpenArea|RecentFiles|UpdateBanner|Toast|EditorHeader)\.tsx$/,
+                  /[\\/]components[\\/](?:StartScreen|OpenArea|RecentFiles|UpdateBanner|Toast)\.tsx$/,
                   /[\\/]features[\\/].*(?:(?:Forms|Open|Export|Results|Save|Dialog|Stamp)Surfaces?|ShellOverlays|ShellHeader|ShellBody|SignatureWarningPrompt)\.tsx$/,
                   /[\\/]features[\\/].*\.ts$/,
                   /[\\/]pdf-ui[\\/]src[\\/](?:components[\\/](?:Language|Theme)Selector|viewer[\\/]ContextMenu|ops[\\/](?:StampPlacement|FieldCandidate)Layer)\.tsx?$/,

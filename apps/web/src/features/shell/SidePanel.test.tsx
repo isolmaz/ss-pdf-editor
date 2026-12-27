@@ -53,7 +53,9 @@ import {
   initialShellState,
   openRightPanel,
   type RightPanelId,
+  setTask,
   shellStore,
+  startCanvasTool,
 } from './shell-store';
 
 /** The props each stand-in last rendered with, for the handlers that take arguments. */
@@ -61,6 +63,8 @@ type Props = Record<string, unknown>;
 const captured = vi.hoisted(() => ({}) as Record<string, Props>);
 /** How many times the audit stand-in was mounted: a new working version must mount a fresh one. */
 const auditMounts = vi.hoisted(() => ({ count: 0 }));
+/** The document's facts cannot be loaded. */
+const faults = vi.hoisted(() => ({ facts: false }));
 
 /** The props the named stand-in last rendered with. */
 function seen(name: string): Props {
@@ -145,6 +149,7 @@ vi.mock('../facts/PropertiesFacts', async () => {
   const { createElement } = await import('react');
   return {
     PropertiesFacts: (props: Props) => {
+      if (faults.facts) throw new Error('gone');
       captured.properties = props;
       return createElement(
         'section',
@@ -571,6 +576,69 @@ describe('SidePanel: an operation', () => {
     expect(dialogsStore.get()).toMatchObject({ dialogSpec: null, dialogInput: null });
   });
 
+  describe('what was typed in a form', () => {
+    /** Type in the form, leave it by `leave`, open it again and say what it holds. */
+    async function reopenedAfter(leave: () => unknown): Promise<string> {
+      openEditable();
+      openForm();
+      renderPanel('page.split', CONTEXT);
+      await userEvent.type(await screen.findByRole('textbox', { name: 'Page' }), '2');
+      await act(async () => void (await leave()));
+      expect(dialogsStore.get().dialogSpec).toBeNull();
+      act(() => {
+        openForm();
+        openRightPanel('page.split');
+      });
+      return ((await screen.findByRole('textbox', { name: 'Page' })) as HTMLInputElement).value;
+    }
+    const close = () => fireEvent.click(screen.getByRole('button', { name: 'Close panel' }));
+
+    it.each<[string, () => unknown]>([
+      ['another task', () => setTask('annotate')],
+      ['another tool', () => startCanvasTool('ink')],
+      ['another panel', () => openRightPanel('panel.history')],
+      ['the close button', close],
+      ['a new version of the document', dismissOperationDialog],
+    ])('comes back after %s closed it', async (_reason, leave) => {
+      expect(await reopenedAfter(leave)).toBe('2');
+    });
+
+    it('is dropped by Cancel', async () => {
+      expect(await reopenedAfter(() => fireEvent.click(screen.getByRole('button', { name: 'Cancel' })))).toBe(
+        '',
+      );
+    });
+
+    it('is dropped by Escape in the sheet of a narrow window, and kept by its close button', async () => {
+      coreStore.set({ compactViewport: true });
+      expect(await reopenedAfter(close)).toBe('2');
+      await userEvent.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      act(() => {
+        openForm();
+        openRightPanel('page.split');
+      });
+      const field = (await screen.findByRole('textbox', { name: 'Page' })) as HTMLInputElement;
+      expect(field.value).toBe('');
+    });
+  });
+
+  it('says in its place that the document’s facts cannot be shown, and keeps the panel and the form', async () => {
+    faults.facts = true;
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      openEditable();
+      openForm('properties');
+      renderPanel('tools.properties', CONTEXT);
+      const panel = screen.getByRole('region', { name: t('split.title') });
+      expect(await within(panel).findByRole('button', { name: 'Apply' })).toBeTruthy();
+      expect(within(panel).getByRole('alert')).toBeTruthy();
+    } finally {
+      faults.facts = false;
+      logged.mockRestore();
+    }
+  });
+
   it('is gone once the form is done', () => {
     openEditable();
     openForm();
@@ -858,6 +926,18 @@ describe('SidePanel: forms tab', () => {
 });
 
 describe('SidePanel: redaction', () => {
+  it('keeps its sheet while the areas are erased: its close button is the same one all along', async () => {
+    openEditable();
+    coreStore.set({ compactViewport: true });
+    selectTool('redact');
+    openForm('redact', () => new Promise(() => {}));
+    renderPanel('tools.redact', CONTEXT);
+    const close = await screen.findByRole('button', { name: 'Close panel' });
+    act(dismissOperationDialog);
+    expect(screen.getByLabelText('redaction panel')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Close panel' })).toBe(close);
+  });
+
   it('shows the marked areas for the armed tool and for the panel that was asked for', () => {
     openEditable();
     renderPanel(null);

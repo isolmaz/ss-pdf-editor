@@ -130,6 +130,7 @@ vi.mock('pdf-ui/ui', async (original) => {
     AnnotationLayer: (props: {
       layout: number;
       tool: string | null;
+      suspended: boolean;
       marks: readonly unknown[];
       color: string;
       opacity: number;
@@ -150,6 +151,7 @@ vi.mock('pdf-ui/ui', async (original) => {
           'aria-label': 'annotation layer',
           'data-layout': String(props.layout),
           'data-tool': String(props.tool),
+          'data-suspended': String(props.suspended),
           'data-marks': String(props.marks.length),
           'data-color': props.color,
           'data-opacity': String(props.opacity),
@@ -487,7 +489,7 @@ describe('ViewerArea', () => {
     viewerChanged(viewer);
     mount('mobile');
     expect(attribute('redaction layer', 'data-enabled')).toBe('false');
-    expect(attribute('annotation layer', 'data-tool')).toBe('null');
+    expect(attribute('annotation layer', 'data-suspended')).toBe('true');
     expect(attribute('measure overlay', 'data-can-edit')).toBe('false');
   });
 
@@ -542,14 +544,15 @@ describe('ViewerArea', () => {
     expect(attribute('annotation layer', 'data-tool')).toBe(armed);
   });
 
-  it('disarms the annotation creator while an operation holds the document, but keeps the marks', () => {
+  it('suspends the annotation tool while an operation holds the document, and keeps it armed', () => {
     openTab();
     viewerChanged(viewer);
     coreStore.set({ canvasTool: 'highlight' });
     mount();
-    expect(attribute('annotation layer', 'data-tool')).toBe('highlight');
+    expect(attribute('annotation layer', 'data-suspended')).toBe('false');
     act(() => coreStore.set({ busy: true }));
-    expect(attribute('annotation layer', 'data-tool')).toBe('null');
+    expect(attribute('annotation layer', 'data-suspended')).toBe('true');
+    expect(attribute('annotation layer', 'data-tool')).toBe('highlight');
     expect(screen.getByLabelText('annotation layer')).toBeTruthy();
   });
 

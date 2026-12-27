@@ -83,6 +83,8 @@ export interface DocumentContext {
   readonly tab: SessionTab;
   readonly handle: PdfDocumentHandle;
   readonly isCurrent?: () => boolean;
+  /** The result belongs to `tab` also while another document is in front of it. */
+  readonly behind?: boolean;
 }
 
 /**
@@ -381,7 +383,7 @@ export async function applyProducedBytes(
       operation?.signal.aborted ||
       context.isCurrent?.() === false ||
       current?.working.id !== context.tab.working.id ||
-      context.store.active?.id !== context.tab.id
+      (context.behind !== true && context.store.active?.id !== context.tab.id)
     ) {
       throw new ToolError('aborted', { engine: 'model' });
     }
