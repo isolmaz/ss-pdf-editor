@@ -599,7 +599,7 @@ try {
   await check('underline: our own layer marks text pdf.js has no writer for', async () => {
     // The panel is opened first, in the order a user works: mark, then look.
     await openTab('Notlar');
-    await runMenuCommand('Araçlar', 'Altı çizili');
+    await runMenuCommand('Araçlar', 'Altını çiz');
     const line = page.locator('.textLayer span').filter({ hasText: 'body line' }).first();
     await line.scrollIntoViewIfNeeded();
     const selected = await line.innerText();
@@ -684,7 +684,7 @@ try {
       return { x: rect.x, y: rect.y + rect.height / 2, width: rect.width };
     });
     if (line === null) throw new Error('no text line to drag over');
-    await runMenuCommand('Araçlar', 'Vurgu');
+    await runMenuCommand('Araçlar', 'Vurgula');
     // The tool strip marks the armed tool as pressed; the stroke below is only a highlight
     // once the strip says so.
     await page
@@ -886,7 +886,7 @@ try {
       await page.getByRole('menubar').getByRole('menuitem', { name: 'Görünüm', exact: true }).first().click();
       const viewMenu = page.getByRole('menu');
       await viewMenu.waitFor({ state: 'visible', timeout: 8000 });
-      await viewMenu.getByText('Sağ paneli aç/kapat', { exact: false }).first().click();
+      await viewMenu.getByText('Sağ paneli aç ya da kapat', { exact: false }).first().click();
       // The dock opening is what the next step presses on: its tab strip is the signal.
       await page
         .getByRole('tab', { name: 'Belge bilgileri', exact: true })
@@ -922,7 +922,7 @@ try {
     await page.getByRole('menubar').getByRole('menuitem', { name: 'Dosya', exact: true }).first().click();
     const fileMenu = page.getByRole('menu');
     await fileMenu.waitFor({ state: 'visible', timeout: 10_000 });
-    await fileMenu.getByText('Dışa aktar', { exact: false }).first().click();
+    await fileMenu.getByText('PDF olarak indir', { exact: false }).first().click();
     const file = await download;
     const path = join(fixtureDir, 'saved.pdf');
     await file.saveAs(path);

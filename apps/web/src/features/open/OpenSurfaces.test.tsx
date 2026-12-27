@@ -27,7 +27,7 @@ afterEach(cleanup);
 
 describe('HomeHeader', () => {
   function header(over: Partial<Parameters<typeof HomeHeader>[0]> = {}) {
-    const handlers = { onSettings: vi.fn(), onPalette: vi.fn(), onOpen: vi.fn() };
+    const handlers = { onSettings: vi.fn(), onLibrary: vi.fn(), onOpen: vi.fn() };
     render(<HomeHeader t={t} title="PDF Studio" activeDocumentName={null} {...handlers} {...over} />);
     return handlers;
   }
@@ -40,24 +40,24 @@ describe('HomeHeader', () => {
     expect(screen.getByRole('banner').textContent).not.toMatch(/device|local|cihaz|yerel/i);
   });
 
-  it('opens the settings, the palette and the file picker from their own buttons', async () => {
+  it('opens the settings, the tool library and the file picker from their own buttons', async () => {
     const user = userEvent.setup();
     const handlers = header();
 
     await user.click(screen.getByRole('button', { name: t('settings.open') }));
-    await user.click(screen.getByRole('button', { name: t('shell.commandPaletteHint') }));
+    await user.click(screen.getByRole('button', { name: t('library.title') }));
     await user.click(screen.getByRole('button', { name: t('shell.open') }));
 
     expect(handlers.onSettings).toHaveBeenCalledOnce();
-    expect(handlers.onPalette).toHaveBeenCalledOnce();
+    expect(handlers.onLibrary).toHaveBeenCalledOnce();
     expect(handlers.onOpen).toHaveBeenCalledOnce();
   });
 
-  it('names the shortcut on the one palette button, as the key Windows and Linux have', () => {
+  it('names the shortcut on the one library button, as the key Windows and Linux have', () => {
     header();
-    const palette = screen.getByRole('button', { name: t('shell.commandPaletteHint') });
-    expect(palette.querySelector('kbd')?.textContent).toBe('Ctrl+K');
-    expect(palette.textContent).not.toContain('⌘');
+    const library = screen.getByRole('button', { name: t('library.title') });
+    expect(library.querySelector('kbd')?.textContent).toBe('Ctrl+K');
+    expect(library.textContent).not.toContain('⌘');
   });
 
   it('offers no way back while no document is open', () => {

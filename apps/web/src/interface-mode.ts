@@ -2,7 +2,7 @@
  * The interface mode: the simple/advanced switch.
  *
  * **Simple** is the default. It is a *discovery* filter, not a permission system: it
- * decides which commands the palette and the menus offer, which tools rail groups are
+ * decides which commands the menus offer, which tools rail groups are
  * shown, and which dock tabs appear. Nothing is removed from the build and no keyboard
  * shortcut stops working, because a mode that silently disabled a capability would turn
  * a preference into a bug report.

@@ -1,9 +1,7 @@
 /**
- * The app's action list: the menu bar, the shortcuts and the palette.
- *
- * Every capability of the file/page/tools menus is described once here and then
- * appears in three surfaces — the menu bar, the `Ctrl+K` palette and the toolbar
- * — so a capability cannot exist in one and be missing from another.
+ * The app's action list. Every capability is described once here — its name, its shortcut, whether
+ * it is available and what runs it — and `task-table.ts` says where it lives, so a capability
+ * cannot exist on one surface and be missing from the tool library (`Ctrl+K`).
  *
  * The list is a function of live state (`buildCommands`) rather than a constant:
  * enablement genuinely depends on what is open, what is selected and what the
@@ -16,6 +14,7 @@ import { nextZoomStop, type Translator } from 'pdf-shared';
 import type { Command, DocumentPanelTab } from 'pdf-ui';
 import type { CanvasToolId } from 'pdf-ui/tools';
 import type { PageAction } from './operations';
+import { PLACED_COMMANDS, TASKS } from './task-table';
 import { shortcutHint } from './useShortcuts';
 
 /** The public repository that holds this build's source (AGPL-3.0 §13). */
@@ -29,7 +28,7 @@ export const SOURCE_URL = 'https://github.com/isolmaz/ss-pdf-editor';
  * everything the application can do, and is one toggle away.
  *
  * The split is a *discovery* filter, not a permission system. A capability that is hidden
- * from the palette and the menus is still reachable by its keyboard shortcut, and no
+ * from the menus is still in the tool library and on its keyboard shortcut, and no
  * feature is removed from the build. That is deliberate: a mode that silently disables
  * something would turn a preference into a bug report.
  */
@@ -37,8 +36,6 @@ export type InterfaceMode = 'simple' | 'advanced';
 
 export interface CommandHost {
   readonly t: Translator;
-  /** The surface the user chose; the palette filters on it and offers the way up. */
-  readonly mode: InterfaceMode;
   /** A document is open. */
   readonly hasDocument: boolean;
   /** Editing is allowed: a document is open, the tier is not viewing-only and no operation is running. */
@@ -48,6 +45,8 @@ export interface CommandHost {
    * read-only here, or with `permissions` alone, which it opens without. `none` with no document.
    */
   readonly protection: 'none' | 'password' | 'permissions';
+  /** The open document has an XFA form, or may have one: it is `false` only once the file has been read. */
+  readonly hasXfa: boolean;
   /** Open an unlocked copy of a document that was opened with its password. */
   readonly unlockCopy: () => void;
   readonly canUndo: boolean;
@@ -117,7 +116,7 @@ export interface CommandHost {
   readonly toggleRightDock: () => void;
   readonly selectAllPages: () => void;
   readonly clearSelection: () => void;
-  readonly palette: () => void;
+  readonly openLibrary: () => void;
   /**
    * The canvas tools. The arming state is the shell's **one**
    * canonical tool (`CanvasToolId`) rather than a set of per-feature flags: one value
@@ -237,7 +236,7 @@ const SIMPLE_MODE_COMMANDS: ReadonlySet<string> = new Set([
   'tools.link',
   // PDF to Word and Excel is the conversion every reader advertises on its first screen.
   'tools.export-office',
-  // Help: the palette and the shortcut list are how the rest is discovered.
+  // Help: the tool library and the shortcut list are how the rest is discovered.
   'help.palette',
   'help.shortcuts',
   // Offered in every mode: AGPL-3.0 §13 gives every user of the app its source.
@@ -297,8 +296,8 @@ export const SIMPLE_MODE_RAIL_TOOLS: readonly string[] = [
 ];
 
 /**
- * Commands that start a document instead of acting on the open one: they run with no
- * document, so the home screen runs them straight away rather than asking for a file.
+ * Commands that do not act on the open document: the start screen runs them straight away and
+ * stays, where any other one asks for a file first or goes back to the open document.
  */
 export const STANDALONE_COMMAND_IDS: ReadonlySet<string> = new Set([
   'file.new',
@@ -308,6 +307,16 @@ export const STANDALONE_COMMAND_IDS: ReadonlySet<string> = new Set([
   'file.scan',
   'file.repair',
   'file.batch',
+  'file.open',
+  'settings.open',
+  'settings.theme.light',
+  'settings.theme.dark',
+  'settings.theme.system',
+  'help.palette',
+  'help.shortcuts',
+  'help.offline',
+  'help.prepare-offline',
+  'help.source',
 ]);
 
 /** Whether a command is offered in the given mode. */
@@ -329,7 +338,7 @@ const HEADER_BUTTON_COMMANDS: ReadonlySet<string> = new Set(['settings.open']);
 /**
  * The commands the menu bar renders in the given mode. A menu whose only entry is a command the
  * header already has a button for (Settings, in the simple mode) is not drawn at all; the command
- * stays in the palette.
+ * stays in the tool library.
  */
 export function menuCommands(commands: readonly Command[], mode: InterfaceMode): readonly Command[] {
   const shown = visibleCommands(commands, mode);
@@ -341,65 +350,27 @@ export function menuCommands(commands: readonly Command[], mode: InterfaceMode):
 }
 
 /**
- * The menu layout: each list is one section of a menu, the ids in the order they appear. The
- * lists follow one another group by group, and a rule is drawn between two sections of a menu.
+ * Where the menu bar draws each command, one section per place, tool row and "More": first what the
+ * library lists beside the tasks, then the tasks, then the rest.
  */
-export const MENU_SECTIONS: readonly (readonly string[])[] = [
-  ['file.new', 'file.open', 'file.merge', 'file.convert', 'file.create-images', 'file.scan', 'file.repair'],
-  ['file.save', 'file.export'],
-  ['file.add', 'file.batch'],
-  ['file.print', 'file.close'],
-  ['edit.undo', 'edit.redo'],
-  ['edit.select-all-pages', 'edit.clear-selection'],
-  ['edit.select-all-marks', 'edit.delete-mark'],
-  ['edit.find-replace', 'edit.rename'],
-  ['view.zoom-in', 'view.zoom-out', 'view.zoom-reset', 'view.fit-width', 'view.fit-page'],
-  ['view.single', 'view.book'],
-  ['view.fullscreen', 'view.reading', 'view.magnifier', 'view.snapshot'],
-  ['view.layers', 'view.outline', 'view.left-dock', 'view.right-dock'],
-  ['page.organize'],
-  ['page.rotate-left', 'page.rotate-right'],
-  ['page.duplicate', 'page.delete', 'page.extract', 'page.split'],
-  ['page.reverse', 'page.remove-blank', 'page.split-two-up'],
-  ['page.insert', 'page.replace'],
-  ['page.boxes', 'page.deskew', 'page.labels'],
-  ['tools.select', 'tools.hand'],
-  [
-    'tools.highlight',
-    'tools.underline',
-    'tools.strikeout',
-    'tools.squiggly',
-    'tools.ink',
-    'tools.shapes',
-    'tools.note',
-    'tools.text-edit',
-    'tools.image-edit',
-  ],
-  ['tools.measure-distance', 'tools.measure-perimeter', 'tools.measure-area'],
-  ['tools.sign', 'tools.signature-simple', 'tools.image-add', 'tools.link'],
-  ['tools.form-fields', 'tools.form-create', 'tools.form-detect', 'tools.form-data'],
-  ['tools.xfa-fill', 'tools.xfa-remove', 'tools.xfa-flatten', 'tools.xfa-data'],
-  ['tools.numbering', 'tools.watermark', 'tools.optimize', 'tools.impose', 'tools.ocr', 'tools.outline-edit'],
-  ['tools.redact', 'tools.redaction-audit', 'tools.security', 'tools.unlock', 'tools.sanitize'],
-  ['tools.properties', 'tools.compare', 'tools.accessibility', 'tools.pdfa', 'tools.pdfa-check'],
-  ['tools.export-images', 'tools.export-text', 'tools.export-office'],
-  ['settings.open'],
-  ['settings.theme.light', 'settings.theme.dark', 'settings.theme.system'],
-  ['settings.sensitive-session', 'settings.purge-document'],
-  ['help.palette', 'help.shortcuts'],
-  ['help.offline', 'help.prepare-offline'],
-  ['help.source'],
-];
+const MENU_ORDER: ReadonlyMap<string, { readonly section: string; readonly position: number }> = (() => {
+  const placed = PLACED_COMMANDS.map(({ id, place, library }) => ({ id, section: place as string, library }));
+  const entries = [
+    ...placed.filter(({ library }) => library !== 'typed'),
+    ...TASKS.flatMap((task) => task.tools.map(({ id, level }) => ({ id, section: `${task.id}/${level}` }))),
+    ...placed.filter(({ library }) => library === 'typed'),
+  ];
+  const sections = [...new Set(entries.map(({ section }) => section))];
+  return new Map(
+    entries
+      .sort((a, b) => sections.indexOf(a.section) - sections.indexOf(b.section))
+      .map(({ id, section }, position) => [id, { section, position }]),
+  );
+})();
 
-const MENU_ORDER: ReadonlyMap<string, { readonly section: number; readonly position: number }> = new Map(
-  MENU_SECTIONS.flatMap((ids, section) => ids.map((id) => ({ id, section }))).map(
-    ({ id, section }, position) => [id, { section, position }],
-  ),
-);
-
-/** Every command in menu order, each carrying its section; a command missing from the layout is a test failure. */
+/** Every command in menu order, each carrying its section; a command missing from the table is a test failure. */
 function laidOut(commands: readonly Command[]): readonly Command[] {
-  const placed = (command: Command) => MENU_ORDER.get(command.id) as { section: number; position: number };
+  const placed = (command: Command) => MENU_ORDER.get(command.id) as { section: string; position: number };
   return commands
     .map((command) => ({ ...command, section: placed(command).section }))
     .sort((a, b) => placed(a).position - placed(b).position);
@@ -412,20 +383,22 @@ export function buildCommands(host: CommandHost): readonly Command[] {
   // What a disabled entry says about itself: a document is needed first, then the right to edit it.
   const documentReason = noDocument ? 'cmd.reason.noDocument' : undefined;
   const editReason = documentReason ?? (noEdit ? 'cmd.reason.cannotEdit' : undefined);
+  const writeReason = documentReason ?? (host.canExport ? 'cmd.reason.noSaveInPlace' : 'cmd.reason.notReady');
+  const xfaReason = host.hasXfa ? undefined : 'error.no-xfa.message';
   const dialog = (id: string) => () => host.openDialog(id);
   const action = (kind: PageAction) => () => host.pageAction(kind);
   /**
    * A canvas tool toggle: arming the tool that is already armed puts the tool away, so
    * one command is both "start" and "stop" and the checked state is never a lie.
    * `checked` is read from the same canonical value the rail draws with, which is what
-   * makes the menu and the toolbar agree after a palette or context-menu arming.
+   * makes the menu and the toolbar agree after a library or context-menu arming.
    */
   const tool = (kind: CanvasToolId) => () => host.armTool(host.activeTool === kind ? 'select' : kind);
 
   const file: Command[] = [
     {
       id: 'file.new',
-      labelKey: 'start.blank.title',
+      labelKey: 'home.start.blank.title',
       group: 'file',
       // Enabled without a document: it starts one.
       keywords: ['new', 'blank', 'empty', 'yeni', 'bos', 'belge'],
@@ -433,7 +406,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
     },
     {
       id: 'file.open',
-      labelKey: 'shell.open',
+      labelKey: 'tool.file.open.label',
       group: 'file',
       shortcut: shortcutHint('file.open'),
       run: host.openFile,
@@ -466,7 +439,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
     },
     {
       id: 'file.convert',
-      labelKey: 'convert.command',
+      labelKey: 'home.start.convert.title',
       group: 'file',
       // Standalone: Word, Excel, PowerPoint, HTML, text, CSV or EPUB in, a new PDF tab out.
       keywords: [
@@ -488,18 +461,21 @@ export function buildCommands(host: CommandHost): readonly Command[] {
     },
     {
       id: 'file.save',
-      labelKey: 'shell.save',
+      labelKey: 'tool.file.save.label',
       group: 'file',
       shortcut: shortcutHint('file.save'),
       disabled: !host.canSave,
+      disabledReason: host.canSave ? undefined : writeReason,
       run: host.save,
     },
     {
       id: 'file.export',
-      labelKey: 'shell.export',
+      labelKey: 'tool.file.export.label',
       group: 'file',
       shortcut: shortcutHint('file.export'),
       disabled: !host.canExport,
+      disabledReason: host.canExport ? undefined : writeReason,
+      keywords: ['export', 'disa aktar'],
       run: host.exportDocument,
     },
     {
@@ -512,7 +488,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
     },
     {
       id: 'file.batch',
-      labelKey: 'batch.title',
+      labelKey: 'home.start.batch.title',
       group: 'file',
       // Enabled without a document: a batch starts from files on disk, not from the tab.
       keywords: ['batch', 'queue', 'toplu', 'kuyruk'],
@@ -520,7 +496,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
     },
     {
       id: 'file.create-images',
-      labelKey: 'file.createImages.title',
+      labelKey: 'home.start.images.title',
       group: 'file',
       // Standalone: it opens its result as a new tab whether or not a document is open.
       keywords: ['image', 'photo', 'jpg', 'png', 'gorsel', 'resim', 'fotograf'],
@@ -546,10 +522,11 @@ export function buildCommands(host: CommandHost): readonly Command[] {
     },
     {
       id: 'file.close',
-      labelKey: 'shell.closeTab',
+      labelKey: 'tool.file.close.label',
       group: 'file',
       disabled: noDocument,
       disabledReason: documentReason,
+      keywords: ['tab', 'sekme'],
       run: host.closeTab,
     },
   ];
@@ -575,7 +552,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
     },
     {
       id: 'edit.select-all-pages',
-      labelKey: 'pages.select.all',
+      labelKey: 'tool.edit.select-all-pages.label',
       group: 'edit',
       disabled: noDocument,
       disabledReason: documentReason,
@@ -583,7 +560,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
     },
     {
       id: 'edit.clear-selection',
-      labelKey: 'pages.select.none',
+      labelKey: 'tool.edit.clear-selection.label',
       group: 'edit',
       disabled: noSelection,
       disabledReason: editReason ?? 'cmd.reason.noPages',
@@ -593,7 +570,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       // This deletes selected marks across every family in one journal step,
       // never a page or its underlying document text.
       id: 'edit.delete-mark',
-      labelKey: 'ann.remove',
+      labelKey: 'tool.edit.delete-mark.label',
       group: 'edit',
       shortcut: shortcutHint('edit.delete-mark'),
       disabled: noEdit || host.selectedMarkCount === 0,
@@ -602,7 +579,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       run: host.deleteMarkSelection,
     },
     {
-      // Reachable from the palette and the menu as well as the keyboard, and enabled
+      // Reachable from the library and the menu as well as the keyboard, and enabled
       // only where it can answer: the select tool with a document open.
       id: 'edit.select-all-marks',
       labelKey: 'ann.selectAll',
@@ -615,7 +592,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
     },
     {
       id: 'edit.find-replace',
-      labelKey: 'cmd.findReplace.label',
+      labelKey: 'findReplace.title',
       group: 'edit',
       shortcut: shortcutHint('edit.find-replace'),
       disabled: noEdit,
@@ -625,7 +602,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
     },
     {
       id: 'edit.rename',
-      labelKey: 'shell.rename',
+      labelKey: 'tool.edit.rename.label',
       group: 'edit',
       disabled: noDocument,
       disabledReason: documentReason,
@@ -688,10 +665,11 @@ export function buildCommands(host: CommandHost): readonly Command[] {
     },
     {
       id: 'view.book',
-      labelKey: 'viewer.book',
+      labelKey: 'tool.view.book.label',
       group: 'view',
       disabled: noDocument,
       disabledReason: documentReason,
+      keywords: ['spread', 'kitap'],
       run: () => host.setSpread('book'),
     },
     {
@@ -751,8 +729,26 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       run: () => host.openLeftTab('outline'),
     },
     {
+      id: 'panel.attachments',
+      labelKey: 'panel.attachments',
+      group: 'view',
+      disabled: noDocument,
+      disabledReason: documentReason,
+      keywords: ['attachment', 'embedded file', 'ek', 'ekli dosya'],
+      run: () => host.openLeftTab('attachments'),
+    },
+    {
+      id: 'panel.signatures',
+      labelKey: 'panel.signatures',
+      group: 'view',
+      disabled: noDocument,
+      disabledReason: documentReason,
+      keywords: ['signature', 'certificate', 'imza', 'sertifika', 'dogrula'],
+      run: () => host.openLeftTab('signatures'),
+    },
+    {
       id: 'view.left-dock',
-      labelKey: 'dock.toggleLeft',
+      labelKey: 'tool.view.left-dock.label',
       group: 'view',
       shortcut: shortcutHint('view.left-dock'),
       checked: host.leftDock,
@@ -762,7 +758,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
     },
     {
       id: 'view.right-dock',
-      labelKey: 'dock.toggleRight',
+      labelKey: 'tool.view.right-dock.label',
       group: 'view',
       shortcut: shortcutHint('view.right-dock'),
       checked: host.rightDock,
@@ -802,7 +798,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
     },
     {
       id: 'page.duplicate',
-      labelKey: 'pages.duplicate',
+      labelKey: 'tool.page.duplicate.label',
       group: 'page',
       disabled: noEdit,
       disabledReason: editReason,
@@ -810,7 +806,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
     },
     {
       id: 'page.delete',
-      labelKey: 'pages.delete',
+      labelKey: 'ann.remove',
       group: 'page',
       danger: true,
       disabled: noEdit,
@@ -819,7 +815,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
     },
     {
       id: 'page.extract',
-      labelKey: 'pages.extract.title',
+      labelKey: 'tool.page.extract.label',
       group: 'page',
       disabled: noEdit,
       disabledReason: editReason,
@@ -835,7 +831,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
     },
     {
       id: 'page.reverse',
-      labelKey: 'pages.reverse',
+      labelKey: 'tool.page.reverse.label',
       group: 'page',
       disabled: noEdit,
       disabledReason: editReason,
@@ -882,7 +878,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
     },
     {
       id: 'page.boxes',
-      labelKey: 'boxes.title',
+      labelKey: 'tool.page.boxes.label',
       group: 'page',
       disabled: noEdit,
       disabledReason: editReason,
@@ -912,7 +908,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
   const tools: Command[] = [
     {
       id: 'tools.numbering',
-      labelKey: 'stamp.title',
+      labelKey: 'tool.tools.numbering.label',
       group: 'tools',
       disabled: noEdit,
       // Search aliases: how people look for it when the label does not come to mind.
@@ -939,10 +935,11 @@ export function buildCommands(host: CommandHost): readonly Command[] {
     },
     {
       id: 'tools.impose',
-      labelKey: 'impose.title',
+      labelKey: 'tool.tools.impose.label',
       group: 'tools',
       disabled: noEdit,
       disabledReason: editReason,
+      keywords: ['page layout', 'n-up', 'sayfa duzeni'],
       run: dialog('impose'),
     },
     {
@@ -955,19 +952,22 @@ export function buildCommands(host: CommandHost): readonly Command[] {
     },
     {
       id: 'tools.redact',
-      labelKey: 'redact.title',
+      labelKey: 'tool.tools.redact.label',
       group: 'tools',
+      shortcut: shortcutHint('tools.redact-area'),
       danger: true,
       disabled: noEdit,
       disabledReason: editReason,
+      keywords: ['redaction', 'black out', 'sansur', 'gizle'],
       run: dialog('redact'),
     },
     {
       id: 'tools.security',
-      labelKey: 'security.title',
+      labelKey: 'tool.tools.security.label',
       group: 'tools',
       disabled: noEdit,
       disabledReason: editReason,
+      keywords: ['protect', 'encrypt', 'sifrele'],
       run: dialog('protect'),
     },
     {
@@ -980,7 +980,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
     },
     {
       id: 'tools.sanitize',
-      labelKey: 'sanitize.title',
+      labelKey: 'tool.tools.sanitize.label',
       group: 'tools',
       disabled: noEdit,
       disabledReason: editReason,
@@ -998,27 +998,29 @@ export function buildCommands(host: CommandHost): readonly Command[] {
     },
     {
       id: 'tools.export-images',
-      labelKey: 'export.images.title',
+      labelKey: 'tool.tools.export-images.label',
       group: 'tools',
       disabled: noEdit,
       disabledReason: editReason,
+      keywords: ['export', 'disa aktar', 'png', 'jpg', 'jpeg', 'resim'],
       run: dialog('export-images'),
     },
     {
       id: 'tools.export-text',
-      labelKey: 'export.text.title',
+      labelKey: 'tool.tools.export-text.label',
       group: 'tools',
       disabled: noEdit,
       disabledReason: editReason,
+      keywords: ['export', 'disa aktar', 'txt'],
       run: dialog('export-text'),
     },
     {
       id: 'tools.export-office',
-      labelKey: 'export.office.title',
+      labelKey: 'export.office.option',
       group: 'tools',
       disabled: noEdit,
       disabledReason: editReason,
-      keywords: ['word', 'excel', 'docx', 'xlsx', 'csv', 'office', 'tablo', 'table'],
+      keywords: ['word', 'excel', 'docx', 'xlsx', 'csv', 'office', 'tablo', 'table', 'export', 'disa aktar'],
       run: dialog('export-office'),
     },
     {
@@ -1054,28 +1056,31 @@ export function buildCommands(host: CommandHost): readonly Command[] {
   tools.unshift(
     {
       id: 'tools.select',
-      labelKey: 'toolbar.select',
+      labelKey: 'tool.tools.select.label',
       group: 'tools',
       shortcut: shortcutHint('tools.select'),
       disabled: noDocument,
       disabledReason: documentReason,
       checked: host.activeTool === 'select',
+      keywords: ['selection', 'secim'],
       run: tool('select'),
     },
     {
       id: 'tools.hand',
-      labelKey: 'toolbar.hand',
+      labelKey: 'tool.tools.hand.label',
       group: 'tools',
       shortcut: shortcutHint('tools.hand'),
       disabled: noDocument,
       disabledReason: documentReason,
       checked: host.activeTool === 'hand',
+      keywords: ['hand', 'el araci'],
       run: tool('hand'),
     },
     {
       id: 'tools.highlight',
-      labelKey: 'ann.tool.highlight',
+      labelKey: 'context.highlight',
       group: 'tools',
+      shortcut: shortcutHint('tools.markup'),
       disabled: noEdit,
       disabledReason: editReason,
       checked: host.activeTool === 'highlight',
@@ -1094,8 +1099,19 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       run: tool('text'),
     },
     {
+      id: 'tools.freetext',
+      labelKey: 'context.addText',
+      group: 'tools',
+      shortcut: shortcutHint('tools.freetext'),
+      disabled: noEdit,
+      disabledReason: editReason,
+      checked: host.activeTool === 'freetext',
+      keywords: ['text box', 'type', 'typewriter', 'metin kutusu', 'yazi', 'yaz'],
+      run: tool('freetext'),
+    },
+    {
       id: 'tools.underline',
-      labelKey: 'ann.tool.underline',
+      labelKey: 'context.underline',
       group: 'tools',
       disabled: noEdit,
       disabledReason: editReason,
@@ -1104,12 +1120,12 @@ export function buildCommands(host: CommandHost): readonly Command[] {
     },
     {
       id: 'tools.strikeout',
-      labelKey: 'ann.tool.strikeout',
+      labelKey: 'tool.tools.strikeout.label',
       group: 'tools',
       disabled: noEdit,
       disabledReason: editReason,
       checked: host.activeTool === 'strikeout',
-      keywords: ['strikeout', 'strike out', 'cross out', 'ustu cizili'],
+      keywords: ['strikeout', 'strike out', 'cross out', 'ustu cizili', 'strikethrough'],
       run: tool('strikeout'),
     },
     {
@@ -1123,7 +1139,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
     },
     {
       id: 'tools.ink',
-      labelKey: 'ann.tool.ink',
+      labelKey: 'tool.tools.ink.label',
       group: 'tools',
       shortcut: shortcutHint('tools.ink'),
       disabled: noEdit,
@@ -1164,6 +1180,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       id: 'tools.measure-distance',
       labelKey: 'cmd.measureDistance.label',
       group: 'tools',
+      shortcut: shortcutHint('tools.measure'),
       disabled: noEdit,
       disabledReason: editReason,
       checked: host.measureMode === 'distance',
@@ -1192,7 +1209,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
     },
     {
       id: 'tools.compare',
-      labelKey: 'compare.title',
+      labelKey: 'tool.tools.compare.label',
       group: 'tools',
       // A comparison reads; it needs a document, not the right to edit one.
       disabled: noDocument,
@@ -1211,7 +1228,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
     },
     {
       id: 'tools.sign',
-      labelKey: 'sign.open',
+      labelKey: 'tool.tools.sign.label',
       group: 'tools',
       // Signing is offered for any open document: a read-only session may still produce a
       // signed copy, and the dialog never writes into the engine's working copy directly —
@@ -1255,7 +1272,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
     },
     {
       id: 'tools.form-fields',
-      labelKey: 'form.dialog.fields.title',
+      labelKey: 'tool.tools.form-fields.label',
       group: 'tools',
       disabled: noEdit,
       disabledReason: editReason,
@@ -1271,7 +1288,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
     },
     {
       id: 'tools.form-detect',
-      labelKey: 'cmd.formDetect.label',
+      labelKey: 'formDetect.panel.start',
       group: 'tools',
       disabled: noEdit || host.detectFormFields === undefined,
       disabledReason: editReason,
@@ -1288,46 +1305,56 @@ export function buildCommands(host: CommandHost): readonly Command[] {
     },
     {
       id: 'tools.xfa-fill',
-      labelKey: 'xfa.cmd.fill',
+      labelKey: 'xfa.banner.fill',
       group: 'tools',
-      disabled: noDocument,
-      disabledReason: documentReason,
+      disabled: noDocument || !host.hasXfa,
+      disabledReason: documentReason ?? xfaReason,
       keywords: ['xfa', 'dynamic form', 'livecycle', 'dinamik form', 'doldur', 'fill'],
       run: () => host.openXfaForm?.(),
     },
     {
       id: 'tools.xfa-remove',
-      labelKey: 'xfa.cmd.remove',
+      labelKey: 'xfa.banner.remove',
       group: 'tools',
-      disabled: noEdit,
-      disabledReason: editReason,
+      disabled: noEdit || !host.hasXfa,
+      disabledReason: documentReason ?? xfaReason ?? editReason,
       keywords: ['xfa', 'acroform', 'static form', 'statik form', 'kaldir', 'remove'],
       run: dialog('xfa-remove'),
     },
     {
       id: 'tools.xfa-flatten',
-      labelKey: 'xfa.cmd.flatten',
+      labelKey: 'tool.tools.xfa-flatten.label',
       group: 'tools',
-      disabled: noDocument,
-      disabledReason: documentReason,
+      disabled: noDocument || !host.hasXfa,
+      disabledReason: documentReason ?? xfaReason,
       keywords: ['xfa', 'flatten', 'dynamic form', 'duzlestir', 'donustur', 'normal pdf'],
       run: dialog('xfa-flatten'),
     },
     {
       id: 'tools.xfa-data',
-      labelKey: 'xfa.cmd.data',
+      labelKey: 'xfa.data.title',
       group: 'tools',
-      disabled: noDocument,
-      disabledReason: documentReason,
+      disabled: noDocument || !host.hasXfa,
+      disabledReason: documentReason ?? xfaReason,
       keywords: ['xfa', 'data', 'xml', 'datasets', 'import', 'export', 'veri'],
       run: dialog('xfa-data'),
     },
     {
-      id: 'tools.redaction-audit',
-      labelKey: 'audit.title',
+      id: 'panel.comments',
+      labelKey: 'tool.panel.comments.label',
       group: 'tools',
       disabled: noDocument,
       disabledReason: documentReason,
+      keywords: ['comment', 'reply', 'xfdf', 'fdf', 'json', 'yorum', 'yanit', 'isaret'],
+      run: () => host.showRightTab('comments'),
+    },
+    {
+      id: 'tools.redaction-audit',
+      labelKey: 'tool.tools.redaction-audit.label',
+      group: 'tools',
+      disabled: noDocument,
+      disabledReason: documentReason,
+      keywords: ['audit'],
       run: host.showRedactionAudit,
     },
   );
@@ -1377,15 +1404,17 @@ export function buildCommands(host: CommandHost): readonly Command[] {
     },
     {
       id: 'settings.sensitive-session',
-      labelKey: 'setting.sensitiveSession',
+      labelKey: 'settings.sensitive',
       group: 'settings',
+      disabled: noDocument,
+      disabledReason: documentReason,
       checked: host.sensitiveSession,
       keywords: ['sensitive', 'session', 'hassas', 'oturum', 'gizli', 'taslak', 'draft', 'guvenlik'],
       run: host.toggleSensitiveSession,
     },
     {
       id: 'settings.purge-document',
-      labelKey: 'setting.purgeDocument',
+      labelKey: 'tool.settings.purge-document.label',
       group: 'settings',
       disabled: noDocument,
       disabledReason: documentReason,
@@ -1397,10 +1426,10 @@ export function buildCommands(host: CommandHost): readonly Command[] {
   const help: Command[] = [
     {
       id: 'help.palette',
-      labelKey: 'shell.commandPalette',
+      labelKey: 'library.title',
       group: 'help',
       shortcut: shortcutHint('help.palette'),
-      run: host.palette,
+      run: host.openLibrary,
     },
     {
       id: 'help.shortcuts',

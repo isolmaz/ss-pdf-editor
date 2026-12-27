@@ -57,7 +57,7 @@ async function downloadData(page: Page, form: Locator): Promise<string> {
 
 test('export XFA data downloads the datasets the form holds', async ({ page }) => {
   await openPdf(page, 'xfa.pdf', dynamicXfaPdf());
-  await runCommand(page, 'Export or import XFA data');
+  await runCommand(page, 'XFA data');
   const form = page.getByRole('region', { name: 'XFA data' });
   await expect(form).toBeVisible({ timeout: 30_000 });
   await expect(form.getByRole('radio', { name: 'Export', exact: true })).toBeChecked();
@@ -68,7 +68,7 @@ test('export XFA data downloads the datasets the form holds', async ({ page }) =
 
 test('import XFA data replaces the form values in the document', async ({ page }) => {
   await openPdf(page, 'xfa.pdf', dynamicXfaPdf());
-  await runCommand(page, 'Export or import XFA data');
+  await runCommand(page, 'XFA data');
   const form = page.getByRole('region', { name: 'XFA data' });
   await expect(form).toBeVisible({ timeout: 30_000 });
   await form.getByRole('radio', { name: 'Import', exact: true }).check();
@@ -79,7 +79,7 @@ test('import XFA data replaces the form values in the document', async ({ page }
   });
   await applyForm(form);
   // Read back through the export of the same dialog: the datasets now hold the imported values.
-  await runCommand(page, 'Export or import XFA data');
+  await runCommand(page, 'XFA data');
   const again = page.getByRole('region', { name: 'XFA data' });
   await expect(again).toBeVisible({ timeout: 30_000 });
   const xml = await downloadData(page, again);
@@ -90,7 +90,7 @@ test('import XFA data replaces the form values in the document', async ({ page }
 
 test('import XFA data without a file is refused, naming the missing file', async ({ page }) => {
   await openPdf(page, 'xfa.pdf', dynamicXfaPdf());
-  await runCommand(page, 'Export or import XFA data');
+  await runCommand(page, 'XFA data');
   const form = page.getByRole('region', { name: 'XFA data' });
   await form.getByRole('radio', { name: 'Import', exact: true }).check();
   await form.getByRole('button', { name: 'Apply', exact: true }).click();

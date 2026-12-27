@@ -72,7 +72,7 @@ test('the live preview looks for the page, the shutter takes photos, the second 
   expect(await readProducedEntry(bytes, 0, 'MediaBox')).toMatch(/595/);
 });
 
-test('the scan command is also in the palette and stops the camera when closed', async ({ page }) => {
+test('the scan command is also in the tool library and stops the camera when closed', async ({ page }) => {
   await openPdf(page);
   await runCommand(page, 'Scan with camera');
   const dialog = dialogOf(page);

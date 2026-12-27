@@ -25,7 +25,6 @@ export const sanitizePart = {
   'sanitize.done': 'Document sanitized: {count} items removed.',
   'tools.sanitize': 'Sanitize document',
   'tools.sanitizeDesc': 'Remove scripts, attachments, metadata and hidden content in one step',
-  'home.tool.sanitize': 'Remove scripts, attached files, metadata and hidden layers; the output is verified.',
 
   'op.progress.sanitize.scan': 'Scanning and cleaning the document',
   'op.progress.sanitize.save': 'Writing the file',

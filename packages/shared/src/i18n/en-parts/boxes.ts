@@ -1,5 +1,4 @@
 export const boxesPart = {
-  'boxes.title': 'Page boxes and size',
   'op.progress.boxes': 'Writing page boxes',
   'op.progress.labels': 'Writing page labels',
   'op.progress.boxes.measure': 'Measuring content boundaries',

@@ -49,10 +49,10 @@ async function exported(page: Page, name: string): Promise<Uint8Array> {
 const thumbs = (page: Page) => page.getByRole('option');
 const notice = (page: Page, text: string) => page.locator('[role="status"]').filter({ hasText: text });
 
-/** Open an operation's form from the command palette. */
+/** Open an operation's form from the tool library. */
 async function openForm(page: Page, command: string, region: string) {
   await page.keyboard.press('Control+k');
-  await page.getByRole('combobox').fill(command);
+  await page.getByRole('dialog').getByRole('combobox').fill(command);
   await runHighlightedCommand(page);
   const form = page.getByRole('region', { name: region });
   await expect(form).toBeVisible({ timeout: 30_000 });
@@ -100,7 +100,7 @@ test('extract: the selected page opens as its own document and the source keeps 
 }) => {
   await open(page, 'source.pdf', labelledPdf('Page', 3));
   await thumbs(page).nth(1).click();
-  const form = await openForm(page, 'Extract pages', 'Extract pages');
+  const form = await openForm(page, 'Extract', 'Extract pages');
   await applyForm(form, 'Open in new tab');
   // Named for the page it holds, not for a part counter; no file holds it yet.
   await expect(page.getByRole('button', { name: 'source-p2.pdf Unsaved changes', exact: true })).toBeVisible({
@@ -121,7 +121,7 @@ test('extract: the selected page opens as its own document and the source keeps 
 test('extract: a custom range typed key by key is the range extracted', async ({ page }) => {
   await open(page, 'ranged.pdf', labelledPdf('Page', 4));
   await thumbs(page).nth(1).click();
-  const form = await openForm(page, 'Extract pages', 'Extract pages');
+  const form = await openForm(page, 'Extract', 'Extract pages');
   await chooseScope(form, 'Custom range');
   const range = form.getByPlaceholder('e.g. 1-3, 5, 8-10');
   // Switching from the selection does not put the word "selection" in the box.
@@ -171,7 +171,7 @@ test('split: page ranges become separate files with the right pages in the right
 test('export as images: one PNG per page at the requested resolution', async ({ page }) => {
   await open(page, 'img.pdf', labelledPdf('Pic', 2));
   await useAdvancedMode(page);
-  const form = await openForm(page, 'Export pages as images', 'Export pages as images');
+  const form = await openForm(page, 'Download as images', 'Export pages as images');
   await form.getByRole('spinbutton', { name: 'Resolution (DPI)' }).fill('144');
   const files = await collectDownloads(page, 2, () => applyForm(form, 'Download'));
   expect(files.map((file) => file.name)).toEqual(['img-001.png', 'img-002.png']);
@@ -188,7 +188,7 @@ test('export as images: one PNG per page at the requested resolution', async ({ 
 test('export as text: the text file holds every page in order', async ({ page }) => {
   await open(page, 'words.pdf', labelledPdf('Word', 3));
   await useAdvancedMode(page);
-  const form = await openForm(page, 'Export text', 'Export text');
+  const form = await openForm(page, 'Download as text', 'Export text');
   const [file] = await collectDownloads(page, 1, () => applyForm(form, 'Download'));
   expect(file?.name).toBe('words.txt');
   const text = Buffer.from(file?.bytes ?? []).toString('utf8');

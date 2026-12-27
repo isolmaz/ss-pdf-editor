@@ -38,21 +38,29 @@ const RICH_DATA =
   '<xfa:datasets xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><xfa:data><form1><Serif>Quill</Serif><Mono>Typewriter</Mono><Notes>Deliver at dawn&#10;Ring twice</Notes><Color>Green</Color><Agree>yes</Agree></form1></xfa:data></xfa:datasets>';
 
 async function openFill(page: Page) {
-  await menuItem(page, 'Tools', 'Fill XFA form…');
+  await menuItem(page, 'Tools', 'Fill XFA form');
   const dialog = page.getByRole('dialog', { name: /Fill/ }).first();
   await expect(dialog).toBeVisible();
   return dialog;
 }
 
-test('a document without XFA is refused before any dialog opens', async ({ page }) => {
+test('a document without XFA holds the XFA tools back and says why, in the menu and in the library', async ({
+  page,
+}) => {
   await openPdf(page, 'plain.pdf', toolFixturePdf());
-  await menuItem(page, 'Tools', 'Fill XFA form…');
-  await expect(
-    page
-      .getByText('This document has no XFA form. This operation only works on PDF forms that contain XFA.')
-      .first(),
-  ).toBeVisible();
-  await expect(page.getByRole('dialog', { name: /Fill/ })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'Tools', exact: true }).click();
+  const entry = page.getByRole('menu').getByRole('menuitem', { name: 'Fill XFA form' });
+  await expect(entry).toBeDisabled();
+  await expect(entry).toHaveAccessibleDescription('This document has no XFA form.');
+  await page.keyboard.press('Escape');
+
+  await page.keyboard.press('Control+k');
+  const library = page.getByRole('dialog');
+  await library.getByRole('combobox').fill('Fill XFA form');
+  const row = library.getByRole('option', { name: 'Fill XFA form' });
+  await expect(row).toHaveAccessibleDescription('Not available: This document has no XFA form.');
+  await page.keyboard.press('Enter');
+  await expect(row).toBeVisible();
 });
 
 test('a form the renderer will not lay out is refused with the reason, and closing it asks nothing', async ({
@@ -108,7 +116,7 @@ test('flatten draws every kind of control, both faces and the second page as wor
   page,
 }) => {
   await openPdf(page, 'rich.pdf', dynamicXfaPdf(RICH_TEMPLATE, RICH_DATA));
-  await menuItem(page, 'Tools', 'Flatten XFA form to a normal PDF…');
+  await menuItem(page, 'Tools', 'Convert XFA to normal PDF');
   const form = page.getByRole('region', { name: 'Flatten XFA form to a normal PDF' });
   await form.getByRole('radio').first().check();
   await applyForm(form, 'Open in new tab');
@@ -132,7 +140,7 @@ test.describe('without the service worker', () => {
       route.fulfill({ status: 404, body: 'gone' }),
     );
     await openPdf(page, 'xfa.pdf', dynamicXfaPdf());
-    await menuItem(page, 'Tools', 'Flatten XFA form to a normal PDF…');
+    await menuItem(page, 'Tools', 'Convert XFA to normal PDF');
     const form = page.getByRole('region', { name: 'Flatten XFA form to a normal PDF' });
     await form.getByRole('radio').first().check();
     await form.getByRole('button', { name: 'Open in new tab', exact: true }).click();

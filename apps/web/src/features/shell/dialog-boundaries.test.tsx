@@ -10,6 +10,8 @@ import { SessionStore, type SessionTab } from 'pdf-model';
 import { createTranslator, loadLocale } from 'pdf-shared';
 import type { ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { recordingHost } from '../../command-host.fixtures';
+import { buildCommands } from '../../commands';
 import { coreStore, initialCoreState } from '../core/core-store';
 import {
   BatchDialogHost,
@@ -42,8 +44,8 @@ import { CloseDocumentHost, SaveConflictHost } from '../save/SaveSurfaces';
 import { closeRequested, conflictFound, initialSaveState, saveStore } from '../save/save-store';
 import { SignatureDialogHost } from '../stamps/StampSurface';
 import { initialStampsState, openSignatureDialog, stampsStore } from '../stamps/stamps-store';
-import { PaletteHost, SettingsHost } from './ShellOverlays';
-import { initialShellState, openPalette, openSettings, shellStore } from './shell-store';
+import { LibraryHost, SettingsHost } from './ShellOverlays';
+import { initialShellState, openLibrary, openSettings, shellStore } from './shell-store';
 
 /** Every lazily loaded surface: rendering it throws what a chunk the browser cannot fetch throws. */
 const failing = vi.hoisted(() => (names: readonly string[]) => {
@@ -68,7 +70,7 @@ vi.mock('pdf-ui/dialog', () =>
     'XfaFormDialog',
   ]),
 );
-vi.mock('pdf-ui/palette', () => failing(['CommandPalette']));
+vi.mock('pdf-ui/library', () => failing(['ToolLibrary']));
 vi.mock('pdf-ui/printing', () => failing(['PrintDialog']));
 vi.mock('pdf-ui/scan', () => failing(['ScanDialog']));
 vi.mock('pdf-ui', async (importOriginal) => ({
@@ -126,6 +128,7 @@ async function openUnloadable(host: ReactNode, open: () => void): Promise<void> 
 }
 
 const unused = vi.fn();
+const ALL_COMMANDS = buildCommands(recordingHost().host);
 
 describe('a dialog that cannot be loaded', () => {
   it.each<[string, () => ReactNode, () => void, () => unknown]>([
@@ -136,10 +139,10 @@ describe('a dialog that cannot be loaded', () => {
       () => stampsStore.get().signatureOpen,
     ],
     [
-      'the command palette',
-      () => <PaletteHost t={t} commands={[]} changeMode={unused} />,
-      openPalette,
-      () => shellStore.get().paletteOpen,
+      'the tool library',
+      () => <LibraryHost session={session} tier="desktop" t={t} commands={ALL_COMMANDS} runTool={unused} />,
+      openLibrary,
+      () => shellStore.get().libraryOpen,
     ],
     [
       'the settings dialog',

@@ -3,11 +3,12 @@
  * question and the hidden file input of the plain-input path — wired to the open store.
  */
 
-import { FilePdf, FolderOpen, GearSix, MagnifyingGlass } from '@phosphor-icons/react';
+import { FilePdf, FolderOpen, GearSix, SquaresFour } from '@phosphor-icons/react';
 import { CONVERT_ACCEPT } from 'pdf-core/ops/convert-formats';
 import type { Translator } from 'pdf-shared';
 import { Button } from 'pdf-ui/ui';
 import { lazy, useEffect } from 'react';
+import { shortcutHint } from '../../useShortcuts';
 import { DialogBoundary } from '../shell/SurfaceBoundaries';
 import { fileInput } from './open-actions';
 import { dismissPasswordPrompt, dropHomeCommand, hideStartScreen, useOpen } from './open-store';
@@ -24,12 +25,12 @@ export interface HomeHeaderProps {
   /** The open document's name, or `null` when none is: the way back to it is offered only then. */
   readonly activeDocumentName: string | null;
   readonly onSettings: () => void;
-  readonly onPalette: () => void;
+  readonly onLibrary: () => void;
   readonly onOpen: () => void;
 }
 
 /** The bar above the start screen. */
-export function HomeHeader({ t, title, activeDocumentName, onSettings, onPalette, onOpen }: HomeHeaderProps) {
+export function HomeHeader({ t, title, activeDocumentName, onSettings, onLibrary, onOpen }: HomeHeaderProps) {
   return (
     <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-kumo-line bg-kumo-base px-4 select-none">
       <div className="flex min-w-0 items-center gap-2.5">
@@ -69,14 +70,14 @@ export function HomeHeader({ t, title, activeDocumentName, onSettings, onPalette
         <Button
           size="sm"
           variant="ghost"
-          icon={MagnifyingGlass}
-          onClick={onPalette}
-          title={t('shell.commandPaletteHint')}
-          aria-label={t('shell.commandPaletteHint')}
+          icon={SquaresFour}
+          onClick={onLibrary}
+          title={t('library.title')}
+          aria-label={t('library.title')}
         >
-          <span className="hidden md:inline">{t('shell.commandPaletteShort')}</span>
-          <kbd className="hidden rounded border border-kumo-line px-1 font-sans text-[10px] text-kumo-subtle md:inline">
-            Ctrl+K
+          <span className="hidden md:inline">{t('library.title')}</span>
+          <kbd className="hidden rounded border border-kumo-line px-1 font-sans text-xs text-kumo-subtle md:inline">
+            {shortcutHint('help.palette')}
           </kbd>
         </Button>
         <Button size="sm" variant="primary" icon={FolderOpen} onClick={onOpen}>

@@ -122,7 +122,7 @@ test('the browser leaving full screen ends the presentation', async ({ page }) =
 });
 
 test('closing the document while presenting in the page ends the presentation', async ({ page }) => {
-  // In real full screen only the viewer is shown and the palette cannot be reached; a browser that
+  // In real full screen only the viewer is shown and the tool library cannot be reached; a browser that
   // keeps the page around the presentation (refusing full screen) can.
   await page.addInitScript(() => {
     Element.prototype.requestFullscreen = () => Promise.reject(new TypeError('Fullscreen is not allowed.'));
@@ -130,7 +130,7 @@ test('closing the document while presenting in the page ends the presentation', 
   await begin(page, 2);
   await page.getByRole('button', { name: PRESENT }).click();
   await expect(presenting(page)).toHaveCount(1);
-  await runCommand(page, 'Close tab');
+  await runCommand(page, 'Close document');
   await expect(page.locator('.pdfViewer[data-active-viewer]')).toHaveCount(0, { timeout: 30_000 });
   await expect(presenting(page)).toHaveCount(0);
 });

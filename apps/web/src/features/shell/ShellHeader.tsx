@@ -14,7 +14,7 @@ import { saveModeFor } from '../save/save-mode';
 import { currentViewer, isSaveLocked } from '../save/save-store';
 import { useEditorSurfaces } from './editor-store';
 import type { ShellActions } from './shell-actions';
-import { openPalette, openSettings, renameTab, useShell } from './shell-store';
+import { openLibrary, openSettings, renameTab, useShell } from './shell-store';
 import { PRODUCT_TITLE } from './use-document-effects';
 import { useEditState } from './use-edit-state';
 
@@ -42,7 +42,7 @@ export function ShellHeader({ session, tier, t, commands, actions }: ShellHeader
         title={PRODUCT_TITLE}
         activeDocumentName={activeTab === null ? null : activeTab.name}
         onSettings={openSettings}
-        onPalette={openPalette}
+        onLibrary={openLibrary}
         onOpen={() => void actions.openViaPicker()}
       />
     );
@@ -73,7 +73,7 @@ export function ShellHeader({ session, tier, t, commands, actions }: ShellHeader
       onExport={() => void actions.exportActive()}
       onExportOptions={openExportDialog}
       onSearch={() => currentViewer()?.openFind()}
-      onPalette={openPalette}
+      onLibrary={openLibrary}
       menu={<MenuBar t={t} commands={menuCommands(commands, mode)} />}
       tabs={tabs.map((tab) => ({ id: tab.id, name: tab.name, dirty: tab.dirty }))}
       activeTabId={activeId}

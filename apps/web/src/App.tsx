@@ -67,7 +67,7 @@ import { clearTextEdit, useTextTool } from './features/selection/text-tool-store
 import { useSelectionActions } from './features/selection/use-selection';
 import { ShellBody } from './features/shell/ShellBody';
 import { ShellHeader } from './features/shell/ShellHeader';
-import { PaletteHost, SettingsHost } from './features/shell/ShellOverlays';
+import { LibraryHost, SettingsHost } from './features/shell/ShellOverlays';
 import { ShellStatusBar } from './features/shell/ShellStatusBar';
 import type { ShellActions } from './features/shell/shell-actions';
 import { ToolStripHost } from './features/shell/ToolStripHost';
@@ -369,7 +369,7 @@ export function App({ store }: AppProps) {
     unlockActiveCopy,
     changeMode,
   };
-  const { commands, runHomeCommand } = useShellCommands(store, tier, actions);
+  const { commands, runTool } = useShellCommands(store, tier, actions);
   useShellBindings({ session: store, actions });
 
   return (
@@ -416,8 +416,6 @@ export function App({ store }: AppProps) {
         session={store}
         tier={tier}
         t={t}
-        commands={commands}
-        runHomeCommand={runHomeCommand}
         dialogContext={dialogContext}
         home={{ openFilesFromSurface, openStart, selectRecent }}
         dock={{ runPageAction, openDialog, writeLayers, attachments: attachmentActions }}
@@ -456,7 +454,7 @@ export function App({ store }: AppProps) {
         onSubmit={(file, handle, password) => void openFile(file, handle, password)}
       />
       <ShortcutsDialogHost t={t} onClose={closeShortcuts} />
-      <PaletteHost t={t} commands={commands} changeMode={changeMode} />
+      <LibraryHost session={store} tier={tier} t={t} commands={commands} runTool={runTool} />
       <CloseDocumentHost
         t={t}
         session={store}

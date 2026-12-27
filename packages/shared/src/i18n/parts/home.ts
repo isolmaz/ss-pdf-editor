@@ -4,9 +4,6 @@
  */
 
 export const homePart = {
-  'home.tab.start': 'Başlangıç',
-  'home.tab.tools': 'Tüm araçlar',
-
   'home.start.title': 'Yeni başlayın',
   'home.start.blank.title': 'Boş belge',
   'home.start.blank.desc': 'Seçtiğiniz boyutta boş sayfalardan yeni bir PDF oluşturun.',
@@ -19,64 +16,6 @@ export const homePart = {
   'home.drop.title': 'PDF açın ya da buraya bırakın',
   'home.drop.titleTouch': 'PDF açın',
   'home.drop.desc': 'PDF açılır; Word, Excel, PowerPoint, HTML ve metin PDF’ye dönüştürülür.',
-
-  'home.tools.search': 'Araç ara…',
-  'home.tools.loading': 'Araçlar yükleniyor…',
-  'home.tools.activeDocument': 'Araçlar açık belgeye uygulanır: {name}',
-  'home.tools.noDocument': 'Bir araç seçin; belge gerekiyorsa önce dosyanızı soracağız.',
-  'home.tools.empty': 'Aramanızla eşleşen araç yok.',
-  'home.cat.edit': 'Düzenle ve not ekle',
-  'home.cat.pages': 'Sayfalar',
-  'home.cat.convert': 'Oluştur ve dönüştür',
-  'home.cat.sign': 'İmza ve formlar',
-  'home.cat.security': 'Güvenlik',
-  'home.cat.document': 'Belge ve optimizasyon',
-
-  'home.tool.textEdit': 'Bir paragrafa tıklayıp metnini doğrudan sayfa üzerinde değiştirin.',
-  'home.tool.highlight': 'Önemli yerleri fosforlu kalemle işaretleyin; altını ya da üstünü çizin.',
-  'home.tool.ink': 'Fare, kalem ya da parmakla sayfaya çizin; renk ve kalınlığı seçin.',
-  'home.tool.shapes': 'Dikdörtgen, elips ve çizgi ekleyin.',
-  'home.tool.note': 'Sayfaya yapışkan not bırakın.',
-  'home.tool.link': 'Bir alanı web adresine ya da belgenin başka bir sayfasına bağlayın.',
-  'home.tool.imageEdit': 'Sayfadaki bir görseli seçip yerine başka bir görsel koyun; yerleşimi korunur.',
-  'home.tool.measure': 'Ölçeği ayarlayın; çevre ve alan da aynı araçla ölçülür.',
-  'home.tool.organize': 'Küçük resimlerden sayfaları sürükleyerek sıralayın, döndürün, silin ya da çoğaltın.',
-  'home.tool.merge':
-    'PDF’leri sırayla ya da çift taraflı taramanın ön ve arka yüzlerini dönüşümlü olarak tek dosyada toplayın.',
-  'home.tool.batch': 'Aynı işlemi birçok dosyaya sırayla uygulayın.',
-  'home.tool.insert': 'Boş sayfa, görsel ya da başka bir belgeden sayfalar yerleştirin.',
-  'home.tool.add': 'Başka bir PDF’nin sayfalarını bu belgeye katın.',
-  'home.tool.split': 'Sayfa aralığına, sayfa sayısına ya da dosya boyutuna göre ayrı PDF’lere ayırın.',
-  'home.tool.reverse': 'Sırayı çevirir, son sayfa başa gelir; seçili sayfalarda da çalışır.',
-  'home.tool.blankPages':
-    'Tek yüz taramaların arka yüzleri gibi boş sayfaları, hangileri olduğunu gördükten sonra çıkarır.',
-  'home.tool.splitTwoUp':
-    'Yan yana iki sayfanın tek sayfaya taranmış halini iki sayfaya böler: önce sol, sonra sağ.',
-  'home.tool.boxes': 'Sayfayı kırpın; kâğıt, kesim ve taşma alanlarını ayarlayın.',
-  'home.tool.labels': 'Önsöz için i, ii, iii; asıl metin için 1, 2, 3 gibi numaralandırma verin.',
-  'home.tool.impose':
-    'Birkaç sayfayı tek yaprağa dizin, kitapçık sırasına koyun ya da posteri parçalara bölün.',
-  'home.tool.numbering': 'Her sayfaya numara ve metin basın; hukuk belgeleri için Bates numarası da olur.',
-  'home.tool.exportImages': 'Sayfaları PNG, JPEG veya WebP olarak kaydedin.',
-  'home.tool.exportText': 'Metni düz metin veya Markdown olarak alın.',
-  'home.tool.createImages':
-    'Fotoğraf ve görselleri sayfalara dizin; sayfa boyutu, kenar boşluğu ve yerleştirme seçilebilir.',
-  'home.tool.sign':
-    'Sertifikanızla (PKCS#12) doğrulanabilir dijital imza atın; sonradan yapılan değişiklik görünür.',
-  'home.tool.formFields': 'Form alanlarını listeleyin, kilitleyin veya düzleştirin.',
-  'home.tool.formCreate': 'Metin kutusu, onay kutusu veya düğme ekleyin.',
-  'home.tool.formData': 'Doldurulmuş cevapları FDF veya JSON olarak kaydedin ya da forma yükleyin.',
-  'home.tool.redact': 'Metin ve görselleri geri getirilemez biçimde silin, sonra silindiğini doğrulayın.',
-  'home.tool.protect': 'AES-256 ile şifreleyin; yazdırma, kopyalama ve düzenleme izinlerini sınırlayın.',
-  'home.tool.unlock': 'Bildiğiniz parolayla açılan belgeyi korumasız kaydedin.',
-  'home.tool.audit': 'Gizlenen metnin belgede iz bırakıp bırakmadığına bakın.',
-  'home.tool.optimize': 'Yapıyı koruyarak ya da sayfaları görüntüye çevirerek boyutu düşürün.',
-  'home.tool.ocr': 'Taranmış sayfaları aranabilir hale getirin.',
-  'home.tool.watermark': 'Sayfaların arkasına ya da üstüne yazı veya görsel basın; yazdırmada gizlenebilir.',
-  'home.tool.properties': 'Başlık, yazar ve üst veriyi düzenleyin.',
-  'home.tool.outline': 'Yer imleri ekleyin, adlandırın, sıralayın ve sayfalara bağlayın.',
-  'home.tool.accessibility': 'Ekran okuyucular için sorunları bulun ve etiket ekleyin.',
-  'home.tool.compare': 'İki sürüm arasındaki farkları görün.',
 
   'home.recentTab': 'Son kullanılanlar',
   'home.starredTab': 'Yıldızlı',

@@ -63,10 +63,10 @@ async function saveDownload(download: Download, name: string): Promise<Uint8Arra
 const thumbs = (page: Page) => page.getByRole('option');
 const notice = (page: Page, text: string) => page.locator('[role="status"]').filter({ hasText: text });
 
-/** Open an operation's form from the command palette; its words must be English. */
+/** Open an operation's form from the tool library; its words must be English. */
 async function openForm(page: Page, command: string, region: string) {
   await page.keyboard.press('Control+k');
-  await page.getByRole('combobox').fill(command);
+  await page.getByRole('dialog').getByRole('combobox').fill(command);
   await runHighlightedCommand(page);
   // An operation opens in the tools panel; a command that starts a new document (images to
   // PDF) opens as a dialog of its own.
@@ -132,7 +132,7 @@ test('optimize: lossless pass strips metadata, the image pass replaces the text 
 
 test('page boxes and labels: a set CropBox and a Roman label range reach the file', async ({ page }) => {
   await open(page);
-  let form = await openForm(page, 'Page boxes', 'Page boxes and size');
+  let form = await openForm(page, 'Crop and resize', 'Page boxes and size');
   await form.getByRole('radio', { name: 'Set box values' }).check();
   await form.getByRole('spinbutton', { name: 'X (pt)', exact: true }).fill('10');
   await form.getByRole('spinbutton', { name: 'Y (pt)', exact: true }).fill('20');
@@ -212,10 +212,10 @@ test('replace pages: the selected page takes its content from another PDF and fr
   expect(texts.map((text) => text.trim())).toEqual(['Base 1', 'Donor 2', '']);
 });
 
-/** Run a command from the palette that opens a dock panel instead of a form. */
+/** Run a command from the tool library that opens a dock panel instead of a form. */
 async function runCommand(page: Page, command: string): Promise<void> {
   await page.keyboard.press('Control+k');
-  await page.getByRole('combobox').fill(command);
+  await page.getByRole('dialog').getByRole('combobox').fill(command);
   await runHighlightedCommand(page);
 }
 
@@ -223,7 +223,7 @@ test('compare, accessibility and redaction audit: each panel reports on the open
   page,
 }) => {
   await open(page, 'base.pdf', labelledPdf('Base', 3));
-  await runCommand(page, 'Compare documents');
+  await runCommand(page, 'Compare');
   await page
     .locator('input[data-compare-picker]')
     .setInputFiles(pdfFile('other.pdf', labelledPdf('Other', 2)));
@@ -243,7 +243,7 @@ test('compare, accessibility and redaction audit: each panel reports on the open
   expect(await readProducedEntry(tagged, null, 'StructTreeRoot')).not.toBe('');
   expect(await readProducedEntry(tagged, null, 'MarkInfo')).toMatch(/Marked\s+true/);
 
-  await runCommand(page, 'Redaction audit');
+  await runCommand(page, 'Redaction check');
   await page.getByRole('button', { name: 'Rerun audit' }).click();
   await expect(
     page.getByText(/File contains \d+ object\(s\) across 1 revision\(s\); size is \d+(\.\d)? (B|KB|MB)\./),
@@ -271,7 +271,7 @@ test('security and remove password: the downloaded copy carries the permissions 
   page,
 }) => {
   await open(page);
-  let form = await openForm(page, 'Protect with password', 'Protect with password');
+  let form = await openForm(page, 'Add password', 'Protect with password');
   await form.getByLabel('Open password').fill('s3cret');
   await form.getByLabel('Owner password').fill('own3r');
   await form.getByRole('checkbox', { name: 'Copying' }).uncheck();
@@ -293,7 +293,7 @@ test('security and remove password: the downloaded copy carries the permissions 
     .first()
     .setInputFiles(pdfFile('owned.pdf', await encryptedToolFixturePdf('own3r', '')));
   await expect(page.getByRole('button', { name: 'owned.pdf', exact: true })).toBeVisible({ timeout: 30_000 });
-  // The palette disables the command while the document is still opening.
+  // The library holds the tool back while the document is still opening.
   await expect(page.getByText('Opening the document…')).toHaveCount(0, { timeout: 30_000 });
   form = await openForm(page, 'Remove password', 'Remove password');
   await form.getByLabel('Password', { exact: true }).fill('own3r-owner');
@@ -428,11 +428,11 @@ test('edit menu: Select all picks every page, Rename renames the document and it
 }) => {
   await open(page, 'first.pdf', labelledPdf('Base', 3));
   await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Select all', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Select all pages', exact: true }).click();
   await expect(page.locator('[role="option"][aria-selected="true"]')).toHaveCount(3);
 
   await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Rename document', exact: true }).click();
   const field = page.getByRole('textbox', { name: 'Document name' });
   await expect(field).toBeFocused();
   await field.fill('renamed.pdf');
@@ -442,7 +442,7 @@ test('edit menu: Select all picks every page, Rename renames the document and it
 
   // Escape leaves the name alone.
   await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Rename document', exact: true }).click();
   await page.getByRole('textbox', { name: 'Document name' }).fill('discarded.pdf');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'renamed.pdf', exact: true })).toBeVisible();
@@ -594,7 +594,7 @@ test('home "Merge PDFs" tile: two chosen files become one new document, in the o
   expect(texts.map((text) => text.trim())).toEqual(['First 1', 'First 2', 'Second 1']);
 });
 
-test('home "All tools" tile: a tool whose file cannot be opened does not run on the next document', async ({
+test('a tool of the library whose file cannot be opened does not run on the next document', async ({
   page,
 }) => {
   // The file picker answers with a Word 97 file, which is neither opened nor converted.
@@ -603,8 +603,8 @@ test('home "All tools" tile: a tool whose file cannot be opened does not run on 
     Object.defineProperty(window, 'showOpenFilePicker', { configurable: true, value: async () => [letter] });
   });
   await page.goto('/editor/');
-  await page.getByRole('tab', { name: 'All tools', exact: true }).click();
-  await page.getByRole('button', { name: /^Save as PDF\/A/ }).click();
+  await expect(page.getByRole('button', { name: 'All tools' })).toBeVisible();
+  await runCommand(page, 'Save as PDF/A');
   await expect(page.getByText('DOC files cannot be converted.', { exact: false })).toBeVisible({
     timeout: 30_000,
   });
@@ -665,9 +665,9 @@ test('batch: Bates numbers run across a queue of files and every finished file d
 }) => {
   await page.goto('/editor/');
   await useAdvancedMode(page);
-  // The home screen has no menu bar: the palette is the way to the batch dialog.
-  await page.getByRole('button', { name: 'Search commands (Ctrl+K)' }).click();
-  await page.getByRole('combobox').fill('Batch operations');
+  // The home screen has no menu bar: the tool library is the way to the batch dialog.
+  await page.getByRole('button', { name: 'All tools' }).click();
+  await page.getByRole('dialog').getByRole('combobox').fill('Batch processing');
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Batch operations' });
   await expect(dialog).toBeVisible();
@@ -715,16 +715,16 @@ test('every operation dialog speaks English in the English interface, defaults i
   await open(page);
   for (const [command, region] of [
     ['Add watermark', 'Add watermark'],
-    ['Page layout', 'Page layout (N-up / booklet)'],
-    ['Create PDF from images', 'Create PDF from images'],
+    ['Sheet layout', 'Page layout (N-up / booklet)'],
+    ['PDF from images', 'Create PDF from images'],
     ['Edit outline', 'Edit outline'],
-    ['Fill form fields', 'Fill form fields'],
+    ['Fill form', 'Fill form fields'],
     ['Split document', 'Split document'],
     ['Insert pages', 'Insert pages'],
-    ['Export text', 'Export text'],
-    ['Export pages as images', 'Export pages as images'],
+    ['Download as text', 'Export text'],
+    ['Download as images', 'Export pages as images'],
     ['Document properties', 'Document properties'],
-    ['Sign document', 'Sign document'],
+    ['Sign with certificate', 'Sign document'],
     ['Text recognition', 'Text recognition (OCR)'],
   ] as const) {
     const form = await openForm(page, command, region);

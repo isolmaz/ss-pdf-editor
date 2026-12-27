@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 
 /**
  * The shell's keyboard layer: the shortcut infrastructure, with undo/redo, the
- * palette and the docks.
+ * tool library and the docks.
  *
  * One place owns the bindings so a second, competing handler cannot appear later.
  * The viewer keeps `Ctrl+F`, `F3` and `Escape` — they
@@ -14,7 +14,7 @@ import { useEffect } from 'react';
  *
  * **One table, two readers.** `SHELL_SHORTCUTS` is the binding list: the handler
  * below runs from it, the help surface (`ShortcutsDialog`) prints it, and the menu
- * and palette hints in `commands.ts` read their display text from it. A chord that
+ * and library hints in `commands.ts` read their display text from it. A chord that
  * is listed is therefore a chord that runs — a second, hand-written shortcut list
  * is the one thing this file exists to prevent.
  *
@@ -45,8 +45,8 @@ import { useEffect } from 'react';
  * binding that can never fire is dead code: `Ctrl+W` (close tab), `Ctrl+Tab`
  * (switch tab) and `Ctrl+Shift+R` (hard reload in Chromium) are not bound here, and
  * they are not listed as bindings either. Closing and switching tabs stay reachable
- * from the tab strip, the menu and the palette; redaction is reached from the
- * toolbar, the Tools menu and the palette.
+ * from the tab strip, the menu and the tool library; redaction is reached from the
+ * toolbar, the Tools menu and the tool library.
  */
 
 /**
@@ -90,10 +90,10 @@ export interface ShellShortcuts {
   readonly previousPage: ShellAction;
   readonly firstPage: ShellAction;
   readonly lastPage: ShellAction;
-  /** Editing, palette and docks. */
+  /** Editing, tool library and docks. */
   readonly undo: ShellAction;
   readonly redo: ShellAction;
-  readonly palette: () => void;
+  readonly library: () => void;
   readonly toggleLeftDock: () => void;
   readonly toggleRightDock: () => void;
   /**
@@ -142,7 +142,7 @@ export interface ShortcutChord {
  * One shell binding.
  *
  * `id` is the command id where the capability has one (`commands.ts` builds the menu
- * and palette from the same ids), so the menu hint, the palette hint and this row
+ * and library from the same ids), so the menu hint, the library hint and this row
  * name one binding rather than three look-alikes.
  */
 export interface ShellShortcut {
@@ -185,7 +185,7 @@ export const SHELL_SHORTCUTS: readonly ShellShortcut[] = [
   {
     id: 'file.open',
     group: 'file',
-    labelKey: 'shell.open',
+    labelKey: 'tool.file.open.label',
     chords: [{ key: 'o', accel: true }],
     fromAnywhere: true,
     run: (shortcuts) => shortcuts.open(),
@@ -194,7 +194,7 @@ export const SHELL_SHORTCUTS: readonly ShellShortcut[] = [
     // `Ctrl+Shift+S` exports, so the shifted row is tried before `Ctrl+S` saves.
     id: 'file.export',
     group: 'file',
-    labelKey: 'shell.export',
+    labelKey: 'tool.file.export.label',
     chords: [{ key: 's', accel: true, shift: true }],
     fromAnywhere: true,
     run: (shortcuts) => shortcuts.exportDocument(),
@@ -202,7 +202,7 @@ export const SHELL_SHORTCUTS: readonly ShellShortcut[] = [
   {
     id: 'file.save',
     group: 'file',
-    labelKey: 'shell.save',
+    labelKey: 'tool.file.save.label',
     chords: [{ key: 's', accel: true }],
     fromAnywhere: true,
     run: (shortcuts) => shortcuts.save(),
@@ -242,7 +242,7 @@ export const SHELL_SHORTCUTS: readonly ShellShortcut[] = [
     // the key when there is nothing selected.
     id: 'edit.delete-mark',
     group: 'edit',
-    labelKey: 'ann.remove',
+    labelKey: 'tool.edit.delete-mark.label',
     chords: [{ key: 'Delete' }, { key: 'Backspace' }],
     run: (shortcuts) => shortcuts.deleteSelection?.() ?? false,
   },
@@ -263,7 +263,7 @@ export const SHELL_SHORTCUTS: readonly ShellShortcut[] = [
     // viewer's find bar.
     id: 'edit.find-replace',
     group: 'edit',
-    labelKey: 'cmd.findReplace.label',
+    labelKey: 'findReplace.title',
     chords: [{ key: 'h', accel: true }],
     run: (shortcuts) => shortcuts.findReplace?.() ?? false,
   },
@@ -272,35 +272,35 @@ export const SHELL_SHORTCUTS: readonly ShellShortcut[] = [
   {
     id: 'view.zoom-in',
     group: 'view',
-    labelKey: 'nav.zoomIn',
+    labelKey: 'viewer.zoomIn',
     chords: [{ key: '=', alias: '+', accel: true }],
     run: (shortcuts) => shortcuts.zoomIn(),
   },
   {
     id: 'view.zoom-out',
     group: 'view',
-    labelKey: 'nav.zoomOut',
+    labelKey: 'viewer.zoomOut',
     chords: [{ key: '-', accel: true }],
     run: (shortcuts) => shortcuts.zoomOut(),
   },
   {
     id: 'view.zoom-reset',
     group: 'view',
-    labelKey: 'shell.shortcuts.actualSize',
+    labelKey: 'viewer.zoomReset',
     chords: [{ key: '1', accel: true }],
     run: (shortcuts) => shortcuts.zoomReset(),
   },
   {
     id: 'view.fit-width',
     group: 'view',
-    labelKey: 'nav.fitWidth',
+    labelKey: 'viewer.fitWidth',
     chords: [{ key: '0', accel: true }],
     run: (shortcuts) => shortcuts.fitWidth(),
   },
   {
     id: 'view.reading',
     group: 'view',
-    labelKey: 'nav.readingMode',
+    labelKey: 'reading.toggle',
     // F9, the reader-view key of Edge and Firefox. Not `Ctrl+H`: find and replace owns that
     // chord (the word processors' key), and the earlier row would always win.
     chords: [{ key: 'F9' }],
@@ -310,14 +310,14 @@ export const SHELL_SHORTCUTS: readonly ShellShortcut[] = [
     // Ahead of `F4`, which fires with any modifier held. Not `F5`: that is the browser's reload.
     id: 'view.right-dock',
     group: 'view',
-    labelKey: 'dock.toggleRight',
+    labelKey: 'tool.view.right-dock.label',
     chords: [{ key: 'F4', shift: true }],
     run: (shortcuts) => shortcuts.toggleRightDock(),
   },
   {
     id: 'view.left-dock',
     group: 'view',
-    labelKey: 'dock.toggleLeft',
+    labelKey: 'tool.view.left-dock.label',
     chords: [{ key: 'F4' }],
     run: (shortcuts) => shortcuts.toggleLeftDock(),
   },
@@ -329,14 +329,14 @@ export const SHELL_SHORTCUTS: readonly ShellShortcut[] = [
     run: (shortcuts) => shortcuts.documentProperties(),
   },
   // The tool letters, as the common PDF editors have them. Plain letters only (`bare`).
-  toolShortcut('tools.select', 'select', 'v', 'toolbar.select'),
-  toolShortcut('tools.hand', 'hand', 'h', 'toolbar.hand'),
+  toolShortcut('tools.select', 'select', 'v', 'tool.tools.select.label'),
+  toolShortcut('tools.hand', 'hand', 'h', 'tool.tools.hand.label'),
   toolShortcut('tools.text-edit', 'text', 'e', 'cmd.textEdit.label'),
-  toolShortcut('tools.freetext', 'freetext', 't', 'toolbar.freetext'),
+  toolShortcut('tools.freetext', 'freetext', 't', 'context.addText'),
   toolShortcut('tools.markup', 'markup', 'u', 'toolbar.markup'),
-  toolShortcut('tools.ink', 'ink', 'd', 'ann.tool.ink'),
-  toolShortcut('tools.shapes', 'shapes', 'r', 'toolbar.shape'),
-  toolShortcut('tools.note', 'note', 'n', 'toolbar.comment'),
+  toolShortcut('tools.ink', 'ink', 'd', 'tool.tools.ink.label'),
+  toolShortcut('tools.shapes', 'shapes', 'r', 'ann.tool.shapes'),
+  toolShortcut('tools.note', 'note', 'n', 'ann.tool.note'),
   toolShortcut('tools.link', 'link', 'k', 'link.tool'),
   toolShortcut('tools.measure', 'measure', 'm', 'toolbar.measure'),
   toolShortcut('tools.redact-area', 'redact', 'x', 'toolbar.redact'),
@@ -375,10 +375,10 @@ export const SHELL_SHORTCUTS: readonly ShellShortcut[] = [
   {
     id: 'help.palette',
     group: 'help',
-    labelKey: 'shell.commandPalette',
+    labelKey: 'library.title',
     chords: [{ key: 'k', accel: true }],
     fromAnywhere: true,
-    run: (shortcuts) => shortcuts.palette(),
+    run: (shortcuts) => shortcuts.library(),
   },
 ];
 
@@ -395,10 +395,13 @@ const KEY_LABELS: Readonly<Record<string, string>> = {
   F9: 'F9',
 };
 
-/** `Ctrl+Shift+S`, `PageDown`, `Ctrl++` — derived from the chord, never written twice. */
+/** The name of the key `accel` stands for on this machine; the handler takes either. */
+const ACCEL_LABEL = /Mac|iP(hone|ad|od)/.test(globalThis.navigator?.platform ?? '') ? '⌘' : 'Ctrl';
+
+/** `Ctrl+Shift+S` (`⌘+Shift+S` on macOS), `PageDown`, `Ctrl++` — derived from the chord, never written twice. */
 export function chordLabel(chord: ShortcutChord): string {
   const parts: string[] = [];
-  if (chord.accel === true) parts.push('Ctrl');
+  if (chord.accel === true) parts.push(ACCEL_LABEL);
   if (chord.shift === true) parts.push('Shift');
   parts.push(KEY_LABELS[chord.key] ?? chord.key.toUpperCase());
   return parts.join('+');
@@ -410,7 +413,7 @@ export function shortcutLabel(binding: ShellShortcut): string {
 }
 
 /**
- * The hint a menu or palette entry shows for a binding.
+ * The hint a menu or library entry shows for a binding.
  *
  * `commands.ts` builds its entries from command ids, so the lookup is by id and a
  * command that has no binding gets no hint — rather than a hand-written string that

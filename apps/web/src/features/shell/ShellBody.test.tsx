@@ -12,10 +12,8 @@ import userEvent from '@testing-library/user-event';
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import { SessionStore } from 'pdf-model';
 import { createTranslator } from 'pdf-shared';
-import type { Command } from 'pdf-ui';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
-import { STANDALONE_COMMAND_IDS } from '../../commands';
 import { coreStore, initialCoreState, setBusy, showNotice } from '../core/core-store';
 import { adoptHandle, dropHandle } from '../core/handles';
 import { dialogsStore, initialDialogsState } from '../dialogs/dialogs-store';
@@ -49,10 +47,8 @@ vi.mock('../../components/HomeScreen', async () => {
         'section',
         {
           'aria-label': 'home screen',
-          'data-document': String(props.activeDocumentName),
           'data-busy': String(props.busy),
           'data-open-ids': [...(props.openIds as ReadonlySet<string>)].join(','),
-          'data-commands': String((props.commands as unknown[]).length),
         },
         button('open files', () =>
           (props.onOpenFiles as (files: File[]) => void)([new File(['x'], 'x.pdf')]),
@@ -63,7 +59,6 @@ vi.mock('../../components/HomeScreen', async () => {
         button('start merge', () => onStart('merge')),
         button('start batch', () => onStart('batch')),
         button('start scan', () => onStart('scan')),
-        button('run command', () => (props.onRunCommand as (id: string) => void)('file.new')),
         button('select recent', () => (props.onSelectRecent as (item: unknown) => void)({ id: 'recent-1' })),
       );
     },
@@ -181,13 +176,11 @@ vi.mock('./ViewerArea', async () => {
 
 const t = createTranslator('en');
 const handle = { id: 'handle' } as unknown as PdfDocumentHandle;
-const COMMANDS = [{ id: 'file.new' }, { id: 'file.open' }] as unknown as readonly Command[];
 const currentBytes = vi.fn(async () => new Uint8Array([1]));
 let loadedEditor: EditorSurfaces;
 let session: SessionStore;
 let tabIds: string[];
 let props: {
-  runHomeCommand: Mock;
   dialogContext: ShellBodyProps['dialogContext'];
   home: { openFilesFromSurface: Mock; openStart: Mock; selectRecent: Mock };
   dock: Record<string, unknown>;
@@ -203,8 +196,6 @@ function renderBody() {
       session={session}
       tier="desktop"
       t={t}
-      commands={COMMANDS}
-      runHomeCommand={props.runHomeCommand}
       dialogContext={props.dialogContext}
       home={props.home as unknown as ShellBodyProps['home']}
       dock={props.dock as unknown as ShellBodyProps['dock']}
@@ -240,7 +231,6 @@ beforeEach(() => {
   session = new SessionStore();
   tabIds = [];
   props = {
-    runHomeCommand: vi.fn(),
     dialogContext: { name: 'ctx' } as never,
     home: {
       openFilesFromSurface: vi.fn(async () => undefined),
@@ -264,26 +254,22 @@ afterEach(() => {
 });
 
 describe('ShellBody home screen', () => {
-  it('shows the home screen with no document, naming none, and no editor', () => {
+  it('shows the home screen with no document, and no editor', () => {
     renderBody();
     const home = screen.getByLabelText('home screen');
-    expect(home.dataset.document).toBe('null');
     expect(home.dataset.busy).toBe('false');
-    expect(home.dataset.commands).toBe('2');
-    expect(seen('homeScreen').standaloneCommands).toBe(STANDALONE_COMMAND_IDS);
     expect(screen.queryByLabelText('document dock')).toBeNull();
     expect(screen.queryByLabelText('right dock')).toBeNull();
     expect(screen.queryByLabelText('viewer area')).toBeNull();
   });
 
-  it('names the open document and lists the open tabs when the start screen is asked for over it', () => {
+  it('lists the open tabs when the start screen is asked for over it', () => {
     const first = openTab('a.pdf');
     const second = openTab('b.pdf');
     renderBody();
     expect(screen.queryByLabelText('home screen')).toBeNull();
     act(() => showStartScreen());
     const home = screen.getByLabelText('home screen');
-    expect(home.dataset.document).toBe('b.pdf');
     expect(home.dataset.openIds).toBe(`${first.id},${second.id}`);
     expect(screen.queryByLabelText('viewer area')).toBeNull();
   });
@@ -303,8 +289,6 @@ describe('ShellBody home screen', () => {
     ]);
     await userEvent.click(screen.getByRole('button', { name: 'select recent' }));
     expect(props.home.selectRecent).toHaveBeenCalledWith({ id: 'recent-1' });
-    await userEvent.click(screen.getByRole('button', { name: 'run command' }));
-    expect(props.runHomeCommand).toHaveBeenCalledWith('file.new');
   });
 
   it('starts the batch dialog and the scanner from the start screen', async () => {
@@ -394,7 +378,7 @@ describe('ShellBody editor chunk', () => {
     editorStore.set({ surfaces: null, loading: new Promise(() => undefined) });
     openTab('a.pdf');
     renderBody();
-    expect(screen.getByLabelText('home screen').dataset.document).toBe('a.pdf');
+    expect(screen.getByLabelText('home screen')).toBeTruthy();
     expect(screen.queryByLabelText('document dock')).toBeNull();
     expect(screen.getByLabelText('activity overlay').dataset.activity).toBe(t('open.progress'));
     act(() => editorStore.set({ surfaces: loadedEditor }));

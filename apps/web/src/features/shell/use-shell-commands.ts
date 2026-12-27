@@ -1,6 +1,5 @@
 /**
- * The command list the menus, the palette and the home screen's tool grid all read, and the
- * home screen's way of running one.
+ * The command list the menus and the tool library read, and the library's way of running one.
  *
  * The list is built from the stores (what is armed, which docks are open, the
  * selection) and from the feature handlers the shell hands in, so it is rebuilt exactly when
@@ -18,12 +17,14 @@ import {
   openOrganize,
   openRightPanel,
   selectTool,
+  showNotice,
   toggleLeftDock,
   toggleRightDock,
   useCore,
 } from '../core/core-store';
 import { openBatchDialog } from '../dialogs/dialogs-store';
 import { useCurrentFacts } from '../facts/facts-store';
+import { currentForms, useForms } from '../forms/forms-store';
 import { armMeasure, useMeasureMode } from '../measure/measure-store';
 import {
   awaitHomeCommand,
@@ -39,7 +40,7 @@ import { saveModeFor } from '../save/save-mode';
 import { currentViewer, saveStore, useSave } from '../save/save-store';
 import { useSelection } from '../selection/selection-store';
 import type { ShellActions } from './shell-actions';
-import { openSettings, renameTab, summonPalette } from './shell-store';
+import { openLibrary, openSettings, renameTab } from './shell-store';
 import { useEditState } from './use-edit-state';
 
 /** Enter fullscreen, or leave it when the window already is. */
@@ -51,11 +52,11 @@ export async function toggleFullscreen(): Promise<void> {
 export interface ShellCommands {
   readonly commands: readonly Command[];
   /**
-   * A tool picked on the home screen. A standalone command (blank document, images, merge,
-   * batch) runs at once; with a document open the command runs on it; with none, the file is
-   * asked for first and the command waits for its tab.
+   * Runs a tool chosen in the library. One that needs no document (blank document, merge, batch,
+   * settings) runs at once; with a document open the tool runs on it; with none, the file is asked
+   * for first and the tool waits for its tab.
    */
-  readonly runHomeCommand: (commandId: string) => void;
+  readonly runTool: (commandId: string) => void;
 }
 
 export function useShellCommands(
@@ -75,7 +76,6 @@ export function useShellCommands(
   const leftDock = useCore((state) => state.leftDock);
   const rightDock = useCore((state) => state.rightDock);
   const canvasTool = useCore((state) => state.canvasTool);
-  const mode = useCore((state) => state.mode);
   const busy = useCore((state) => state.busy);
   const selectedMarkCount = useSelection((state) => state.selectedKeys.length);
   const measureMode = useMeasureMode();
@@ -108,6 +108,8 @@ export function useShellCommands(
   // Until the facts are read the document may be protected; the unlock dialog copes with one that is not.
   const restricted = activeTab !== null && (facts === null || facts.security.encrypted);
   const protection = locked ? 'password' : restricted ? 'permissions' : 'none';
+  // `xfa` is `null` once the file is known to have none; an inventory still being read says nothing.
+  const hasXfa = useForms(() => currentForms(activeTab)?.xfa !== null);
 
   const canUndo = reach.undo > 0;
   const canRedo = reach.redo > 0;
@@ -119,6 +121,7 @@ export function useShellCommands(
         hasDocument: activeTab !== null,
         canEdit,
         protection,
+        hasXfa,
         unlockCopy: () => void unlockActiveCopy(),
         canUndo,
         canRedo,
@@ -165,7 +168,7 @@ export function useShellCommands(
         toggleRightDock,
         selectAllPages: () => selectAllPages(pageCount),
         clearSelection: clearPageSelection,
-        palette: summonPalette,
+        openLibrary,
         openLeftTab: openLeftPanel,
         openOrganize,
         activeTool: canvasTool,
@@ -181,13 +184,13 @@ export function useShellCommands(
         purgeActiveDocument: () => void purgeActiveDocument(),
         checkOffline: () => void checkOffline(),
         prepareOfflinePackages: () => void prepareOfflinePackages(),
-        mode,
       }),
     [
       t,
       activeTab,
       canEdit,
       protection,
+      hasXfa,
       unlockActiveCopy,
       canUndo,
       canRedo,
@@ -223,11 +226,10 @@ export function useShellCommands(
       purgeActiveDocument,
       checkOffline,
       prepareOfflinePackages,
-      mode,
     ],
   );
 
-  const runHomeCommand = useCallback(
+  const runTool = useCallback(
     (commandId: string) => {
       const command = commands.find((item) => item.id === commandId);
       if (command === undefined) return;
@@ -252,10 +254,16 @@ export function useShellCommands(
     // The open that brought the document is still holding the busy gate until it settles:
     // a dialog asked for before then is refused as "another operation is running".
     if (pending === null || !viewerReady || activeHandle === null || busy) return;
-    dropHomeCommand();
     const command = commands.find((item) => item.id === pending);
-    if (command !== undefined && command.disabled !== true) command.run();
-  }, [viewerReady, activeHandle, busy, commands]);
+    // A document that is still being read answers a moment later: the commands change with it.
+    if (command?.disabledReason === 'cmd.reason.notReady') return;
+    dropHomeCommand();
+    if (command === undefined) return;
+    if (command.disabled !== true) command.run();
+    else if (command.disabledReason !== undefined) {
+      showNotice(t('library.unavailable', { reason: t(command.disabledReason) }));
+    }
+  }, [viewerReady, activeHandle, busy, commands, t]);
 
-  return { commands, runHomeCommand };
+  return { commands, runTool };
 }

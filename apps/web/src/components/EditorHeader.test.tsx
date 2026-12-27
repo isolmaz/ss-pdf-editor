@@ -41,7 +41,7 @@ function props(overrides: Partial<EditorHeaderProps> = {}): EditorHeaderProps {
     onExport: vi.fn(),
     onExportOptions: vi.fn(),
     onSearch: vi.fn(),
-    onPalette: vi.fn(),
+    onLibrary: vi.fn(),
     menu: <span>menu</span>,
     tabs,
     activeTabId: 'a',
@@ -132,12 +132,12 @@ describe('EditorHeader toggles', () => {
 });
 
 describe('EditorHeader actions', () => {
-  it('routes the identity, search, palette, open, export and settings controls to the shell', async () => {
+  it('routes the identity, search, library, open, export and settings controls to the shell', async () => {
     const user = userEvent.setup();
     const handlers = {
       onHome: vi.fn(),
       onSearch: vi.fn(),
-      onPalette: vi.fn(),
+      onLibrary: vi.fn(),
       onOpen: vi.fn(),
       onExport: vi.fn(),
       onExportOptions: vi.fn(),
@@ -148,7 +148,7 @@ describe('EditorHeader actions', () => {
 
     await user.click(button(t('shell.home')));
     await user.click(button(t('shell.search')));
-    await user.click(button(t('palette.title')));
+    await user.click(button(t('library.title')));
     await user.click(button(t('shell.open')));
     await user.click(button(t('shell.export')));
     await user.click(button(t('tools.exportOptions')));

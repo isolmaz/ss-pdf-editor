@@ -197,7 +197,10 @@ test('Ctrl+Shift+S downloads the edited document, as the menu item that shows it
   await openApp(page, 'exp.pdf', labelledPdf('Exp', 2), { advanced: false });
   await rotateCurrentPage(page);
   await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeEnabled({ timeout: 30_000 });
-  for (const start of [() => page.keyboard.press('Control+Shift+S'), () => menu(page, 'File', /^Export/)]) {
+  for (const start of [
+    () => page.keyboard.press('Control+Shift+S'),
+    () => menu(page, 'File', /^Download as PDF/),
+  ]) {
     const download = page.waitForEvent('download', { timeout: 60_000 });
     await start();
     expect((await download).suggestedFilename()).toBe('exp.pdf');
@@ -236,7 +239,7 @@ test('closing an edited document: cancel keeps it, export saves a copy, discard 
   await expect(dialog).toBeHidden();
   await expect(page.locator(CANVAS)).toHaveCount(0);
   // With no document the home screen is back.
-  await expect(page.getByRole('tab', { name: 'Start' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Recent', exact: true })).toBeVisible();
 });
 
 test('closing a document that has its own file offers Save and close, which writes it first', async ({

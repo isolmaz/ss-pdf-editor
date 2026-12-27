@@ -50,14 +50,14 @@ function ocrForm(page: Page) {
 }
 
 /**
- * Open the OCR form through the palette.
+ * Open the OCR form through the tool library.
  *
- * The palette input is located by its placeholder: the editor also renders a hidden file
+ * The library's field is located by its placeholder: the editor also renders a hidden file
  * input and a find box, so "the first text input" would type into the wrong control.
  */
 async function openOcrDialog(page: Page): Promise<void> {
   await page.keyboard.press('Control+k');
-  const input = page.getByPlaceholder(/Komut veya araç ara|Search commands/);
+  const input = page.getByPlaceholder(/^Araç ara|^Find a tool/);
   await expect(input).toBeVisible({ timeout: 10_000 });
   await input.fill('OCR');
   await expect(page.getByRole('option', { name: /Metin tanıma|Text recognition/ }).first()).toBeVisible({

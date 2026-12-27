@@ -87,7 +87,7 @@ vi.mock('pdf-ui/ui', async (original) => {
             props.visibleGroups === undefined ? 'all' : (props.visibleGroups as string[]).join(','),
         },
         button('back to tools', props.onBackToTools as () => void),
-        button('open palette', props.onOpenPalette as () => void),
+        button('open library', props.onOpenLibrary as () => void),
         button('export modal', props.onExportModal as () => void),
       );
     },
@@ -578,11 +578,11 @@ describe('RightDock tools tab', () => {
     expect(coreStore.get().canvasTool).toBe('highlight');
   });
 
-  it('opens the palette and the export dialog from the rail', async () => {
+  it('opens the tool library and the export dialog from the rail', async () => {
     openEditable();
     renderDock('tools');
-    await userEvent.click(screen.getByRole('button', { name: 'open palette' }));
-    expect(shellStore.get().paletteOpen).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'open library' }));
+    expect(shellStore.get().libraryOpen).toBe(true);
     await userEvent.click(screen.getByRole('button', { name: 'export modal' }));
     expect(exportStore.get().exportOpen).toBe(true);
   });

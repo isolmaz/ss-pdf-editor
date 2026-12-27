@@ -19,10 +19,10 @@ async function order(page: Page, name: string): Promise<readonly string[]> {
   return (await readProducedPageTexts(await exportBytes(page, name))).map((text) => text.trim());
 }
 
-test('reverses every page from the palette and undoes it', async ({ page }) => {
+test('reverses every page from the tool library and undoes it', async ({ page }) => {
   await openPdf(page, 'four.pdf', labelledPdf('Doc', 4));
   await expect(thumbs(page)).toHaveCount(4);
-  await runCommand(page, 'Reverse page order');
+  await runCommand(page, 'Reverse order');
   await expect(notice(page, 'Applied to document: Page order reversed.')).toBeVisible({ timeout: 30_000 });
   expect(await order(page, 'reversed.pdf')).toEqual(['Doc 4', 'Doc 3', 'Doc 2', 'Doc 1']);
 
@@ -37,14 +37,14 @@ test('reverses only the selected pages, among the places they hold, from the Pag
   await thumbs(page)
     .nth(3)
     .click({ modifiers: ['Control'] });
-  await menuItem(page, 'Page', 'Reverse page order');
+  await menuItem(page, 'Page', 'Reverse order');
   await expect(notice(page, 'Applied to document: Page order reversed.')).toBeVisible({ timeout: 30_000 });
   expect(await order(page, 'some.pdf')).toEqual(['Doc 1', 'Doc 4', 'Doc 3', 'Doc 2']);
 });
 
 test('says so when a one-page document has nothing to reverse', async ({ page }) => {
   await openPdf(page, 'one.pdf', labelledPdf('Doc', 1));
-  await runCommand(page, 'Reverse page order');
+  await runCommand(page, 'Reverse order');
   await expect(notice(page, 'Nothing changed: no page to apply the action to.')).toBeVisible({
     timeout: 30_000,
   });

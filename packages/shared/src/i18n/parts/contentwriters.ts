@@ -130,7 +130,6 @@ export const contentWritersPart = {
   'sign.field.visible': 'Görünür imza damgası ekle',
   'sign.confirm': 'İmzala',
   'sign.done': 'İmza yazıldı ({signer}); dosyayı kaydedin ya da dışa aktarın.',
-  'sign.open': 'Belgeyi imzala',
 
   /* ----- signature status in the shell (the pre-save warning and the badge) ----- */
 

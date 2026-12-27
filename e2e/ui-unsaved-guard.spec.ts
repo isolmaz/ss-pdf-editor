@@ -1,5 +1,5 @@
 import type { Page } from 'playwright/test';
-import { notice, openApp, palette, pdfFile, rotateCurrentPage, settled } from './app-helpers';
+import { notice, openApp, pdfFile, rotateCurrentPage, runTool, settled } from './app-helpers';
 import { expect, test } from './test';
 import { encryptedToolFixturePdf } from './tool-fixture';
 
@@ -87,7 +87,7 @@ test('a window with unsaved changes no draft protects asks before the browser cl
   page,
 }) => {
   await openApp(page, 'secret.pdf');
-  await palette(page, 'Sensitive session');
+  await runTool(page, 'Sensitive session');
   await expect(notice(page, 'Sensitive session: persistent draft disabled.')).toBeVisible();
   await rotateCurrentPage(page);
 

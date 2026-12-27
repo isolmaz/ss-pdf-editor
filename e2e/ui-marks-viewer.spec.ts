@@ -79,7 +79,7 @@ test('the find bar counts matches, walks them forward and back across pages and 
   await expect(bar).toHaveCount(0);
 });
 
-test('Escape in the find field closes the bar and every highlight, while the Escape of the palette leaves the search alone', async ({
+test('Escape in the find field closes the bar and every highlight, while the Escape of the tool library leaves the search alone', async ({
   page,
 }) => {
   await openPdf(page);
@@ -94,7 +94,7 @@ test('Escape in the find field closes the bar and every highlight, while the Esc
   );
   await expect(highlights).toHaveCount(4);
 
-  // The palette owns the Escape pressed in it: the bar and the highlights stay.
+  // The library owns the Escape pressed in it: the bar and the highlights stay.
   await page.keyboard.press('Control+k');
   await expect(page.getByRole('combobox')).toBeVisible();
   await page.keyboard.press('Escape');

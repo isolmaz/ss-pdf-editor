@@ -8,7 +8,7 @@
  * every key here is used by `packages/pdf-ui/src/dialogs/**`, `commands/**`,
  * `shell/Dock.tsx` or `panels/**`.
  *
- * The cross-cutting vocabulary (`op.*`, `progress.*`, `palette.*`, `dock.*`) lives in other parts;
+ * The cross-cutting vocabulary (`op.*`, `progress.*`, `dock.*`) lives in other parts;
  * this one holds the sentences the framework alone says: the second half of a destructive
  * confirmation, the number-field range error, the headings of two report groups, and the
  * redaction mark's page line.

@@ -64,7 +64,7 @@ async function openSplitForm(page: Page, name: string, bytes: Uint8Array) {
   await expect(page.getByText('Opening the document…')).toHaveCount(0, { timeout: 30_000 });
   await useAdvancedMode(page);
   await page.keyboard.press('Control+k');
-  await page.getByRole('combobox').fill('Split document');
+  await page.getByRole('dialog').getByRole('combobox').fill('Split document');
   await page.keyboard.press('Enter');
   const form = page.getByRole('region', { name: 'Split document' });
   await expect(form).toBeVisible({ timeout: 30_000 });

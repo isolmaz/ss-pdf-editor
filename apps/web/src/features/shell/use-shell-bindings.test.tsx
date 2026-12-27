@@ -154,11 +154,11 @@ describe('shell bindings', () => {
     expect(viewer.goToPage).not.toHaveBeenCalled();
   });
 
-  it('summons the palette with no tool armed under it, and toggles the docks and reading mode', () => {
+  it('summons the tool library with no tool armed under it, and toggles the docks and reading mode', () => {
     selectTool('measure');
     const shortcuts = mount();
-    shortcuts.palette();
-    expect(shellStore.get().paletteOpen).toBe(true);
+    shortcuts.library();
+    expect(shellStore.get().libraryOpen).toBe(true);
     expect(coreStore.get().canvasTool).toBe('select');
     const left = coreStore.get().leftDock;
     const right = coreStore.get().rightDock;

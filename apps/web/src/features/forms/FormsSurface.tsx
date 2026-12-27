@@ -71,7 +71,7 @@ export function XfaBanner({
     <div
       role="status"
       data-testid="xfa-banner"
-      className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-kumo-line bg-kumo-tint px-3 py-1 text-[11px] text-kumo-default"
+      className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-kumo-line bg-kumo-tint px-3 py-1 text-xs text-kumo-default"
     >
       <span className="min-w-0 flex-1">
         {t(xfaInfo.kind === 'dynamic' ? 'xfa.banner.dynamic' : 'xfa.banner.static')}{' '}
@@ -102,7 +102,7 @@ export function XfaBanner({
         {t('xfa.banner.data')}
       </Button>
       {detailsOpen ? (
-        <p className="basis-full text-[11px] text-kumo-subtle">{t('xfa.banner.supported')}</p>
+        <p className="basis-full text-xs text-kumo-subtle">{t('xfa.banner.supported')}</p>
       ) : null}
     </div>
   );

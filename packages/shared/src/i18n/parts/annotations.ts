@@ -53,9 +53,6 @@ export const annotationsPart = {
   'ann.data.empty': 'Dışa aktarılacak yorum bulunmuyor.',
 
   // Annotation tools (the toolbar's armed state and the layer's own labels).
-  'ann.tool.highlight': 'Vurgu',
-  'ann.tool.underline': 'Altı çizili',
-  'ann.tool.strikeout': 'Üstü çizili',
   'ann.tool.squiggly': 'Dalgalı çizgi',
   'ann.tool.ink': 'Serbest çizim',
   'ann.tool.shapes': 'Şekil çiz',

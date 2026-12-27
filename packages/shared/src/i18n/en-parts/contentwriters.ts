@@ -92,7 +92,6 @@ export const contentWritersPart = {
   'sign.field.visible': 'Add visible signature stamp',
   'sign.confirm': 'Sign',
   'sign.done': 'Signature applied ({signer}); save or export document.',
-  'sign.open': 'Sign document',
   'sig.warn.breaks.title': 'Saving will invalidate existing signature',
   'sig.warn.breaks.body':
     'Document has a signature by {signer} ({field}). This save rewrites the entire file: because byte range changes, the signature will fail verification. Continue?',

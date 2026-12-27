@@ -1,5 +1,5 @@
 /**
- * Shell vocabulary: menu bar, command palette, right dock, progress
+ * Shell vocabulary: menu bar, right dock, progress
  * and history.
  */
 
@@ -16,7 +16,6 @@ export const shellPart = {
   'nav.nextPage': 'Sonraki sayfa',
   'nav.zoomOut': 'Uzaklaştır (-)',
   'nav.zoomIn': 'Yakınlaştır (+)',
-  'nav.fitWidth': 'Genişliğe sığdır',
   'nav.rotate': 'Sağa döndür',
   'nav.rotate.hint': 'Bu sayfayı belgede 90° döndürür; geri alınabilir.',
   'nav.zoomMenu': 'Yakınlaştırma düzeyi',
@@ -34,31 +33,22 @@ export const shellPart = {
   'shell.menuBar': 'Uygulama menüsü',
   'shell.undo': 'Geri al',
   'shell.redo': 'Yinele',
-  'shell.rename': 'Yeniden adlandır',
   'shell.rename.prompt': 'Belge adı',
   'shell.rename.done': 'Belge adı değişti: {name}',
   'shell.shortcuts.title': 'Klavye kısayolları',
   'shell.shortcuts.hint':
     'Aşağıdaki belge işlemleri için açık bir PDF gerekir; bu liste için gerekmez. Yazı alanı kendi tuşlarını kullanır; Ctrl+S ve Ctrl+K her yerde çalışır.',
-  'shell.shortcuts.actualSize': 'Gerçek boyut (%100)',
   'shell.shortcuts.firstPage': 'İlk sayfa',
   'shell.shortcuts.lastPage': 'Son sayfa',
   'shell.about.offline': 'Çevrimdışı hazırlık',
   'shell.about.prepare': 'Çevrimdışı için hazırla',
   'shell.about.source': 'Kaynak kodu (AGPL-3.0)',
 
-  'palette.title': 'Komut paleti',
-  'palette.close': 'Kapat',
-  'palette.placeholder': 'Komut veya araç ara…',
-  'palette.empty': 'Eşleşen komut yok.',
-  'palette.modeHidden': 'Eşleşen {count} komut daha basit modda gizli.',
   'setting.mode.simple': 'Basit mod',
   'setting.mode.advanced': 'Gelişmiş mod',
   'setting.mode.simple.hint': 'En çok kullanılan özellikler',
   'setting.mode.advanced.hint': 'Tüm araçlar ve ayrıntılı seçenekler',
   'setting.mode.switch': 'Arayüz modu',
-  'palette.hint': '↑↓ gezinme · Enter çalıştır · Esc kapat',
-  'palette.results': '{count} komut',
 
   'dock.left': 'Sol panel',
   'dock.right': 'Sağ panel',

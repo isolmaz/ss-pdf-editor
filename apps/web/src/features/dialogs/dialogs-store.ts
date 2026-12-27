@@ -52,7 +52,7 @@ export interface DialogsState {
   readonly shortcutsOpen: boolean;
   /**
    * What had the focus when the list opened. It is usually still there when the list closes
-   * (the Help menu trigger), but a palette search field is gone by then.
+   * (the Help menu trigger), but the library search field is gone by then.
    */
   readonly shortcutsTrigger: HTMLElement | null;
 }

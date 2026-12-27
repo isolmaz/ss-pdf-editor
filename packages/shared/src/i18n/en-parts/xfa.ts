@@ -14,13 +14,6 @@ export const xfaPart = {
   'xfa.banner.flatten': 'Flatten to a normal PDF',
   'xfa.banner.data': 'XFA data…',
 
-  // commands
-  'xfa.cmd.fill': 'Fill XFA form…',
-  'xfa.cmd.remove': 'Remove XFA (keep the form fields)…',
-  'xfa.cmd.flatten': 'Flatten XFA form to a normal PDF…',
-  'xfa.cmd.data': 'Export or import XFA data…',
-  'home.tool.xfa': 'Fill an old Adobe XFA form, make it plain pages, or remove the XFA part.',
-
   // fill dialog
   'xfa.fill.title': 'Fill XFA form',
   'xfa.fill.intro':

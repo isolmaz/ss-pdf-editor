@@ -1,26 +1,22 @@
-/** The palette and the settings dialog: both mount when they open, so neither reaches the entry chunk. */
+/** The tool library and the settings dialog: both mount when they open, so neither reaches the entry chunk. */
 
 import type { SessionStore } from 'pdf-model';
 import type { DeviceTier, Translator } from 'pdf-shared';
 import type { Command } from 'pdf-ui';
 import { lazy } from 'react';
 import { flushSync } from 'react-dom';
-import { isCommandVisible, visibleCommands } from '../../commands';
 import { chooseAuthor, useAnnotationAuthor } from '../annotations/annotations-store';
 import { useCore } from '../core/core-store';
+import { currentViewer } from '../save/save-store';
 import { DialogBoundary } from './SurfaceBoundaries';
 import type { ShellActions } from './shell-actions';
-import { closePalette, closeSettings, useShell } from './shell-store';
+import { closeLibrary, closeSettings, useShell } from './shell-store';
 import { useEditState } from './use-edit-state';
 
-/**
- * The command palette is the only consumer of Kumo's command palette, which held the entry
- * chunk over the budget. It is reached by a gesture, so it loads on demand — and `main.tsx`
- * prefetches it while the browser is idle, so the first `Ctrl+K` is not a visible wait.
- */
-const CommandPalette = lazy(async () => {
-  const module = await import('pdf-ui/palette');
-  return { default: module.CommandPalette };
+/** `main.tsx` fetches it while the browser is idle, so the first `Ctrl+K` is not a visible wait. */
+const LibrarySurface = lazy(async () => {
+  const module = await import('./LibrarySurface');
+  return { default: module.LibrarySurface };
 });
 
 const SettingsDialog = lazy(async () => {
@@ -28,35 +24,42 @@ const SettingsDialog = lazy(async () => {
   return { default: module.SettingsDialog };
 });
 
-export interface PaletteHostProps {
+export interface LibraryHostProps {
+  readonly session: SessionStore;
+  readonly tier: DeviceTier;
   readonly t: Translator;
   readonly commands: readonly Command[];
-  readonly changeMode: ShellActions['changeMode'];
+  /** Runs a chosen tool, asking for a file first when it needs one (`useShellCommands`). */
+  readonly runTool: (commandId: string) => void;
 }
 
-export function PaletteHost({ t, commands, changeMode }: PaletteHostProps) {
-  const paletteOpen = useShell((state) => state.paletteOpen);
-  const paletteTrigger = useShell((state) => state.paletteTrigger);
-  const mode = useCore((state) => state.mode);
-  if (!paletteOpen) return null;
-  const visible = mode === 'simple' ? visibleCommands(commands, 'simple') : commands;
-  const hidden = mode === 'simple' ? commands.filter((command) => !isCommandVisible(command, 'simple')) : [];
+export function LibraryHost({ session, tier, t, commands, runTool }: LibraryHostProps) {
+  const libraryOpen = useShell((state) => state.libraryOpen);
+  const libraryTrigger = useShell((state) => state.libraryTrigger);
+  const { isHome } = useEditState(session, tier);
+  if (!libraryOpen) return null;
   return (
-    <DialogBoundary t={t} onClose={closePalette}>
-      <CommandPalette
+    <DialogBoundary t={t} onClose={closeLibrary}>
+      <LibrarySurface
         t={t}
-        commands={visible}
-        open={paletteOpen}
-        onClose={closePalette}
-        onRun={(command) => {
-          // The palette is gone and the focus back where the user was before the command runs: a
+        commands={commands}
+        onClose={closeLibrary}
+        onChoose={(id) => {
+          // The library is gone and the focus back where the user was before the tool starts: a
           // dialog it opens returns the focus to what has it now.
-          flushSync(closePalette);
-          paletteTrigger?.focus();
-          command.run();
+          flushSync(closeLibrary);
+          libraryTrigger?.focus();
+          runTool(id);
         }}
-        hiddenCommands={hidden}
-        onUseAdvanced={() => changeMode('advanced')}
+        onFindInDocument={
+          isHome
+            ? undefined
+            : (word) => {
+                flushSync(closeLibrary);
+                currentViewer()?.find(word);
+                currentViewer()?.openFind();
+              }
+        }
       />
     </DialogBoundary>
   );

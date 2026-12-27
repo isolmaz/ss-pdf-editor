@@ -1,7 +1,7 @@
 /**
  * Driving code shared by the `app-*.spec.ts` specs: open a document the way a user does,
  * stand in for the browser's file pickers with real (origin-private) file handles, read
- * what an export wrote, and run commands from the palette.
+ * what an export wrote, and run commands from the tool library.
  *
  * The pickers are the one thing Playwright cannot drive: `showOpenFilePicker` and
  * `showSaveFilePicker` open a native dialog. The stand-ins hand the application a real
@@ -93,10 +93,10 @@ export async function openApp(
   if (options.advanced !== false) await useAdvancedMode(page);
 }
 
-/** Run a command by name from the command palette (Ctrl+K). */
-export async function palette(page: Page, command: string): Promise<void> {
+/** Run a command by name from the tool library (Ctrl+K). */
+export async function runTool(page: Page, command: string): Promise<void> {
   await page.keyboard.press('Control+k');
-  await page.getByRole('combobox').fill(command);
+  await page.getByRole('dialog').getByRole('combobox').fill(command);
   await runHighlightedCommand(page);
 }
 

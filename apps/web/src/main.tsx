@@ -50,7 +50,7 @@ loadLocale(getStoredLocale()).then(render, render);
 // open document shows) is warmed the same way, so opening a file never waits on its chunk.
 //
 // The two surfaces the shell reaches through a dynamic boundary (`pdf-ui/printing`,
-// `pdf-ui/palette`) are warmed the same way and for the same reason: they are lazy so
+// the tool library) are warmed the same way and for the same reason: they are lazy so
 // the first-paint JavaScript stays inside its budget, and prefetching them
 // on idle keeps the first `Ctrl+P` or `Ctrl+K` from being a visible wait.
 //
@@ -61,7 +61,7 @@ const warmChunks = () => {
   warmPdfjs();
   void loadEditor().catch(() => undefined);
   void import('pdf-ui/printing').catch(() => undefined);
-  void import('pdf-ui/palette').catch(() => undefined);
+  void import('./features/shell/LibrarySurface').catch(() => undefined);
 };
 const warm = () => {
   if (navigator.onLine) warmChunks();

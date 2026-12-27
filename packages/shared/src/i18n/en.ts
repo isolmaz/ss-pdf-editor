@@ -18,6 +18,7 @@ import { formDetectPart } from './en-parts/formdetect';
 import { formsPart } from './en-parts/forms';
 import { homePart } from './en-parts/home';
 import { imposePart } from './en-parts/impose';
+import { libraryPart } from './en-parts/library';
 import { measurePart } from './en-parts/measure';
 import { ocrPart } from './en-parts/ocr';
 import { officePart } from './en-parts/office';
@@ -56,6 +57,7 @@ export const en: Record<MessageKey, string> = {
   ...batchPart,
   ...a11yPart,
   ...comparePart,
+  ...libraryPart,
   ...measurePart,
   ...texteditPart,
   ...propsPart,
@@ -130,7 +132,6 @@ export const en: Record<MessageKey, string> = {
     'This document is open, but its recovery copy could not be stored yet: until a draft save succeeds, unsaved changes would not survive a closed tab or a crash. {reason}',
   'draft.storageRefused': "The browser's storage refused the write.",
   'viewer.singlePage': 'Single page',
-  'viewer.book': 'Two-page spread',
   'viewer.fullscreen': 'Full screen',
   'shell.menu.file': 'File',
   'shell.menu.edit': 'Edit',
@@ -144,7 +145,7 @@ export const en: Record<MessageKey, string> = {
   'cmd.reason.notProtected': 'This document is not protected.',
   'cmd.reason.noPages': 'Select one or more pages first.',
   'cmd.reason.noMarks': 'Select a mark first.',
-  'cmd.reason.selectTool': 'Switch to the Selection tool first.',
+  'cmd.reason.selectTool': 'Switch to the Select tool first.',
   'cmd.reason.nothingToUndo': 'Nothing to undo.',
   'cmd.reason.nothingToRedo': 'Nothing to redo.',
   'theme.light': 'Light theme',
@@ -153,7 +154,6 @@ export const en: Record<MessageKey, string> = {
   'setting.theme.light': 'Light theme',
   'setting.theme.dark': 'Dark theme',
   'setting.theme.system': 'System theme',
-  'setting.sensitiveSession': 'Sensitive session (disable persistent drafts)',
   'setting.purgeDocument': 'Delete stored copies of this document',
   'vault.purged':
     '{count} stored item(s) of this document were deleted from this browser. This is not secure erasure: bytes already on disk are not overwritten. Downloads, the original file and backups are untouched.',
@@ -192,9 +192,6 @@ export const en: Record<MessageKey, string> = {
   'shell.tasks': 'Tasks',
   'shell.openTabs': 'Open documents',
   'shell.closeTab': 'Close tab',
-  'shell.commandPalette': 'Search commands',
-  'shell.commandPaletteHint': 'Search commands (Ctrl+K)',
-  'shell.commandPaletteShort': 'Search',
   'shell.backToDocument': 'Back to document',
   'shell.status.memory': 'Memory',
   'shell.deviceTier.desktop': 'Desktop limits',

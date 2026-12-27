@@ -179,16 +179,16 @@ test('a protected PDF asks for its password, refuses a wrong one and opens read-
   const redactForm = page.getByRole('region', { name: 'Permanent redaction' });
   const redactLayer = page.locator('[data-redaction-layer]');
   // The form is a lazy chunk behind an operation that holds the strip's button off while it
-  // runs (opening the form is one). Selected by text, not role: a modal palette hides the
+  // runs (opening the form is one). Selected by text, not role: the modal library hides the
   // strip from the accessibility tree. Enabled again means that whatever an attempt started
   // has ended, with its form up or its failure shown, so an absence asserted after it is
   // conclusive without a guessed delay.
   const unlockCopy = page.locator('button', { hasText: 'Create unlocked copy' });
 
-  // (a) The command palette lists the command but disabled; choosing it opens nothing.
+  // (a) The tool library lists the tool as unavailable; choosing it opens nothing.
   await page.keyboard.press('Control+k');
-  await page.getByRole('combobox').fill('Permanent redaction');
-  await expect.soft(page.getByRole('option', { name: /Permanent redaction/ })).toBeDisabled();
+  await page.getByRole('dialog').getByRole('combobox').fill('Redact');
+  await expect.soft(page.getByRole('option', { name: 'Redact', exact: true })).toBeDisabled();
   await page.keyboard.press('Enter');
   await expect(unlockCopy).toBeEnabled();
   await expect.soft(redactForm).toHaveCount(0);
@@ -244,10 +244,8 @@ test('a clean operation run from the tools panel reaches the document at once an
   // back cancels the operation in flight — the apply that has just started — and the result
   // would be dropped with no notice and the page left as it was.
   await open(page, 'watermark.pdf', toolFixturePdf());
-  // Watermarks are an advanced-mode tool: the simple mode's palette does not offer them.
-  await useAdvancedMode(page);
   await page.keyboard.press('Control+k');
-  await page.getByRole('combobox').fill('Add watermark');
+  await page.getByRole('dialog').getByRole('combobox').fill('Add watermark');
   await page.keyboard.press('Enter');
   const form = page.getByRole('region', { name: 'Add watermark' });
   await expect(form).toBeVisible({ timeout: 30_000 });
@@ -270,7 +268,7 @@ test('document properties written in the browser reach the exported file', async
   await open(page, 'properties.pdf', toolFixturePdf());
   await useAdvancedMode(page);
   await page.keyboard.press('Control+k');
-  await page.getByRole('combobox').fill('Document properties');
+  await page.getByRole('dialog').getByRole('combobox').fill('Document properties');
   await page.keyboard.press('Enter');
   const form = page.getByRole('region', { name: 'Document properties' });
   await expect(form).toBeVisible({ timeout: 30_000 });
@@ -293,7 +291,7 @@ test('document properties with nothing changed say so and close, instead of stay
   await open(page, 'properties-unchanged.pdf', toolFixturePdf());
   await useAdvancedMode(page);
   await page.keyboard.press('Control+k');
-  await page.getByRole('combobox').fill('Document properties');
+  await page.getByRole('dialog').getByRole('combobox').fill('Document properties');
   await page.keyboard.press('Enter');
   const form = page.getByRole('region', { name: 'Document properties' });
   await expect(form).toBeVisible({ timeout: 30_000 });
@@ -342,7 +340,7 @@ test('bookmarks added and deleted in the outline form reach the exported file', 
   const form = page.getByRole('region', { name: 'Edit outline' });
   const run = async (fill: () => Promise<void>) => {
     await page.keyboard.press('Control+k');
-    await page.getByRole('combobox').fill('Edit outline');
+    await page.getByRole('dialog').getByRole('combobox').fill('Edit outline');
     await page.keyboard.press('Enter');
     await expect(form).toBeVisible({ timeout: 30_000 });
     await fill();
@@ -365,13 +363,13 @@ test('bookmarks added and deleted in the outline form reach the exported file', 
   ]);
 });
 
-test('a command chosen in the palette with Enter runs exactly once', async ({ page }) => {
-  // Enter reaches both the palette input's handler and the list's item activation; a
-  // keyboard-chosen command must run once, or a tool toggle arms and disarms itself and an
+test('a tool chosen in the library with Enter runs exactly once', async ({ page }) => {
+  // The key press that chooses a tool must not reach the button that gets the focus back. A
+  // keyboard-chosen tool must run once, or a tool toggle arms and disarms itself and an
   // operation's second run is refused with "another operation is running".
-  await open(page, 'palette.pdf', toolFixturePdf());
+  await open(page, 'library.pdf', toolFixturePdf());
   await page.keyboard.press('Control+k');
-  await page.getByRole('combobox').fill('Freehand drawing');
+  await page.getByRole('dialog').getByRole('combobox').fill('Freehand');
   await page.keyboard.press('Enter');
   await expect(rail(page).getByRole('button', { name: 'Freehand drawing', exact: true })).toHaveAttribute(
     'aria-pressed',

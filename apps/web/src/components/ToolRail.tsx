@@ -118,7 +118,7 @@ export function ToolRail({ t, canEdit }: ToolRailProps) {
                 aria-keyshortcuts={shortcut}
                 disabled={spec.mutating && !canEdit}
                 // A second press on the armed tool puts the pointer back in select,
-                // the same toggle the menus, the palette and the tool letters offer.
+                // the same toggle the menus, the tool library and the tool letters offer.
                 onClick={() => pressTool(spec.id)}
                 className={`${BUTTON_CLASS} ${armed ? ARMED_CLASS : IDLE_CLASS}`}
               >

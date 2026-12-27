@@ -1,5 +1,5 @@
 import type { Page } from 'playwright/test';
-import { CANVAS, notice, openApp, palette, readDraftManifests, rotateCurrentPage } from './app-helpers';
+import { CANVAS, notice, openApp, readDraftManifests, rotateCurrentPage, runTool } from './app-helpers';
 import { expect, test } from './test';
 import { labelledPdf } from './tool-fixture';
 
@@ -95,7 +95,7 @@ test('a draft whose stored document is gone is reported as damaged and does not 
     notice(other, 'The document looks damaged. Try opening the file in another reader.'),
   ).toBeVisible({ timeout: 30_000 });
   await expect(other.getByRole('button', { name: /^vanished\.pdf/ })).toHaveCount(0);
-  await expect(other.getByRole('tab', { name: 'Start', exact: true })).toBeVisible();
+  await expect(other.getByRole('tab', { name: 'Recent', exact: true })).toBeVisible();
 });
 
 test('an unreadable manifest is counted, the readable draft still returns, and a purge then deletes nothing', async ({
@@ -114,7 +114,7 @@ test('an unreadable manifest is counted, the readable draft still returns, and a
   await expect(page.locator(CANVAS).first()).toBeVisible();
 
   // A reference graph with an unreadable member is incomplete: the purge refuses to guess.
-  await palette(page, 'Delete stored copies of this document');
+  await runTool(page, 'Delete stored copies');
   await expect(
     notice(page, 'The list of stored copies could not be read completely, so nothing was deleted.'),
   ).toBeVisible({

@@ -14,7 +14,7 @@ type Key = keyof typeof tr;
 interface ToolName {
   readonly tr: string;
   readonly en: string;
-  /** Every key that names this tool: menu, palette, tile, rail, panel, dialog title, context menu. */
+  /** Every key that names this tool: menu, library, rail, panel, dialog title, context menu. */
   readonly keys: readonly Key[];
 }
 
@@ -38,11 +38,11 @@ const TOOL_NAMES: readonly ToolName[] = [
   { tr: 'Sayfaları sil', en: 'Delete pages', keys: ['pages.delete', 'tools.delete'] },
   { tr: 'Sayfaları ayıkla', en: 'Extract pages', keys: ['pages.extract.title', 'tools.extract'] },
   { tr: 'Belgeyi böl', en: 'Split document', keys: ['split.title', 'tools.split'] },
-  { tr: 'Sayfa sırasını ters çevir', en: 'Reverse page order', keys: ['pages.reverse'] },
+  { tr: 'Sırayı ters çevir', en: 'Reverse order', keys: ['tool.page.reverse.label'] },
   { tr: 'Boş sayfaları kaldır', en: 'Remove blank pages', keys: ['tidy.blank.title'] },
   { tr: 'Çift sayfalı taramaları böl', en: 'Split two-up scans', keys: ['tidy.split.title'] },
   { tr: 'Belge ekle', en: 'Add document', keys: ['file.add.title', 'tools.combine'] },
-  { tr: 'Sayfa kutuları ve boyut', en: 'Page boxes and size', keys: ['boxes.title', 'boxes.dialog.title'] },
+  { tr: 'Sayfa kutuları ve boyut', en: 'Page boxes and size', keys: ['boxes.dialog.title'] },
   { tr: 'Eğik sayfaları düzelt', en: 'Straighten pages', keys: ['deskew.title'] },
   {
     tr: 'Sayfa numarası ve üst/alt bilgi',
@@ -62,7 +62,7 @@ const TOOL_NAMES: readonly ToolName[] = [
     keys: ['export.office.title', 'tools.exportOffice'],
   },
   { tr: 'PDF/A olarak kaydet', en: 'Save as PDF/A', keys: ['pdfa.title', 'tools.pdfa'] },
-  { tr: 'Belgeyi imzala', en: 'Sign document', keys: ['sign.open', 'sign.title', 'tools.sign'] },
+  { tr: 'Belgeyi imzala', en: 'Sign document', keys: ['sign.title', 'tools.sign'] },
   { tr: 'İmza ekle', en: 'Add signature', keys: ['sig.command', 'sig.dialog.title'] },
   {
     tr: 'Form alanlarını doldur',
@@ -83,12 +83,12 @@ const TOOL_NAMES: readonly ToolName[] = [
   {
     tr: 'Belgeyi PDF’ye dönüştür',
     en: 'Convert document to PDF',
-    keys: ['convert.title', 'convert.command'],
+    keys: ['convert.title'],
   },
   {
     tr: 'Genişliğe sığdır',
     en: 'Fit width',
-    keys: ['viewer.fitWidth', 'nav.fitWidth', 'context.fitWidth'],
+    keys: ['viewer.fitWidth', 'context.fitWidth'],
   },
   { tr: 'Okuma modu', en: 'Reading mode', keys: ['reading.toggle', 'nav.readingMode'] },
   { tr: 'Belgede ara', en: 'Find in document', keys: ['viewer.find.label', 'shell.search'] },
@@ -257,8 +257,8 @@ describe('the signature check that could not run', () => {
 
 describe('a reason that names a tool', () => {
   it('uses the name the tool has on its own button, not a shorter one', () => {
-    expect(en['cmd.reason.selectTool']).toContain(en['toolbar.select']);
-    expect(tr['cmd.reason.selectTool']).toContain(tr['toolbar.select'].replace(/ı$/, ''));
+    expect(en['cmd.reason.selectTool']).toContain(en['tool.tools.select.label']);
+    expect(tr['cmd.reason.selectTool']).toContain(tr['tool.tools.select.label']);
   });
 });
 
@@ -267,7 +267,6 @@ describe('Turkish spelling the catalogue has settled on', () => {
     const texts = Object.values(tr);
     expect(texts.filter((text) => /Adobe’(un|ın|in|ün)\b/.test(text))).toEqual([]);
     expect(texts.filter((text) => /\bhaline\b/.test(text))).toEqual([]);
-    expect(tr['home.tool.xfa']).toContain('Adobe’nin');
-    expect(tr['home.tool.xfa']).toContain('hâline');
+    expect(tr['tool.file.export.desc']).toContain('hâlinin');
   });
 });

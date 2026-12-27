@@ -26,6 +26,7 @@ import { formDetectPart } from './parts/formdetect';
 import { formsPart } from './parts/forms';
 import { homePart } from './parts/home';
 import { imposePart } from './parts/impose';
+import { libraryPart } from './parts/library';
 import { measurePart } from './parts/measure';
 import { ocrPart } from './parts/ocr';
 import { officePart } from './parts/office';
@@ -59,6 +60,7 @@ export const tr = {
   ...batchPart,
   ...a11yPart,
   ...comparePart,
+  ...libraryPart,
   ...measurePart,
   ...texteditPart,
   ...propsPart,
@@ -148,7 +150,6 @@ export const tr = {
     'Belge açık, ancak kurtarma kopyası henüz saklanamadı: bir taslak kaydı başarılı olana kadar kaydedilmemiş değişiklikler sekme kapatılırsa veya tarayıcı çökerse korunmaz. {reason}',
   'draft.storageRefused': 'Tarayıcının depolama alanı yazmayı reddetti.',
   'viewer.singlePage': 'Tek sayfa',
-  'viewer.book': 'Çift sayfa (kitap)',
   'viewer.fullscreen': 'Tam ekran',
   'shell.menu.file': 'Dosya',
   'shell.menu.edit': 'Düzen',
@@ -162,7 +163,7 @@ export const tr = {
   'cmd.reason.notProtected': 'Bu belge parolayla korunmuyor.',
   'cmd.reason.noPages': 'Önce bir veya daha fazla sayfa seçin.',
   'cmd.reason.noMarks': 'Önce bir işaret seçin.',
-  'cmd.reason.selectTool': 'Önce Seçim aracına geçin.',
+  'cmd.reason.selectTool': 'Önce Seç aracına geçin.',
   'cmd.reason.nothingToUndo': 'Geri alınacak bir şey yok.',
   'cmd.reason.nothingToRedo': 'Yinelenecek bir şey yok.',
   'theme.light': 'Açık tema',
@@ -171,7 +172,6 @@ export const tr = {
   'setting.theme.light': 'Açık tema',
   'setting.theme.dark': 'Koyu tema',
   'setting.theme.system': 'Sistem teması',
-  'setting.sensitiveSession': 'Hassas oturum (taslak kaydetmeyi aç/kapat)',
   'setting.purgeDocument': 'Bu belgenin kayıtlı kopyalarını sil',
   'vault.purged':
     'Bu belgenin bu tarayıcıda saklanan {count} öğesi silindi. Bu güvenli silme değildir: diske yazılmış baytların üzerine yazılmaz. İndirdiğiniz kopyalara, açtığınız dosyaya ve yedeklere dokunulmadı.',
@@ -209,9 +209,6 @@ export const tr = {
   'shell.openTabs': 'Açık belgeler',
   'shell.tasks': 'Görevler',
   'shell.closeTab': 'Sekmeyi kapat',
-  'shell.commandPalette': 'Komut ara',
-  'shell.commandPaletteHint': 'Komut ara (Ctrl+K)',
-  'shell.commandPaletteShort': 'Komut ara',
   'shell.backToDocument': 'Belgeye dön',
   'shell.status.memory': 'Bellek',
   'shell.deviceTier.desktop': 'Masaüstü limitleri',

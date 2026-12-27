@@ -35,7 +35,7 @@ test.describe.configure({ timeout: 180_000 });
 
 test('Word as one picture per page: a section and a picture for each page, at its size', async ({ page }) => {
   await openPdf(page, 'plan.pdf', labelledPdf('Plan', 2, { rotations: [0, 90] }));
-  await runCommand(page, 'Export to Word');
+  await runCommand(page, 'Word, Excel or CSV');
   const form = page.getByRole('region', { name: 'Export to Word, Excel or CSV' });
   await expect(form).toBeVisible({ timeout: 30_000 });
   // The layout is a Word choice: the exact layout unless asked otherwise.
@@ -100,7 +100,7 @@ test('Word as the exact layout (the default): text boxes with the words, a live 
 }) => {
   const uri = 'https://example.org/report';
   await openPdf(page, 'report.pdf', headingParagraphLinkPdf(uri));
-  await runCommand(page, 'Export to Word');
+  await runCommand(page, 'Word, Excel or CSV');
   const form = page.getByRole('region', { name: 'Export to Word, Excel or CSV' });
   await expect(form).toBeVisible({ timeout: 30_000 });
   await expect(form.getByRole('radio', { name: /exact layout/ })).toBeChecked();

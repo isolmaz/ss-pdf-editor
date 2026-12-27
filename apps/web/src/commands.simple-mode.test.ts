@@ -10,7 +10,8 @@
 
 import type { Command } from 'pdf-ui';
 import { describe, expect, it, vi } from 'vitest';
-import type { CommandHost, InterfaceMode } from './commands';
+import { recordingHost } from './command-host.fixtures';
+import type { InterfaceMode } from './commands';
 import {
   buildCommands,
   isCommandVisible,
@@ -19,75 +20,7 @@ import {
   visibleCommands,
 } from './commands';
 
-/** The smallest host every command builder accepts; every capability is available. */
-function host(overrides: Partial<CommandHost> = {}): CommandHost {
-  const noop = () => undefined;
-  return {
-    t: ((key: string) => key) as CommandHost['t'],
-    mode: 'advanced',
-    hasDocument: true,
-    canEdit: true,
-    protection: 'permissions',
-    unlockCopy: noop,
-    canUndo: true,
-    canRedo: true,
-    canSave: true,
-    canExport: true,
-    selectedPages: [0],
-    zoom: () => 1,
-    magnifier: false,
-    reading: false,
-    leftDock: true,
-    rightDock: true,
-    openFile: noop,
-    save: noop,
-    exportDocument: noop,
-    print: noop,
-    undo: noop,
-    redo: noop,
-    rename: noop,
-    closeTab: noop,
-    openDialog: noop,
-    showShortcuts: noop,
-    openSettings: noop,
-    openBatch: noop,
-    openSignature: noop,
-    addImage: noop,
-    measure: noop,
-    measureMode: null,
-    showRightTab: noop,
-    openLeftTab: noop,
-    openOrganize: noop,
-    pageAction: noop,
-    setZoom: noop,
-    setSpread: noop,
-    toggleFullscreen: noop,
-    toggleReading: noop,
-    toggleLeftDock: noop,
-    toggleRightDock: noop,
-    toggleMagnifier: noop,
-    openSnapshot: noop,
-    selectAllPages: noop,
-    clearSelection: noop,
-    palette: noop,
-    activeTool: 'select',
-    armTool: noop,
-    selectedMarkCount: 0,
-    deleteMarkSelection: noop,
-    selectAllMarks: noop,
-    showRedactionAudit: noop,
-    theme: 'system',
-    setTheme: noop,
-    sensitiveSession: false,
-    toggleSensitiveSession: noop,
-    purgeActiveDocument: noop,
-    checkOffline: noop,
-    prepareOfflinePackages: noop,
-    ...overrides,
-  };
-}
-
-const ALL = buildCommands(host());
+const ALL = buildCommands(recordingHost().host);
 
 function ids(mode: InterfaceMode): readonly string[] {
   return visibleCommands(ALL, mode).map((command) => command.id);
@@ -121,11 +54,11 @@ describe('the simple mode keeps what a free reader carries', () => {
     expect(ids('simple')).toContain(id);
   });
 
-  it('lists the File menu with Open straight after New and Close last', () => {
+  it('starts the File menu with Open and New, and ends it with Close', () => {
     const file = visibleCommands(ALL, 'simple')
       .filter((command) => command.group === 'file')
       .map((command) => command.id);
-    expect(file.slice(0, 2)).toEqual(['file.new', 'file.open']);
+    expect(file.slice(0, 2)).toEqual(['file.open', 'file.new']);
     expect(file.at(-1)).toBe('file.close');
   });
 

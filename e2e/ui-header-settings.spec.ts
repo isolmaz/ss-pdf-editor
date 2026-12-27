@@ -1,7 +1,7 @@
 /**
  * The editor header at every width, the settings dialog's language and theme controls (the
- * choice applies to the page and survives a reload) and the command palette's search, mouse
- * activation, stored recents and the simple-mode hint.
+ * choice applies to the page and survives a reload) and the tool library's search and
+ * mouse activation.
  */
 
 import type { Page } from 'playwright/test';
@@ -232,65 +232,45 @@ test('with a mouse the drop zone also says the file can be dropped', async ({ pa
   await expect(zone.getByText('Open a PDF', { exact: true })).toBeHidden();
 });
 
-const palette = (page: Page) => page.getByRole('dialog').filter({ has: page.getByRole('combobox') });
-const count = (page: Page) => palette(page).getByText(/^\d+ command\(s\)$/);
+const library = (page: Page) => page.getByRole('dialog').filter({ has: page.getByRole('combobox') });
 
 async function search(page: Page, text: string): Promise<void> {
   await page.keyboard.press('Control+k');
-  await expect(palette(page)).toBeVisible();
+  await expect(library(page)).toBeVisible();
   await page.getByRole('combobox').fill(text);
 }
 
-test('a command is found by its keyword whole, by its start or by a part of it', async ({ page }) => {
+test('a tool is found by its keyword whole or by its start, whatever the case', async ({ page }) => {
   await openPdf(page);
-  for (const word of ['birlestir', 'birlest', 'irlestir']) {
+  for (const word of ['birlestir', 'birlest', 'BİRLEŞTİR']) {
     await search(page, word);
-    await expect(palette(page).getByRole('option', { name: /Merge/ }).first()).toBeVisible();
+    await expect(library(page).getByRole('option').first()).toHaveAccessibleName('Merge PDFs');
     await page.keyboard.press('Escape');
-    await expect(palette(page)).toBeHidden();
+    await expect(library(page)).toBeHidden();
   }
 });
 
-test('clicking a command runs it once and the palette lists it first on the next empty search', async ({
-  page,
-}) => {
+test('clicking a tool runs it once and leaves the order of the library as it was', async ({ page }) => {
   await openPdf(page);
-  await search(page, 'Merge PDFs');
-  const option = palette(page)
-    .getByRole('option', { name: /Merge PDFs/ })
-    .first();
-  await expect(option).toBeEnabled();
-  await option.click();
-  await expect(palette(page)).toBeHidden();
+  await page.keyboard.press('Control+k');
+  const names = () =>
+    library(page)
+      .getByRole('option')
+      .evaluateAll((rows) => rows.map((row) => row.getAttribute('aria-label')));
+  await expect(library(page).getByRole('option').first()).toBeVisible();
+  const order = await names();
+  await library(page).getByRole('option', { name: 'Merge PDFs' }).click();
+  await expect(library(page)).toBeHidden();
   await expect(page.getByRole('dialog', { name: 'Merge PDFs' })).toHaveCount(1);
-  const stored = await page.evaluate(() => localStorage.getItem('pdf-editor.recent-commands'));
-  expect(JSON.parse(stored ?? '[]')).toHaveLength(1);
   await page.keyboard.press('Escape');
 
   await page.keyboard.press('Control+k');
-  await expect(palette(page)).toBeVisible();
-  await expect(palette(page).getByRole('option').first()).toContainText('Merge PDFs');
+  await expect(library(page).getByRole('option').first()).toBeVisible();
+  expect(await names()).toEqual(order);
 });
 
-test('a damaged list of recent commands is ignored', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('pdf-editor.recent-commands', '{"not":"a list"}'));
-  await openPdf(page);
-  await page.keyboard.press('Control+k');
-  await expect(palette(page)).toBeVisible();
-  await expect(count(page)).toBeVisible();
-  await expect(palette(page).getByRole('option').first()).toBeVisible();
-});
-
-test('in the simple mode a command only the advanced mode has is counted, and the button switches the mode', async ({
-  page,
-}) => {
+test('the simple mode finds a tool its menus leave out', async ({ page }) => {
   await openPdf(page, 'doc.pdf', undefined, { advanced: false });
-  await search(page, 'Redaction audit');
-  await expect(palette(page).getByText('No matching commands.')).toBeVisible();
-  await expect(
-    palette(page).getByText(/more matching command\(s\) are hidden by the simple mode\./),
-  ).toBeVisible();
-  await palette(page).getByRole('button', { name: 'Advanced mode' }).click();
-  await expect(palette(page).getByRole('option').first()).toBeVisible();
-  await expect(palette(page).getByText('No matching commands.')).toHaveCount(0);
+  await search(page, 'Redaction check');
+  await expect(library(page).getByRole('option', { name: 'Redaction check' })).toBeEnabled();
 });

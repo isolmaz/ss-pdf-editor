@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * The palette and the settings dialog mount only while the shell store says they are open. Their
+ * The tool library and the settings dialog mount only while the shell store says they are open. Their
  * internals are pdf-ui's own; here they are stand-ins that expose the props the shell wires.
  */
 
@@ -9,42 +9,32 @@ import userEvent from '@testing-library/user-event';
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import { SessionStore } from 'pdf-model';
 import { createTranslator } from 'pdf-shared';
-import type { Command } from 'pdf-ui';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { annotationsStore, initialAnnotationsState } from '../annotations/annotations-store';
 import { coreStore, initialCoreState } from '../core/core-store';
 import { adoptHandle } from '../core/handles';
 import { hideStartScreen, initialOpenState, openStore } from '../open/open-store';
-import { PaletteHost, SettingsHost, type SettingsHostProps } from './ShellOverlays';
-import { initialShellState, openPalette, openSettings, shellStore } from './shell-store';
+import { initialSaveState, saveStore } from '../save/save-store';
+import type { LibrarySurfaceProps } from './LibrarySurface';
+import { LibraryHost, SettingsHost, type SettingsHostProps } from './ShellOverlays';
+import { initialShellState, openLibrary, openSettings, shellStore } from './shell-store';
 
-vi.mock('pdf-ui/palette', async () => {
+vi.mock('./LibrarySurface', async () => {
   const { createElement } = await import('react');
   return {
-    CommandPalette: (props: {
-      commands: readonly Command[];
-      open: boolean;
-      hiddenCommands: readonly Command[];
-      onClose: () => void;
-      onRun: (command: Command) => void;
-      onUseAdvanced: () => void;
-    }) =>
+    LibrarySurface: (props: LibrarySurfaceProps) =>
       createElement(
         'section',
-        {
-          'aria-label': 'palette',
-          'data-open': String(props.open),
-          'data-hidden': props.hiddenCommands.map((command) => command.id).join(','),
-        },
-        createElement('button', { type: 'button', onClick: props.onClose }, 'close palette'),
-        createElement('button', { type: 'button', onClick: props.onUseAdvanced }, 'use advanced'),
-        ...props.commands.map((command) =>
-          createElement(
-            'button',
-            { key: command.id, type: 'button', onClick: () => props.onRun(command) },
-            command.id,
-          ),
-        ),
+        { 'aria-label': 'library' },
+        createElement('button', { type: 'button', onClick: props.onClose }, 'close library'),
+        createElement('button', { type: 'button', onClick: () => props.onChoose('tools.ocr') }, 'choose'),
+        props.onFindInDocument === undefined
+          ? null
+          : createElement(
+              'button',
+              { type: 'button', onClick: () => props.onFindInDocument?.('quarterly') },
+              'find',
+            ),
       ),
   };
 });
@@ -95,17 +85,13 @@ type SettingsSpies = Record<keyof SettingsHostProps['actions'], Mock>;
 // The hosts load their dialogs lazily: resolve the (mocked) modules up front so the first
 // open does not wait on a cold import. Static imports would defeat the point.
 beforeAll(async () => {
-  await import('pdf-ui/palette');
+  await import('./LibrarySurface');
   await import('pdf-ui/dialog');
 }, 120_000);
 
 const t = createTranslator('en');
 const handle = { id: 'h' } as unknown as PdfDocumentHandle;
 let session: SessionStore;
-
-function command(id: string, run: () => void = vi.fn()): Command {
-  return { id, labelKey: 'shell.save', group: 'file', run };
-}
 
 afterEach(cleanup);
 
@@ -114,86 +100,65 @@ beforeEach(() => {
   coreStore.set(initialCoreState());
   shellStore.set(initialShellState());
   openStore.set(initialOpenState());
+  saveStore.set(initialSaveState());
   session = new SessionStore();
 });
 
-describe('PaletteHost', () => {
-  it('mounts nothing while the palette is closed', () => {
-    render(<PaletteHost t={t} commands={[command('file.new')]} changeMode={vi.fn()} />);
-    expect(screen.queryByLabelText('palette')).toBeNull();
-  });
-
-  it('lists every command in the advanced mode and closes on request', async () => {
-    const user = userEvent.setup();
-    coreStore.set({ mode: 'advanced' });
-    render(
-      <PaletteHost t={t} commands={[command('file.new'), command('x.advanced-only')]} changeMode={vi.fn()} />,
-    );
-    act(() => openPalette());
-    const palette = await screen.findByLabelText('palette');
-    expect(palette.getAttribute('data-hidden')).toBe('');
-    expect(screen.getByRole('button', { name: 'x.advanced-only' })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'close palette' }));
-    expect(shellStore.get().paletteOpen).toBe(false);
-    expect(screen.queryByLabelText('palette')).toBeNull();
-  });
-
-  it('offers only the simple mode commands and hands the palette the hidden ones', async () => {
-    coreStore.set({ mode: 'simple' });
-    render(
-      <PaletteHost t={t} commands={[command('file.new'), command('x.advanced-only')]} changeMode={vi.fn()} />,
-    );
-    act(() => openPalette());
-    const palette = await screen.findByLabelText('palette');
-    expect(palette.getAttribute('data-hidden')).toBe('x.advanced-only');
-    expect(screen.getByRole('button', { name: 'file.new' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'x.advanced-only' })).toBeNull();
-  });
-
-  it('closes the palette, then runs the chosen command', async () => {
-    const user = userEvent.setup();
-    const run = vi.fn(() => {
-      expect(shellStore.get().paletteOpen).toBe(false);
-    });
-    coreStore.set({ mode: 'advanced' });
-    render(<PaletteHost t={t} commands={[command('file.new', run)]} changeMode={vi.fn()} />);
-    act(() => openPalette());
-    await user.click(await screen.findByRole('button', { name: 'file.new' }));
-    expect(run).toHaveBeenCalledTimes(1);
-    expect(shellStore.get().paletteOpen).toBe(false);
-  });
-
-  it('gives the focus back to where the user was before the chosen command runs', async () => {
-    const user = userEvent.setup();
-    coreStore.set({ mode: 'advanced' });
-    // A dialog the command opens takes what has the focus now as the place to return it to.
-    let returnTo: Element | null = null;
-    const run = () => {
-      returnTo = document.activeElement;
-    };
+describe('LibraryHost', () => {
+  const mount = (runTool: (id: string) => void = vi.fn()) =>
     render(
       <>
-        <button type="button" onKeyDown={openPalette}>
+        <button type="button" onKeyDown={openLibrary}>
           thumbnail
         </button>
-        <PaletteHost t={t} commands={[command('file.new', run)]} changeMode={vi.fn()} />
+        <LibraryHost session={session} tier="desktop" t={t} commands={[]} runTool={runTool} />
       </>,
     );
-    const thumbnail = screen.getByRole('button', { name: 'thumbnail' });
-    thumbnail.focus();
-    await user.keyboard('k');
-    await user.click(await screen.findByRole('button', { name: 'file.new' }));
-    expect(returnTo).toBe(thumbnail);
+
+  it('mounts the library only while it is open', async () => {
+    const user = userEvent.setup();
+    mount();
+    expect(screen.queryByLabelText('library')).toBeNull();
+    act(() => openLibrary());
+    await user.click(await screen.findByRole('button', { name: 'close library' }));
+    expect(shellStore.get().libraryOpen).toBe(false);
+    expect(screen.queryByLabelText('library')).toBeNull();
   });
 
-  it('switches to the advanced mode from the hint', async () => {
+  it('is closed, with the focus back where the user was, before the chosen tool runs', async () => {
     const user = userEvent.setup();
-    const changeMode = vi.fn();
-    coreStore.set({ mode: 'simple' });
-    render(<PaletteHost t={t} commands={[command('file.new')]} changeMode={changeMode} />);
-    act(() => openPalette());
-    await user.click(await screen.findByRole('button', { name: 'use advanced' }));
-    expect(changeMode).toHaveBeenCalledWith('advanced');
+    // A dialog the tool opens takes what has the focus now as the place to return it to.
+    const seen: unknown[] = [];
+    mount((id) => seen.push(id, shellStore.get().libraryOpen, document.activeElement?.textContent));
+    screen.getByRole('button', { name: 'thumbnail' }).focus();
+    await user.keyboard('k');
+    await user.click(await screen.findByRole('button', { name: 'choose' }));
+    expect(seen).toEqual(['tools.ocr', false, 'thumbnail']);
+  });
+
+  it('carries a word to the search of the open document, and has none to offer without one', async () => {
+    const user = userEvent.setup();
+    const asked: string[] = [];
+    saveStore.set({
+      ...initialSaveState(),
+      viewer: { find: (word: string) => asked.push(word), openFind: () => asked.push('open') } as never,
+    });
+    mount();
+    act(() => openLibrary());
+    await screen.findByLabelText('library');
+    expect(screen.queryByRole('button', { name: 'find' })).toBeNull();
+
+    const tab = session.openDocument({
+      name: 'a.pdf',
+      bytes: new Uint8Array([1]),
+      sha256: 'a',
+      pageCount: 1,
+    });
+    adoptHandle(tab.id, handle);
+    act(() => hideStartScreen());
+    await user.click(await screen.findByRole('button', { name: 'find' }));
+    expect(asked).toEqual(['quarterly', 'open']);
+    expect(shellStore.get().libraryOpen).toBe(false);
   });
 });
 

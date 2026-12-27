@@ -3,8 +3,6 @@
  */
 
 export const pagesPart = {
-  'pages.select.all': 'Tümünü seç',
-  'pages.select.none': 'Seçimi temizle',
   'pages.selected': '{count} sayfa seçildi',
   'pages.moveUp': 'Yukarı taşı',
   'pages.moveDown': 'Aşağı taşı',
@@ -19,7 +17,6 @@ export const pagesPart = {
   'pages.duplicate': 'Sayfaları çoğalt',
   'pages.duplicate.done': '{count} sayfa çoğaltıldı.',
 
-  'pages.reverse': 'Sayfa sırasını ters çevir',
   'pages.reverse.done': 'Sayfa sırası ters çevrildi.',
 
   'tidy.blank.title': 'Boş sayfaları kaldır',

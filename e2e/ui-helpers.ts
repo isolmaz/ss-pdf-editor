@@ -1,6 +1,6 @@
 /**
  * Shared driving code of the `ui-*.spec.ts` component specs: open a document, export it
- * and read the bytes back, run a command from the palette, and turn page points into
+ * and read the bytes back, run a command from the tool library, and turn page points into
  * client points. Everything here goes through the controls a user touches.
  */
 
@@ -46,19 +46,21 @@ export async function exportBytes(page: Page, name: string): Promise<Uint8Array>
 }
 
 /**
- * Press Enter in the open command palette once the entry it would run is highlighted and
- * enabled: the palette drops an Enter on a disabled entry (a shell that is still opening a
- * document disables most of them) or on a list still filtering, without a word.
+ * Press Enter in the open tool library once the row it would run is highlighted and can be
+ * used: the library drops an Enter on an unavailable row (a shell that is still opening a
+ * document disables most of them), without a word.
  */
 export async function runHighlightedCommand(page: Page): Promise<void> {
-  await expect(page.locator('[role="option"][data-highlighted]:not([aria-disabled="true"])')).toHaveCount(1);
+  const rows = page.getByRole('dialog').getByRole('option', { selected: true });
+  await expect(rows).toHaveCount(1);
+  await expect(rows).not.toHaveAttribute('aria-disabled', 'true');
   await page.keyboard.press('Enter');
 }
 
-/** Run a command by name from the command palette (Ctrl+K). */
+/** Run a command by name from the tool library (Ctrl+K). */
 export async function runCommand(page: Page, command: string): Promise<void> {
   await page.keyboard.press('Control+k');
-  await page.getByRole('combobox').fill(command);
+  await page.getByRole('dialog').getByRole('combobox').fill(command);
   await runHighlightedCommand(page);
 }
 

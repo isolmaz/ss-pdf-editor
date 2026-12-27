@@ -9,10 +9,8 @@
 
 import type { SessionStore } from 'pdf-model';
 import type { DeviceTier, Translator } from 'pdf-shared';
-import type { Command } from 'pdf-ui';
 import type { OpRunResult } from 'pdf-ui/ui';
 import { useEffect, useMemo } from 'react';
-import { STANDALONE_COMMAND_IDS } from '../../commands';
 import { ActivityOverlay } from '../../components/ActivityOverlay';
 import { HomeScreen } from '../../components/HomeScreen';
 import type { RecentDocumentItem } from '../../recent';
@@ -34,8 +32,6 @@ export interface ShellBodyProps {
   readonly session: SessionStore;
   readonly tier: DeviceTier;
   readonly t: Translator;
-  readonly commands: readonly Command[];
-  readonly runHomeCommand: (commandId: string) => void;
   readonly dialogContext: RightDockProps['dialogContext'];
   readonly home: {
     readonly openFilesFromSurface: (files: readonly File[]) => Promise<void>;
@@ -50,7 +46,7 @@ export interface ShellBodyProps {
 }
 
 export function ShellBody(props: ShellBodyProps) {
-  const { session, tier, t, commands, results } = props;
+  const { session, tier, t, results } = props;
   const { activeTab, tabs, isHome } = useEditState(session, tier);
   const editor = useEditorSurfaces();
   const busy = useCore((state) => state.busy);
@@ -85,12 +81,6 @@ export function ShellBody(props: ShellBodyProps) {
                       : 'merge-files',
               );
           }}
-          // The grid is the discovery surface named 'all tools': it shows the same tools in either
-          // mode (the simple mode filters the menus and the palette, it never disables).
-          commands={commands}
-          standaloneCommands={STANDALONE_COMMAND_IDS}
-          onRunCommand={props.runHomeCommand}
-          activeDocumentName={activeTab === null ? null : activeTab.name}
           openIds={openIds}
           onSelectRecent={props.home.selectRecent}
           busy={busy}

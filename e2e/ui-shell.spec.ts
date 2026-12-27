@@ -1,13 +1,13 @@
 /**
  * The shell's own controls, as a keyboard or mouse user meets them: the application menu
- * bar (roving tabindex, arrow navigation, activation), the command palette (ranking,
- * recents, the empty state the simple mode offers a way out of) and the settings dialog's
- * theme and language choices.
+ * bar (roving tabindex, arrow navigation, activation), the tool library (ranking,
+ * groups, the word no tool has, an unavailable tool) and the settings dialog's theme and
+ * language choices.
  */
 
 import type { Page } from 'playwright/test';
 import { expect, test } from './test';
-import { openPdf } from './ui-helpers';
+import { openPdf, runCommand } from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -49,17 +49,17 @@ test('menu bar: arrows move along the bar, open a menu, walk its items and Enter
     const id = await menu.getAttribute('aria-activedescendant');
     return id === null ? null : ((await page.locator(`[id="${id}"]`).textContent()) ?? '');
   };
-  expect(await active()).toContain('Create a blank document');
+  expect(await active()).toContain('Open file');
   await page.keyboard.press('ArrowDown');
-  expect(await active()).toContain('Open');
+  expect(await active()).toContain('Blank document');
   await page.keyboard.press('End');
-  expect(await active()).toContain('Close tab');
+  expect(await active()).toContain('Close document');
   await page.keyboard.press('ArrowDown');
-  expect(await active()).toContain('Create a blank document');
+  expect(await active()).toContain('Open file');
   await page.keyboard.press('ArrowUp');
-  expect(await active()).toContain('Close tab');
+  expect(await active()).toContain('Close document');
   await page.keyboard.press('Home');
-  expect(await active()).toContain('Create a blank document');
+  expect(await active()).toContain('Open file');
   await expect(items.first()).toBeVisible();
 
   // Along an open bar the arrows swap the menu showing.
@@ -74,7 +74,7 @@ test('menu bar: arrows move along the bar, open a menu, walk its items and Enter
 
   // ArrowUp on a trigger opens its menu on the last entry.
   await page.keyboard.press('ArrowUp');
-  expect(await active()).toContain('Close tab');
+  expect(await active()).toContain('Close document');
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
 
@@ -82,7 +82,7 @@ test('menu bar: arrows move along the bar, open a menu, walk its items and Enter
   await help.focus();
   await page.keyboard.press('Enter');
   await expect(help).toHaveAttribute('aria-expanded', 'true');
-  expect(await active()).toContain('Search commands');
+  expect(await active()).toContain('All tools');
   await page.keyboard.press('ArrowDown');
   expect(await active()).toContain('Keyboard shortcuts');
   await page.keyboard.press('Enter');
@@ -126,70 +126,63 @@ test('menu bar: hovering another trigger moves the open menu, a press elsewhere 
   await expect(page.getByRole('menu')).toHaveCount(0);
 });
 
-test('command palette: ranking by label, keyword and group, recents first, mouse and keyboard run one command', async ({
+test('tool library: ranked by name then keyword, chosen with mouse and keyboard, and a tool that cannot run says why', async ({
   page,
 }) => {
   await openPdf(page);
   const input = page.getByRole('combobox');
-  const options = page.getByRole('option');
+  const options = page.getByRole('dialog').getByRole('option');
 
   await page.keyboard.press('Control+k');
   await expect(input).toBeFocused();
-  // An exact label wins over a longer one that merely contains it.
-  await input.fill('Rename');
-  await expect(options.first()).toContainText('Rename');
-  // A group name finds its commands: "Settings" is also the name of a menu.
+  // A tool without a row of its own appears once its name or a keyword is typed.
+  await expect(options.filter({ hasText: 'Dark theme' })).toHaveCount(0);
   await input.fill('theme');
   await expect(options.filter({ hasText: 'Dark theme' })).toHaveCount(1);
-  // Fuzzy: the letters of the query in order.
-  await input.fill('shtcts');
-  await expect(options.filter({ hasText: 'Keyboard shortcuts' })).toHaveCount(1);
-  // A query nothing matches shows the empty state and the count says zero.
+  await input.fill('rename');
+  await expect(options.first()).toHaveAccessibleName('Rename document');
   await input.fill('zzzzqq');
-  await expect(page.getByText('No matching commands')).toBeVisible();
-  await expect(page.getByText('0 command(s)')).toBeVisible();
+  await expect(page.getByText('There is no tool called “zzzzqq”.')).toBeVisible();
 
-  // Clicking an entry runs it once and closes the palette.
+  // Clicking a row runs it once and closes the library.
   await input.fill('Keyboard shortcuts');
   await options.first().click();
   await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();
   await expect(input).toHaveCount(0);
   await page.keyboard.press('Escape');
 
-  // The command just used heads the empty query's list the next time.
+  // Enter on an unavailable row runs nothing: there is nothing to undo.
   await page.keyboard.press('Control+k');
-  await expect(options.first()).toContainText('Keyboard shortcuts');
-  const recent = await page.evaluate(() => window.localStorage.getItem('pdf-editor.recent-commands'));
-  expect(JSON.parse(recent ?? '[]')[0]).toBe(await recentId(page));
-  // Enter on a disabled highlighted entry runs nothing: Undo is disabled with no edit made.
   await input.fill('Undo');
-  await expect(options.first()).toContainText('Undo');
+  await expect(options.first()).toHaveAccessibleDescription(/^Not available: /);
   await page.keyboard.press('Enter');
   await expect(input).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(input).toHaveCount(0);
 });
 
-/** The id of the recorded command: the first entry of the stored list. */
-async function recentId(page: Page): Promise<string> {
-  const stored = await page.evaluate(() => window.localStorage.getItem('pdf-editor.recent-commands'));
-  return (JSON.parse(stored ?? '[]') as string[])[0] ?? '';
-}
-
-test('command palette: the simple mode names what it hides and offers the advanced mode', async ({
+test('tool library: the arrows walk the groups and change column while nothing is typed', async ({
   page,
 }) => {
-  await openPdf(page, 'doc.pdf', undefined, { advanced: false });
+  await openPdf(page);
   await page.keyboard.press('Control+k');
   const input = page.getByRole('combobox');
-  await input.fill('Optimize');
-  await expect(page.getByText('No matching commands')).toBeVisible();
-  const way = page.getByRole('button', { name: 'Advanced mode' });
-  await expect(way).toBeVisible();
-  await way.click();
-  // Back on the input, with the hidden command now listed.
+  const active = page.getByRole('dialog').getByRole('option', { selected: true });
   await expect(input).toBeFocused();
-  await expect(page.getByRole('option', { name: /Reduce file size/ }).first()).toBeVisible();
+  await expect(active).toHaveCount(0);
+
+  await page.keyboard.press('ArrowDown');
+  await expect(active).toHaveAccessibleName('Edit text');
+  await page.keyboard.press('ArrowRight');
+  await expect(active).toHaveAccessibleName('Insert pages');
+  await page.keyboard.press('ArrowLeft');
+  await expect(active).toHaveAccessibleName('Edit text');
+  await expect(input).toBeFocused();
+
+  // With a word in the field the same keys move the caret.
+  await input.fill('page');
+  await page.keyboard.press('ArrowLeft');
+  expect(await input.evaluate((field) => (field as HTMLInputElement).selectionStart)).toBe(3);
 });
 
 test('settings: theme and language choices persist and change the page', async ({ page }) => {
@@ -228,7 +221,7 @@ test('settings: theme and language choices persist and change the page', async (
   await expect(page.locator('html')).toHaveAttribute('data-mode', 'dark');
 });
 
-test('menus: the View zoom entries are told apart, Help prints the palette shortcut once, and Page works with no selection', async ({
+test('menus: the View zoom entries are told apart, Help prints the library shortcut once, and Page works with no selection', async ({
   page,
 }) => {
   await openPdf(page);
@@ -241,7 +234,7 @@ test('menus: the View zoom entries are told apart, Help prints the palette short
   await page.keyboard.press('Escape');
 
   await trigger(page, 'Help').click();
-  const search = page.getByRole('menu').getByRole('menuitem', { name: /^Search commands/ });
+  const search = page.getByRole('menu').getByRole('menuitem', { name: /^All tools/ });
   await expect(search).toHaveCount(1);
   await expect(search).not.toContainText('(Ctrl+K)');
   await expect(search).toContainText('Ctrl+K');
@@ -253,7 +246,7 @@ test('menus: the View zoom entries are told apart, Help prints the palette short
   await expect(page.locator('[role="status"]').filter({ hasText: '1 page(s) rotated' })).toBeVisible();
 });
 
-test('simple mode: File offers Open and Close, the palette names the hidden OCR beside other hits, and Advanced mode brings the advanced rails back', async ({
+test('simple mode: File offers Open and Close, and the library runs a tool the menus leave out', async ({
   page,
 }) => {
   await openPdf(page, 'doc.pdf', undefined, { advanced: false });
@@ -261,21 +254,11 @@ test('simple mode: File offers Open and Close, the palette names the hidden OCR 
   await trigger(page, 'File').click();
   const items = page.getByRole('menu').getByRole('menuitem');
   await expect(items.filter({ hasText: /^Open/ })).toHaveCount(1);
-  await expect(items.last()).toContainText('Close tab');
+  await expect(items.last()).toContainText('Close document');
   await page.keyboard.press('Escape');
 
-  // "ocr" matches a few visible commands by letters in order; the hidden OCR tool is still named.
-  await page.keyboard.press('Control+k');
-  await page.getByRole('combobox').fill('ocr');
-  const palette = page.getByRole('dialog').filter({ has: page.getByRole('combobox') });
-  await expect(palette.getByText(/matching command\(s\) are hidden by the simple mode\./)).toBeVisible();
-  await palette.getByRole('button', { name: 'Advanced mode' }).click();
-  await expect(page.getByRole('option', { name: /OCR/ }).first()).toBeVisible();
-  await page.keyboard.press('Escape');
-
-  // The mode switch brings back the rail button and the dock tab the simple mode hides.
-  await expect(page.getByRole('button', { name: 'Measure', exact: true })).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'Redaction', exact: true })).toBeVisible();
+  await runCommand(page, 'ocr');
+  await expect(page.getByRole('region', { name: /Text recognition/ })).toBeVisible({ timeout: 30_000 });
 });
 
 test('simple mode: no measure or redact button on the rail, and no redaction, comparison, accessibility or PDF/A tab', async ({

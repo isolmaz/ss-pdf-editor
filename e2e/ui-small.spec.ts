@@ -367,7 +367,7 @@ test('flatten refuses a form pdf.js does not render as XFA and says why, produci
   page,
 }) => {
   await openPdf(page, 'unrendered.pdf', xfaWithoutNeedsRendering());
-  await menuItem(page, 'Tools', 'Flatten XFA form to a normal PDF…');
+  await menuItem(page, 'Tools', 'Convert XFA to normal PDF');
   const form = page.getByRole('region', { name: 'Flatten XFA form to a normal PDF' });
   await expect(form).toBeVisible();
   await form.getByRole('button', { name: 'Open in new tab', exact: true }).click();

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** The command list and the home screen's way of running one. */
+/** The command list and the tool library's way of running one. */
 
 import { act, cleanup, renderHook } from '@testing-library/react';
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
@@ -203,7 +203,7 @@ describe('useShellCommands', () => {
     run(result, 'settings.open');
     expect(shellStore.get().settingsOpen).toBe(true);
     run(result, 'help.palette');
-    expect(shellStore.get().paletteOpen).toBe(true);
+    expect(shellStore.get().libraryOpen).toBe(true);
     run(result, 'tools.compare');
     expect(coreStore.get().rightTab).toBe('compare');
     run(result, 'tools.redaction-audit');
@@ -235,9 +235,8 @@ describe('useShellCommands', () => {
     expect(ui.setTheme).toHaveBeenCalledWith('dark');
   });
 
-  it('leaves the simple mode from the palette hint', () => {
+  it('sets the light theme with no document open', () => {
     const { result } = mount();
-    expect(result.current.commands.length).toBeGreaterThan(0);
     run(result, 'settings.theme.light');
     expect(ui.setTheme).toHaveBeenCalledWith('light');
   });
@@ -271,15 +270,17 @@ describe('useShellCommands', () => {
     expect(request).toHaveBeenCalled();
   });
 
-  it('runs the home screen tool at once when it needs no document', () => {
+  it('runs a tool at once when it needs no document', () => {
     const { result } = mount();
-    act(() => result.current.runHomeCommand('file.batch'));
+    act(() => result.current.runTool('settings.theme.dark'));
+    expect(ui.setTheme).toHaveBeenCalledWith('dark');
     expect(openStore.get().pendingHomeCommand).toBeNull();
+    expect(actions.openViaPicker).not.toHaveBeenCalled();
   });
 
   it('asks for a file first and waits for its tab when the tool needs a document', () => {
     const { result } = mount();
-    act(() => result.current.runHomeCommand('tools.properties'));
+    act(() => result.current.runTool('tools.properties'));
     expect(openStore.get().pendingHomeCommand).toBe('tools.properties');
     expect(actions.openViaPicker).toHaveBeenCalled();
   });
@@ -288,7 +289,7 @@ describe('useShellCommands', () => {
     openReadyTab();
     openStore.set({ showHomeScreen: true });
     const { result } = mount();
-    act(() => result.current.runHomeCommand('tools.properties'));
+    act(() => result.current.runTool('tools.properties'));
     expect(openStore.get().showHomeScreen).toBe(false);
     expect(actions.openDialog).toHaveBeenCalledWith('properties');
   });
@@ -299,7 +300,7 @@ describe('useShellCommands', () => {
     const { result } = mount();
     // A fresh document has nothing to undo.
     expect(result.current.commands.find((item) => item.id === 'edit.undo')?.disabled).toBe(true);
-    act(() => result.current.runHomeCommand('edit.undo'));
+    act(() => result.current.runTool('edit.undo'));
     expect(actions.stepHistoryNow).not.toHaveBeenCalled();
     expect(openStore.get().showHomeScreen).toBe(true);
     expect(openStore.get().pendingHomeCommand).toBeNull();
@@ -339,13 +340,13 @@ describe('useShellCommands', () => {
 
   it('ignores an unknown tool', () => {
     const { result } = mount();
-    act(() => result.current.runHomeCommand('no.such.command'));
+    act(() => result.current.runTool('no.such.command'));
     expect(actions.openViaPicker).not.toHaveBeenCalled();
   });
 
   it('runs a waiting tool once its document is shown and no operation holds it', () => {
     const { result } = mount();
-    act(() => result.current.runHomeCommand('tools.properties'));
+    act(() => result.current.runTool('tools.properties'));
     expect(actions.openDialog).not.toHaveBeenCalled();
     act(() => coreStore.set({ busy: true }));
     act(() => {
@@ -355,6 +356,26 @@ describe('useShellCommands', () => {
     act(() => coreStore.set({ busy: false }));
     expect(actions.openDialog).toHaveBeenCalledWith('properties');
     expect(openStore.get().pendingHomeCommand).toBeNull();
+  });
+
+  it('says why a waiting tool cannot run on the document that was opened', () => {
+    const { result } = mount();
+    act(() => result.current.runTool('tools.unlock'));
+    act(() => {
+      openReadyTab();
+    });
+    expect(actions.openDialog).not.toHaveBeenCalled();
+    expect(coreStore.get().notice).toContain(t('cmd.reason.notProtected'));
+    expect(openStore.get().pendingHomeCommand).toBeNull();
+  });
+
+  it('knows a document without an XFA form once its forms are read', () => {
+    const tab = openReadyTab();
+    const { result } = mount();
+    const fill = () => result.current.commands.find((item) => item.id === 'tools.xfa-fill');
+    expect(fill()?.disabled).toBeFalsy();
+    act(() => formInventoryRead({ tabId: tab.id, key: formInventoryKey(tab), fields: [], xfa: null }));
+    expect([fill()?.disabled, fill()?.disabledReason]).toEqual([true, 'error.no-xfa.message']);
   });
 
   it('drops a waiting tool that has no such command', () => {

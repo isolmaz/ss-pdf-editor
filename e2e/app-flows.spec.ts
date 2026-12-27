@@ -340,5 +340,5 @@ test('closing an untouched document asks nothing, shows the other document, and 
   }
   await close.click();
   await expect(page.locator(CANVAS)).toHaveCount(0);
-  await expect(page.getByRole('tab', { name: 'Start', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Recent', exact: true })).toBeVisible();
 });

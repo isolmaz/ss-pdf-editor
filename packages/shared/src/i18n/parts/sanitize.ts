@@ -25,8 +25,6 @@ export const sanitizePart = {
   'sanitize.done': 'Belge temizlendi: {count} öğe kaldırıldı.',
   'tools.sanitize': 'Belgeyi temizle',
   'tools.sanitizeDesc': 'Betik, ek dosya, üst veri ve gizli içeriği tek adımda kaldırın',
-  'home.tool.sanitize':
-    'Betikleri, ekli dosyaları, üst veriyi ve gizli katmanları kaldırın; çıktı doğrulanır.',
 
   'op.progress.sanitize.scan': 'Belge taranıyor ve temizleniyor',
   'op.progress.sanitize.save': 'Dosya yazılıyor',

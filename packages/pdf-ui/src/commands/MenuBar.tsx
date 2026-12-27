@@ -1,7 +1,7 @@
 /**
  * The application menu bar: one trigger per `MENU_GROUPS`
  * entry, the commands of that group in a menu, and the same `Command` objects the
- * palette and the toolbar render.
+ * library and the toolbar render.
  *
  * **Kumo has no menubar.** Its `MenuBar` export is a deprecated horizontal
  * icon-button toolbar, not `role="menubar"`: it takes an icon and a tooltip per
@@ -285,17 +285,12 @@ export function MenuBar({ t, commands }: MenuBarProps) {
                             command.danger === true ? 'text-kumo-danger' : 'text-kumo-default'
                           }`}
                         >
-                          {command.icon === undefined ? null : (
-                            <span aria-hidden="true" className="shrink-0 text-kumo-subtle">
-                              {command.icon}
-                            </span>
-                          )}
                           <span className="min-w-0 flex-1 truncate">{t(command.labelKey)}</span>
                           {command.checked === true ? (
                             <Check aria-hidden="true" className="size-3 shrink-0" />
                           ) : null}
                           {command.shortcut === undefined ? null : (
-                            <span className="ms-auto shrink-0 text-[11px] tabular-nums text-kumo-subtle">
+                            <span className="ms-auto shrink-0 text-xs tabular-nums text-kumo-subtle">
                               {command.shortcut}
                             </span>
                           )}

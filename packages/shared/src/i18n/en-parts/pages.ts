@@ -1,6 +1,4 @@
 export const pagesPart = {
-  'pages.select.all': 'Select all',
-  'pages.select.none': 'Clear selection',
   'pages.selected': '{count} page(s) selected',
   'pages.moveUp': 'Move up',
   'pages.moveDown': 'Move down',
@@ -15,7 +13,6 @@ export const pagesPart = {
   'pages.duplicate': 'Duplicate pages',
   'pages.duplicate.done': '{count} page(s) duplicated.',
 
-  'pages.reverse': 'Reverse page order',
   'pages.reverse.done': 'Page order reversed.',
 
   'tidy.blank.title': 'Remove blank pages',

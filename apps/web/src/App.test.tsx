@@ -53,7 +53,7 @@ vi.mock('./features/shell/ShellBody', () => ({
 }));
 vi.mock('./features/shell/ShellStatusBar', () => ({ ShellStatusBar: () => null }));
 vi.mock('./features/shell/ShellOverlays', () => ({
-  PaletteHost: () => null,
+  LibraryHost: () => null,
   SettingsHost: () => null,
 }));
 vi.mock('./features/shell/use-document-effects', async (importOriginal) => ({

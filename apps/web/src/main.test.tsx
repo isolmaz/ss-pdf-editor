@@ -42,8 +42,8 @@ vi.mock('./serviceWorkerUpdate', () => ({ initServiceWorkerUpdates: outside.init
 vi.mock('pdf-ui/printing', () => {
   throw new Error('the printing chunk is not available');
 });
-vi.mock('pdf-ui/palette', () => {
-  throw new Error('the palette chunk is not available');
+vi.mock('pdf-ui/library', () => {
+  throw new Error('the library chunk is not available');
 });
 
 /**

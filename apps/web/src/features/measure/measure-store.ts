@@ -60,7 +60,7 @@ export function useMeasureMode(): MeasureMode | null {
 }
 
 /**
- * Arm the ruler with one measurement — the one value the rail, the palette, the menu and the
+ * Arm the ruler with one measurement — the one value the rail, the tool library, the menu and the
  * strip all write, so arming it from any of them cannot leave two answers behind.
  */
 export function armMeasure(mode: MeasureMode): void {

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from './test';
 import { labelledPdf, readProducedPageTexts } from './tool-fixture';
-import { reviewHeading, runForm } from './ui-helpers';
+import { reviewHeading, runCommand, runForm } from './ui-helpers';
 
 /**
  * Repair PDF: a file that was cut off before its cross-reference table is rebuilt into a clean
@@ -27,8 +27,8 @@ test('repair: a file with no cross-reference table becomes a clean copy that ope
   page,
 }) => {
   await page.goto('/editor/');
-  await page.getByRole('tab', { name: 'All tools', exact: true }).click();
-  await page.getByRole('button', { name: /^Repair PDF/ }).click();
+  await expect(page.getByRole('button', { name: 'All tools' })).toBeVisible();
+  await runCommand(page, 'Repair PDF');
   const dialog = page.getByRole('dialog', { name: 'Repair PDF' });
   await expect(dialog).toBeVisible({ timeout: 30_000 });
   await dialog.locator('input[type="file"]').setInputFiles({

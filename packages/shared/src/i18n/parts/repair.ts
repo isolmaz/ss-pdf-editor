@@ -9,8 +9,6 @@ export const repairPart = {
   'repair.suffix': 'onarıldı',
   'repair.done': 'Dosya onarıldı: {name}.',
   'repair.doneClean': 'Dosyanın onarıma ihtiyacı yoktu; {name} olarak yeniden yazıldı.',
-  'home.tool.repair':
-    'Açılmayan ya da sayfaları eksik görünen bozuk bir PDF’yi yeniden kurup temiz bir kopya kaydedin.',
   'open.repairHint': 'Dosya menüsündeki “PDF’yi onar” komutunu deneyin.',
   'op.note.repair.rebuilt': 'Dosya bozuktu; yapısı içinde bulunan nesnelerden yeniden kuruldu.',
   'op.note.repair.check': 'Sayfaları kontrol edin: bozuk dosyadan okunamayan içerik geri getirilemez.',

@@ -105,7 +105,7 @@ test('duplicating, moving and deleting pages reach the file, and undo takes them
 
   await thumbs(page).first().click();
   await page.getByRole('menuitem', { name: 'Page', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Duplicate pages' }).click();
+  await page.getByRole('menuitem', { name: 'Duplicate' }).click();
   await expect(thumbs(page)).toHaveCount(3);
 
   await thumbs(page).nth(2).dragTo(thumbs(page).first());
@@ -211,8 +211,8 @@ test('closing an edited document asks first, and the recent list names its contr
   await expect(notice(page, '1 page(s) rotated')).toBeVisible();
 
   await page.keyboard.press('Control+k');
-  await page.getByRole('combobox').fill('Close tab');
-  await page.getByRole('option').filter({ hasText: 'Close tab' }).first().click();
+  await page.getByRole('dialog').getByRole('combobox').fill('Close document');
+  await page.getByRole('option').filter({ hasText: 'Close document' }).first().click();
   const dialog = page.getByRole('dialog', { name: /recent\.pdf/ });
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Close without saving' }).click();

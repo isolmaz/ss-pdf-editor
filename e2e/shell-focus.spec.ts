@@ -1,10 +1,10 @@
 /**
- * Where the keyboard focus is after an operation, a closed form and the command palette, and that
+ * Where the keyboard focus is after an operation, a closed form and the tool library, and that
  * a message in the status bar moves no button under the pointer.
  */
 
 import type { Locator, Page } from 'playwright/test';
-import { CANVAS, notice, openApp, palette, rotateCurrentPage, statusRotate } from './app-helpers';
+import { CANVAS, notice, openApp, rotateCurrentPage, runTool, statusRotate } from './app-helpers';
 import { expect, test } from './test';
 import { labelledPdf } from './tool-fixture';
 import { openPdf } from './ui-helpers';
@@ -61,11 +61,11 @@ test("'Move right' keeps the focus, so a second press moves the selected mark ag
   }
 });
 
-test('a tool opened from the palette starts at its title; cancelling it goes to the tool list', async ({
+test('a tool opened from the library starts at its title; cancelling it goes to the tool list', async ({
   page,
 }) => {
   await openApp(page, 'form.pdf', labelledPdf('Form', 2));
-  await palette(page, 'Split document');
+  await runTool(page, 'Split document');
   const form = page.getByRole('region', { name: 'Split document' });
   await expect(form.getByRole('heading', { name: 'Split document' })).toBeFocused({ timeout: 30_000 });
   await form.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -73,7 +73,7 @@ test('a tool opened from the palette starts at its title; cancelling it goes to 
   await expect(page.locator('[data-tool="split"]')).toBeFocused();
 });
 
-test('a dialog opened from the palette returns the focus to where the user was', async ({ page }) => {
+test('a dialog opened from the library returns the focus to where the user was', async ({ page }) => {
   await openApp(page, 'back.pdf', labelledPdf('Back', 2), { advanced: false });
   const thumbnail = page.getByRole('option', { name: 'Go to page 1' });
   for (const [command, dialog] of [
@@ -81,7 +81,7 @@ test('a dialog opened from the palette returns the focus to where the user was',
     ['Settings', /Settings/],
   ] as const) {
     await thumbnail.focus();
-    await palette(page, command);
+    await runTool(page, command);
     await expect(page.getByRole('dialog', { name: dialog })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog', { name: dialog })).toBeHidden();

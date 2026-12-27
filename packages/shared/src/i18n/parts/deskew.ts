@@ -5,7 +5,6 @@ export const deskewPart = {
   'deskew.intro':
     'Taranmış sayfaların eğikliği ölçülür ve içerik dikleştirilir. Tarama yeniden kodlanmaz, sayfa boyutu değişmez; açıklamalar yerinde kalır.',
   'deskew.done': '{count} sayfa düzeltildi.',
-  'home.tool.deskew': 'Eğik taranmış sayfaları ölçüp dikleştirin.',
   'op.progress.deskew': 'Sayfa eğikliği ölçülüyor',
 
   'deskew.note.straightened': 'Sayfa {page}: {angle:degrees} eğiklik giderildi.',

@@ -21,6 +21,7 @@ import { Button } from 'pdf-ui/ui';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { toggleRightPanel, toggleTool, useCore } from '../features/core/core-store';
 import { toggleReading, useReading } from '../features/reading/reading-store';
+import { shortcutHint, withShortcut } from '../useShortcuts';
 
 /**
  * The editor's header: identity, menus, the four task shortcuts, the document switcher
@@ -30,9 +31,9 @@ import { toggleReading, useReading } from '../features/reading/reading-store';
  * least essential first, so the file actions and the document name are the last to go. As the
  * bar narrows, the file actions' labels yield first (below 1440 px: in Turkish, the default
  * language, they and the task names do not fit together before that), then the task names
- * (below `xl`), the menu bar (below `lg`; the palette holds the same commands), the task
- * shortcuts (below `md`), and on a phone (below `sm`) the Find button (the palette and Ctrl+F
- * reach it); Open stays, as an icon.
+ * (below `xl`), the menu bar (below `lg`; the tool library holds the same commands), the task
+ * shortcuts (below `md`), and on a phone (below `sm`) the Find button (Ctrl+F
+ * reaches it); Open stays, as an icon.
  *
  * The task shortcuts are not "modes" with one highlighted: the app has no modes, and a
  * highlighted "Edit" while the select tool is armed, or "Read" after the reading pane
@@ -66,7 +67,7 @@ export interface EditorHeaderProps {
   readonly onExport: () => void;
   readonly onExportOptions: () => void;
   readonly onSearch: () => void;
-  readonly onPalette: () => void;
+  readonly onLibrary: () => void;
   readonly menu: ReactNode;
   readonly tabs: readonly { readonly id: string; readonly name: string; readonly dirty: boolean }[];
   readonly activeTabId: string | null;
@@ -131,7 +132,7 @@ export function EditorHeader({
   onExport,
   onExportOptions,
   onSearch,
-  onPalette,
+  onLibrary,
   menu,
   tabs,
   activeTabId,
@@ -171,7 +172,7 @@ export function EditorHeader({
 
   return (
     <header className="flex h-12 shrink-0 items-center gap-1 border-b border-kumo-line bg-kumo-base px-2 select-none sm:gap-2 sm:px-3">
-      {/* Identity and menus: the menus yield first on a narrow bar (they are also in the palette). */}
+      {/* Identity and menus: the menus yield first on a narrow bar (the tool library has their commands too). */}
       <div className="flex min-w-0 shrink-0 items-center gap-1">
         <button
           type="button"
@@ -260,8 +261,8 @@ export function EditorHeader({
           </button>
         )}
         {showTabMenu && !renaming ? (
-          <div className="pdf-overlay-shadow absolute top-full left-1/2 z-50 mt-1 w-64 max-w-[90vw] -translate-x-1/2 rounded-lg border border-kumo-line bg-kumo-base p-1">
-            <div className="px-2 py-1 text-[11px] font-semibold tracking-wider text-kumo-subtle uppercase">
+          <div className="shadow-pdf-overlay absolute top-full left-1/2 z-50 mt-1 w-64 max-w-[90vw] -translate-x-1/2 rounded-lg border border-kumo-line bg-kumo-base p-1">
+            <div className="px-2 py-1 text-xs font-semibold tracking-wider text-kumo-subtle uppercase">
               {t('shell.openTabs')} ({tabs.length})
             </div>
             <div className="max-h-48 overflow-y-auto">
@@ -316,10 +317,10 @@ export function EditorHeader({
         </button>
         <button
           type="button"
-          onClick={onPalette}
+          onClick={onLibrary}
           className={ICON_CLASS}
-          title={`${t('palette.title')} (Ctrl+K)`}
-          aria-label={t('palette.title')}
+          title={withShortcut(t('library.title'), shortcutHint('help.palette'))}
+          aria-label={t('library.title')}
         >
           <ListMagnifyingGlass size={16} aria-hidden="true" />
         </button>

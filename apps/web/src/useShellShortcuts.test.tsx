@@ -30,7 +30,7 @@ function shortcuts(): ShellShortcuts {
     lastPage: action(),
     undo: action(),
     redo: action(),
-    palette: action(),
+    library: action(),
     toggleLeftDock: action(),
     toggleRightDock: action(),
     armTool: action(),
@@ -271,7 +271,7 @@ describe('an open dialog', () => {
     expect(pressOn(button, 'k', { ctrlKey: true }).defaultPrevented).toBe(true);
 
     expect(actions.save).toHaveBeenCalledTimes(1);
-    expect(actions.palette).toHaveBeenCalledTimes(1);
+    expect(actions.library).toHaveBeenCalledTimes(1);
   });
 });
 

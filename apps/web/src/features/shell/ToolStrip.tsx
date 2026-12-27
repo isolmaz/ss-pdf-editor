@@ -52,7 +52,7 @@ export function ToolStrip({ session, tier, t, actions }: ToolStripProps) {
           It scrolls sideways on a narrow screen instead of wrapping into a taller row. */}
       <div className="flex h-9 shrink-0 items-center overflow-x-auto overflow-y-hidden border-b border-kumo-line bg-kumo-base px-3">
         {locked ? (
-          <div role="status" className="flex min-w-max items-center gap-2 text-[11px] text-kumo-warning">
+          <div role="status" className="flex min-w-max items-center gap-2 text-xs text-kumo-warning">
             <span>{t('locked.banner')}</span>
             <Button size="sm" shape="base" disabled={busy} onClick={() => void actions.unlockActiveCopy()}>
               {t('locked.unlockCopy')}

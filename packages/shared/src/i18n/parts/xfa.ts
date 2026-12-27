@@ -14,13 +14,6 @@ export const xfaPart = {
   'xfa.banner.flatten': 'Normal PDF’ye dönüştür',
   'xfa.banner.data': 'XFA verisi…',
 
-  // commands
-  'xfa.cmd.fill': 'XFA formunu doldur…',
-  'xfa.cmd.remove': 'XFA’yı kaldır (form alanları kalsın)…',
-  'xfa.cmd.flatten': 'XFA formunu normal PDF’ye dönüştür…',
-  'xfa.cmd.data': 'XFA verisini dışa/içe aktar…',
-  'home.tool.xfa': 'Adobe’nin eski XFA formunu doldurun, düz sayfa hâline getirin ya da XFA kısmını silin.',
-
   // fill dialog
   'xfa.fill.title': 'XFA formunu doldur',
   'xfa.fill.intro':

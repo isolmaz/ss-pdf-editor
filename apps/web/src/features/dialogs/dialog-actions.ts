@@ -196,7 +196,7 @@ export function createDialogOpeners(deps: DialogOpenerDeps) {
    * and no run — it answers with no tab open, in either interface mode.
    *
    * A modal surface takes the pointer, so an armed tool is put away first, exactly as
-   * the palette does it: a measure overlay left armed under the dialog would swallow
+   * the tool library does it: a measure overlay left armed under the dialog would swallow
    * its clicks.
    */
   function showShortcuts(): void {
@@ -215,7 +215,7 @@ export function createDialogOpeners(deps: DialogOpenerDeps) {
     shortcutsClosed();
     /**
      * Focus goes back where it came from, or to the shell's own first control: the
-     * opener is often a menu trigger that is still mounted, but the palette's search
+     * opener is often a menu trigger that is still mounted, but the library's search
      * field is not, and a dialog that leaves focus on `<body>` costs the keyboard user
      * their place. The same rule the close-tab prompt follows.
      */

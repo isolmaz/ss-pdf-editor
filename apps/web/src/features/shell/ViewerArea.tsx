@@ -98,7 +98,7 @@ export function ViewerArea({ session, tier, t, actions }: ViewerAreaProps) {
           title={t('nav.togglePages')}
           aria-label={t('nav.togglePages')}
           onClick={() => showLeftDock()}
-          className="absolute start-0 top-3 z-30 flex h-9 w-4 items-center justify-center rounded-e-md border border-s-0 border-kumo-line bg-kumo-base/95 text-kumo-subtle hover:bg-kumo-recessed hover:text-kumo-strong pdf-floating-shadow transition-all"
+          className="absolute start-0 top-3 z-30 flex h-9 w-4 items-center justify-center rounded-e-md border border-s-0 border-kumo-line bg-kumo-base/95 text-kumo-subtle hover:bg-kumo-recessed hover:text-kumo-strong shadow-pdf-overlay transition-all"
         >
           <CaretRight size={12} weight="bold" className="rtl:-scale-x-100" />
         </button>
@@ -111,7 +111,7 @@ export function ViewerArea({ session, tier, t, actions }: ViewerAreaProps) {
           title={t('tools.all')}
           aria-label={t('tools.all')}
           onClick={() => showRightDock()}
-          className="absolute end-0 top-3 z-30 flex h-9 w-4 items-center justify-center rounded-s-md border border-e-0 border-kumo-line bg-kumo-base/95 text-kumo-subtle hover:bg-kumo-recessed hover:text-kumo-strong pdf-floating-shadow transition-all"
+          className="absolute end-0 top-3 z-30 flex h-9 w-4 items-center justify-center rounded-s-md border border-e-0 border-kumo-line bg-kumo-base/95 text-kumo-subtle hover:bg-kumo-recessed hover:text-kumo-strong shadow-pdf-overlay transition-all"
         >
           <CaretLeft size={12} weight="bold" className="rtl:-scale-x-100" />
         </button>

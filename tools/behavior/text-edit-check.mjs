@@ -148,38 +148,27 @@ async function check(name, fn, timeoutMs = CHECK_TIMEOUT_MS) {
 }
 
 /**
- * Open a command through the palette, by a label pattern (`Ctrl+K` then Enter is the
- * palette's own keyboard path — the one a user takes, and the one that does not depend on
- * the item markup).
+ * Open a tool through the tool library (`Ctrl+K`), by a label pattern.
  */
-async function openPalette(pattern) {
-  // The palette's own input, not "any listbox": a dock panel's select is a listbox too, and
-  // a looser guard would trip on those instead of on the palette.
-  const input = page.locator('input[aria-label="Komut paleti"], input[placeholder*="Komut"]').first();
+async function openFromLibrary(pattern) {
+  const input = page.getByRole('combobox', { name: 'Tüm araçlar' });
   await page.keyboard.press('Control+K');
-  // The primitive focuses the input on mount; keys typed before that go to the page.
-  await input.waitFor({ state: 'visible', timeout: 10_000 });
-  await page.waitForFunction(
-    () => document.activeElement?.matches('input[aria-label="Komut paleti"], input[placeholder*="Komut"]'),
-    undefined,
-    { timeout: 10_000 },
-  );
-  await page.keyboard.type(pattern.split('|')[0]);
+  await input.fill(pattern.split('|')[0]);
   const option = page.getByRole('option', { name: new RegExp(pattern, 'i') }).first();
   try {
     // The filtered list is the signal; a pattern that never shows reports what the list holds.
     await option.waitFor({ state: 'visible', timeout: 10_000 });
   } catch {
     const names = await page.getByRole('option').allInnerTexts();
-    throw new Error(`no palette entry matches /${pattern}/ — entries: ${JSON.stringify(names)}`);
+    throw new Error(`no tool matches /${pattern}/ — entries: ${JSON.stringify(names)}`);
   }
   await option.click();
-  // Running a command closes the palette first; the input going away is the signal, and one
+  // Choosing a tool closes the library first; the input going away is the signal, and one
   // that stays is the defect this guard names.
   try {
     await input.waitFor({ state: 'hidden', timeout: 10_000 });
   } catch {
-    throw new Error(`the palette is still open after /${pattern}/`);
+    throw new Error(`the library is still open after /${pattern}/`);
   }
 }
 
@@ -523,17 +512,15 @@ try {
     },
   );
   /**
-   * Measurement, comparison, accessibility and batch. Each drives the app's own route — the palette
-   * or a menu — and
+   * Measurement, comparison, accessibility and batch. Each drives the app's own route — the tool
+   * library or a menu — and
    * asserts the produced artefact, exactly like the checks above. Signing has its own
    * driver (`sign-check.mts`), because its acceptance is a cryptographic verdict
    * rather than a surface assertion.
    *
    * They also share one prerequisite, and this check is it: **simple mode is the default**
-   * (`apps/web/src/interface-mode.ts`), and there the palette and the menus offer only
-   * `SIMPLE_MODE_COMMANDS`, while all four of these commands — measure, compare,
-   * accessibility, batch — are advanced. A run that never leaves the simple mode searches a
-   * UI that deliberately does not offer them.
+   * (`apps/web/src/interface-mode.ts`), and there the menus and the docks offer only
+   * part of what these checks drive.
    * The way out is the user's own: the settings dialog's mode choice
    * (`SettingsDialog.tsx`), which the shell stores and hands to every surface, so each one
    * re-filters. Seeding the storage key instead would
@@ -573,7 +560,7 @@ try {
   });
 
   await check('measure: the ruler writes a /Measure annotation into the exported file', async () => {
-    await openPalette('Mesafe|Ölçüm');
+    await openFromLibrary('Mesafe|Ölçüm');
     const sheet = await page.locator('.pdfViewer .page').first().boundingBox();
     if (sheet === null) throw new Error('no page to measure on');
     // The tool's gesture layer (`role="application"`, named by the tool) mounts only while
@@ -622,7 +609,7 @@ try {
   await check(
     'compare: the panel reports the document against its own export as unchanged on every page',
     async () => {
-      await openPalette('Karşılaştır');
+      await openFromLibrary('Karşılaştır');
       // The panel's own controls, by their dictionary labels: the file input is a hidden
       // element behind a button, and Playwright can set a hidden input directly.
       const pick = page.getByRole('button', { name: /İkinci belgeyi seç/i }).first();
@@ -672,7 +659,7 @@ try {
   );
 
   await check('accessibility: the check names the missing structure on an untagged file', async () => {
-    await openPalette('Erişilebilirlik');
+    await openFromLibrary('Erişilebilirlik');
     const checkButton = page.getByRole('button', { name: /^Denetle$/i }).first();
     await checkButton.waitFor({ state: 'visible', timeout: 15_000 });
     await checkButton.click();

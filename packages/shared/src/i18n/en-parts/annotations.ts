@@ -33,9 +33,6 @@ export const annotationsPart = {
   'ann.data.otherDocument':
     'No comments were imported: you switched to another document while the file was being read.',
   'ann.data.empty': 'There is no comment to export.',
-  'ann.tool.highlight': 'Highlight',
-  'ann.tool.underline': 'Underline',
-  'ann.tool.strikeout': 'Strikethrough',
   'ann.tool.squiggly': 'Squiggly',
   'ann.tool.ink': 'Freehand drawing',
   'ann.tool.shapes': 'Draw shape',

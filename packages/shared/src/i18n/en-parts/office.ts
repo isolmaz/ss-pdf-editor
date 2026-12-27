@@ -32,7 +32,6 @@ export const officePart = {
   'export.office.download': 'Download as Word, Excel or CSV',
   'tools.exportOffice': 'Export to Word, Excel or CSV',
   'tools.exportOfficeDesc': 'Export the PDF to Word, Excel or CSV',
-  'home.tool.exportOffice': 'Turn the PDF into an editable Word document, or its tables into Excel or CSV.',
 
   'op.progress.exportOffice.read': 'Reading the page layout',
   'op.progress.exportOffice.write': 'Writing the file',

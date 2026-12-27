@@ -49,7 +49,4 @@ export const signaturePart = {
   'tool.hint.stamp': 'Click on the page to place it; press Esc to cancel.',
   'op.note.stamp.added': '{kind} added as a stamp annotation.',
   'op.note.stamp.resized': 'The stamp annotation was resized; the image was not re-encoded.',
-
-  'home.tool.signature': 'Draw, type or upload a picture of your handwriting; initials work too.',
-  'home.tool.imageAdd': 'Place a PNG, JPEG, WebP, GIF or BMP; move, turn and resize it.',
 } as const;

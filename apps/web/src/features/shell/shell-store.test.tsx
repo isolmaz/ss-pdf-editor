@@ -1,18 +1,17 @@
 // @vitest-environment happy-dom
-/** The window's own surfaces: palette, settings and the tab being renamed. */
+/** The window's own surfaces: tool library, settings and the tab being renamed. */
 
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { coreStore, initialCoreState, selectTool } from '../core/core-store';
 import {
-  closePalette,
+  closeLibrary,
   closeSettings,
   initialShellState,
-  openPalette,
+  openLibrary,
   openSettings,
   renameTab,
   shellStore,
-  summonPalette,
   useShell,
 } from './shell-store';
 
@@ -22,24 +21,29 @@ beforeEach(() => {
 });
 
 describe('shell store', () => {
-  it('opens and closes the palette', () => {
-    openPalette();
-    expect(shellStore.get().paletteOpen).toBe(true);
-    closePalette();
-    expect(shellStore.get().paletteOpen).toBe(false);
+  it('opens and closes the tool library', () => {
+    openLibrary();
+    expect(shellStore.get().libraryOpen).toBe(true);
+    closeLibrary();
+    expect(shellStore.get().libraryOpen).toBe(false);
   });
 
-  it('disarms the armed tool when the command or the keyboard summons the palette', () => {
+  it('disarms the armed tool when the command or the keyboard summons the tool library', () => {
     selectTool('measure');
-    summonPalette();
+    openLibrary();
     expect(coreStore.get().canvasTool).toBe('select');
-    expect(shellStore.get().paletteOpen).toBe(true);
+    expect(shellStore.get().libraryOpen).toBe(true);
   });
 
-  it('leaves the tool armed when a header button opens the palette', () => {
-    selectTool('ink');
-    openPalette();
-    expect(coreStore.get().canvasTool).toBe('ink');
+  it('keeps the place it was opened from when its shortcut opens it over itself', () => {
+    const [opener, field] = [document.createElement('button'), document.createElement('input')];
+    document.body.append(opener, field);
+    opener.focus();
+    openLibrary();
+    field.focus();
+    openLibrary();
+    expect(shellStore.get().libraryTrigger).toBe(opener);
+    document.body.replaceChildren();
   });
 
   it('opens and closes settings', () => {

@@ -1,104 +1,24 @@
 /**
  * The command list: each entry must do exactly what its id says (a menu item that opens the
  * wrong dialog is invisible to every other test), be disabled for the states the host
- * reports, and be filtered by the interface mode the way the palette expects.
+ * reports, and be filtered by the interface mode the way the menus expect.
  */
 
-import { createTranslator, loadLocale, type Translator } from 'pdf-shared';
+import { createTranslator, loadLocale } from 'pdf-shared';
 import type { Command } from 'pdf-ui';
 import type { CanvasToolId } from 'pdf-ui/tools';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { type Call, recordingHost } from './command-host.fixtures';
 import {
   buildCommands,
   type CommandHost,
   isCommandVisible,
-  MENU_SECTIONS,
   menuCommands,
   SOURCE_URL,
   STANDALONE_COMMAND_IDS,
   visibleCommands,
 } from './commands';
-import { HOME_TOOLS } from './components/HomeToolGrid';
-
-type Call = readonly [string, ...unknown[]];
-
-const t = ((key: string) => key) as unknown as Translator;
-
-/** A host whose every callback records its name and arguments; the state is overridable. */
-function recordingHost(overrides: Partial<CommandHost> = {}) {
-  const calls: Call[] = [];
-  const rec =
-    (name: string) =>
-    (...args: unknown[]) => {
-      calls.push([name, ...args]);
-    };
-  const host: CommandHost = {
-    t,
-    mode: 'advanced',
-    hasDocument: true,
-    canEdit: true,
-    protection: 'permissions',
-    unlockCopy: rec('unlockCopy'),
-    canUndo: true,
-    canRedo: true,
-    canSave: true,
-    canExport: true,
-    selectedPages: [0],
-    zoom: () => 1,
-    magnifier: false,
-    reading: false,
-    leftDock: true,
-    rightDock: false,
-    openFile: rec('openFile'),
-    save: rec('save'),
-    exportDocument: rec('exportDocument'),
-    print: rec('print'),
-    undo: rec('undo'),
-    redo: rec('redo'),
-    rename: rec('rename'),
-    closeTab: rec('closeTab'),
-    openDialog: rec('openDialog'),
-    openXfaForm: rec('openXfaForm'),
-    showShortcuts: rec('showShortcuts'),
-    openSettings: rec('openSettings'),
-    openBatch: rec('openBatch'),
-    openSignature: rec('openSignature'),
-    addImage: rec('addImage'),
-    measure: rec('measure'),
-    measureMode: null,
-    showRightTab: rec('showRightTab'),
-    detectFormFields: rec('detectFormFields'),
-    openLeftTab: rec('openLeftTab'),
-    openOrganize: rec('openOrganize'),
-    pageAction: rec('pageAction'),
-    setZoom: rec('setZoom'),
-    setSpread: rec('setSpread'),
-    toggleFullscreen: rec('toggleFullscreen'),
-    toggleReading: rec('toggleReading'),
-    toggleMagnifier: rec('toggleMagnifier'),
-    openSnapshot: rec('openSnapshot'),
-    toggleLeftDock: rec('toggleLeftDock'),
-    toggleRightDock: rec('toggleRightDock'),
-    selectAllPages: rec('selectAllPages'),
-    clearSelection: rec('clearSelection'),
-    palette: rec('palette'),
-    activeTool: 'select',
-    armTool: rec('armTool'),
-    selectedMarkCount: 2,
-    deleteMarkSelection: rec('deleteMarkSelection'),
-    selectAllMarks: rec('selectAllMarks'),
-    showRedactionAudit: rec('showRedactionAudit'),
-    theme: 'system',
-    setTheme: rec('setTheme'),
-    sensitiveSession: false,
-    toggleSensitiveSession: rec('toggleSensitiveSession'),
-    purgeActiveDocument: rec('purgeActiveDocument'),
-    checkOffline: rec('checkOffline'),
-    prepareOfflinePackages: rec('prepareOfflinePackages'),
-    ...overrides,
-  };
-  return { host, calls };
-}
+import { PLACED_COMMANDS, TASKS } from './task-table';
 
 const dialog = (id: string): Call => ['openDialog', id];
 const tool = (id: CanvasToolId): Call => ['armTool', id];
@@ -207,10 +127,14 @@ const EXPECTED: Readonly<Record<string, Call>> = {
   'settings.theme.system': ['setTheme', 'system'],
   'settings.sensitive-session': ['toggleSensitiveSession'],
   'settings.purge-document': ['purgeActiveDocument'],
-  'help.palette': ['palette'],
+  'help.palette': ['openLibrary'],
   'help.shortcuts': ['showShortcuts'],
   'help.offline': ['checkOffline'],
   'help.prepare-offline': ['prepareOfflinePackages'],
+  'panel.attachments': ['openLeftTab', 'attachments'],
+  'panel.signatures': ['openLeftTab', 'signatures'],
+  'panel.comments': ['showRightTab', 'comments'],
+  'tools.freetext': tool('freetext'),
 };
 
 const byId = (commands: readonly Command[], id: string): Command => {
@@ -259,7 +183,7 @@ describe('buildCommands', () => {
       const translate = createTranslator(locale);
       const commands = buildCommands(recordingHost({ t: translate }).host);
       const withShortcut = commands.filter((command) => command.shortcut !== undefined);
-      // The Help menu's palette entry must not read "Komut ara (Ctrl+K) Ctrl+K".
+      // The Help menu's library entry must not read "Tüm araçlar (Ctrl+K) Ctrl+K".
       expect(withShortcut.map((command) => command.id)).toContain('help.palette');
       for (const command of withShortcut) {
         const label = translate(command.labelKey);
@@ -270,42 +194,32 @@ describe('buildCommands', () => {
         expect(label, command.id).not.toContain(shortcut.length === 1 ? `(${shortcut})` : shortcut);
       }
       expect(translate(byId(commands, 'help.palette').labelKey)).toBe(
-        locale === 'tr' ? 'Komut ara' : 'Search commands',
+        locale === 'tr' ? 'Tüm araçlar' : 'All tools',
       );
     });
 
     it.each(['tr', 'en'] as const)(
-      'tells more in a home tile description than its %s title says',
+      'tells more in the description of a tool than its %s name says',
       (locale) => {
         const translate = createTranslator(locale);
         const commands = buildCommands(recordingHost({ t: translate }).host);
-        // A description that only repeats its title says nothing: every long word of the title is
-        // in it, compared by its first four letters so that "çizim" and "çizin" count as one.
+        // Words are compared by their first four letters, so that "çizim" and "çizin" count as one.
         const stems = (text: string) =>
           text
             .toLocaleLowerCase(locale)
             .split(/[^\p{L}\p{N}]+/u)
             .filter((word) => word.length > 3)
             .map((word) => word.slice(0, 4));
-        const repeated = HOME_TOOLS.filter((tool) => {
-          const title = stems(translate(byId(commands, tool.id).labelKey));
-          const description = new Set(stems(translate(tool.descriptionKey)));
-          return title.length > 0 && title.every((stem) => description.has(stem));
-        }).map((tool) => tool.id);
+        const repeated = [...TASKS.flatMap((task) => task.tools), ...PLACED_COMMANDS]
+          .filter((entry) => {
+            if (entry.descriptionKey === undefined) return false;
+            const name = stems(translate(byId(commands, entry.id).labelKey));
+            return stems(translate(entry.descriptionKey)).every((stem) => name.includes(stem));
+          })
+          .map((entry) => entry.id);
         expect(repeated).toEqual([]);
       },
     );
-
-    it('lays out the organize grid, merge and batch as home tiles that run their own command', () => {
-      const { host, calls } = recordingHost();
-      const commands = buildCommands(host);
-      const tiles = HOME_TOOLS.filter((tool) =>
-        ['page.organize', 'file.merge', 'file.batch'].includes(tool.id),
-      );
-      expect(tiles.map((tool) => tool.id)).toEqual(['page.organize', 'file.merge', 'file.batch']);
-      for (const tool of tiles) byId(commands, tool.id).run();
-      expect(calls).toEqual([['openOrganize'], ['openDialog', 'merge-files'], ['openBatch']]);
-    });
 
     it('names the three zoom entries by what each one does', () => {
       const labels = (locale: 'tr' | 'en') => {
@@ -390,7 +304,7 @@ describe('buildCommands', () => {
     expect(byId(viewing, 'view.zoom-in').disabled).toBeFalsy();
     expect(byId(viewing, 'tools.ocr').disabled).toBe(true);
     expect(byId(viewing, 'page.deskew').disabled).toBe(true);
-    // Redaction rewrites the file: a protected (read-only) tab refuses it from the palette
+    // Redaction rewrites the file: a protected (read-only) tab refuses it from the tool library
     // exactly as the toolbar does.
     expect(byId(viewing, 'tools.redact').disabled).toBe(true);
   });
@@ -510,6 +424,29 @@ describe('buildCommands', () => {
     expect(reason(noDetect, 'tools.form-detect')).toBeUndefined();
   });
 
+  it('keeps the XFA tools for a document with an XFA form, and says so on any other', () => {
+    const xfa = ['tools.xfa-fill', 'tools.xfa-flatten', 'tools.xfa-data', 'tools.xfa-remove'];
+    const states = (overrides: Partial<CommandHost>) => {
+      const commands = buildCommands(recordingHost(overrides).host);
+      return xfa.map((id) => [byId(commands, id).disabled === true, byId(commands, id).disabledReason]);
+    };
+    expect(states({ hasXfa: true })).toEqual(xfa.map(() => [false, undefined]));
+    expect(states({ hasXfa: false })).toEqual(xfa.map(() => [true, 'error.no-xfa.message']));
+    // No document outranks no form: opening one may bring the form.
+    expect(states({ hasXfa: true, hasDocument: false, canEdit: false })).toEqual(
+      xfa.map(() => [true, 'cmd.reason.noDocument']),
+    );
+  });
+
+  it('says why a file cannot be written: no document, not ready yet, or a browser without file access', () => {
+    const save = (overrides: Partial<CommandHost>) =>
+      byId(buildCommands(recordingHost(overrides).host), 'file.save').disabledReason;
+    expect(save({})).toBeUndefined();
+    expect(save({ canSave: false })).toBe('cmd.reason.noSaveInPlace');
+    expect(save({ canSave: false, canExport: false })).toBe('cmd.reason.notReady');
+    expect(save({ canSave: false, canExport: false, hasDocument: false })).toBe('cmd.reason.noDocument');
+  });
+
   it('checks the measure, theme and tool entries from the host state', () => {
     const commands = buildCommands(
       recordingHost({ measureMode: 'area', theme: 'dark', activeTool: 'ink' }).host,
@@ -528,38 +465,29 @@ describe('buildCommands', () => {
 describe('menu layout', () => {
   const commands = buildCommands(recordingHost().host);
 
-  it('places every command in a section, and no section names a command nothing builds', () => {
-    const laid = MENU_SECTIONS.flat();
-    expect(new Set(laid).size).toBe(laid.length);
-    expect([...laid].sort()).toEqual(commands.map((command) => command.id).sort());
-    for (const command of commands) {
-      expect(command.section, command.id).toBe(MENU_SECTIONS.findIndex((ids) => ids.includes(command.id)));
-    }
+  it('gives every command the section of its place in the task table', () => {
+    const section = (id: string) => byId(commands, id).section;
+    expect(section('tools.text-edit')).toBe('edit/row');
+    expect(section('tools.watermark')).toBe('edit/more');
+    expect(section('file.print')).toBe('downloadMenu');
+    expect(commands.filter((command) => command.section === undefined)).toEqual([]);
   });
 
-  it('lists the commands in menu order, one group after another, a section never split', () => {
-    expect(commands.map((command) => command.id)).toEqual(MENU_SECTIONS.flat());
-    const groups = commands.map((command) => command.group);
-    expect(groups).toEqual([...groups].sort((a, b) => groups.indexOf(a) - groups.indexOf(b)));
-    for (const ids of MENU_SECTIONS) {
-      expect(new Set(ids.map((id) => byId(commands, id).group)).size, ids.join()).toBe(1);
+  it('draws the entries of one section of a menu together', () => {
+    for (const group of new Set(commands.map((command) => command.group))) {
+      const sections = commands
+        .filter((command) => command.group === group)
+        .map((command) => command.section);
+      const runs = sections.filter((section, index) => section !== sections[index - 1]);
+      expect(runs, group).toEqual([...new Set(runs)]);
     }
-    expect(groups.filter((group, index) => group !== groups[index - 1])).toEqual([
-      'file',
-      'edit',
-      'view',
-      'page',
-      'tools',
-      'settings',
-      'help',
-    ]);
   });
 
   it('keeps the settings entry out of the simple mode menu, where the header button is its twin', () => {
     const ids = (mode: 'simple' | 'advanced') => menuCommands(commands, mode).map((command) => command.id);
     expect(ids('simple')).not.toContain('settings.open');
     expect(menuCommands(commands, 'simple').some((command) => command.group === 'settings')).toBe(false);
-    // The palette still offers it, and the advanced menu has more in the group.
+    // The tool library still offers it, and the advanced menu has more in the group.
     expect(visibleCommands(commands, 'simple').map((command) => command.id)).toContain('settings.open');
     expect(ids('advanced')).toContain('settings.open');
     expect(ids('advanced')).toHaveLength(commands.length);
@@ -587,7 +515,7 @@ describe('interface mode filtering', () => {
       expect(simple, id).toContain(id);
     }
     // Bates numbering and watermarks are the `stamp` group, which the simple mode's rail hides
-    // (`SIMPLE_MODE_RAIL_GROUPS`): the menus and the palette agree with it.
+    // (`SIMPLE_MODE_RAIL_GROUPS`): the menus agree with it.
     for (const id of [
       'tools.redact',
       'tools.ocr',
@@ -604,16 +532,13 @@ describe('interface mode filtering', () => {
     expect(isCommandVisible(byId(commands, 'tools.redact'), 'advanced')).toBe(true);
   });
 
-  it('names the commands that start a document without one', () => {
-    expect([...STANDALONE_COMMAND_IDS].sort()).toEqual([
-      'file.batch',
-      'file.convert',
-      'file.create-images',
-      'file.merge',
-      'file.new',
-      'file.repair',
-      'file.scan',
-    ]);
+  it('names the commands that need no document, and each of them is available without one', () => {
+    const none = buildCommands(recordingHost({ hasDocument: false, canEdit: false }).host);
+    const available = none.filter((command) => command.disabled !== true).map((command) => command.id);
+    expect([...STANDALONE_COMMAND_IDS].filter((id) => !available.includes(id))).toEqual([]);
+    for (const id of ['file.new', 'file.open', 'file.merge', 'settings.open', 'help.shortcuts']) {
+      expect(STANDALONE_COMMAND_IDS.has(id), id).toBe(true);
+    }
   });
 });
 

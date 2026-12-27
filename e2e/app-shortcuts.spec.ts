@@ -201,7 +201,7 @@ test('Ctrl+Shift+D opens the document properties form and Ctrl+H the find and re
   await expect(page.getByRole('region', { name: /Find and replace/ })).toBeVisible({ timeout: 30_000 });
 });
 
-test('Ctrl+P opens the print dialog and Ctrl+K the palette, which Escape closes', async ({ page }) => {
+test('Ctrl+P opens the print dialog and Ctrl+K the tool library, which Escape closes', async ({ page }) => {
   await openApp(page, 'print.pdf', labelledPdf('Print', 2), { advanced: false });
   await page.keyboard.press('Control+p');
   await expect(page.getByRole('dialog', { name: 'Print' })).toBeVisible({ timeout: 30_000 });

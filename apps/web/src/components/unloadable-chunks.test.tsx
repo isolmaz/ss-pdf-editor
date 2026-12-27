@@ -1,23 +1,21 @@
 // @vitest-environment happy-dom
-/** The parts of the home screen and the page bar that arrive on demand, when they cannot be loaded. */
+/** The part of the page bar that arrives on demand, when it cannot be loaded. */
 
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createTranslator } from 'pdf-shared';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { HomeScreen } from './HomeScreen';
 import { PageNavigation } from './PageNavigation';
 
 const unloadable = vi.hoisted(() => () => {
   throw new TypeError('Failed to fetch dynamically imported module: /editor/assets/x-1.js');
 });
-vi.mock('./HomeToolGrid', () => ({ default: unloadable }));
 vi.mock('pdf-ui/zoom', () => ({ ZoomMenu: unloadable }));
 
 const t = createTranslator('en');
 
 beforeEach(() => {
-  // React logs a caught render error; the parts here throw on purpose.
+  // React logs a caught render error; the menu here throws on purpose.
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
 });
@@ -25,28 +23,6 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   Reflect.deleteProperty(navigator, 'onLine');
-});
-
-it('says why the tool list is not there and keeps the home screen', async () => {
-  render(
-    <HomeScreen
-      t={t}
-      onOpenFiles={vi.fn()}
-      onSelectRecent={vi.fn()}
-      onStart={vi.fn()}
-      commands={[]}
-      standaloneCommands={new Set()}
-      onRunCommand={vi.fn()}
-      activeDocumentName={null}
-      openIds={new Set()}
-    />,
-  );
-  await userEvent.click(screen.getByRole('tab', { name: t('home.tab.tools') }));
-  expect((await screen.findByRole('alert')).textContent).toBe(
-    `${t('error.asset-offline.message')} ${t('error.asset-offline.hint')}`,
-  );
-  await userEvent.click(screen.getByRole('tab', { name: t('home.tab.start') }));
-  expect(screen.getByText(t('home.start.blank.title'))).toBeTruthy();
 });
 
 it('keeps the zoom as plain text, with the zoom buttons beside it', async () => {

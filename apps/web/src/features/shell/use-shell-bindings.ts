@@ -14,7 +14,7 @@ import { canEdit } from '../core/document';
 import { toggleReading } from '../reading/reading-store';
 import { currentViewer, saveStore } from '../save/save-store';
 import type { ShellActions } from './shell-actions';
-import { summonPalette } from './shell-store';
+import { openLibrary } from './shell-store';
 
 /**
  * A page key's action: the viewer goes to the page `target` names, read when the key is pressed.
@@ -72,7 +72,7 @@ export function useShellBindings({ session, actions }: ShellBindingHost): void {
           }),
         undo: () => stepHistoryNow('undo'),
         redo: () => stepHistoryNow('redo'),
-        palette: summonPalette,
+        library: openLibrary,
         toggleLeftDock,
         toggleRightDock,
         armTool: (tool) => {

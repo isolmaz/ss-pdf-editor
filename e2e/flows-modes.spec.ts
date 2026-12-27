@@ -37,7 +37,7 @@ test('two Ctrl+Z presses sent back to back undo two steps', async ({ page }) => 
   for (const count of [3, 4]) {
     await thumbs(page).first().click();
     await page.getByRole('menuitem', { name: 'Page', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Duplicate pages' }).click();
+    await page.getByRole('menuitem', { name: 'Duplicate' }).click();
     await expect(thumbs(page)).toHaveCount(count);
   }
   await expect(notice(page, 'duplicated')).toBeVisible();
@@ -54,10 +54,10 @@ test('the status bar shows no zoom once the document is closed', async ({ page }
   const bar = page.getByRole('contentinfo');
   await expect(bar.getByText(/\d+%/).first()).toBeVisible();
   await page.keyboard.press('Control+k');
-  await page.getByRole('combobox').fill('Close tab');
-  await page.getByRole('option').filter({ hasText: 'Close tab' }).first().click();
-  // The home screen is back: its start tabs, with no document open.
-  await expect(page.getByRole('tablist', { name: 'Start something new' })).toBeVisible();
+  await page.getByRole('dialog').getByRole('combobox').fill('Close document');
+  await page.getByRole('option').filter({ hasText: 'Close document' }).first().click();
+  // The home screen is back, with no document open.
+  await expect(page.getByRole('tab', { name: 'Recent', exact: true })).toBeVisible();
   await expect(bar).not.toContainText('%');
 });
 
@@ -200,7 +200,7 @@ test('a new release raises the update banner; Refresh activates its worker and r
 async function signOpenDocument(page: Page, dir: string): Promise<void> {
   const container = makeSignerContainer(dir);
   await page.getByRole('menuitem', { name: 'Tools', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Sign document' }).click();
+  await page.getByRole('menuitem', { name: 'Sign with certificate' }).click();
   const form = page.getByRole('region', { name: /Sign document/ });
   await form.locator('input[type="file"]').setInputFiles(container);
   await form.getByRole('textbox', { name: 'PKCS#12 password' }).fill(SIGNER.password);
@@ -310,7 +310,7 @@ test('view and settings commands from the menu bar act and are named in the inte
         Math.round(p.getBoundingClientRect().top),
       ),
     );
-  await menu('View', 'Two-page spread');
+  await menu('View', 'Two pages');
   await expect.poll(async () => new Set(await tops()).size).toBe(1);
   await menu('View', 'Single page');
   await expect.poll(async () => new Set(await tops()).size).toBe(2);
@@ -333,7 +333,7 @@ test('view and settings commands from the menu bar act and are named in the inte
   await expect(page.locator('html')).not.toHaveAttribute('data-mode', 'dark');
 
   // The batch dialog opens in the interface language.
-  await menu('File', 'Batch operations');
+  await menu('File', 'Batch processing');
   await expect(page.getByRole('dialog', { name: 'Batch operations' })).toBeVisible();
 });
 
@@ -347,8 +347,8 @@ test('menus rule off their sections, say why an entry is unavailable and drop th
 
   await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
   const menu = page.getByRole('menu');
-  // Undo, redo | pages | marks | find, rename: three rules between four sections.
-  await expect(menu.getByRole('separator')).toHaveCount(3);
+  // Find | every mark | undo, redo | the selected mark | pages | the document's name: one section for each place.
+  await expect(menu.getByRole('separator')).toHaveCount(5);
   const undo = menu.getByRole('menuitem', { name: /^Undo/ });
   await expect(undo).toBeDisabled();
   await expect(undo).toHaveAttribute('aria-description', 'Nothing to undo.');
@@ -364,6 +364,6 @@ test('menus rule off their sections, say why an entry is unavailable and drop th
 
   await useAdvancedMode(page);
   await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
-  // Settings | theme | privacy.
-  await expect(page.getByRole('menu').getByRole('separator')).toHaveCount(2);
+  // Privacy | settings and theme.
+  await expect(page.getByRole('menu').getByRole('separator')).toHaveCount(1);
 });

@@ -58,7 +58,7 @@ test('a signature list pdf.js cannot read says so in the tab and on the notice l
 });
 
 async function openFill(page: Page) {
-  await menuItem(page, 'Tools', 'Fill XFA form…');
+  await menuItem(page, 'Tools', 'Fill XFA form');
   const dialog = page.getByRole('dialog', { name: /Fill/ }).first();
   await expect(dialog).toBeVisible();
   return dialog;
@@ -123,7 +123,7 @@ test('closing the XFA dialog while its form is still opening leaves it closed wh
   await openPdf(page, 'xfa.pdf', dynamicXfaPdf());
   // The dialog's own open of the document is the next one pdf.js is asked for.
   const release = await holdNext(page, 'pdfjs', 'GetDocRequest');
-  await menuItem(page, 'Tools', 'Fill XFA form…');
+  await menuItem(page, 'Tools', 'Fill XFA form');
   const dialog = page.getByRole('dialog', { name: /Fill/ }).first();
   await expect(dialog).toBeVisible();
   await release.reached();

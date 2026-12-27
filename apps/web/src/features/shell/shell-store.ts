@@ -1,5 +1,5 @@
 /**
- * The window's own surfaces: the command palette, the settings dialog and the tab being renamed.
+ * The window's own surfaces: the tool library, the settings dialog and the tab being renamed.
  * None of it is document data.
  */
 
@@ -7,10 +7,10 @@ import { selectTool } from '../core/core-store';
 import { createStore, type Equality, useStore } from '../store';
 
 export interface ShellState {
-  /** The command palette is open. */
-  readonly paletteOpen: boolean;
-  /** What had the focus when the palette opened: where the user is once it closes. */
-  readonly paletteTrigger: HTMLElement | null;
+  /** The tool library is open. */
+  readonly libraryOpen: boolean;
+  /** What had the focus when the library opened: where the user is once it closes. */
+  readonly libraryTrigger: HTMLElement | null;
   /** Language, theme, interface mode, privacy and offline preferences — one dialog. */
   readonly settingsOpen: boolean;
   /** The tab whose name is being edited in the header, or `null`. */
@@ -18,8 +18,8 @@ export interface ShellState {
 }
 
 export const initialShellState = (): ShellState => ({
-  paletteOpen: false,
-  paletteTrigger: null,
+  libraryOpen: false,
+  libraryTrigger: null,
   settingsOpen: false,
   renamingId: null,
 });
@@ -31,25 +31,19 @@ export function useShell<T>(selector: (state: ShellState) => T, equality?: Equal
   return useStore(shellStore, selector, equality);
 }
 
-/** Open the palette from a surface that is not a gesture of the canvas (a header or home button). */
-export function openPalette(): void {
-  // Opened over itself (its own shortcut), it keeps the place it was opened from.
-  if (shellStore.get().paletteOpen) return;
-  shellStore.set({ paletteOpen: true, paletteTrigger: document.activeElement as HTMLElement });
-}
-
 /**
- * Open the palette from the command or the keyboard layer. A modal surface takes the pointer:
- * the measure overlay covers the viewer, so a tool left armed would swallow the palette's own
- * clicks. No tool stays armed under it.
+ * Open the tool library. The armed tool is put away first, so that the tool chosen in it always
+ * starts, also when it is the one that was armed.
  */
-export function summonPalette(): void {
+export function openLibrary(): void {
+  // Opened over itself (its own shortcut), it keeps the place it was opened from.
+  if (shellStore.get().libraryOpen) return;
   selectTool('select');
-  openPalette();
+  shellStore.set({ libraryOpen: true, libraryTrigger: document.activeElement as HTMLElement });
 }
 
-export function closePalette(): void {
-  shellStore.set({ paletteOpen: false });
+export function closeLibrary(): void {
+  shellStore.set({ libraryOpen: false });
 }
 
 export function openSettings(): void {

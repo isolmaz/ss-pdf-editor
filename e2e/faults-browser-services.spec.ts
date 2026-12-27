@@ -44,7 +44,7 @@ test('flatten XFA when the browser cannot encode a page picture says so and open
   });
   await openPdf(page, 'xfa.pdf', dynamicXfaPdf());
   await page.evaluate(() => Reflect.set(window, '__noBlobs', true));
-  await menuItem(page, 'Tools', 'Flatten XFA form to a normal PDF…');
+  await menuItem(page, 'Tools', 'Convert XFA to normal PDF');
   const form = page.getByRole('region', { name: 'Flatten XFA form to a normal PDF' });
   await expect(form).toBeVisible();
   await form.getByRole('radio').first().check();

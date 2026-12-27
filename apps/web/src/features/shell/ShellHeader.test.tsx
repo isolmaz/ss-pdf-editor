@@ -60,7 +60,7 @@ vi.mock('../open/OpenSurfaces', async (original) => {
           'data-document': String(props.activeDocumentName),
         },
         createElement('button', { type: 'button', onClick: props.onSettings as () => void }, 'home settings'),
-        createElement('button', { type: 'button', onClick: props.onPalette as () => void }, 'home palette'),
+        createElement('button', { type: 'button', onClick: props.onLibrary as () => void }, 'home library'),
         createElement('button', { type: 'button', onClick: props.onOpen as () => void }, 'home open'),
       );
     },
@@ -96,7 +96,7 @@ vi.mock('../../components/EditorHeader', async () => {
         button('export', props.onExport as () => void),
         button('export options', props.onExportOptions as () => void),
         button('search', props.onSearch as () => void),
-        button('palette', props.onPalette as () => void),
+        button('library', props.onLibrary as () => void),
         button('settings', props.onSettings as () => void),
         button('cancel rename', props.onRenameCancel as () => void),
         props.menu as never,
@@ -204,12 +204,12 @@ describe('ShellHeader on the home screen', () => {
     expect(screen.queryByLabelText('home header')).toBeNull();
   });
 
-  it('opens the settings, the palette and the file picker', async () => {
+  it('opens the settings, the tool library and the file picker', async () => {
     renderHeader();
     await userEvent.click(screen.getByRole('button', { name: 'home settings' }));
     expect(shellStore.get().settingsOpen).toBe(true);
-    await userEvent.click(screen.getByRole('button', { name: 'home palette' }));
-    expect(shellStore.get().paletteOpen).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'home library' }));
+    expect(shellStore.get().libraryOpen).toBe(true);
     await userEvent.click(screen.getByRole('button', { name: 'home open' }));
     expect(actions.openViaPicker).toHaveBeenCalledTimes(1);
   });
@@ -319,8 +319,8 @@ describe('ShellHeader editor actions', () => {
     expect(actions.saveActive).toHaveBeenCalledTimes(1);
     await userEvent.click(screen.getByRole('button', { name: 'export' }));
     expect(actions.exportActive).toHaveBeenCalledTimes(1);
-    await userEvent.click(screen.getByRole('button', { name: 'palette' }));
-    expect(shellStore.get().paletteOpen).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'library' }));
+    expect(shellStore.get().libraryOpen).toBe(true);
     await userEvent.click(screen.getByRole('button', { name: 'settings' }));
     expect(shellStore.get().settingsOpen).toBe(true);
     expect(seen('editor').onCloseTab).toBe(actions.closeTab);

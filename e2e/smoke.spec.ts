@@ -13,18 +13,18 @@ import { expect, test } from './test';
  */
 
 /**
- * Run a dialog command through the palette by the label the user reads.
+ * Run a dialog command through the tool library by the label the user reads.
  *
- * The palette is the way in with nothing open — the editor's Help menu needs a tab —
+ * The library is the way in with nothing open — the editor's Help menu needs a tab —
  * so it is also the only surface that can answer the shortcut list without a document.
  * The command is chosen by its own role and name once the results are rendered, rather
  * than pressing `Enter` on whatever the list happened to be highlighting a frame
  * earlier: `Ctrl+K` is the user's own route, the click is the user's own selection.
  */
-async function runPaletteCommand(page: Page, label: string): Promise<void> {
+async function runLibraryCommand(page: Page, label: string): Promise<void> {
   await page.keyboard.press('Control+k');
-  // With nothing open the palette's search field is the shell's only `combobox`.
-  await page.getByRole('combobox').fill(label);
+  // With nothing open the library's search field is the shell's only `combobox`.
+  await page.getByRole('dialog').getByRole('combobox').fill(label);
   await page.getByRole('option', { name: label }).click();
 }
 
@@ -35,25 +35,25 @@ test.describe('editor shell', () => {
     // The product title names the window (`App.tsx`) and the home header renders it too.
     await expect(page).toHaveTitle('SsPdfEditor');
     await expect(page.getByText('SsPdfEditor')).toBeVisible();
-    // The home screen's own controls: the Start / All tools tabs and the shell's Open button.
-    await expect(page.getByRole('tab', { name: 'Start', exact: true })).toBeVisible();
-    await expect(page.getByRole('tab', { name: 'All tools', exact: true })).toBeVisible();
+    // The home screen's own controls: the recent list, All tools and the shell's Open button.
+    await expect(page.getByRole('tab', { name: 'Recent', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'All tools', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Open', exact: true })).toBeVisible();
   });
 
   test('the language switcher changes visible copy between Turkish and English', async ({ page }) => {
     await page.goto('/editor/');
 
-    await expect(page.getByRole('tab', { name: 'Start', exact: true })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Recent', exact: true })).toBeVisible();
 
     // The language lives in the settings dialog, reached from the home screen's gear.
     await useLanguage(page, 'Türkçe');
-    await expect(page.getByRole('tab', { name: 'Başlangıç', exact: true })).toBeVisible();
-    await expect(page.getByRole('tab', { name: 'Start', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('tab', { name: 'Son kullanılanlar', exact: true })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Recent', exact: true })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.lang)).toBe('tr');
 
     await useLanguage(page, 'English');
-    await expect(page.getByRole('tab', { name: 'Start', exact: true })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Recent', exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.lang)).toBe('en');
   });
 
@@ -81,22 +81,22 @@ test.describe('editor shell', () => {
     // "nothing open" is the home surface itself: its own controls are up, no viewer
     // pane is mounted (`PdfViewerPane`'s `.pdfViewer`), and the status bar reports no
     // page rather than a page number.
-    await expect(page.getByRole('tab', { name: 'Start', exact: true })).toBeVisible();
-    await expect(page.getByRole('tab', { name: 'All tools', exact: true })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Recent', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'All tools', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Open', exact: true })).toBeVisible();
     await expect(page.locator('.pdfViewer')).toHaveCount(0);
     // No document: there is no page and no zoom to read, not even as dashes.
     await expect(page.getByRole('contentinfo').getByText('—', { exact: true })).toHaveCount(0);
     await expect(page.getByRole('contentinfo')).not.toContainText(/Page|\d+%/);
 
-    await runPaletteCommand(page, 'Keyboard shortcuts');
+    await runLibraryCommand(page, 'Keyboard shortcuts');
 
     const dialog = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('heading', { name: 'Keyboard shortcuts' })).toBeVisible();
 
     // The rows come from the binding table the keyboard layer runs from: save, its
-    // Shift sibling, and the palette chord that opened this list.
+    // Shift sibling, and the chord that opened the library for this list.
     await expect(dialog.getByText('Ctrl+S', { exact: true })).toBeVisible();
     await expect(dialog.getByText('Ctrl+Shift+S', { exact: true })).toBeVisible();
     await expect(dialog.getByText('Ctrl+K', { exact: true })).toBeVisible();
@@ -106,21 +106,21 @@ test.describe('editor shell', () => {
     await expect(dialog).toBeHidden();
 
     // ...and hands focus back into the shell instead of dropping it on `<body>`: nothing had
-    // the focus before the palette, so this is the shell's own fallback (`closeShortcuts`), the
+    // the focus before the library, so this is the shell's own fallback (`closeShortcuts`), the
     // home screen's first control.
     await expect(page.locator('main button').first()).toBeFocused();
 
-    // And a printed chord really is a binding: Ctrl+K, listed above, opens the palette.
+    // And a printed chord really is a binding: Ctrl+K, listed above, opens the library.
     await page.keyboard.press('Control+k');
     await expect(page.getByRole('combobox')).toBeVisible();
     await page.keyboard.press('Escape');
 
     // The same help in the other language, through the switcher a user would reach for:
-    // the palette command and the dialog's own title follow the interface language.
+    // the library's row and the dialog's own title follow the interface language.
     await useLanguage(page, 'Türkçe');
-    await expect(page.getByRole('tab', { name: 'Başlangıç', exact: true })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Son kullanılanlar', exact: true })).toBeVisible();
 
-    await runPaletteCommand(page, 'Klavye kısayolları');
+    await runLibraryCommand(page, 'Klavye kısayolları');
 
     const turkishDialog = page.getByRole('dialog', { name: 'Klavye kısayolları' });
     await expect(turkishDialog).toBeVisible();
@@ -128,8 +128,8 @@ test.describe('editor shell', () => {
 
     await page.keyboard.press('Escape');
     await expect(turkishDialog).toBeHidden();
-    // The palette was opened from the gear, which the closed settings dialog gave the focus back
-    // to: the dialog a palette command opens returns the focus to where the user was.
+    // The library was opened from the gear, which the closed settings dialog gave the focus back
+    // to: the dialog a library tool opens returns the focus to where the user was.
     await expect(page.getByRole('button', { name: 'Ayarlar', exact: true })).toBeFocused();
   });
 });

@@ -16,7 +16,6 @@ export const pdfaPart = {
   'pdfa.doneAlready': 'The file already says it is {level} and passed the check; it was left as it is.',
   'tools.pdfa': 'Save as PDF/A',
   'tools.pdfaDesc': 'Convert the document to the PDF/A archive format and check it',
-  'home.tool.pdfa': 'Convert the document to PDF/A-1b, 2b or 3b; the output is checked against the rules.',
   'pdfa.command.check': 'PDF/A check',
 
   'op.progress.pdfa.prepare': 'Preparing the document for PDF/A',

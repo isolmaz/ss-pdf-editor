@@ -66,7 +66,7 @@ test('a crash of the shell ends in the recovery screen: it saves the open docume
     'Something unexpected went wrong. Try again; report it if it keeps happening.',
   );
   await expect(alert).toContainText('kept on this device as drafts');
-  await expect(page.getByRole('tab', { name: 'Start', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'Recent', exact: true })).toHaveCount(0);
 
   const downloads: Download[] = [];
   page.on('download', (download) => downloads.push(download));
@@ -89,29 +89,25 @@ test('a crash of the shell ends in the recovery screen: it saves the open docume
   await expect.poll(() => landscape(page)).toBe(true);
 });
 
-test('a tool list whose chunk is gone says so in its tab, the Start tab still opens files, and a reload brings it back', async ({
+test('a tool library whose chunk is gone says so, the start screen still opens files, and a reload brings it back', async ({
   page,
 }) => {
-  const chunk = '**/assets/HomeToolGrid-*.js';
+  const chunk = '**/assets/LibrarySurface-*.js';
   await page.route(chunk, (route) => route.fulfill(notFound));
   await page.goto('/editor/');
-  const tools = page.getByRole('tab', { name: 'All tools', exact: true });
-  await tools.click();
+  await expect(page.getByRole('button', { name: 'All tools' })).toBeVisible();
+  await page.keyboard.press('Control+k');
 
   // Online, a chunk that cannot be fetched is a page that outlived its release.
-  await expect(page.getByRole('tabpanel').getByRole('alert')).toContainText(
-    'the app has probably been updated',
-  );
+  await expect(notice(page, 'the app has probably been updated')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'The editor stopped' })).toHaveCount(0);
-  await page.getByRole('tab', { name: 'Start', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(page.locator('input[type="file"][accept*="application/pdf"]').first()).toBeEnabled();
 
   await page.unroute(chunk);
   await page.reload();
-  await tools.click();
-  await expect(page.getByRole('tabpanel').getByRole('button').first()).toBeVisible();
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'All tools' })).toBeVisible();
+  await page.keyboard.press('Control+k');
+  await expect(page.getByRole('dialog').getByRole('option').first()).toBeVisible();
 });
 
 test('a dock panel whose chunk is gone says so in its place, and the tabs and the document stay', async ({

@@ -51,7 +51,7 @@ const ACTION_OF: Readonly<Record<string, string>> = {
   'page.previous': 'previousPage',
   'page.first': 'firstPage',
   'page.last': 'lastPage',
-  'help.palette': 'palette',
+  'help.palette': 'library',
 };
 
 /** Every action records its own name; `answers` decides what the optional ones return. */
@@ -76,7 +76,7 @@ function recorder(answers: { optional?: boolean } = {}) {
     lastPage: make('lastPage'),
     undo: make('undo'),
     redo: make('redo'),
-    palette: make('palette'),
+    library: make('library'),
     toggleLeftDock: make('toggleLeftDock'),
     toggleRightDock: make('toggleRightDock'),
     armTool: (tool) => {

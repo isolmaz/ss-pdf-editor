@@ -48,7 +48,7 @@ import { clearMarkSelection, selectMarks, useSelection } from '../selection/sele
 import { clearTextEdit } from '../selection/text-tool-store';
 import { PanelBoundary } from './SurfaceBoundaries';
 import type { ShellActions } from './shell-actions';
-import { openPalette } from './shell-store';
+import { openLibrary } from './shell-store';
 import { useEditState } from './use-edit-state';
 
 /**
@@ -167,7 +167,7 @@ export function RightDock({ session, tier, t, dialogContext, actions }: RightDoc
                   else if (locked) showNotice(t('locked.banner'));
                 } else if (tool === 'highlight') selectTool('highlight');
               }}
-              onOpenPalette={openPalette}
+              onOpenLibrary={openLibrary}
               onExportModal={openExportDialog}
               visibleGroups={mode === 'simple' ? SIMPLE_MODE_RAIL_GROUPS : undefined}
             />

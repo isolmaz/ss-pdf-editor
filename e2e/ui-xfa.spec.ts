@@ -15,7 +15,7 @@ test.use({ viewport: { width: 1440, height: 1000 } });
 test.describe.configure({ timeout: 150_000 });
 
 async function openFillDialog(page: Page) {
-  await menuItem(page, 'Tools', 'Fill XFA form…');
+  await menuItem(page, 'Tools', 'Fill XFA form');
   const dialog = page.getByRole('dialog', { name: /Fill/ }).first();
   await expect(dialog).toBeVisible();
   return dialog;
@@ -87,7 +87,7 @@ test('fill: closing a pristine form needs no question and discarding typed value
 
 test('flatten: the laid-out form becomes a normal PDF whose text is the form text', async ({ page }) => {
   await openPdf(page, 'xfa.pdf', dynamicXfaPdf());
-  await menuItem(page, 'Tools', 'Flatten XFA form to a normal PDF…');
+  await menuItem(page, 'Tools', 'Convert XFA to normal PDF');
   const form = page.getByRole('region', { name: 'Flatten XFA form to a normal PDF' });
   await expect(form).toBeVisible();
   await form.getByRole('radio').first().check();

@@ -102,7 +102,7 @@ test('Refresh on the update banner hands over to the waiting worker and reloads 
           .getEntriesByType('resource')
           .some(
             (entry) =>
-              entry.name.includes('/editor/assets/CommandPalette-') &&
+              entry.name.includes('/editor/assets/LibrarySurface-') &&
               (entry as PerformanceResourceTiming).responseStatus === 200,
           ),
       undefined,
@@ -333,7 +333,10 @@ test('without requestIdleCallback or a network the shell still starts, and warms
     if (pathname.startsWith('/editor/assets/') && pathname.endsWith('.js')) chunks.push(pathname);
   });
   await page.goto('/editor/');
-  await expect(page.getByRole('tab', { name: 'Start' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Recent', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
   // The idle fallback (a 2 s timer) has run: the worker registration it starts is the proof.
   await expect
     .poll(() =>

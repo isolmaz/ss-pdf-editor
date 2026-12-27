@@ -1,7 +1,7 @@
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Locator, Page } from 'playwright/test';
-import { exportBytes, notice, openApp, palette, rotateCurrentPage } from './app-helpers';
+import { exportBytes, notice, openApp, rotateCurrentPage, runTool } from './app-helpers';
 import { expect, test } from './test';
 import { readProducedEntry, readProducedPageTexts, scannedPdf, toolFixturePdf } from './tool-fixture';
 import { detailsButton, finishRun } from './ui-helpers';
@@ -61,12 +61,12 @@ interface Readiness {
 /** The lines of the scanned page OCR has to read back with the network off. */
 const SCAN_LINES = ['Invoice 2041', 'Total 318.40', 'Payment due Friday'] as const;
 
-/** The OCR form, opened through the palette (the same steps `ocr.spec.ts` takes online). */
+/** The OCR form, opened through the tool library (the same steps `ocr.spec.ts` takes online). */
 const ocrForm = (page: Page): Locator => page.getByRole('region', { name: /Metin tanıma|Text recognition/ });
 
 async function openOcrForm(page: Page): Promise<void> {
   await page.keyboard.press('Control+k');
-  const input = page.getByPlaceholder(/Komut veya araç ara|Search commands/);
+  const input = page.getByPlaceholder(/^Araç ara|^Find a tool/);
   await expect(input).toBeVisible({ timeout: 10_000 });
   await input.fill('OCR');
   await expect(page.getByRole('option', { name: /Metin tanıma|Text recognition/ }).first()).toBeVisible({
@@ -135,7 +135,7 @@ test.describe('offline shell', { tag: '@service-worker' }, () => {
       // The shell's own bytes came out of the cache: the document still paints and the home
       // screen's controls are interactive.
       await expect(page.getByText('SsPdfEditor')).toBeVisible();
-      await expect(page.getByRole('tab', { name: 'Start', exact: true })).toBeVisible();
+      await expect(page.getByRole('tab', { name: 'Recent', exact: true })).toBeVisible();
       // And in its own type: the interface's fonts came out of the cache too. The first
       // visit fetched them before the worker controlled the page, so only the worker's
       // install can have cached them.
@@ -174,7 +174,7 @@ test.describe('offline shell', { tag: '@service-worker' }, () => {
     await context.setOffline(true);
     try {
       await page.reload();
-      await expect(page.getByRole('tab', { name: 'Start', exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole('tab', { name: 'Recent', exact: true })).toBeVisible({ timeout: 30_000 });
       await openApp(page, 'offline.pdf', toolFixturePdf(), { navigate: false, advanced: false });
       await rotateCurrentPage(page);
       const out = await exportBytes(page, 'offline-out.pdf');
@@ -215,7 +215,7 @@ test.describe('offline shell', { tag: '@service-worker' }, () => {
     await context.setOffline(true);
     try {
       await page.reload();
-      await expect(page.getByRole('tab', { name: 'Start', exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole('tab', { name: 'Recent', exact: true })).toBeVisible({ timeout: 30_000 });
       await openApp(page, 'scan.pdf', await scannedPdf([SCAN_LINES]), { navigate: false });
       await openOcrForm(page);
       const run = page.getByRole('button', { name: /^Uygula$|^Apply$/ }).first();
@@ -285,9 +285,9 @@ test.describe('offline shell', { tag: '@service-worker' }, () => {
     await context.setOffline(true);
     try {
       await page.reload();
-      await expect(page.getByRole('tab', { name: 'Start', exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole('tab', { name: 'Recent', exact: true })).toBeVisible({ timeout: 30_000 });
       await openApp(page, 'archive.pdf', toolFixturePdf(), { navigate: false });
-      await palette(page, 'Save as PDF/A');
+      await runTool(page, 'Save as PDF/A');
       const form = page.getByRole('region', { name: 'Save as PDF/A' });
       await form.getByRole('button', { name: 'Open in new tab', exact: true }).click();
       await expect(form).toContainText('The document was converted to PDF/A-2b', { timeout: 180_000 });

@@ -6,7 +6,7 @@ import { authoredToolFixturePdf, readProducedEntry, readProducedPdf, toolFixture
 import { applyForm, reviewHeading } from './ui-helpers';
 
 /**
- * Flows driven in the built app: the command palette's empty
+ * Flows driven in the built app: the tool library's empty
  * state, comment threads and XFDF, form-field detection, sanitising, PDF/A, the PDF/UA and
  * tags views, the home screen, a missing-input error, and the language and direction
  * switches. Fixtures are made in the test (Chromium's own `page.pdf()` for flat and
@@ -27,32 +27,27 @@ async function open(page: Page, name: string, bytes: Uint8Array): Promise<void> 
   await expect(page.getByText('Opening the document…')).toHaveCount(0, { timeout: 30_000 });
 }
 
-/** The palette's search box (the only combobox on the page while it is open). */
-const paletteInput = (page: Page) => page.getByRole('combobox');
+/** The library's search field (the only combobox on the page while it is open). */
+const libraryField = (page: Page) => page.getByRole('combobox');
 
-test('palette: Enter on an empty result list runs nothing, and switching modes keeps the keyboard working', async ({
+test('library: a word that names no tool runs nothing on Enter, and goes to the document search from its button', async ({
   page,
 }) => {
-  await open(page, 'palette.pdf', toolFixturePdf());
+  await open(page, 'library.pdf', toolFixturePdf());
   await page.keyboard.press('Control+k');
-  await paletteInput(page).fill('zzzqqq');
-  await expect(page.getByText('No matching commands.')).toBeVisible();
+  await libraryField(page).fill('zzzqqq');
+  const none = page.getByText('There is no tool called “zzzqqq”.');
+  await expect(none).toBeVisible();
   await page.keyboard.press('Enter');
-  // Nothing ran: the palette is still on screen and no dialog opened (Enter must not run
-  // "Create a blank document", the last command the list had highlighted).
-  await expect(page.getByText('No matching commands.')).toBeVisible();
-  await expect(page.getByRole('dialog', { name: 'Create a blank document' })).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Create a blank document' })).toHaveCount(0);
+  // Nothing ran: the library is still open and no dialog came up over it.
+  await expect(none).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(1);
 
-  // Simple mode hides the advanced commands; the empty state says so and offers the way out.
-  await paletteInput(page).fill('Sanitize');
-  await expect(page.getByText('No matching commands.')).toBeVisible();
-  await page.getByRole('button', { name: 'Advanced mode' }).click();
-  // The click took the focus away from the box; the palette hands it back, so Enter works.
-  await expect(paletteInput(page)).toBeFocused();
-  await expect(page.getByRole('option').first()).toContainText('Sanitize');
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('region', { name: 'Sanitize document' })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Find this word in the document' }).click();
+  await expect(libraryField(page)).toHaveCount(0);
+  const find = page.getByRole('textbox', { name: 'Find in document' });
+  await expect(find).toHaveValue('zzzqqq');
+  await expect(find).toBeFocused();
 });
 
 async function saveDownload(download: Download, name: string): Promise<string> {
@@ -198,10 +193,10 @@ test('detect form fields: candidates appear, one is removed, the rest become fie
   await expect(page.getByText('No form fields in this document.')).toBeVisible();
 });
 
-/** Open an operation's form from the command palette (advanced mode is on). */
+/** Open an operation's form from the tool library (advanced mode is on). */
 async function openForm(page: Page, command: string, region: string) {
   await page.keyboard.press('Control+k');
-  await paletteInput(page).fill(command);
+  await libraryField(page).fill(command);
   await page.keyboard.press('Enter');
   const form = page.getByRole('region', { name: region });
   await expect(form).toBeVisible({ timeout: 30_000 });
@@ -225,7 +220,7 @@ test('sanitize: the preview report comes first, and applying it takes the author
   const before = await exported(page, 'before.pdf');
   expect(await readProducedEntry(before, 'trailer', 'Info', 'Author')).toContain('Ada Lovelace');
 
-  const form = await openForm(page, 'Sanitize document', 'Sanitize document');
+  const form = await openForm(page, 'Clean document', 'Sanitize document');
   await expect(form.getByRole('checkbox', { name: 'Document metadata' })).toBeChecked();
   expect(await applyForm(form)).toBe('closed');
   // The notice that says it was applied keeps the report one press away.
@@ -315,12 +310,11 @@ test('accessibility: the PDF/UA view lists its rules with states, and the Tags v
   for (const role of ['H1', 'P', 'L', 'LI', 'Table', 'TR', 'TH', 'TD']) expect(roles).toContain(role);
 });
 
-test('home: the Start tab lays its tiles out in full rows, and the status bar states the privacy claim', async ({
+test('home: the start screen lays its tiles out in full rows, and the status bar states the privacy claim', async ({
   page,
 }) => {
   await page.goto('/editor/');
-  const panel = page.getByRole('tabpanel').first();
-  const grid = panel.locator('.grid').first();
+  const grid = page.locator('main .grid').first();
   await expect(grid).toBeVisible();
   const boxes = await grid.locator(':scope > *').evaluateAll((tiles) =>
     tiles.map((tile) => {
@@ -355,7 +349,7 @@ test('insert pages from a scan with nothing scanned says the input is missing, n
   await open(page, 'insert.pdf', toolFixturePdf());
   await useAdvancedMode(page);
   await page.keyboard.press('Control+k');
-  await paletteInput(page).fill('Insert pages');
+  await libraryField(page).fill('Insert pages');
   await page.keyboard.press('Enter');
   const form = page.getByRole('region', { name: 'Insert pages' });
   await expect(form).toBeVisible({ timeout: 30_000 });

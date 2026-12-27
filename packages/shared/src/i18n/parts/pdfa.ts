@@ -25,7 +25,6 @@ export const pdfaPart = {
   'pdfa.doneAlready': 'Dosya zaten {level} olarak işaretli ve denetimden geçti; olduğu gibi bırakıldı.',
   'tools.pdfa': 'PDF/A olarak kaydet',
   'tools.pdfaDesc': 'Belgeyi PDF/A arşiv biçimine çevirin ve denetleyin',
-  'home.tool.pdfa': 'Belgeyi PDF/A-1b, 2b veya 3b arşiv biçimine çevirin; çıktı kurallara karşı denetlenir.',
   'pdfa.command.check': 'PDF/A denetimi',
 
   'op.progress.pdfa.prepare': 'Belge PDF/A için hazırlanıyor',

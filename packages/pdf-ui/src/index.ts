@@ -1,4 +1,3 @@
-export { CommandPalette, type CommandPaletteProps } from './commands/CommandPalette';
 export { MenuBar, type MenuBarProps } from './commands/MenuBar';
 export { type Command, MENU_GROUP_KEYS, MENU_GROUPS, type MenuGroup } from './commands/types';
 export { type AppButtonProps, Button } from './components/Button';

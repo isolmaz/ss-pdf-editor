@@ -1,8 +1,7 @@
 // @vitest-environment happy-dom
 /**
- * The home screen's start tab: the file input, and the recent list read from `localStorage`
- * with its search, sort, star, remove and clear controls; and the "All tools" tab, which asks for
- * its chunk when the pointer reaches it and states that it is loading.
+ * The home screen: the file input, and the recent list read from `localStorage` with its search,
+ * sort, star, remove and clear controls.
  */
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -20,21 +19,6 @@ const handles = vi.hoisted(() => ({
   pruneRecentHandles: vi.fn(async (_keep: ReadonlySet<string>) => undefined),
 }));
 vi.mock('../recent-handles', () => handles);
-
-/** The tool grid's chunk: it counts how often it is asked for and arrives when the test says so. */
-const grid = vi.hoisted(() => {
-  const state = { loads: 0, arrive: () => {}, arrived: Promise.resolve() };
-  state.arrived = new Promise<void>((resolve) => {
-    state.arrive = resolve;
-  });
-  return state;
-});
-vi.mock('./HomeToolGrid', async () => {
-  const { createElement } = await import('react');
-  grid.loads += 1;
-  await grid.arrived;
-  return { default: () => createElement('p', null, 'the tool grid') };
-});
 
 const t = createTranslator('en');
 const NOW = Date.now();
@@ -61,10 +45,6 @@ function screenFor(overrides: Partial<ComponentProps<typeof HomeScreen>> = {}) {
       onOpenFiles={vi.fn()}
       onSelectRecent={vi.fn()}
       onStart={vi.fn()}
-      commands={[]}
-      standaloneCommands={new Set()}
-      onRunCommand={vi.fn()}
-      activeDocumentName={null}
       openIds={new Set()}
       {...overrides}
     />
@@ -103,7 +83,7 @@ describe('HomeScreen file input', () => {
 });
 
 describe('HomeScreen entry points', () => {
-  it('opens a file through the drop zone alone: no second open card, no palette button of its own', () => {
+  it('opens a file through the drop zone alone: no second open card, no library button of its own', () => {
     const { container } = render(screenFor());
     const input = container.querySelector('input[type="file"]') as HTMLInputElement;
 
@@ -111,7 +91,7 @@ describe('HomeScreen entry points', () => {
     // CSS shows the shorter wording where nothing can be dragged (a coarse pointer).
     expect(input.labels?.[0]?.textContent).toContain(t('home.drop.titleTouch'));
     expect(screen.queryByRole('button', { name: /open a pdf/i })).toBeNull();
-    expect(screen.queryByRole('button', { name: /command palette|ctrl+k/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /all tools|ctrl\+k/i })).toBeNull();
   });
 });
 
@@ -302,39 +282,5 @@ describe('HomeScreen recent list', () => {
     setTimeout(resolve, 0);
     await settled;
     expect(handles.pruneRecentHandles).not.toHaveBeenCalled();
-  });
-});
-
-describe('HomeScreen tools tab', () => {
-  it('asks for the tool grid when the tab is reached, and states that it is loading until it arrives', async () => {
-    const user = userEvent.setup();
-    render(screenFor());
-    const tools = screen.getByRole('tab', { name: t('home.tab.tools') });
-    expect(grid.loads).toBe(0);
-
-    await user.hover(tools);
-    expect(grid.loads).toBe(1);
-
-    await user.click(tools);
-    expect(tools.getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByRole('tab', { name: t('home.tab.start') }).getAttribute('aria-selected')).toBe(
-      'false',
-    );
-    expect(screen.getByRole('status').textContent).toBe(t('home.tools.loading'));
-    expect(screen.queryByText('the tool grid')).toBeNull();
-
-    await act(async () => grid.arrive());
-    expect(await screen.findByText('the tool grid')).toBeTruthy();
-    expect(screen.queryByRole('status')).toBeNull();
-    expect(grid.loads).toBe(1);
-  });
-});
-
-describe('HomeScreen file input on the tools tab', () => {
-  it('leaves no unnamed file field in the tab order where its drop zone is not shown', async () => {
-    const { container } = render(screenFor());
-    expect(container.querySelector('input[type="file"]')).not.toBeNull();
-    await userEvent.click(screen.getByRole('tab', { name: t('home.tab.tools') }));
-    expect(container.querySelector('input[type="file"]')).toBeNull();
   });
 });

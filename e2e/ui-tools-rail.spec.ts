@@ -92,7 +92,7 @@ for (const entry of TOOLS) {
   });
 }
 
-test('Export Options opens the export dialog and the footer button opens the command palette', async ({
+test('Export Options opens the export dialog and the footer button opens the tool library', async ({
   page,
 }) => {
   await openPdf(page);

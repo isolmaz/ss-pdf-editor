@@ -8,9 +8,9 @@ import {
   notice,
   openApp,
   openStaged,
-  palette,
   readFile,
   rotateCurrentPage,
+  runTool,
   stageFile,
 } from './app-helpers';
 import { useAdvancedMode } from './settings';
@@ -88,7 +88,7 @@ test('a file over the size limit is refused with the limit named, and no documen
     timeout: 60_000,
   });
   await expect(page.locator(CANVAS)).toHaveCount(0);
-  await expect(page.getByRole('tab', { name: 'Start', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Recent', exact: true })).toBeVisible();
 });
 
 test('a document with more pages than the limit is refused after it is read, and nothing opens', async ({
@@ -154,8 +154,8 @@ test('Word and text export, Print and Snapshot are held back while a redaction m
   await dragOnPage(page, [60, 700], [330, 660]);
   await expect(page.locator('[data-mark-family="redaction"]')).toHaveCount(1);
 
-  for (const tool of ['Export to Word, Excel or CSV', 'Export text']) {
-    await palette(page, tool);
+  for (const tool of ['Word, Excel or CSV', 'Download as text']) {
+    await runTool(page, tool);
     await expect(notice(page, PENDING)).toBeVisible({
       timeout: 30_000,
     });
@@ -169,9 +169,9 @@ test('Word and text export, Print and Snapshot are held back while a redaction m
   const entries: ReadonlyArray<readonly [string, () => Promise<void>]> = [
     ['Ctrl+P', () => page.keyboard.press('Control+p')],
     ['File > Print', () => menu(page, 'File', /^Print/)],
-    ['palette Print', () => palette(page, 'Print')],
+    ['library Print', () => runTool(page, 'Print')],
     ['View > Snapshot', () => menu(page, 'View', /^Snapshot/)],
-    ['palette Snapshot', () => palette(page, 'Snapshot')],
+    ['library Snapshot', () => runTool(page, 'Snapshot')],
   ];
   for (const [entry, open] of entries) {
     await open();

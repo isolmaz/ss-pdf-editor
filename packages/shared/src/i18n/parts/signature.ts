@@ -56,7 +56,4 @@ export const signaturePart = {
   'tool.hint.stamp': 'Yerleştirmek için sayfaya tıklayın; Esc ile vazgeçin.',
   'op.note.stamp.added': '{kind} damga notu olarak eklendi.',
   'op.note.stamp.resized': 'Damga notunun boyutu değiştirildi; görsel yeniden kodlanmadı.',
-
-  'home.tool.signature': 'Çizin, yazın ya da fotoğraftan yükleyin; paraf da olur.',
-  'home.tool.imageAdd': 'PNG, JPEG, WebP, GIF veya BMP yerleştirin; taşıyın, döndürün ve boyutlandırın.',
 } as const;

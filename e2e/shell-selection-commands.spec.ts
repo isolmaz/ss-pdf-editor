@@ -15,10 +15,10 @@ test.describe.configure({ timeout: 180_000 });
 test('Clear selection empties the page selection that Select all made', async ({ page }) => {
   await openApp(page, 'three.pdf', labelledPdf('Three', 3));
   const selected = page.locator('[role="option"][aria-selected="true"]');
-  await menu(page, 'Edit', 'Select all');
+  await menu(page, 'Edit', 'Select all pages');
   await expect(selected).toHaveCount(3);
 
-  await menu(page, 'Edit', 'Clear selection');
+  await menu(page, 'Edit', 'Clear page selection');
   await expect(selected).toHaveCount(0);
 });
 

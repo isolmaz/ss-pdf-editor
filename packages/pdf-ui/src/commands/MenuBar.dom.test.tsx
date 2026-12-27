@@ -29,7 +29,6 @@ const pages = command('pages', 'panel.pages', 'file');
 const outline = command('outline', 'panel.outline', 'file', { disabled: true });
 const attachments = command('attachments', 'panel.attachments', 'file', {
   shortcut: 'Ctrl+A',
-  icon: <svg data-testid="attachments-icon" />,
 });
 const layers = command('layers', 'panel.layers', 'view', { checked: true });
 const signatures = command('signatures', 'panel.signatures', 'view', { checked: false });
@@ -110,7 +109,7 @@ describe('MenuBar opening and closing with the pointer', () => {
     expect(document.activeElement).toBe(trigger('File'));
   });
 
-  it('draws each entry as it is: toggles with their state, disabled, icon, shortcut and danger', async () => {
+  it('draws each entry as it is: toggles with their state, disabled, shortcut and danger', async () => {
     show();
     await userEvent.click(trigger('File'));
     const [first, second, third] = items();
@@ -118,7 +117,6 @@ describe('MenuBar opening and closing with the pointer', () => {
     expect(first?.hasAttribute('aria-checked')).toBe(false);
     expect(second?.hasAttribute('disabled')).toBe(true);
     expect(first?.hasAttribute('disabled')).toBe(false);
-    expect(within(third as HTMLElement).getByTestId('attachments-icon')).toBeTruthy();
     expect(within(third as HTMLElement).getByText('Ctrl+A')).toBeTruthy();
     expect(first?.querySelector('svg')).toBeNull();
     expect(first?.className).toContain('text-kumo-default');
@@ -137,10 +135,10 @@ describe('MenuBar opening and closing with the pointer', () => {
 
   it('draws a rule where the section changes, and nowhere else', async () => {
     const sectioned = [
-      command('a', 'panel.pages', 'file', { section: 0 }),
-      command('b', 'panel.outline', 'file', { section: 0 }),
-      command('c', 'panel.attachments', 'file', { section: 1 }),
-      command('d', 'panel.layers', 'file', { section: 2 }),
+      command('a', 'panel.pages', 'file', { section: 'start' }),
+      command('b', 'panel.outline', 'file', { section: 'start' }),
+      command('c', 'panel.attachments', 'file', { section: 'pages' }),
+      command('d', 'panel.layers', 'file', { section: 'viewMenu' }),
     ];
     show(sectioned);
     await userEvent.click(trigger('File'));

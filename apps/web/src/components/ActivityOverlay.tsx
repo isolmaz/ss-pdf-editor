@@ -71,7 +71,7 @@ export function ActivityOverlay({
         <div
           role="status"
           aria-live="polite"
-          className="pdf-floating-shadow flex items-center gap-2 rounded-md border border-kumo-line bg-kumo-base px-3 py-1.5 text-xs text-kumo-subtle"
+          className="shadow-pdf-overlay flex items-center gap-2 rounded-md border border-kumo-line bg-kumo-base px-3 py-1.5 text-xs text-kumo-subtle"
         >
           <span
             aria-hidden="true"
@@ -85,7 +85,7 @@ export function ActivityOverlay({
           role="progressbar"
           aria-label={t('progress.label')}
           {...(total === null ? {} : { 'aria-valuemin': 0, 'aria-valuemax': total, 'aria-valuenow': done })}
-          className="pdf-floating-shadow pointer-events-auto flex w-full max-w-md items-center gap-2 rounded-md border border-kumo-line bg-kumo-base px-3 py-1.5 text-xs"
+          className="shadow-pdf-overlay pointer-events-auto flex w-full max-w-md items-center gap-2 rounded-md border border-kumo-line bg-kumo-base px-3 py-1.5 text-xs"
         >
           <span className="min-w-0 truncate text-kumo-subtle">{progressLine(t, progress)}</span>
           <span className="h-1 min-w-12 flex-1 overflow-hidden rounded-full bg-kumo-recessed">
@@ -104,7 +104,7 @@ export function ActivityOverlay({
         className={
           notice === null
             ? 'sr-only'
-            : 'pdf-floating-shadow pointer-events-auto flex w-full max-w-xl items-start gap-2 rounded-md border border-kumo-line bg-kumo-base px-3 py-2 text-xs text-kumo-default'
+            : 'shadow-pdf-overlay pointer-events-auto flex w-full max-w-xl items-start gap-2 rounded-md border border-kumo-line bg-kumo-base px-3 py-2 text-xs text-kumo-default'
         }
       >
         {notice === null ? null : (

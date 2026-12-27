@@ -45,7 +45,7 @@ export interface CoreState {
   readonly handleVersion: number;
   /**
    * **The one canvas tool.** Every surface that can arm or stop a tool writes this value and
-   * nothing else — the left rail, the menu, the palette, the right rail, the context menu, the
+   * nothing else — the left rail, the menu, the tool library, the right rail, the context menu, the
    * text/link/redaction routes and the engine's own mode reset. The id is the armed state;
    * nothing else is. The redaction and text tools are derived from it (`'redact'`, `'text'`).
    */
@@ -59,7 +59,7 @@ export interface CoreState {
   readonly compactViewport: boolean;
   readonly leftDock: boolean;
   readonly rightDock: boolean;
-  /** The left dock's visible tab, so a menu or palette command can open a view. */
+  /** The left dock's visible tab, so a menu or library command can open a view. */
   readonly leftTab: DocumentPanelTab;
   /** The right dock's visible tab: a panel id (`tools`, `history`, `comments`, …). */
   readonly rightTab: string;
