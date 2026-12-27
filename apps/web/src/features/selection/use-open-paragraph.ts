@@ -35,7 +35,7 @@ export function useOpenParagraph(session: SessionStore, t: Translator): void {
     if (applying) return;
     const { edit } = textToolStore.get();
     if (edit !== null && edit.tabId !== activeId) leaveParagraph({ session, t });
-    else if (editing !== undefined && editing !== version) void followParagraph({ session, t });
+    else if (edit !== null && editing !== version) void followParagraph({ session, t }, edit);
     void openWaiting({ session, t });
   }, [activeId, version, editing, applying, session, t]);
 

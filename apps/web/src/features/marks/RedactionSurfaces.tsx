@@ -3,7 +3,7 @@
  * erase on, and the panel of the areas that wait to be erased.
  */
 
-import type { SessionStore } from 'pdf-model';
+import type { SessionStore, SessionTab } from 'pdf-model';
 import type { Translator } from 'pdf-shared';
 import { markTargetKey } from 'pdf-ui/tools';
 import { RedactionLayer, wordsUnderMark } from 'pdf-ui/ui';
@@ -59,7 +59,8 @@ export function RedactionMarkLayer({
       suspended={suspended}
       onMark={(mark, words) => {
         const id = crypto.randomUUID();
-        if (session.active !== null) markedWordsRead(session.active.id, id, mark, words);
+        // The layer is on the pages of the document in front.
+        markedWordsRead((session.active as SessionTab).id, id, mark, words);
         writeRedactions(session, (marks) => [...marks, { id, mark }]);
       }}
     />
@@ -85,7 +86,8 @@ export function RedactionSettings({
   };
 }) {
   const { redactionMarks } = useRedactionMarks(session);
-  const tabId = session.active?.id ?? '';
+  // The panel is open only beside a document.
+  const tabId = (session.active as SessionTab).id;
   const words = useMarkedWords(tabId);
   const choices = useRedactionChoices(tabId);
   const layout = useSave((state) => state.layoutRevision);

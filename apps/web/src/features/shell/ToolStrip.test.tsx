@@ -160,11 +160,13 @@ describe('ToolStrip', () => {
     expect(coreStore.get().canvasTool).toBe('text');
   });
 
-  it('says why a paragraph cannot be edited', () => {
+  it('says why a paragraph cannot be edited, and lets the tool be put away', async () => {
     selectTool('text');
     paragraphRefused('textedit.reason.type3');
     show();
     expect(screen.getByText(t('textedit.reason.type3'))).toBeTruthy();
     expect(screen.queryByRole('button', { name: t('op.apply') })).toBeNull();
+    await userEvent.click(button(t('op.cancel')));
+    expect(coreStore.get().canvasTool).toBe('select');
   });
 });

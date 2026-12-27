@@ -27,7 +27,7 @@ const OUTLINE = `${BIG_BUTTON} border border-pdf-control-line bg-kumo-base font-
  */
 export function OpenArea({ t, dropping, opening, failures, onChoose, onRepair }: OpenAreaProps) {
   let content: ReactNode;
-  if (dropping) content = <Heading>{t('start.dropNow')}</Heading>;
+  if (dropping) content = <DropNow t={t} />;
   else if (opening !== null) content = <OpeningFile key={opening.name} t={t} opening={opening} />;
   else if (failures.length > 0) {
     content = (
@@ -50,11 +50,36 @@ export function OpenArea({ t, dropping, opening, failures, onChoose, onRepair }:
     );
   }
   return (
+    <Area t={t} dropping={dropping}>
+      {content}
+    </Area>
+  );
+}
+
+/** The area with nothing but its request to drop the dragged files. */
+export function DropArea({ t }: Pick<OpenAreaProps, 't'>) {
+  return (
+    <Area t={t} dropping>
+      <DropNow t={t} />
+    </Area>
+  );
+}
+
+function DropNow({ t }: Pick<OpenAreaProps, 't'>) {
+  return <Heading>{t('start.dropNow')}</Heading>;
+}
+
+function Area({
+  t,
+  dropping,
+  children,
+}: Pick<OpenAreaProps, 't' | 'dropping'> & { readonly children: ReactNode }) {
+  return (
     <div
       data-dropping={dropping || undefined}
       className="flex min-h-92 flex-col items-center justify-center rounded-pdf-panel border-[1.5px] border-dashed border-pdf-control-line bg-kumo-base px-4 py-8 text-center text-kumo-default data-dropping:border-solid data-dropping:border-pdf-accent max-phone:min-h-73"
     >
-      {content}
+      {children}
       <p className="mt-6 flex items-center gap-1.5 text-base font-medium">
         <Lock aria-hidden="true" className="size-4.5 shrink-0" />
         {t('start.private')}

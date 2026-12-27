@@ -107,6 +107,15 @@ describe('RedactionSettings', () => {
     expect(removeTargets).toHaveBeenCalledWith(['redaction:r2']);
   });
 
+  it('goes to the page of the area that is clicked', async () => {
+    await mount();
+    const goToPage = vi.fn();
+    act(() => viewerChanged({ ...viewer, goToPage }));
+    await userEvent.click(screen.getByRole('button', { name: t('redact.row', { page: 3 }) }));
+    expect(goToPage).toHaveBeenCalledExactlyOnceWith(2);
+    act(() => viewerChanged(null));
+  });
+
   it('clears the marked areas and no other mark', async () => {
     const { removeTargets } = await mount();
     await userEvent.click(screen.getByRole('button', { name: t('redact.clearAll') }));

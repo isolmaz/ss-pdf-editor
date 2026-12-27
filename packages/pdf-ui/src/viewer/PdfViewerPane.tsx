@@ -63,6 +63,8 @@ export interface ViewerApi {
    * carries exactly this and not the bytes).
    */
   captureEngineValues(): Promise<EngineValuesDraft>;
+  /** Resolves once every value typed on the pages this document replaced is in its own storage. */
+  settleValues(): Promise<void>;
   /** Puts a restored delta back into the engine; returns how many entries were applied. */
   applyEngineValues(values: EngineValuesDraft): Promise<number>;
   /**
@@ -694,8 +696,12 @@ export function PdfViewerPane({
         container,
         slot: slots[slot],
         document: document.raw,
+        replaces: frozen?.handover ?? null,
         goToPage: (page) => {
           viewer.currentPageNumber = page;
+        },
+        onFieldsKnown: () => {
+          if (!frozenReleased && !stackDisposed) releaseWhenReady();
         },
       });
       /** A frozen stack stops speaking for the pane: see `LiveStack.freeze`. */
@@ -715,6 +721,7 @@ export function PdfViewerPane({
         eventBus.off('pagerendered', releaseWhenPainted);
         eventBus.off('annotationlayerrendered', onFieldsReplaced);
         container.removeEventListener('compositionend', releaseWhenReady);
+        container.removeEventListener('scroll', releaseWhenReady);
         // Every run records the stack it freezes here, and a stack that is disposed while a
         // later run froze another one never releases (`dispose(true)`), so this is always
         // the stack being released.
@@ -736,10 +743,15 @@ export function PdfViewerPane({
           visible.add(index + 1);
           if (!paintedPages.has(index + 1)) return;
         }
+        if (visible.size === 0 && viewer.pagesCount > 0) {
+          // The frozen pages can be longer than the new ones: past their end nothing would ever paint.
+          const end = slots[slot].getBoundingClientRect().bottom;
+          if (end <= viewport.top) container.scrollTop += end - viewport.bottom;
+        }
         // One painted page is not enough in a spread or between page boundaries.
-        if (visible.size === 0 || frozen?.handover.ready(visible, fieldPages) === false) return;
+        if (visible.size === 0 || !handover.ready(visible, fieldPages)) return;
         // Both are on the page now: what the reader types goes on in the new one.
-        const valuesCame = frozen?.handover.handOver(handover) === true;
+        const valuesCame = handover.takeOver();
         releaseFrozen();
         if (valuesCame) onEngineEdit();
       };
@@ -927,8 +939,8 @@ export function PdfViewerPane({
           highlighted.delete(page);
         }
       };
-      container.addEventListener('input', onEngineEdit, true);
-      container.addEventListener('change', onEngineEdit, true);
+      container.addEventListener('input', onEngineEdit);
+      container.addEventListener('change', onEngineEdit);
 
       eventBus.on('pagesinit', onPagesInit);
       eventBus.on('pagechanging', onPageChanging);
@@ -946,6 +958,8 @@ export function PdfViewerPane({
         getFit: () => fitRef.current,
         setSpreadMode: (mode) => {
           viewer.spreadMode = mode === 'single' ? 0 : mode === 'book' ? 1 : 2;
+          // pdf.js fits its own zooms to the new row; how a document opens is not one of them.
+          if (fitRef.current === 'auto') applyFit(viewer, container, 'auto');
         },
         getSpreadMode: () =>
           viewer.spreadMode === 1 ? 'book' : viewer.spreadMode === 2 ? 'book-even' : 'single',
@@ -963,20 +977,25 @@ export function PdfViewerPane({
         // `serializable` getter is the one projection that is safe to clone — editor
         // instances become plain objects there, bitmaps included.
         captureEngineValues: async () => {
+          // Values typed on the pages this document replaces are part of it, painted or not.
+          const taken = await handover.settle();
           await forgetRenderedRadios(document.raw);
           const { map } = document.raw.annotationStorage.serializable;
           // A value read while the document is being replaced is dropped by the shell, and the pane sees
           // the replacement a frame later at the latest.
           requestAnimationFrame(() => {
-            if (!frozenStack) handover.taken();
+            if (!frozenStack && !stackDisposed) taken();
           });
           return encodeEngineValues(map instanceof Map ? map.entries() : []);
+        },
+        settleValues: async () => {
+          await handover.settle();
         },
         applyEngineValues: async (values) => {
           const storage = document.raw.annotationStorage;
           let applied = 0;
           for (const [key, value] of decodeEngineValues(values)) {
-            storage.setValue(key, value);
+            if (!handover.holds(key)) storage.setValue(key, value);
             applied += 1;
           }
           return applied;
@@ -1139,6 +1158,8 @@ export function PdfViewerPane({
         eventBus.on('annotationlayerrendered', onFieldsReplaced);
         // After the listener of the replaced pages, which notes that the composition ended.
         container.addEventListener('compositionend', releaseWhenReady);
+        // Another page in view can be painted already, and then no paint follows.
+        container.addEventListener('scroll', releaseWhenReady, { passive: true });
         if (document.pageCount === 0) releaseFrozen();
       }
       if (document.pageCount === 0) {
@@ -1146,7 +1167,7 @@ export function PdfViewerPane({
         setPainted(true);
       }
       // Engine-side edits mark the document dirty. Two channels, because they catch
-      // different things: the engine's form widgets are DOM inputs, so a capture-phase
+      // different things: the engine's form widgets are DOM inputs, so a bubbling
       // listener sees them; an annotation the editor commits is *not* an input event,
       // and the only signal pdf.js offers is the storage's own callbacks
       // (`AnnotationStorage.onSetModified` / `onAnnotationEditor`, `build/pdf.mjs`) —
@@ -1178,8 +1199,8 @@ export function PdfViewerPane({
         eventBus.off('pagerendered', markPainted);
         eventBus.off('annotationlayerrendered', onFieldsDrawn);
         eventBus.off('textlayerrendered', onTextDrawn);
-        container.removeEventListener('input', onEngineEdit, true);
-        container.removeEventListener('change', onEngineEdit, true);
+        container.removeEventListener('input', onEngineEdit);
+        container.removeEventListener('change', onEngineEdit);
         storage.onSetModified = previousSetModified;
         storage.onAnnotationEditor = previousEditor;
         viewer.setDocument(null);
@@ -1193,6 +1214,7 @@ export function PdfViewerPane({
         eventBus.off('pagerendered', releaseWhenPainted);
         eventBus.off('annotationlayerrendered', onFieldsReplaced);
         container.removeEventListener('compositionend', releaseWhenReady);
+        container.removeEventListener('scroll', releaseWhenReady);
       };
       // Nothing above awaits, so this run cannot have been superseded since the check after the import.
       liveStackRef.current = stack;

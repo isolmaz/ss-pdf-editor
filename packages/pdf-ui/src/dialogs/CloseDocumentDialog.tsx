@@ -39,7 +39,7 @@ export function CloseDocumentDialog({
         <Dialog.Description className="text-xs text-kumo-subtle">
           {t(canSave ? 'close.body' : 'close.exportHint')}
         </Dialog.Description>
-        {notice === null || notice === t(canSave ? 'close.body' : 'close.exportHint') ? null : (
+        {notice === null ? null : (
           <p role="status" className="text-xs text-kumo-subtle">
             {notice}
           </p>

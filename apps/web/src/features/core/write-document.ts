@@ -83,6 +83,6 @@ export async function writeDocument(
   if (session.active?.id !== asked || session.active.working.id !== madeFrom.workingId) {
     showProblem(t('op.runDropped'));
     return false;
-  } else if (refuseBesideText(host)) return false;
+  } else if (refuseBesideText(host, asked)) return false;
   return runWrite(host, asked, work, false);
 }

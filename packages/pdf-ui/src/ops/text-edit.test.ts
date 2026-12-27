@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { pageTextsOf, removeFontOrigin, textEditSelection, textPdf, useFontOrigin } from '../pdf-fixtures';
-import { caretAt, runsOver, type TextDraft, type TextEditTarget, writeTextEdit } from './text-edit';
+import {
+  caretAt,
+  findParagraph,
+  runsOver,
+  type TextDraft,
+  type TextEditTarget,
+  writeTextEdit,
+} from './text-edit';
 
 const context = () => ({ signal: new AbortController().signal });
 
@@ -133,5 +140,24 @@ describe('caretAt', () => {
     expect(caretAt(block, 0, 0)).toBe(0);
     expect(caretAt(block, 9999, middle(first))).toBe('Old paragraph here'.length);
     expect(caretAt(block, 9999, 9999)).toBe(block.text.length);
+  });
+});
+
+describe('findParagraph', () => {
+  it('finds the one of two equal paragraphs that stands where the edited one stood', async () => {
+    const bytes = await textPdf([['Same words', '', '', '', 'Same words']]);
+    const places = [];
+    for (const index of [0, 1]) {
+      const edit = await textEditSelection(bytes, 0, index);
+      const found = await findParagraph(bytes, edit, context());
+      expect(found?.block.rect).toEqual(edit.block.rect);
+      places.push(edit.block.rect[1]);
+    }
+    expect(places[0]).not.toBe(places[1]);
+  });
+
+  it('finds nothing when the words are gone from the page', async () => {
+    const edit = await textEditSelection(await pdf());
+    expect(await findParagraph(await textPdf([['Other words']]), edit, context())).toBeNull();
   });
 });

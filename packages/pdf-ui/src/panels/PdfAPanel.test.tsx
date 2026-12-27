@@ -77,7 +77,7 @@ describe('PdfAPanel before a check', () => {
     expect(onConvert).toHaveBeenCalledOnce();
   });
 
-  it('works without a notice line', async () => {
+  it('works without a listener for messages', async () => {
     checkPdfA.mockResolvedValue(reportOf({}));
     const { user } = show({ onNotice: undefined });
     await check(user);
@@ -172,7 +172,7 @@ describe('PdfAPanel failures', () => {
     expect(screen.queryByText(t('error.internal.message'))).toBeNull();
   });
 
-  it('survives a failure without a notice line', async () => {
+  it('survives a failure without a listener for messages', async () => {
     checkPdfA.mockRejectedValueOnce(new Error('boom'));
     const { user } = show({ onNotice: undefined });
     await check(user);

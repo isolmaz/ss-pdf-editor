@@ -116,7 +116,7 @@ export interface ShellShortcuts {
 }
 
 /** What a tool shortcut arms: a canvas tool, or `markup` for the markup button's last-used look. */
-export type ShortcutTool = CanvasToolId | 'markup';
+export type ShortcutTool = Exclude<CanvasToolId, 'stamp'> | 'markup';
 
 /**
  * One key chord, split into its parts so the matcher and the printed form are the
@@ -427,7 +427,7 @@ const KEY_LABELS: Readonly<Record<string, string>> = {
 };
 
 /** The name of the key `accel` stands for on this machine; the handler takes either. */
-export const ACCEL_LABEL = /Mac|iP(hone|ad|od)/.test(globalThis.navigator?.platform ?? '') ? '⌘' : 'Ctrl';
+export const ACCEL_LABEL = /Mac|iP(hone|ad|od)/.test(navigator.platform) ? '⌘' : 'Ctrl';
 
 /** `Ctrl+Shift+S` (`⌘+Shift+S` on macOS), `PageDown`, `Ctrl++` — derived from the chord, never written twice. */
 export function chordLabel(chord: ShortcutChord): string {

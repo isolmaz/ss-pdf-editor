@@ -982,6 +982,13 @@ describe('resizing a picture', () => {
       expect(x1).toBeGreaterThan(100);
     });
 
+    it('lengthens a level line with the arrows and keeps it level', () => {
+      const line = mark({ id: 'line', boxes: [[100, 600, 300, 600]], resizable: 'free' });
+      const { root, onResize } = show({ targets: [line], selectedKeys: [line.key] });
+      fireEvent.keyDown(handle(root, 'se'), { key: 'ArrowRight' });
+      expect(onResize).toHaveBeenCalledExactlyOnceWith(line.key, [100, 600, 310, 600]);
+    });
+
     it('keeps the side a straight line does not have', () => {
       expect(
         stretchedBox([100, 600, 300, 600], { x: 100, y: 600 }, { x: 300, y: 600 }, { x: 400, y: 900 }),
@@ -1220,6 +1227,23 @@ describe('resizing a picture', () => {
       act(() => pages.blur());
       view.rerender(<MarkInteractionLayer {...both} selectedKeys={[picture.key]} />);
       expect(document.activeElement).toBe(document.body);
+    });
+
+    it('stays in what opened in place of the handles', () => {
+      const { view, props } = picked();
+      const pages = view.container;
+      pages.dataset.pageScroller = '';
+      pages.tabIndex = -1;
+      const editor = (opened: boolean) => (
+        <>
+          <MarkInteractionLayer {...props} selectedKeys={opened ? [] : [picture.key]} />
+          {opened ? <input ref={(field) => field?.focus()} /> : null}
+        </>
+      );
+      view.rerender(editor(false));
+      act(() => pages.querySelector<HTMLElement>('[data-mark-resize="se"]')?.focus());
+      view.rerender(editor(true));
+      expect(document.activeElement).toBe(pages.querySelector('input'));
     });
 
     it('stays where the user has moved it', () => {

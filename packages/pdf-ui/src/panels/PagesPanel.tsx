@@ -67,6 +67,8 @@ export type PageMoveAction =
 
 export interface PagesPanelProps {
   readonly document: PdfDocumentHandle;
+  /** Which document this is, the same for all its versions; a picture stays only within it. */
+  readonly documentId: string;
   readonly t: Translator;
   /** Current page (0-based) — the list follows it. */
   readonly currentPage: number;
@@ -113,6 +115,7 @@ const PageRow = memo(function PageRow({
   page,
   document,
   t,
+  documentId,
   version,
   marks,
   caption,
@@ -124,6 +127,7 @@ const PageRow = memo(function PageRow({
 }: {
   readonly page: number;
   readonly document: PdfDocumentHandle;
+  readonly documentId: string;
   readonly t: Translator;
   readonly version: string | undefined;
   readonly marks: readonly AnnotationMark[];
@@ -154,6 +158,7 @@ const PageRow = memo(function PageRow({
         }`}
       >
         <PageThumbnail
+          key={documentId}
           document={document}
           pageIndex={page}
           version={version}
@@ -196,6 +201,7 @@ export function PagesPanel({
   onPageAction,
   editing,
   several = false,
+  documentId,
   version,
   marks,
 }: PagesPanelProps) {
@@ -450,6 +456,7 @@ export function PagesPanel({
             key={page}
             page={page}
             document={document}
+            documentId={documentId}
             t={t}
             version={version}
             marks={marksByPage.get(page) ?? NO_MARKS}

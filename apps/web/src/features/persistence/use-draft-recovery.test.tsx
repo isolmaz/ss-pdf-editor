@@ -536,7 +536,7 @@ describe('useDraftRecovery — a window that closed a moment ago', () => {
     expect(notice()).toBe(en('draft.restored', { count: 2 }));
   });
 
-  it('leaves the draft, and what the notice line says by then, once the window that owns it answers', async () => {
+  it('leaves the draft, and what the message says by then, once the window that owns it answers', async () => {
     const { promise: answered, resolve } = Promise.withResolvers<boolean>();
     heldChannel(() => answered);
     stored(manifest('late', { updatedAt: 2 }));

@@ -907,7 +907,7 @@ describe('SidePanel: compare tab', () => {
     expect(operation.signal.aborted).toBe(false);
   });
 
-  it('scrolls the viewer and reports on the status line', async () => {
+  it('scrolls the viewer and reports in a message', async () => {
     openEditable();
     renderPanel('tools.compare');
     await screen.findByLabelText('compare panel');
@@ -964,6 +964,18 @@ describe('SidePanel: forms tab', () => {
     expect(actions.fillField).toHaveBeenCalledWith('name', true);
     await userEvent.click(screen.getByRole('button', { name: 'forms go' }));
     expect(viewer.goToPage).toHaveBeenCalledWith(2);
+  });
+});
+
+describe('SidePanel: the form behind the fields', () => {
+  it('leads back to the fields when it is cancelled', async () => {
+    openEditable();
+    openForm('form-fields');
+    renderPanel('tools.form-fields', CONTEXT);
+    expect(screen.queryByLabelText('forms panel')).toBeNull();
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(dialogsStore.get().dialogSpec).toBeNull();
+    expect(screen.getByLabelText('forms panel')).toBeTruthy();
   });
 });
 

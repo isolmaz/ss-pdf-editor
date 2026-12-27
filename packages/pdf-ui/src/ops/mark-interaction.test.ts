@@ -7,11 +7,13 @@ import {
   type MarkPageFrame,
   type MarkRect,
   type MarkTarget,
+  markAt,
   markPageFrame,
   markPageFrameOf,
   markTargetKey,
   marqueeTargets,
   pageFramesAt,
+  pageStep,
   readPagesAt,
   targetBounds,
   targetMarqueeHit,
@@ -402,6 +404,25 @@ describe('the pages as laid out at one layout revision', () => {
     expect(frames.layout).toBe(7);
     expect(frames.of(2)).toEqual({ pageIndex: 2 });
     expect(frames.of(3)).toBeNull();
+  });
+});
+
+describe('pageStep', () => {
+  it('has no step on a page the viewer has not laid out', () => {
+    const viewer = { pageGeometry: () => null, pageRect: () => null } as unknown as ViewerApi;
+    expect(pageStep(viewer, 0, 5, 0)).toBeNull();
+  });
+});
+
+describe('markAt', () => {
+  const marks = [target(), target({ key: 'annotation:above', id: 'above' })];
+  const pointingAt = (point: ReturnType<ViewerApi['pointToPage']>) =>
+    ({ pointToPage: () => point, pageGeometry: () => null, pageRect: () => null }) as unknown as ViewerApi;
+
+  it('finds the topmost mark under the pointer, and none beside the pages', () => {
+    expect(markAt(pointingAt({ pageIndex: 0, x: 150, y: 150 }), marks, 0, 0)?.key).toBe('annotation:above');
+    expect(markAt(pointingAt({ pageIndex: 0, x: 400, y: 400 }), marks, 0, 0)).toBeUndefined();
+    expect(markAt(pointingAt(null), marks, 0, 0)).toBeUndefined();
   });
 });
 

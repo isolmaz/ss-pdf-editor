@@ -1,6 +1,6 @@
 /**
  * The editor chunk's loader. The start screen is all the first paint needs; the editor layout and
- * its tool strip (`editor.ts`) load while a document opens, and `main.tsx` warms them on idle so
+ * its tool row (`editor.ts`) load while a document opens, and `main.tsx` warms them on idle so
  * the first open does not wait for the network.
  *
  * A surface is never rendered through `React.lazy`: a lazy boundary commits its fallback for at

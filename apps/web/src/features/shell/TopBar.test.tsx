@@ -16,7 +16,7 @@ import { adoptHandle, dropHandle } from '../core/handles';
 import { panelStepsChanged } from '../core/panel-steps';
 import { initialToastState, toastStore } from '../core/toast-store';
 import { COMPRESSED_COPY } from '../export/compressed-copy';
-import { hideStartScreen, initialOpenState, openStore } from '../open/open-store';
+import { followPageSelection, hideStartScreen, initialOpenState, openStore } from '../open/open-store';
 import { documentDownloaded, initialSaveState, saveStore } from '../save/save-store';
 import { initialShellState, renameTab, shellStore } from './shell-store';
 import { TopBar, type TopBarProps } from './TopBar';
@@ -175,6 +175,7 @@ describe('the document menu', () => {
     const second = openTab('iki.pdf');
     session.setActive(first.id);
     openStore.set({ selectedPages: [0, 1] });
+    const stop = followPageSelection(session);
     const running = new AbortController();
     coreStore.set({ operation: running });
     show();
@@ -184,6 +185,7 @@ describe('the document menu', () => {
     expect(running.signal.aborted).toBe(true);
     expect(toastStore.get().toast?.text).toBe(t('op.cancelledBySwitch'));
     expect(openStore.get().selectedPages).toEqual([]);
+    stop();
 
     const saving = new AbortController();
     coreStore.set({ operation: saving });
@@ -230,6 +232,18 @@ describe('renaming in place', () => {
     expect(session.active?.name).toBe('iki.pdf');
     expect(toastStore.get().toast?.text).toBe(t('shell.rename.done', { name: 'iki.pdf' }));
     expect(document.activeElement).toBe(button(/^iki\.pdf/));
+  });
+
+  it('keeps the name when the user goes on elsewhere, and leaves the focus there', async () => {
+    const tab = openTab('bir.pdf');
+    show();
+    act(() => renameTab(tab.id));
+    await userEvent.clear(field());
+    await userEvent.type(field(), 'iki.pdf');
+    await userEvent.click(screen.getByRole('textbox', { name: 'Belgede ara' }));
+    expect(session.active?.name).toBe('iki.pdf');
+    expect(shellStore.get().renamingId).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Belgede ara' }));
   });
 
   it('drops the edit with Escape and an empty name without a word', async () => {

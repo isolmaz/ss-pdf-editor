@@ -15,7 +15,7 @@ import { downloadFiles } from '../../operations';
 import { addRecentDocument } from '../../recent';
 import { ensureWriteAccess, putRecentHandle } from '../../recent-handles';
 import { type SaveStepDescription, stepWarnings } from '../../save-plan';
-import { beginOperation, endOperation, isBusy, refuseBusy } from '../core/core-store';
+import { beginOperation, endOperation, refuseBusy } from '../core/core-store';
 import { clearToasts, showProblem, showResult } from '../core/toast-store';
 import { openStore } from '../open/open-store';
 import { keepsCopies, queueDraftWrite } from '../persistence/persistence-store';
@@ -188,11 +188,6 @@ export async function saveDocument(
     showProblem(t('cmd.reason.locked'));
     return false;
   }
-  if (isSaveLocked() || isBusy()) {
-    refuseBusy(t);
-    return false;
-  }
-
   /**
    * Ownership is taken **before** anything can await. `showSaveFilePicker` is a
    * promise the user can leave open for minutes, and a second Save (a shortcut, a
@@ -201,7 +196,7 @@ export async function saveDocument(
    * other already replaced. The `finally` below releases it on every path,
    * including cancellation.
    */
-  const controller = beginOperation();
+  const controller = isSaveLocked() ? null : beginOperation();
   if (controller === null) {
     refuseBusy(t);
     return false;
@@ -329,10 +324,6 @@ export async function exportDocument(host: SaveHost, tabId: string | undefined):
   if (tab === null) return;
   if (openStore.get().lockedTabs.has(tab.id)) {
     showProblem(t('cmd.reason.locked'));
-    return;
-  }
-  if (isBusy()) {
-    refuseBusy(t);
     return;
   }
   const controller = beginOperation();

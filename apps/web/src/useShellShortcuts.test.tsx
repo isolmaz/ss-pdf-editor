@@ -88,8 +88,8 @@ describe('the focus on a tab', () => {
   });
 });
 
-describe('the dock keys', () => {
-  it('toggles the tools dock on Shift+F4 and consumes the key, without touching the page panel', () => {
+describe('the side panel keys', () => {
+  it('toggles the right panel on Shift+F4 and consumes the key, without touching the page panel', () => {
     const actions = shortcuts();
     renderHook(() => useShellShortcuts(actions));
 
@@ -426,6 +426,7 @@ describe('a view that selects pages', () => {
     const onSelectionChange = vi.fn();
     render(
       <PagesPanel
+        documentId="a"
         document={{ pageCount: 3, getPageLabels: async () => null } as unknown as PdfDocumentHandle}
         t={createTranslator('en')}
         currentPage={0}

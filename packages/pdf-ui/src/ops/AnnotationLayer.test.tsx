@@ -1366,6 +1366,13 @@ describe('clicks that belong to a link', () => {
     expect(opened).not.toHaveBeenCalled();
   });
 
+  it('swallows the click that selected a mark over a link while text is added', async () => {
+    const { opened } = linkOnPage();
+    show({ tool: 'freetext', onPick: () => true });
+    await click(at(100, 100));
+    expect(opened).not.toHaveBeenCalled();
+  });
+
   it('leaves clicks alone when the gesture did not start on a link', async () => {
     const link = document.createElement('a');
     link.href = '#target';

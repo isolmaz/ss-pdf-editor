@@ -31,6 +31,8 @@ export type Toast =
       readonly actions: readonly ToastAction[];
       /** A problem that is a state: it is said as long as this answers `true`, whatever is tried meanwhile. */
       readonly holds?: () => boolean;
+      /** The document (its tab) such a state is one of. It has one at a time; two can have the same name. */
+      readonly tabId?: string;
     };
 
 export interface ToastState {
@@ -51,6 +53,14 @@ export function useToast<T>(selector: (state: ToastState) => T, equality?: Equal
 /** Whether what `item` says is true still, as far as it can tell. */
 const stands = (item: Toast): boolean => item.kind === 'change' || item.holds?.() !== false;
 
+const documentOf = (item: Toast): string | undefined => (item.kind === 'change' ? undefined : item.tabId);
+
+/** Whether `item` says again what `other` says: the state of the same document, or the same words. */
+function repeats(item: Toast, other: Toast): boolean {
+  const tabId = documentOf(item);
+  return tabId === documentOf(other) && (tabId !== undefined || item.text === other.text);
+}
+
 function show(next: Toast): void {
   toastStore.set(({ toast, waiting }) => {
     // A done line can carry the problem already (a file opened, its copy not stored): it stays, as a problem does.
@@ -66,7 +76,7 @@ function show(next: Toast): void {
         ? problems.find((item) => item.text.includes(next.text))
         : undefined;
     const shown = again ?? next;
-    return { toast: shown, waiting: problems.filter((item) => item !== shown && item.text !== shown.text) };
+    return { toast: shown, waiting: problems.filter((item) => item !== shown && !repeats(item, shown)) };
   });
 }
 
@@ -120,9 +130,14 @@ export function addToToast(text: string): void {
   else toastStore.set({ toast: { ...toast, text: `${toast.text} ${text}` } });
 }
 
-/** Say what is wrong for as long as `holds` answers `true`. */
-export function showStanding(text: string, holds: () => boolean, ...actions: readonly ToastAction[]): void {
-  show({ kind: 'problem', text, actions, holds });
+/** Say what is wrong in document `tabId` for as long as `holds` answers `true`. */
+export function showStanding(
+  tabId: string,
+  text: string,
+  holds: () => boolean,
+  ...actions: readonly ToastAction[]
+): void {
+  show({ kind: 'problem', text, actions, holds, tabId });
 }
 
 function keep(kept: (item: Toast) => boolean): void {

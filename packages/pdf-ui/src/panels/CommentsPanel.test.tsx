@@ -825,6 +825,36 @@ describe('CommentsPanel closed while something is being written', () => {
     expect(kept.all()).toEqual({});
   });
 
+  it('leaves the reply to another row open when the one before it is written', async () => {
+    const kept = keptWords();
+    const written = Promise.withResolvers<boolean>();
+    const user = userEvent.setup();
+    show({
+      marks: [mark(), mark({ id: 'm2', contents: 'Other' })],
+      onReply: vi.fn(() => written.promise),
+      ...kept.props(),
+    });
+    await user.click(buttonIn(rowOf('Check this'), 'Reply'));
+    await user.type(box('Your reply'), 'First');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.click(buttonIn(rowOf('Other'), 'Reply'));
+    await user.type(box('Your reply'), 'Second');
+    await act(async () => written.resolve(true));
+    expect(rowOf('Other').contains(box('Your reply'))).toBe(true);
+    expect(box('Your reply').value).toBe('Second');
+    expect(Object.values(kept.all())).toEqual(['Second']);
+  });
+
+  it('sends nothing from a reply box nobody typed in, and keeps it open', async () => {
+    const onReply = vi.fn();
+    const user = userEvent.setup();
+    show({ marks: [mark()], onReply });
+    await user.click(screen.getByRole('button', { name: 'Reply' }));
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    expect(onReply).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(box('Your reply'));
+  });
+
   it('opens again with the comment being edited, which is not written yet', async () => {
     const kept = keptWords();
     const onEdit = vi.fn();

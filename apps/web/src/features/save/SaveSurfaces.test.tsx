@@ -12,8 +12,11 @@ import { SessionStore, type SessionTab } from 'pdf-model';
 import { createTranslator } from 'pdf-shared';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { coreStore, initialCoreState } from '../core/core-store';
+import { toastText } from '../core/toast.fixtures';
 import { clearToasts, showProblem } from '../core/toast-store';
 import { signaturePrompt } from '../facts/signature-prompt';
+import { openEdit } from '../selection/text-edit-fixtures';
+import { editWaits, initialTextToolState, textToolStore } from '../selection/text-tool-store';
 import { CloseDocumentHost, SaveConflictHost } from './SaveSurfaces';
 import type { SaveOptions } from './save-actions';
 import { closeRequested, conflictFound, initialSaveState, saveStore } from './save-store';
@@ -88,6 +91,7 @@ beforeEach(() => {
   coreStore.set(initialCoreState());
   saveStore.set(initialSaveState());
   signaturePrompt.set({ warning: null });
+  textToolStore.set(initialTextToolState());
   vi.stubGlobal('requestAnimationFrame', (callback: () => void) => callback());
   session = new SessionStore();
   tab = session.openDocument({ name: 'a.pdf', bytes: new Uint8Array([1]), sha256: 'a', pageCount: 1 });
@@ -237,6 +241,19 @@ describe('SaveConflictHost', () => {
     act(() => conflictFound(tab.id, changed));
     await userEvent.click(await screen.findByRole('button', { name: 'save as' }));
     expect(saveActive).toHaveBeenLastCalledWith(tab.id, { saveAs: true });
+  });
+
+  it('keeps the document open and says why when typed text is in no file after the answer', async () => {
+    editWaits(openEdit(tab, 'Newer words'));
+    conflictHost();
+    act(() => {
+      closeRequested(tab.id, null);
+      conflictFound(tab.id, changed);
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'overwrite' }));
+    await vi.waitFor(() => expect(toastText()).toBe(t('text.missing', { name: 'a.pdf' })));
+    expect(discardTab).not.toHaveBeenCalled();
+    expect(saveStore.get().closeRequest).toBe(tab.id);
   });
 
   it('takes the place of the close question while it is open, which returns afterwards', async () => {

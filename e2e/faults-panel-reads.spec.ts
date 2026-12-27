@@ -18,7 +18,7 @@ test.describe.configure({ timeout: 180_000 });
 
 const UNEXPECTED = 'Something unexpected went wrong.';
 
-test('a search whose page text pdf.js cannot read says so in the panel and on the notice line, and the next query finds its matches', async ({
+test('a search whose page text pdf.js cannot read says so in the panel and in a message, and the next query finds its matches', async ({
   page,
 }) => {
   await injectEngineFaults(page);
@@ -41,7 +41,7 @@ test('a search whose page text pdf.js cannot read says so in the panel and on th
   await expect(leftPanel(page).getByText(UNEXPECTED)).toHaveCount(0);
 });
 
-test('a signature list pdf.js cannot read says so in the tab and on the notice line, and the other tabs still answer', async ({
+test('a signature list pdf.js cannot read says so in the tab and in a message, and the other tabs still answer', async ({
   page,
 }) => {
   await injectEngineFaults(page);

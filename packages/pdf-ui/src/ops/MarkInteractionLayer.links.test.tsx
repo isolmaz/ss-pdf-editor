@@ -157,6 +157,22 @@ it('describes the links of a page that is drawn later', async () => {
   await waitFor(() => expect(page.querySelector('a')?.title).toBe('select address'));
 });
 
+it('leaves the links of a page that cannot be read as they are, and describes the others', async () => {
+  const second = document.createElement('div');
+  second.className = 'page';
+  second.dataset.pageNumber = '2';
+  second.append(annotationLayer());
+  pane.append(second);
+  const getPage = async (page: number) => {
+    if (page === 1) throw new Error('the document is closed');
+    return { getAnnotations: async () => LINKS };
+  };
+  const viewer = { ...fakeViewer(), document: { raw: { numPages: 2, getPage } } } as unknown as ViewerApi;
+  show({ viewer });
+  await waitFor(() => expect(second.querySelector('a')?.title).toBe('select address'));
+  expect(web.title).toBe('');
+});
+
 it('shows the pointer of a followed link only while the key is held', () => {
   show();
   fireEvent.keyDown(document.body, { key: 'Control', ctrlKey: true });

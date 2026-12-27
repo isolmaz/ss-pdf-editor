@@ -45,6 +45,7 @@ import {
   workingPageCount,
 } from 'pdf-model';
 import { createTranslator, ToolError } from 'pdf-shared';
+import type { ViewerApi } from 'pdf-ui/viewer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { writeContext } from './features/core/write.fixtures';
 import {
@@ -54,6 +55,7 @@ import {
   formsStore,
   initialFormsState,
 } from './features/forms/forms-store';
+import { viewerChanged } from './features/save/save-store';
 import {
   applyHistoryStep,
   applyPageAction,
@@ -519,6 +521,41 @@ describe('verifyForWrite', () => {
  * back short of what it actually did. The cases below go through the real
  * `materializeBase`, so the ids under test are the ones the app journals.
  */
+describe('a value typed on the pages of the version before', () => {
+  afterEach(() => viewerChanged(null));
+
+  it('is waited for by a write and by a page action, which both write it', async () => {
+    const source = await threePageDocument();
+    const { store, handle, context } = await openSession(source.bytes, 3);
+    const saveDocument = vi.fn(async () => new Uint8Array(source.bytes));
+    const live = { ...handle, saveDocument };
+    viewerChanged({
+      document: live,
+      settleValues: async () => {
+        // The fields of the new version are read first.
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        handle.raw.annotationStorage.setValue('pendingFieldValue', { value: 'Ada' });
+      },
+    } as unknown as ViewerApi);
+    try {
+      await materializeBase({ ...context(), handle: live }, SIGNAL);
+      expect(saveDocument).toHaveBeenCalledOnce();
+      handle.raw.annotationStorage.remove('pendingFieldValue');
+      const next = await applyPageAction(
+        { ...context(), handle: live },
+        [1],
+        { kind: 'rotate', direction: 'right' },
+        SIGNAL,
+      );
+      expect(saveDocument).toHaveBeenCalledTimes(2);
+      expect(store.active?.working.produced).toBeDefined();
+      await next?.handle.destroy();
+    } finally {
+      await handle.destroy();
+    }
+  });
+});
+
 describe('materializeBase → verifyForWrite', () => {
   it('measures the value the engine save wrote and still refuses a field it lost', async () => {
     const source = await threePageDocument();
@@ -1419,6 +1456,26 @@ describe('removeMarkTargets', () => {
 });
 
 describe('applyHistoryStep over byte history', () => {
+  it('takes nothing back when a mark was drawn while the earlier bytes were opening', async () => {
+    const source = await threePageDocument();
+    const { store, handle, context } = await openSession(source.bytes, 3);
+    const applied = await applyPageAction(context(), [0], { kind: 'rotate', direction: 'right' }, SIGNAL);
+    if (applied === null) throw new Error('the rotation was not applied');
+    try {
+      const rotatedBytes = store.active?.working.produced?.bytes;
+      const undoing = applyHistoryStep({ ...context(), handle: applied.handle }, 'undo', SIGNAL);
+      const marks = { annotations: [HIGHLIGHT], measures: [], redactions: [] };
+      store.setOverlays(store.active?.id ?? '', marks as unknown as JsonValue, 'ann.engineEdit');
+
+      await expect(undoing).rejects.toMatchObject({ code: 'document-changed' });
+      expect(store.active?.working.produced?.bytes).toBe(rotatedBytes);
+      expect(pendingOverlays(store.active).annotations).toEqual([HIGHLIGHT]);
+    } finally {
+      await handle.destroy();
+      await applied.handle.destroy();
+    }
+  });
+
   it('undoes a page action by mounting the previous bytes and redoes it again, and refuses when the operation was cancelled', async () => {
     const source = await threePageDocument();
     const { store, handle, context } = await openSession(source.bytes, 3);

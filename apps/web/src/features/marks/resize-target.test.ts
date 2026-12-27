@@ -1,11 +1,26 @@
 /** Sizes asked for faster than the file takes them: none is lost, and only the last is written. */
 
-import type { MarkRect, MarkTarget } from 'pdf-ui/tools';
+import type { AnnotationMark } from 'pdf-core';
+import { type MarkRect, type MarkTarget, markTargetKey } from 'pdf-ui/tools';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { pendingOverlays } from '../../operations';
+import { openText } from '../annotations/open-text';
 import { setBusy } from '../core/core-store';
 import { dropHandle } from '../core/handles';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
+import { writeFileAnnotation as startWrite } from './file-annotation';
 import type { WriteFileAnnotation } from './host';
-import { existingTarget, type MarksWorld, marksWorld, setEditable, t } from './marks-fixtures';
+import {
+  annotationMark,
+  existingTarget,
+  type MarksWorld,
+  marksWorld,
+  redactionTarget,
+  setEditable,
+  t,
+  writeMarks,
+} from './marks-fixtures';
 import { marksStore } from './marks-store';
 import { resizeTarget } from './resize-target';
 
@@ -18,10 +33,11 @@ const wide = (width: number): MarkRect => [0, 0, width, 10];
 let world: MarksWorld;
 let accepts = true;
 /** The write holds the document from its call on, as the real one does. */
-const writeFileAnnotation = vi.fn<WriteFileAnnotation>(() => {
+const holdDocument: WriteFileAnnotation = () => {
   if (accepts) setBusy(true);
   return accepts;
-});
+};
+const writeFileAnnotation = vi.fn(holdDocument);
 const ask = (width: number, key = picture.key) =>
   resizeTarget({ session: world.session, t, writeFileAnnotation }, key, wide(width));
 
@@ -58,7 +74,9 @@ function list(): void {
 
 beforeEach(() => {
   accepts = true;
-  writeFileAnnotation.mockClear();
+  writeFileAnnotation.mockReset().mockImplementation(holdDocument);
+  openText.current = null;
+  clearToasts();
   world = marksWorld();
   marksStore.set({ targets: [picture, existingTarget('p2')] });
 });
@@ -67,6 +85,43 @@ afterEach(() => {
   world.session.closeTab(world.tab.id);
   setBusy(false);
   dropHandle(world.tab.id);
+});
+
+describe('resizing a mark that is not in the file yet', () => {
+  const drawn = (id: string): AnnotationMark => ({
+    ...annotationMark(id),
+    kind: 'ink',
+    quads: [[0, 0, 10, 10]],
+    strokes: [[0, 0, 10, 10]],
+  });
+  const pending = () => pendingOverlays(world.session.active);
+
+  it('changes that drawing and no other', () => {
+    writeMarks(world.session, world.tab.id, {
+      annotations: [drawn('i1'), drawn('i2')],
+      measures: [],
+      redactions: [],
+    });
+    const key = markTargetKey('annotation', 'i1', 0);
+    marksStore.set({ targets: [{ ...existingTarget('i1'), key, family: 'annotation', resizable: 'free' }] });
+    ask(40, key);
+    expect(pending().annotations).toEqual([
+      { ...drawn('i1'), quads: [[0, 0, 40, 10]], strokes: [[0, 0, 40, 10]] },
+      drawn('i2'),
+    ]);
+  });
+
+  it('leaves it as it is when the drag ends while an operation holds the document', () => {
+    const area = redactionTarget('r1');
+    marksStore.set({ targets: [area] });
+    const before = pending();
+    setBusy(true);
+    ask(40, area.key);
+    expect(pending()).toEqual(before);
+    setBusy(false);
+    ask(40, area.key);
+    expect(pending().redactions[0]?.mark.rect).toEqual([0, 0, 40, 10]);
+  });
 });
 
 describe('resizing a picture in the file', () => {
@@ -119,6 +174,23 @@ describe('resizing a picture in the file', () => {
     world.session.undo(world.tab.id);
     list();
     expect(writeFileAnnotation).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks again after a write that text on the page refused, which never held the document', () => {
+    const commit = vi.fn(() => false);
+    openText.current = { commit } as unknown as typeof openText.current;
+    writeFileAnnotation.mockImplementation((...write) => startWrite(world.host, ...write));
+    ask(105);
+    expect(toastText()).not.toBeNull();
+    clearToasts();
+    ask(110);
+    // The user is told each time, not only the first.
+    expect(toastText()).not.toBeNull();
+    expect(commit).toHaveBeenCalledTimes(2);
+    openText.current = null;
+    writeFileAnnotation.mockImplementation(holdDocument);
+    ask(115);
+    expect(writeFileAnnotation).toHaveBeenCalledTimes(3);
   });
 
   it('keeps nothing of a write that was refused', async () => {

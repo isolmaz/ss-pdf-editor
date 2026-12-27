@@ -238,10 +238,16 @@ describe('deleteLocalData', () => {
     });
     vi.stubGlobal('navigator', {
       storage: { getDirectory: async () => ({ removeEntry }) },
-      serviceWorker: { getRegistration: async () => ({ active: worker('old'), waiting: worker('new') }) },
+      serviceWorker: {
+        getRegistration: async () => ({
+          active: worker('old'),
+          waiting: worker('new'),
+          installing: worker('newest'),
+        }),
+      },
     });
     await deleteLocalData(new SessionStore(), t);
-    expect(ended.sort()).toEqual(['new', 'old']);
+    expect(ended.sort()).toEqual(['new', 'newest', 'old']);
     expect([...cacheNames]).toEqual(['landing-1']);
     expect(notice()).toBe(t('vault.allDeleted'));
   });

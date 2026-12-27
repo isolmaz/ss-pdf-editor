@@ -7,8 +7,10 @@ import type { ViewerApi } from 'pdf-ui/viewer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ShellShortcuts } from '../../useShortcuts';
 import { coreStore, initialCoreState, selectTool } from '../core/core-store';
+import { initialMarksState, marksStore } from '../marks/marks-store';
 import { readingStore } from '../reading/reading-store';
 import { initialSaveState, saveStore, viewerChanged } from '../save/save-store';
+import { initialSelectionState, selectionStore } from '../selection/selection-store';
 import type { ShellActions } from './shell-actions';
 import { initialShellState, openRightPanel, setTask, shellStore } from './shell-store';
 import { useShellBindings } from './use-shell-bindings';
@@ -232,6 +234,32 @@ describe('shell bindings', () => {
     expect(shellStore.get().task).toBe('document');
     shortcuts.findReplace?.();
     expect(shellStore.get().task).toBe('edit');
+  });
+
+  it('moves the selected marks with an arrow, but not under the page organiser, which covers them', () => {
+    const page = { x: 0, y: 0, width: 600, height: 800 };
+    viewerChanged({
+      pageGeometry: () => ({ ...page, rotation: 0 }),
+      pageRect: () => page,
+      containerRect: () => page,
+    } as unknown as ViewerApi);
+    marksStore.set({
+      ...initialMarksState(),
+      targets: [
+        { key: 'k', family: 'annotation', id: 'a', pageIndex: 0, boxes: [[0, 0, 1, 1]], label: 'Note' },
+      ],
+    });
+    const transformTargets = vi.fn(() => true);
+    actions.transformTargets = transformTargets;
+    const { nudgeSelection } = mount();
+    setTask('pages');
+    selectionStore.set({ ...initialSelectionState(), selectedKeys: ['k'] });
+    expect(nudgeSelection?.('right')).toBe(false);
+    expect(transformTargets).not.toHaveBeenCalled();
+    setTask('annotate');
+    selectionStore.set({ selectedKeys: ['k'] });
+    expect(nudgeSelection?.('right')).toBe(true);
+    expect(transformTargets).toHaveBeenCalledExactlyOnceWith(['k'], { dx: 5, dy: 0, rotation: 0 });
   });
 
   it('declines a tool letter with no document open', () => {

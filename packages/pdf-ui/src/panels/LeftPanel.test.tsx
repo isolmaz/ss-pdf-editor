@@ -74,6 +74,7 @@ function show(props: Partial<LeftPanelProps> = {}) {
   const view = render(
     <LeftPanel
       document={document}
+      documentId="a"
       t={t}
       view="pages"
       overlay={false}
@@ -89,6 +90,7 @@ function show(props: Partial<LeftPanelProps> = {}) {
     view.rerender(
       <LeftPanel
         document={document}
+        documentId="a"
         t={t}
         view="pages"
         overlay={false}
@@ -366,7 +368,7 @@ describe('LeftPanel: attachments', () => {
     ).toBe(true);
   });
 
-  it('puts a failure on the shell notice line', async () => {
+  it('hands a failure to the shell for its message', async () => {
     engine.listPdfAttachments.mockImplementation(async () => {
       throw new ToolError('internal', { engine: 'pdfjs' });
     });
@@ -416,7 +418,7 @@ describe('LeftPanel: signatures and search', () => {
     expect(onGoToPage).toHaveBeenCalledExactlyOnceWith(1);
   });
 
-  it('puts a signature read failure on the shell notice line', async () => {
+  it('hands a signature read failure to the shell for its message', async () => {
     engine.listPdfSignatureFields.mockImplementation(async () => {
       throw new ToolError('internal', { engine: 'pdfjs' });
     });
@@ -456,7 +458,7 @@ describe('LeftPanel: signatures and search', () => {
     expect(await screen.findByText('No matches.')).toBeTruthy();
   });
 
-  it('puts a search failure on the shell notice line', async () => {
+  it('hands a search failure to the shell for its message', async () => {
     engine.searchPdfText.mockImplementation(async () => {
       throw new ToolError('internal', { engine: 'pdfjs' });
     });

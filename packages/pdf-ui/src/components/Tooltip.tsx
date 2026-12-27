@@ -40,7 +40,7 @@ export interface TooltipProps {
   /** The tip's copy. Wraps inside a bounded chip instead of running off the viewport. */
   readonly label: ReactNode;
   /** The trigger element — a button, a tab, a link. */
-  readonly children: ReactElement<{ readonly id?: string }>;
+  readonly children: ReactElement;
   readonly side?: TooltipSide;
   readonly align?: 'start' | 'center' | 'end';
   /** Milliseconds of hover before the tip appears. Keyboard focus ignores it. */
@@ -72,14 +72,7 @@ export function Tooltip({
 }: TooltipProps) {
   return (
     <BaseTooltip.Root disabled={disabled ?? false}>
-      {/* The caller's `id` is a contract other elements point at (a tabpanel's
-          `aria-labelledby`), so it is handed to the primitive explicitly instead
-          of racing the id it would otherwise generate for the trigger. */}
-      <BaseTooltip.Trigger
-        id={typeof children.props.id === 'string' ? children.props.id : undefined}
-        render={children}
-        delay={delay}
-      />
+      <BaseTooltip.Trigger render={children} delay={delay} />
       <BaseTooltip.Portal>
         <BaseTooltip.Positioner
           side={side}

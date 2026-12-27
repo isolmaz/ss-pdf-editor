@@ -929,7 +929,6 @@ export function FieldList({
           <div key={field.id} role="group" aria-label={label} className="flex flex-col gap-1">
             <p className="font-medium text-kumo-default">{label}</p>
             <p className="text-kumo-subtle">{t(field.valueKey)}</p>
-            {hint === undefined ? null : <p className="text-xs text-kumo-subtle">{hint}</p>}
           </div>
         );
     }

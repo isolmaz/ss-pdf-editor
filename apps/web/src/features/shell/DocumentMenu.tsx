@@ -19,7 +19,7 @@ import { shortcutHint } from '../../useShortcuts';
 import { cancelOperationSaying } from '../core/core-store';
 import { showResult } from '../core/toast-store';
 import { PHONE_QUERY, useMediaQuery } from '../core/use-media-query';
-import { clearPageSelection, showStartScreen } from '../open/open-store';
+import { showStartScreen } from '../open/open-store';
 import { isSaveLocked } from '../save/save-store';
 import { SettingsItems } from './SettingsMenu';
 import type { ShellActions } from './shell-actions';
@@ -68,7 +68,6 @@ export function DocumentMenu({ session, t, tab, tabs, notDownloaded, commands, a
     // any other operation belongs to the document on screen.
     if (session.active?.id !== id && !isSaveLocked()) cancelOperationSaying(t('op.cancelledBySwitch'));
     session.setActive(id);
-    clearPageSelection();
   };
   return (
     <Menu
@@ -149,13 +148,6 @@ function NameField({
   /** The new name, or `null` when it was dropped, and whether a key ended it. */
   readonly onDone: (name: string | null, byKey: boolean) => void;
 }) {
-  /** Set by the key that ended the edit, so that the blur after it does not end it again. */
-  const ended = useRef(false);
-  const end = (next: string | null, byKey: boolean) => {
-    if (ended.current) return;
-    ended.current = true;
-    onDone(next, byKey);
-  };
   return (
     <input
       // biome-ignore lint/a11y/noAutofocus: the field replaces the name because renaming was asked for.
@@ -168,9 +160,9 @@ function NameField({
         if (event.nativeEvent.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return;
         event.preventDefault();
         event.stopPropagation();
-        end(event.key === 'Enter' ? event.currentTarget.value.trim() : null, true);
+        onDone(event.key === 'Enter' ? event.currentTarget.value.trim() : null, true);
       }}
-      onBlur={(event) => end(event.currentTarget.value.trim(), false)}
+      onBlur={(event) => onDone(event.currentTarget.value.trim(), false)}
       className="h-pdf-control w-64 max-w-full min-w-0 rounded-pdf-control border border-pdf-control-line bg-kumo-base px-2 text-base"
     />
   );

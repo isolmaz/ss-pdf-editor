@@ -218,8 +218,9 @@ export function Magnifier({ viewer, active, t, zoom, onZoomChange }: MagnifierPr
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      if (pointerRef.current !== null) event.preventDefault();
+      // Without a lens there is nothing to put away, and the next page the pointer enters shows it.
+      if (event.key !== 'Escape' || pointerRef.current === null) return;
+      event.preventDefault();
       pointerRef.current = null;
       hiddenRef.current = true;
       hide();

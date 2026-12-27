@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /** Where a selected link leads, as the right panel and the compact strip tell it. */
 
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ExistingAnnotation, PdfDocumentHandle } from 'pdf-core';
 import { SessionStore } from 'pdf-model';
@@ -11,7 +11,7 @@ import type { ViewerApi } from 'pdf-ui/viewer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACCEL_LABEL } from '../../useShortcuts';
 import { coreStore, initialCoreState } from '../core/core-store';
-import { adoptHandle, dropHandle } from '../core/handles';
+import { dropHandle, replaceHandle } from '../core/handles';
 import { dialogsStore, initialDialogsState } from '../dialogs/dialogs-store';
 import { existingInventoryRead, formsStore, initialFormsState } from '../forms/forms-store';
 import { initialMarksState, marksStore } from '../marks/marks-store';
@@ -29,11 +29,27 @@ const LINKS = [
   { id: 'web', subtype: 'Link', url: URL_TEXT },
   { id: 'page', subtype: 'Link', dest: [2] },
   { id: 'script', subtype: 'Link', unsafeUrl: 'javascript:alert(1)' },
+  { id: 'mail', subtype: 'Link', url: 'mailto:ada@example.com' },
+  { id: 'nowhere', subtype: 'Link' },
 ];
+/** In the file, but not among what the page shows. */
+const HIDDEN = { id: 'hidden', subtype: 'Link' };
+const INVENTORY = [...LINKS, HIDDEN];
 const keyOf = (id: string) => markTargetKey('existing', id, 0);
 const goToPage = vi.fn();
 let session: SessionStore;
 let tabId = '';
+
+/** A document whose pages answer with `links`. */
+const documentOf = (links: () => Promise<unknown>) =>
+  ({
+    raw: { numPages: 3, getPage: async () => ({ getAnnotations: links }) },
+  }) as unknown as PdfDocumentHandle;
+/** Put `handle` on screen in the tab, as an edit does. */
+function showDocument(handle: PdfDocumentHandle) {
+  replaceHandle(tabId, handle, vi.fn());
+  viewerChanged({ document: handle, goToPage } as unknown as ViewerApi);
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -44,22 +60,18 @@ beforeEach(() => {
   selectionStore.set(initialSelectionState());
   shellStore.set(initialShellState());
   session = new SessionStore();
-  const handle = {
-    raw: { numPages: 3, getPage: async () => ({ getAnnotations: async () => LINKS }) },
-  } as unknown as PdfDocumentHandle;
   tabId = session.openDocument({ name: 'a.pdf', bytes: new Uint8Array([1]), sha256: 'h', pageCount: 3 }).id;
-  adoptHandle(tabId, handle);
-  viewerChanged({ document: handle, goToPage } as unknown as ViewerApi);
+  showDocument(documentOf(async () => LINKS));
   existingInventoryRead({
     tabId,
     bytesKey: 'source',
-    annotations: LINKS.map(
+    annotations: INVENTORY.map(
       ({ id }) => ({ id, pageIndex: 0, subtype: 'Link', kind: null }) as unknown as ExistingAnnotation,
     ),
   });
   marksStore.set({
     ...initialMarksState(),
-    targets: LINKS.map(({ id }) => ({
+    targets: INVENTORY.map(({ id }) => ({
       key: keyOf(id),
       family: 'existing',
       id,
@@ -124,6 +136,50 @@ describe.each(['panel', 'strip'] as const)('a selected link in the %s', (surface
     expect(screen.queryByRole('link')).toBeNull();
   });
 
+  it('opens an address that is no web page without the promise of a tab', async () => {
+    selectMarks([keyOf('mail')]);
+    surfaces[surface]();
+    const open = await screen.findByRole('link', { name: t('shell.open') });
+    expect(open.getAttribute('href')).toBe('mailto:ada@example.com');
+  });
+
+  it('says only that it does not open when a link names nothing', async () => {
+    selectMarks([keyOf('nowhere')]);
+    const { container } = surfaces[surface]();
+    expect(await screen.findByText(t('link.blocked'))).toBeTruthy();
+    expect(container.querySelector('p[dir="ltr"]')).toBeNull();
+  });
+
+  it('tells nothing of a link the page does not show, nor of a document that is gone', async () => {
+    selectMarks([keyOf('hidden')]);
+    const { unmount } = surfaces[surface]();
+    await act(async () => {});
+    expect(screen.queryByText(t('link.blocked'))).toBeNull();
+    unmount();
+    showDocument(documentOf(() => Promise.reject(new Error('closed'))));
+    selectMarks([keyOf('web')]);
+    surfaces[surface]();
+    await act(async () => {});
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.getByRole('button', { name: t('mark.delete') })).toBeTruthy();
+  });
+
+  it('follows the document on screen, whichever answers last', async () => {
+    const [first, second] = [Promise.withResolvers<unknown>(), Promise.withResolvers<unknown>()];
+    showDocument(documentOf(() => first.promise));
+    selectMarks([keyOf('web')]);
+    surfaces[surface]();
+    act(() => showDocument(documentOf(() => second.promise)));
+    const address = (url: string) => [{ id: 'web', subtype: 'Link', url }];
+    await act(async () => second.resolve(address('https://example.com/new')));
+    const open = () => screen.getByRole('link').getAttribute('href');
+    expect(open()).toBe('https://example.com/new');
+    await act(async () => first.resolve(address('https://example.com/old')));
+    expect(open()).toBe('https://example.com/new');
+    act(() => showDocument(documentOf(() => new Promise(() => {}))));
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
   it('gives the focus to what follows a link picked with the keyboard, and only then', async () => {
     selectMarks([keyOf('web')]);
     const { unmount } = surfaces[surface]();
@@ -133,7 +189,7 @@ describe.each(['panel', 'strip'] as const)('a selected link in the %s', (surface
     offerLink(keyOf('page'));
     surfaces[surface]();
     const go = await screen.findByRole('button', { name: t('panel.goToPage', { page: 3 }) });
-    expect(document.activeElement).toBe(go);
+    await waitFor(() => expect(document.activeElement).toBe(go));
   });
 });
 

@@ -1,11 +1,10 @@
 import type { Translator } from 'pdf-shared';
 import { verificationGroups } from '../../notices';
-import { useSave } from './save-store';
+import { useSave, type WrittenFile } from './save-store';
 
-/** What was checked in the file written last, and how large it is. */
+/** What was checked in the file written last, and how large it is. The message of a written file opens it. */
 export function DownloadDetails({ t }: { readonly t: Translator }) {
-  const written = useSave((state) => state.written);
-  if (written === null) return null;
+  const written = useSave((state) => state.written) as WrittenFile;
   return (
     <div className="flex flex-col gap-4 px-4 pb-4 text-sm">
       <div>

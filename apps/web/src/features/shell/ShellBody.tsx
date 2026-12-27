@@ -71,7 +71,7 @@ export function ShellBody(props: ShellBodyProps) {
     wasHome.current = isHome;
   }, [isHome]);
   // A document is open and its handle is ready, but the editor chunk is still on its way.
-  const editorPending = !isHome && editor === null;
+  const pending = isHome || editor !== null ? null : activeTab;
   return (
     <div className="relative min-h-0 flex-1">
       {isHome || activeTab === null || editor === null ? (
@@ -79,8 +79,7 @@ export function ShellBody(props: ShellBodyProps) {
           t={t}
           dropping={dropping}
           opening={
-            opening ??
-            (editorPending ? { name: activeTab?.name ?? '', repairing: false, cancel: null } : null)
+            opening ?? (pending === null ? null : { name: pending.name, repairing: false, cancel: null })
           }
           failures={failures}
           onChoose={() => void props.home.openViaPicker()}

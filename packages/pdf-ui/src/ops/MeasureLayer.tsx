@@ -178,7 +178,7 @@ export interface MeasureLayerProps {
 
 export interface MeasureSettingsProps {
   readonly t: Translator;
-  readonly mode: MeasureMode | null;
+  readonly mode: MeasureMode;
   readonly onMode: (mode: MeasureMode) => void;
   readonly scale: MeasureScale;
   readonly onScale: (scale: MeasureScale) => void;
@@ -808,7 +808,7 @@ export function MeasureSettings({
       <Segmented
         label={label(t, MEASURE_KEYS.readout)}
         options={MEASURE_MODES.map((value) => ({ value, label: label(t, MEASURE_KEYS[modeKey(value)]) }))}
-        value={mode ?? 'distance'}
+        value={mode}
         onChange={onMode}
       />
       {/* The value the finished annotation will carry, live. */}

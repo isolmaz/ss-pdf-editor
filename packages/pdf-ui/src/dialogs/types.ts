@@ -131,7 +131,11 @@ export type FieldSpec =
        */
       readonly kind: 'scan';
     } & FieldBase)
-  | ({ readonly kind: 'readOnlyText'; readonly valueKey: MessageKey } & FieldBase);
+  | ({
+      readonly kind: 'readOnlyText';
+      readonly valueKey: MessageKey;
+      readonly hintKey?: undefined;
+    } & FieldBase);
 
 export type DialogParams = Readonly<Record<string, FieldValue>>;
 

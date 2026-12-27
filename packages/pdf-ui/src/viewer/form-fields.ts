@@ -5,12 +5,25 @@
 
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 
-/** What `getFieldObjects` answers for one widget, as far as a radio button needs it. */
-interface FieldWidget {
+/** What `getFieldObjects` answers for one widget, as far as the viewer needs it. */
+export interface FieldWidget {
+  /** The number of the widget's object in this version of the file. */
   readonly id: string;
+  readonly name: string;
   readonly type: string;
-  readonly value: unknown;
-  readonly exportValues: unknown;
+  readonly value?: unknown;
+  /** What a box or a radio button stands for. */
+  readonly exportValues?: unknown;
+  /** 0-based; negative when the file does not say. */
+  readonly page: number;
+  readonly rect?: readonly number[];
+  readonly charLimit?: number | null;
+}
+
+/** Every widget of the form, drawn or not. */
+export async function fieldWidgets(document: PDFDocumentProxy): Promise<readonly FieldWidget[]> {
+  const fields = (await document.getFieldObjects()) as ReadonlyMap<string, readonly FieldWidget[]> | null;
+  return [...(fields?.values() ?? [])].flat();
 }
 
 /**
@@ -28,11 +41,8 @@ export async function forgetRenderedRadios(document: PDFDocumentProxy): Promise<
     if (entry.value === false) off.add(id);
   }
   if (off.size === 0) return;
-  const fields = (await document.getFieldObjects()) as Map<string, readonly FieldWidget[]> | null;
-  for (const widgets of fields?.values() ?? []) {
-    for (const { id, type, value, exportValues } of widgets) {
-      if (type === 'radiobutton' && value !== exportValues && off.has(id)) storage.remove(id);
-    }
+  for (const { id, type, value, exportValues } of await fieldWidgets(document)) {
+    if (type === 'radiobutton' && value !== exportValues && off.has(id)) storage.remove(id);
   }
 }
 

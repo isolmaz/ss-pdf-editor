@@ -339,7 +339,7 @@ describe('printProduced', () => {
     expect(busy()).toBe(false);
   });
 
-  it('reports a failure on the notice line, keeps the dialog open and releases the gate', async () => {
+  it('reports a failure in a message, keeps the dialog open and releases the gate', async () => {
     openPrintDialog();
     openProducedTab.mockRejectedValue(new Error('boom'));
 

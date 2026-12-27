@@ -45,7 +45,6 @@ export function useSelectedLink(session: SessionStore, tier: DeviceTier): Select
   const existing = useExistingAnnotations(activeTab);
   const [read, setRead] = useState<{
     readonly document: PdfDocumentHandle;
-    readonly pageIndex: number;
     readonly targets: ReadonlyMap<string, LinkTarget>;
   } | null>(null);
   const link =
@@ -60,7 +59,7 @@ export function useSelectedLink(session: SessionStore, tier: DeviceTier): Select
     let current = true;
     readLinkTargets(activeHandle, pageIndex).then(
       (targets) => {
-        if (current) setRead({ document: activeHandle, pageIndex, targets });
+        if (current) setRead({ document: activeHandle, targets });
       },
       // The document was closed while its page was read; its selection goes with it.
       () => undefined,
@@ -69,8 +68,8 @@ export function useSelectedLink(session: SessionStore, tier: DeviceTier): Select
       current = false;
     };
   }, [activeHandle, pageIndex]);
-  if (link === undefined || mark === undefined || read === null) return null;
-  if (read.document !== activeHandle || read.pageIndex !== pageIndex) return null;
+  // Another document can hold a link of the same id.
+  if (link === undefined || mark === undefined || read?.document !== activeHandle) return null;
   const target = read.targets.get(link.id);
   return target === undefined ? null : { key: mark.key, target };
 }

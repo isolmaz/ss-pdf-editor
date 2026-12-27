@@ -5,19 +5,20 @@
  * the document (limits, sensitive session, signatures).
  */
 
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import { SessionStore, workingBytesKey } from 'pdf-model';
 import { createTranslator } from 'pdf-shared';
 import type { ViewerApi } from 'pdf-ui/viewer';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { recordingHost } from '../../command-host.fixtures';
 import { buildCommands, type CommandHost } from '../../commands';
 import { pendingOverlays } from '../../operations';
-import { coreStore } from '../core/core-store';
+import { coreStore, initialCoreState } from '../core/core-store';
 import { adoptHandle, dropHandle } from '../core/handles';
 import { type DocumentFacts, factsStore } from '../facts/facts-store';
+import { beginOpening, initialOpenState, openStore } from '../open/open-store';
 import { initialSaveState, saveStore, viewerChanged } from '../save/save-store';
 import { StatusBar } from './StatusBar';
 import { initialShellState, setTask, shellStore } from './shell-store';
@@ -41,6 +42,8 @@ beforeEach(() => {
   spread = 'single';
   viewer.goToPage.mockReset();
   viewer.setZoom.mockReset();
+  coreStore.set(initialCoreState());
+  openStore.set(initialOpenState());
   saveStore.set(initialSaveState());
   viewerChanged(viewer as unknown as ViewerApi);
   shellStore.set(initialShellState());
@@ -108,6 +111,49 @@ it('goes to the page typed in the field, and shows the page on screen again when
   await user.tab();
   expect(pageField().value).toBe('1');
   expect(viewer.goToPage).toHaveBeenCalledOnce();
+});
+
+it('goes nowhere on Enter while nothing has been typed in the field', async () => {
+  const { user } = showBar();
+  await user.click(pageField());
+  await user.keyboard('{Enter}');
+  expect(viewer.goToPage).not.toHaveBeenCalled();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+describe('work that takes a while', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+  const pass = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+  const work = () => screen.queryByRole('progressbar')?.getAttribute('aria-label') ?? null;
+
+  it.each([
+    [false, 'Opening b.pdf'],
+    [true, 'Repairing b.pdf'],
+  ])('names the file that is opened (repairing: %s), and its button gives it up', (repairing, label) => {
+    const cancel = vi.fn();
+    showBar();
+    act(() => beginOpening({ name: 'b.pdf', repairing, cancel }));
+    pass(399);
+    expect(work()).toBeNull();
+    pass(1);
+    expect(work()).toBe(label);
+    fireEvent.click(button('Cancel'));
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it('stops the running operation, and says so until its engine lets go', () => {
+    const operation = new AbortController();
+    showBar();
+    act(() => coreStore.set({ operation }));
+    pass(400);
+    expect(work()).toBe(t('op.running'));
+    fireEvent.click(button('Stop'));
+    expect(operation.signal.aborted).toBe(true);
+    expect(button('Stopping…').disabled).toBe(true);
+    act(() => coreStore.set({ operation: null, stopping: false }));
+    expect(work()).toBeNull();
+  });
 });
 
 it.each(['0', '7', '2x', '-1'])(
@@ -270,6 +316,14 @@ it('zooms in steps from the view sheet, which stays open, within the range of th
   expect(screen.getByRole('dialog', { name: 'View' })).toBe(sheet);
   act(() => saveStore.set({ zoom: 4 }));
   expect([button('Zoom out').disabled, button('Zoom in').disabled]).toEqual([false, true]);
+});
+
+it('closes the view sheet from its close button, and leaves the page as it was', async () => {
+  const { user, calls } = showPageButton();
+  await user.click(button('Page 1 of 6. View options'));
+  await user.click(await screen.findByRole('button', { name: t('panel.close') }));
+  expect(screen.queryByRole('dialog', { name: 'View' })).toBeNull();
+  expect([calls, viewer.goToPage.mock.calls]).toEqual([[], []]);
 });
 
 it('leaves the page button out of the page organiser', () => {

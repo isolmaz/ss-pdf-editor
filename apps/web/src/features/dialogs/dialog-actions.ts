@@ -31,16 +31,9 @@ import {
   redactionNeedles,
 } from '../../operations';
 import { heldByPendingRedactions, type SaveStepDescription, stepWarnings } from '../../save-plan';
-import {
-  beginOperation,
-  coreStore,
-  endOperation,
-  isBusy,
-  operationRunning,
-  refuseBusy,
-  selectTool,
-} from '../core/core-store';
+import { beginOperation, coreStore, endOperation, isBusy, refuseBusy, selectTool } from '../core/core-store';
 import { documentContext } from '../core/document';
+import { runGatedOperation } from '../core/gated-operation';
 import { handleFor, swapHandle } from '../core/handles';
 import { showChange, showFailure, showProblem, showResult } from '../core/toast-store';
 import { type DocumentWrite, writeDocument } from '../core/write-document';
@@ -188,16 +181,14 @@ export function createDialogOpeners(deps: DialogOpenerDeps) {
           id === 'image-edit'
             ? await listPdfImages(bytes, { signal: controller.signal }).then((images) => images.images)
             : null;
+        // The form that erases by itself has to be there for that, or say why not.
+        if (erasing) await import('pdf-ui/dialog');
         if (stale()) return;
         deps.setImages(listing);
         // Beside the document it will change. Modals are kept for the decisions that block (password,
         // close, signature warning, print).
         // Erasing asked for in the strip of a narrow window has nothing more to ask, and its sheet would
-        // cover the page: it works out of sight. Its form has to be there for that, or say why not.
-        if (erasing) {
-          await import('pdf-ui/dialog');
-          if (stale()) return;
-        }
+        // cover the page: it works out of sight.
         const outOfSight =
           erasing && coreStore.get().compactViewport && shellStore.get().rightPanel.command !== panelId;
         if (!outOfSight && panelId !== undefined) openRightPanel(panelId);
@@ -323,20 +314,11 @@ export function createDialogRuns(deps: DialogRunDeps) {
       operationDialogDone({ tabId: input.tabId, id: spec.id });
       return;
     }
-    if (isBusy() || operationRunning()) {
-      refuseBusy(t);
-      return;
-    }
     const kind = result.deliver ?? spec.resultKind;
     if (kind === 'replace') {
       // A result made beside text that is still being typed waits in its review, which the form shows
       // when nothing took the result.
       await writeDocument(deps, (write) => replaceDocument(write, first.bytes, result, input, spec), input);
-      return;
-    }
-    const controller = beginOperation();
-    if (controller === null) {
-      refuseBusy(t);
       return;
     }
     /**
@@ -346,7 +328,7 @@ export function createDialogRuns(deps: DialogRunDeps) {
      * History panel and the save report — and a dialog left mounted past its last action leaves an
      * invisible Base UI backdrop over the shell, which swallows the next click anywhere in the app.
      */
-    try {
+    await runGatedOperation(t, async (signal) => {
       if (kind === 'download') {
         downloadFiles(result.files);
         deliveredNotice(
@@ -359,7 +341,7 @@ export function createDialogRuns(deps: DialogRunDeps) {
         operationDialogDone({ tabId: input.tabId, id: spec.id });
         return;
       }
-      const warning = await deps.openProducedTab(first.name, first.bytes, controller.signal, tab.sensitive);
+      const warning = await deps.openProducedTab(first.name, first.bytes, signal, tab.sensitive);
       deliveredNotice(
         appendWarning(
           result.noticeKey === undefined
@@ -371,12 +353,7 @@ export function createDialogRuns(deps: DialogRunDeps) {
         result.report,
       );
       operationDialogDone({ tabId: input.tabId, id: spec.id });
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      showFailure(error, t);
-    } finally {
-      endOperation(controller);
-    }
+    });
   }
 
   /** Make the result of `spec`'s run the document's next version. */

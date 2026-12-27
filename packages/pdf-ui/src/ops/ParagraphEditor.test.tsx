@@ -44,10 +44,17 @@ beforeEach(async () => {
 });
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
+  document.body.replaceChildren();
   removeFontOrigin();
 });
 
-function show(viewer: ViewerApi, change: Partial<TextDraft> = {}, paragraph = target) {
+function show(
+  viewer: ViewerApi,
+  change: Partial<TextDraft> = {},
+  paragraph = target,
+  container?: HTMLElement,
+) {
   const onApply = vi.fn();
   function Host() {
     const [draft, setDraft] = useState({ ...draftOf(paragraph), ...change });
@@ -65,7 +72,7 @@ function show(viewer: ViewerApi, change: Partial<TextDraft> = {}, paragraph = ta
       />
     );
   }
-  render(<Host />);
+  render(<Host />, { container });
   return { onApply, field: screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Paragraph' }) };
 }
 const px = (value: string) => Number.parseFloat(value);
@@ -126,6 +133,27 @@ describe('ParagraphEditor', () => {
     const { field } = show(viewerAt(1));
     // Noto Sans sets "Old paragraph here" wider than Helvetica does.
     expect(px(field.style.width)).toBeGreaterThan(target.block.rect[2] - target.block.rect[0] + 3);
+  });
+
+  it('ends where the paragraph ends when it is set to the right', () => {
+    const { field } = show(viewerAt(1), { align: 'right' });
+    expect(px(field.style.left) + px(field.style.width)).toBeCloseTo(PAGE.x + target.block.rect[2], 2);
+  });
+
+  it.each([
+    ['has the colour of the paper behind the paragraph', [255, 250, 205, 255], 'rgb(255 250 205)'],
+    ['keeps its own colour where nothing is painted yet', [0, 0, 0, 0], ''],
+  ])('%s', (_name, pixel, colour) => {
+    const data = new Uint8ClampedArray(48 * 48 * 4).map((_, at) => pixel[at % 4] as number);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage: vi.fn(),
+      getImageData: () => ({ data }),
+    } as unknown as CanvasRenderingContext2D);
+    const pages = document.body.appendChild(document.createElement('div'));
+    pages.dataset.pageScroller = '';
+    pages.innerHTML = '<div class="page" data-page-number="1"><canvas></canvas></div><div></div>';
+    const { field } = show(viewerAt(1), {}, target, pages.lastElementChild as HTMLElement);
+    expect(field.style.backgroundColor).toBe(colour);
   });
 
   it('takes Turkish letters, and only the text of what is pasted', async () => {

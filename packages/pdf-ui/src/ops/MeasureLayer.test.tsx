@@ -477,7 +477,7 @@ describe('finishing', () => {
     );
   });
 
-  it('refuses an area whose edges cross, says why in the strip, and finishes once the last point is taken back', async () => {
+  it('refuses an area whose edges cross, says why in the settings, and finishes once the last point is taken back', async () => {
     const { onCreate, onReading } = show({ mode: 'area' });
     // A bow-tie: the edges (0,0)→(72,72) and (72,0)→(0,72) cross.
     await clickAt(at(0, 0));
@@ -879,7 +879,7 @@ describe('MeasureSettings', () => {
     expect(onScale).toHaveBeenCalledExactlyOnceWith(scaleForRatio(INCH.ratio, 'm'));
   });
 
-  it('ignores a unit the strip does not offer', () => {
+  it('ignores a unit the settings do not offer', () => {
     const { onScale } = strip();
     fireEvent.change(screen.getByRole('combobox', { name: 'Unit' }), { target: { value: 'parsec' } });
     expect(onScale).not.toHaveBeenCalled();

@@ -33,6 +33,7 @@ import { toggleMagnifier, toggleReading, useReading } from '../reading/reading-s
 import { saveModeFor } from '../save/save-mode';
 import { currentViewer, saveStore, useSave } from '../save/save-store';
 import { useSelection } from '../selection/selection-store';
+import { whyUnavailable } from './command-of';
 import { toggleRightPanel, useRightPanelOpen } from './right-panel';
 import type { ShellActions } from './shell-actions';
 import {
@@ -294,10 +295,9 @@ export function useShellCommands(
     waitsFor.current = null;
     dropHomeCommand();
     if (command === undefined) return;
-    if (command.disabled !== true) startTool(command);
-    else if (command.disabledReason !== undefined) {
-      showProblem(t('library.unavailable', { reason: t(command.disabledReason) }));
-    }
+    const reason = whyUnavailable(t, command);
+    if (reason === undefined) startTool(command);
+    else showProblem(t('library.unavailable', { reason }));
   }, [viewerReady, activeHandle, tabId, busy, opening, commands, t]);
 
   return { commands, runTool };

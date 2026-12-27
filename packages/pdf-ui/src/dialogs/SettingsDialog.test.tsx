@@ -14,7 +14,9 @@ afterEach(cleanup);
 
 const t = createTranslator('en');
 
-function show() {
+const MEMORY = { usedBytes: 50 * 1024 * 1024, budgetBytes: 512 * 1024 * 1024 };
+
+function show(measured = true) {
   const onDeleteLocalData = vi.fn();
   const onPrepareOffline = vi.fn();
   render(
@@ -30,7 +32,7 @@ function show() {
       onPrepareOffline={onPrepareOffline}
       onCheckOffline={vi.fn()}
       onShowShortcuts={vi.fn()}
-      memory={{ usedBytes: 50 * 1024 * 1024, budgetBytes: 512 * 1024 * 1024 }}
+      memory={measured ? MEMORY : undefined}
       tier="mobile"
     />,
   );
@@ -80,5 +82,11 @@ describe('This device', () => {
     expect(screen.getByText('50.0 MB / 512.0 MB')).toBeTruthy();
     expect(screen.getByText(t('shell.deviceTier.mobile'))).toBeTruthy();
     expect(screen.getByText(t('shell.deviceTier.mobileHint'))).toBeTruthy();
+  });
+
+  it('says nothing about the memory before it has been measured', () => {
+    show(false);
+    expect(screen.queryByText(t('shell.status.memory'))).toBeNull();
+    expect(screen.getByText(t('shell.deviceTier.mobile'))).toBeTruthy();
   });
 });

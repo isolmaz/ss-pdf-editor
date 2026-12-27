@@ -92,6 +92,35 @@ describe('without a word', () => {
   });
 });
 
+describe('the columns', () => {
+  /** Two columns: the groups side by side, 100 px wide, their rows 20 px high. */
+  function layOut() {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const at = ['insert', 'split', 'shrink', 'xfa'].indexOf(this.dataset.tool ?? '');
+      return new DOMRect(at < 2 ? 0 : 110, (at % 2) * 20, 100, 20);
+    });
+  }
+  afterEach(() => void vi.restoreAllMocks());
+
+  it('are crossed at the same height, and end at the first and the last', async () => {
+    layOut();
+    show();
+    await userEvent.type(field(), '{ArrowDown}{ArrowDown}');
+    const at = [active()];
+    for (const key of ['{ArrowLeft}', '{ArrowRight}', '{ArrowRight}', '{ArrowLeft}']) {
+      await userEvent.type(field(), key);
+      at.push(active());
+    }
+    expect(at).toEqual([
+      'Split document',
+      'Split document',
+      'Fill XFA form',
+      'Fill XFA form',
+      'Split document',
+    ]);
+  });
+});
+
 describe('with a word', () => {
   it.each(['KUCULT', 'küçült', 'Küçült', 'KÜÇÜLT', 'dosyayi'])(
     'finds "Dosyayı küçült" for %s',
@@ -196,6 +225,8 @@ describe('a word that names no tool', () => {
     const { onChoose, onFindInDocument } = show();
     await userEvent.type(field(), ' quarterly{Enter}');
     expect(names()).toEqual([]);
+    await userEvent.type(field(), '{ArrowDown}{Enter}');
+    expect(active()).toBeNull();
     expect(onChoose).not.toHaveBeenCalled();
     expect(onFindInDocument).not.toHaveBeenCalled();
     expect(screen.getByText(t('library.none', { word: 'quarterly' }))).toBeTruthy();

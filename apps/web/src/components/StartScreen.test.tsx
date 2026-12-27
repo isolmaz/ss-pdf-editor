@@ -157,6 +157,13 @@ describe('StartScreen states of the open area', () => {
     expect(cancel).toHaveBeenCalledOnce();
   });
 
+  it('says that a file is being repaired, not opened', async () => {
+    render(screenFor({ opening: { name: 'broken.pdf', repairing: true, cancel: vi.fn() } }));
+    expect(
+      await screen.findByRole('progressbar', { name: t('start.repairing', { name: 'broken.pdf' }) }),
+    ).toBeTruthy();
+  });
+
   it('asks for the drop while files are over the window, whatever it showed', () => {
     render(screenFor({ dropping: true, failures: [{ name: 'a.txt', reason: 'Not a PDF.' }] }));
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(t('start.dropNow'));

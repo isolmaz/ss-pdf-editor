@@ -6,7 +6,7 @@
 import type { Locator, Page } from 'playwright/test';
 import { expect, test } from './test';
 import { FORM_FIELD, readProducedPdf } from './tool-fixture';
-import { exportBytes, openPdf, pageFrame, toClient } from './ui-helpers';
+import { exportBytes, menuItem, openPdf, pageFrame, toClient } from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -71,6 +71,20 @@ test('fit width and fit page follow the window when it is resized; a fixed zoom 
   await page.setViewportSize({ width: 1300, height: 700 });
   await expect.poll(async () => Math.abs((await paneSize()).width - small.width)).toBeGreaterThan(50);
   await expect.poll(async () => Math.round((await pageSize(page)).width)).toBe(Math.round((595 * 96) / 72));
+});
+
+test('two pages side by side fit the window a document opened in, and one page is never enlarged', async ({
+  page,
+}) => {
+  await openPdf(page);
+  const pane = scroller(page);
+  const overflow = () => pane.evaluate((element) => element.scrollWidth - element.clientWidth);
+  const opened = (await pageSize(page)).width;
+  await menuItem(page, 'View', 'Two pages');
+  await expect.poll(async () => (await pageSize(page)).width).toBeLessThan(opened - 50);
+  await expect.poll(overflow).toBe(0);
+  await menuItem(page, 'View', 'Single page');
+  await expect.poll(async () => Math.abs((await pageSize(page)).width - opened)).toBeLessThan(1);
 });
 
 test('a value typed into a form widget of the page is what the export holds', async ({ page }) => {

@@ -10,7 +10,6 @@ import {
   setMeasureSpacing,
   stopMeasure,
   useMeasure,
-  useMeasureMode,
 } from './measure-store';
 
 /** The settings arrive with the tool: the ruler geometry is not first-paint code. */
@@ -46,7 +45,7 @@ export function MeasureToolSettings({
   thickness,
   onThickness,
 }: MeasureToolSettingsProps) {
-  const mode = useMeasureMode();
+  const mode = useMeasure((state) => state.subMode);
   const scale = useMeasure((state) => state.scale);
   const grid = useMeasure((state) => state.grid);
   const spacing = useMeasure((state) => state.spacing);

@@ -67,6 +67,16 @@ describe('ParagraphSettings', () => {
     expect(seen.draft.leading).toBe(own.leading);
   });
 
+  it('takes another line spacing, and the paragraph’s own back exactly', () => {
+    const { seen } = show();
+    const spacing = number('Line spacing');
+    fireEvent.change(spacing, { target: { value: '18' } });
+    expect(seen.draft.leading).toBe(18);
+    fireEvent.change(spacing, { target: { value: '14.99' } });
+    expect(seen.draft.leading).toBe(own.leading);
+    expect(seen.draft.fontSize).toBe(own.fontSize);
+  });
+
   it('changes the face, alignment, colour and hyphenation', async () => {
     const { seen } = show();
     await userEvent.selectOptions(

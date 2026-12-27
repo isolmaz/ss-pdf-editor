@@ -42,8 +42,7 @@ export function reviewRedactions(): void {
 
 /** Start erasing the active document's marked areas, the way chosen for that document. Every button that applies them calls this. */
 export function applyRedactions(session: SessionStore, openDialog: ShellActions['openDialog']): void {
-  const tab = session.active;
-  if (tab !== null) openDialog('redact', { ...redactionChoicesOf(tab.id) });
+  openDialog('redact', { ...redactionChoicesOf((session.active as SessionTab).id) });
 }
 
 /** The messages about marks that wait, and the documents each was said of (tab ids). */

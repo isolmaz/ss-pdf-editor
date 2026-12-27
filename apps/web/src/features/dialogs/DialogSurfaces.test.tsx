@@ -128,7 +128,7 @@ describe('BatchDialogHost', () => {
     expect(dialog.getAttribute('data-open')).toBe('true');
   });
 
-  it('downloads its files, reports on the status line and closes itself', async () => {
+  it('downloads its files, says so in a message and closes itself', async () => {
     const user = userEvent.setup();
     render(<BatchDialogHost t={t} />);
     act(() => openBatchDialog());

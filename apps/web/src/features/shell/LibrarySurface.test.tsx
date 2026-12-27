@@ -1,20 +1,36 @@
 // @vitest-environment happy-dom
 /** The library filled from the real commands and the real task table, in Turkish. */
 
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createTranslator, loadLocale } from 'pdf-shared';
-import { afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { createTranslator, type Locale, loadLocale } from 'pdf-shared';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { recordingHost } from '../../command-host.fixtures';
 import { buildCommands, type CommandHost } from '../../commands';
 import { LibrarySurface } from './LibrarySurface';
+
+/** While set, a dictionary that is asked for waits for this. */
+const network = vi.hoisted(() => ({ wait: null as Promise<void> | null }));
+vi.mock('pdf-shared', async (original) => {
+  const shared = await original<typeof import('pdf-shared')>();
+  return {
+    ...shared,
+    loadLocale: async (id: Locale) => {
+      await network.wait;
+      return shared.loadLocale(id);
+    },
+  };
+});
 
 const t = createTranslator('tr');
 
 beforeAll(async () => {
   await loadLocale('tr');
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  network.wait = null;
+});
 
 function show(state: Partial<CommandHost> = {}) {
   const onChoose = vi.fn();
@@ -104,4 +120,39 @@ it('keeps a tool that only lacks a document available: choosing it asks for the 
   expect(row.hasAttribute('aria-disabled')).toBe(false);
   await userEvent.click(row);
   expect(onChoose.mock.calls).toEqual([['tools.optimize']]);
+});
+
+describe('the names in the other language', () => {
+  /** The library without the words a tool is also found by, so that only its names are left. */
+  const library = (locale: Locale) => {
+    const own = createTranslator(locale);
+    const commands = buildCommands(recordingHost({ t: own }).host).map((command) => ({
+      ...command,
+      keywords: [],
+    }));
+    return <LibrarySurface t={own} commands={commands} onClose={vi.fn()} onChoose={vi.fn()} />;
+  };
+
+  it('are those of the interface on screen, also when an earlier dictionary arrives late', async () => {
+    const late = Promise.withResolvers<void>();
+    network.wait = late.promise;
+    const { rerender } = render(library('tr'));
+    network.wait = null;
+    rerender(library('en'));
+    await userEvent.type(field(), 'filigran');
+    await waitFor(() => expect(option('Add watermark')).toBeTruthy());
+    await act(async () => late.resolve());
+    expect(option('Add watermark')).toBeTruthy();
+  });
+
+  it('are left out when their dictionary cannot be read', async () => {
+    network.wait = Promise.reject(new Error('offline'));
+    render(library('tr'));
+    await act(async () => {});
+    await userEvent.type(field(), 'watermark');
+    expect(screen.queryByRole('option')).toBeNull();
+    await userEvent.clear(field());
+    await userEvent.type(field(), 'filigran');
+    expect(option('Filigran ekle')).toBeTruthy();
+  });
 });

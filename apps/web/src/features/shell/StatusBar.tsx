@@ -14,7 +14,7 @@ import {
   Plus,
   Sidebar,
 } from '@phosphor-icons/react';
-import type { SessionStore } from 'pdf-model';
+import type { SessionStore, SessionTab } from 'pdf-model';
 import { type DeviceTier, type Translator, ZOOM_MAX, ZOOM_MIN } from 'pdf-shared';
 import type { Command } from 'pdf-ui';
 import { Tooltip } from 'pdf-ui/ui';
@@ -23,6 +23,7 @@ import type { PlacedId } from '../../task-table';
 import { shortcutHint } from '../../useShortcuts';
 import { useCore } from '../core/core-store';
 import { currentViewer, useSave } from '../save/save-store';
+import { commandOf } from './command-of';
 import { PageField } from './PageField';
 import { StatusNotices } from './StatusNotices';
 import { useShell } from './shell-store';
@@ -47,7 +48,6 @@ export function StatusBar({ session, tier, t, commands }: StatusBarProps) {
   const organising = useShell((state) => state.task === 'pages');
   const compact = useCore((state) => state.compactViewport);
   const working = useRunningWork(session, t);
-  if (activeTab === null) return null;
   const goToPage = (page: number) => currentViewer()?.goToPage(page);
   return (
     <section
@@ -107,7 +107,8 @@ export function StatusBar({ session, tier, t, commands }: StatusBarProps) {
         </fieldset>
       )}
       <div className="flex min-w-0 items-center justify-end gap-3">
-        <StatusNotices t={t} tab={activeTab} verdict={verdict} />
+        {/* The editor is on screen only with a document. */}
+        <StatusNotices t={t} tab={activeTab as SessionTab} verdict={verdict} />
         <ViewMenu t={t} commands={commands} />
       </div>
     </section>
@@ -168,8 +169,7 @@ function CommandButton({
   Pick<BarButtonProps, 'icon' | 'worded' | 'disabled'> & {
     readonly id: PlacedId;
   }) {
-  const command = commands.find((item) => item.id === id);
-  if (command === undefined) return null;
+  const command = commandOf(commands, id);
   return (
     <BarButton
       {...look}

@@ -494,6 +494,15 @@ describe('SignatureDialog from a picture', () => {
     expect([source.pixelWidth, source.pixelHeight]).toEqual([22, 12]);
   });
 
+  it('asks for the file from its button', async () => {
+    show();
+    await uploadTab();
+    const asked = vi.fn();
+    chooser().addEventListener('click', asked);
+    await user.click(screen.getByRole('button', { name: 'Choose a signature picture' }));
+    expect(asked).toHaveBeenCalledOnce();
+  });
+
   it('re-cuts the picture when the background removal changes', async () => {
     show();
     await uploadTab();

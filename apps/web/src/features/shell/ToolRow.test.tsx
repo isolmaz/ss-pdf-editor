@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /** The tools of a task: which are in the row, which in "More", and what a press does. */
 
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createTranslator, type MessageKey } from 'pdf-shared';
 import type { Command } from 'pdf-ui';
@@ -13,6 +13,7 @@ import { TASKS, type TaskId } from '../../task-table';
 import { armStampTool, coreStore, initialCoreState, selectTool, useCore } from '../core/core-store';
 import { armMeasure, useMeasureMode } from '../measure/measure-store';
 import { closeReading, toggleReading } from '../reading/reading-store';
+import { focusTools } from './canvas-focus';
 import { panelOfDialog } from './right-panel';
 import { initialShellState, openRightPanel, type RightPanelId, setTask, shellStore } from './shell-store';
 import { startTool } from './start-tool';
@@ -112,6 +113,28 @@ describe('the reach of every tool', () => {
   });
 });
 
+describe('the keyboard', () => {
+  it('comes back from the pages to the button it was on last', () => {
+    mount('annotate');
+    const [first, , third] = inRow() as [HTMLElement, HTMLElement, HTMLElement];
+    focusTools();
+    expect(document.activeElement).toBe(first);
+    act(() => third.focus());
+    act(() => third.blur());
+    act(focusTools);
+    expect(document.activeElement).toBe(third);
+  });
+
+  it('stays in the open menu, whose keys are not those of the row', async () => {
+    mount('annotate');
+    await userEvent.click(more());
+    const items = within(await screen.findByRole('menu')).getAllByRole('menuitem');
+    // The menu has no use for the arrow to the side, which the row would answer.
+    await userEvent.keyboard('{End}{ArrowRight}');
+    expect(document.activeElement).toBe(items.at(-1));
+  });
+});
+
 describe('a setting of a task', () => {
   it('is no active tool while it is on: it has a mark in "More", and a press switches it off', async () => {
     const { nameOf } = mount('protect', { sensitiveSession: true });
@@ -191,7 +214,7 @@ describe('every tool that stays on screen', () => {
         await user.click(more());
         await user.click(await screen.findByRole('menuitem', { name }));
       }
-      expect(pressed()).toEqual([name]);
+      await waitFor(() => expect(pressed()).toEqual([name]));
       expect(container.querySelector('p')?.textContent).toBe(
         kind === 'panel' ? '' : `${t(hintKey as MessageKey)} · ${t('shell.escToSelect')}`,
       );

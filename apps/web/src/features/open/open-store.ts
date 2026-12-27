@@ -2,8 +2,8 @@
  * What the shell shows while documents are being opened: the start screen, the file being read, the
  * files that did not open, the password question, which tabs were opened with a password, the pages ticked in
  * the page panel, and the tool a start-screen pick is waiting to run. None of it is document
- * data — it belongs to the window, so a tab switch leaves it alone (the page selection is
- * cleared by the gestures that mean "another document").
+ * data — it belongs to the window, so a tab switch leaves it alone. Only the ticked pages go with
+ * the document they are pages of (`followPageSelection`).
  */
 
 import type { SessionStore } from 'pdf-model';

@@ -5,7 +5,7 @@
  * a page. Like the page list, the view never touches the document: every change leaves as a callback.
  */
 
-import { act, cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { PdfDocumentHandle } from 'pdf-core';
 import type { AnnotationMark } from 'pdf-core/ops/annotations';
@@ -134,6 +134,7 @@ function Host({
   };
   return (
     <OrganizeView
+      documentId="a"
       t={t}
       currentPage={0}
       selectedPages={selected}
@@ -280,6 +281,17 @@ describe('OrganizeView grid', () => {
     reveal(holderOf(1));
     await act(async () => {});
     expect(doc.renderPage).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('OrganizeView documents', () => {
+  it('shows no picture of the document before when another one takes its place', async () => {
+    const view = show({ document: fakeDocument(2).handle, documentId: 'a', version: 'source' });
+    reveal(holderOf(1));
+    await waitFor(() => expect(holderOf(1).querySelector('canvas')).not.toBeNull());
+
+    view.again({ document: fakeDocument(2).handle, documentId: 'b', version: 'source' });
+    expect(holderOf(1).querySelector('canvas')).toBeNull();
   });
 });
 
@@ -550,6 +562,32 @@ describe('OrganizeView reordering', () => {
     expect(selectedCards()).toEqual([4, 5]);
     expect(field.value).toBe('');
     expect(document.activeElement).toBe(card(4));
+  });
+
+  it('leaves the focus where the user took it when a move runs later', async () => {
+    const { user, again } = show({ initial: [1], movesRun: false });
+    const outside = document.body.appendChild(document.createElement('button'));
+    card(2).focus();
+    await user.keyboard('{Alt>}{ArrowRight}{/Alt}');
+    outside.focus();
+    again({ selectedPages: [2] });
+    expect(live()).toBe('Moved to position 3.');
+    expect(document.activeElement).toBe(outside);
+    outside.remove();
+  });
+
+  it('says a move ran when it did, not when the one before it did', async () => {
+    const { user, again } = show({ initial: [1], movesRun: false });
+    card(2).focus();
+    await user.keyboard('{Alt>}{ArrowRight}{/Alt}');
+    await user.click(card(6));
+    await user.keyboard('{Alt>}{ArrowLeft}{/Alt}');
+    again({ selectedPages: [2] });
+    expect(live()).not.toContain('Moved');
+    expect(document.activeElement).toBe(card(6));
+    again({ selectedPages: [4] });
+    expect(live()).toBe('Moved to position 5.');
+    expect(document.activeElement).toBe(card(5));
   });
 
   it('offers no move with nothing selected or while viewing, where pages can still be selected', async () => {

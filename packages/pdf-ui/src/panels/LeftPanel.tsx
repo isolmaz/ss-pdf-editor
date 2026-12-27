@@ -52,6 +52,8 @@ const VIEWS: readonly { readonly id: LeftPanelView; readonly label: MessageKey; 
 
 export interface LeftPanelProps {
   readonly document: PdfDocumentHandle;
+  /** Which document this is, the same for all its versions; a picture stays only within it. */
+  readonly documentId: string;
   readonly t: Translator;
   readonly view: LeftPanelView;
   readonly onViewChange: (view: LeftPanelView) => void;
@@ -206,12 +208,8 @@ function Frame({
     );
   }
   return (
-    <Dialog.Root
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
+    // Nothing in the dialog opens it: the only change it asks for is to close.
+    <Dialog.Root open onOpenChange={() => onClose()}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-50 bg-pdf-scrim" />
         <Dialog.Popup
@@ -238,6 +236,7 @@ function View({
   onPageAction,
   editing,
   several,
+  documentId,
   version,
   marks,
   onNotice,
@@ -262,6 +261,7 @@ function View({
           onPageAction={onPageAction}
           editing={editing}
           several={several}
+          documentId={documentId}
           version={version}
           marks={marks}
         />

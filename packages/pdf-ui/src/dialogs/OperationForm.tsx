@@ -311,6 +311,8 @@ export function OperationForm({
   const inset = inPanel ? 'px-4' : 'pe-1';
   const foot = `flex shrink-0 items-center justify-end gap-2 border-t border-kumo-line ${inPanel ? 'px-4 py-3' : 'pt-3'}`;
 
+  const intro = spec.introKey === undefined ? null : renderIntro(t(spec.introKey));
+
   if (done && result.unchanged !== undefined) {
     return (
       <div
@@ -318,7 +320,7 @@ export function OperationForm({
         className={`flex min-h-0 flex-1 flex-col items-start gap-3 overflow-y-auto pb-4 ${inset}`}
       >
         {renderTitle(t(spec.titleKey))}
-        {spec.introKey === undefined ? null : renderIntro(t(spec.introKey))}
+        {intro}
         <p className="font-semibold">{t(result.unchanged)}</p>
         <p>{t('ocr.unchanged')}</p>
         <Button variant="outline" size="base" onClick={close}>
@@ -332,7 +334,7 @@ export function OperationForm({
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       <div className={`flex shrink-0 flex-col gap-2 ${inset}`}>
         {renderTitle(t(spec.titleKey))}
-        {spec.introKey === undefined || done ? null : renderIntro(t(spec.introKey))}
+        {done ? null : intro}
       </div>
 
       {delivering ? (

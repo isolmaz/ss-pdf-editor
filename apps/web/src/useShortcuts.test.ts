@@ -154,7 +154,7 @@ describe('SHELL_SHORTCUTS', () => {
     expect(order.indexOf('view.right-dock')).toBeLessThan(order.indexOf('view.left-dock'));
   });
 
-  it('puts the tools dock on Shift+F4 and leaves F5 unbound, so the browser reloads', () => {
+  it('puts the right panel on Shift+F4 and leaves F5 unbound, so the browser reloads', () => {
     expect(shortcutHint('view.right-dock')).toBe('Shift+F4');
     expect(shortcutHint('view.left-dock')).toBe('F4');
     const keys = SHELL_SHORTCUTS.flatMap((row) => row.chords.map((chord) => chord.key));
@@ -255,5 +255,23 @@ describe('composite widgets', () => {
     expect(inCompositeWidget(new FakeElement(['button']) as unknown as EventTarget)).toBe(false);
     expect(inCompositeWidget(null)).toBe(false);
     expect(inCompositeWidget({} as EventTarget)).toBe(false);
+  });
+});
+
+describe('the name of the command key', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+  it.each([
+    ['MacIntel', '⌘+S'],
+    ['iPad', '⌘+S'],
+    ['Win32', 'Ctrl+S'],
+    ['Linux x86_64', 'Ctrl+S'],
+  ])('on %s is the one in %s', async (platform, label) => {
+    vi.stubGlobal('navigator', { platform });
+    vi.resetModules();
+    const keys = await import('./useShortcuts');
+    expect(keys.shortcutHint('file.save')).toBe(label);
   });
 });

@@ -98,6 +98,7 @@ export function OrganizeSurface({ session, tier, t, actions }: OrganizeSurfacePr
       >
         <OrganizeView
           document={activeHandle}
+          documentId={activeTab.id}
           t={t}
           currentPage={currentPage}
           selectedPages={selectedPages}

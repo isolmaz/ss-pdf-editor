@@ -526,3 +526,23 @@ describe('removing the password', () => {
     expect([none.disabled, none.disabledReason]).toEqual([true, 'cmd.reason.noDocument']);
   });
 });
+
+describe('a command that is off', () => {
+  const nothing = { selectedPages: [], selectedMarkCount: 0, canUndo: false, canRedo: false };
+  const noDocument = { ...nothing, hasDocument: false, canEdit: false, canSave: false, canExport: false };
+  it.each<[string, Partial<CommandHost>]>([
+    ['without a document', noDocument],
+    ['in a document with nothing selected and nothing to undo', nothing],
+    [
+      'while the document cannot be written',
+      { ...nothing, canEdit: false, canSave: false, canExport: false },
+    ],
+    ['without XFA and without protection', { hasXfa: false, protection: 'none' }],
+    ['in a document opened with a password', { protection: 'password', canEdit: false, canExport: false }],
+    ['with another tool active', { activeTool: 'ink' }],
+  ])('says why %s', (_state, state) => {
+    const off = buildCommands(recordingHost(state).host).filter(({ disabled }) => disabled === true);
+    expect(off.length).toBeGreaterThan(0);
+    expect(off.filter(({ disabledReason }) => disabledReason === undefined).map(({ id }) => id)).toEqual([]);
+  });
+});

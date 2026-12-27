@@ -78,7 +78,7 @@ describe('ReadingLayers', () => {
     expect(goToPage.mock.calls).toEqual([[3], [1]]);
   });
 
-  it('reports a page it cannot read on the notice line', async () => {
+  it('reports a page it cannot read in a message', async () => {
     render(shell({ goToPage: vi.fn(), document: { pageCount: 1 } } as unknown as ViewerApi));
     act(() => toggleReading());
 

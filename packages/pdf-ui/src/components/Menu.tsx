@@ -142,8 +142,6 @@ export interface MenuItemProps {
   /** What `checked` means: one of several, or on and off by itself. */
   readonly kind?: 'radio' | 'checkbox';
   readonly disabled?: boolean | undefined;
-  /** Why it is off, said by the tooltip and to a screen reader. */
-  readonly disabledReason?: string | undefined;
   readonly onSelect: () => void;
 }
 
@@ -155,7 +153,6 @@ export function MenuItem({
   checked,
   kind = 'checkbox',
   disabled = false,
-  disabledReason,
   onSelect,
 }: MenuItemProps) {
   return (
@@ -164,9 +161,6 @@ export function MenuItem({
       disabled={disabled}
       onClick={() => onSelect()}
       {...(checked === undefined ? {} : { role: `menuitem${kind}` as const, 'aria-checked': checked })}
-      {...(disabled && disabledReason !== undefined
-        ? { title: disabledReason, 'aria-description': disabledReason }
-        : {})}
       className="flex min-h-pdf-control cursor-pointer items-center gap-2.5 rounded-pdf-control px-2 text-sm outline-none data-[disabled]:cursor-default data-[disabled]:text-kumo-subtle data-[highlighted]:bg-pdf-accent-tint data-[highlighted]:ring-1 data-[highlighted]:ring-pdf-accent data-[highlighted]:ring-inset"
     >
       {Glyph === undefined ? null : <Glyph aria-hidden="true" className="size-4.5 shrink-0" />}

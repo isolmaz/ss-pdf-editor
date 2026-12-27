@@ -45,7 +45,7 @@ test.describe('a failed first request for the layer configuration', () => {
   // The viewer's own paint is the first asker, and logs its failed render.
   test.use({ allowedErrors: [/renderView/] });
 
-  test('a layers tab whose configuration pdf.js cannot read says so in the tab and on the notice line, and the other tabs still answer', async ({
+  test('a layers tab whose configuration pdf.js cannot read says so in the tab and in a message, and the other tabs still answer', async ({
     page,
   }) => {
     await injectEngineFaults(page);

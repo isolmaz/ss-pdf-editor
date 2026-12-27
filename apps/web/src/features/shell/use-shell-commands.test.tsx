@@ -212,7 +212,7 @@ describe('useShellCommands', () => {
     expect(viewer.setSpreadMode.mock.calls).toEqual([['single'], ['book']]);
   });
 
-  it('opens the panels, docks and dialogs of the shell itself', () => {
+  it('opens the panels and dialogs of the shell itself', () => {
     openReadyTab();
     const { result } = mount();
     run(result, 'settings.open');

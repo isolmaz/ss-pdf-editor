@@ -79,9 +79,10 @@ interface RowProps {
 function ToolRow({ t, id, tool, active, ranked, onPoint, onChoose }: RowProps) {
   const ToolIcon = tool.icon;
   const unavailable = tool.unavailable !== undefined;
-  const detail = unavailable
-    ? t('library.unavailable', { reason: tool.unavailable ?? '' })
-    : tool.description;
+  const detail =
+    tool.unavailable === undefined
+      ? tool.description
+      : t('library.unavailable', { reason: tool.unavailable });
   return (
     <button
       type="button"
@@ -175,16 +176,16 @@ export function ToolLibrary({
   const move = (key: string) => {
     const rows = [...(listRef.current as HTMLElement).querySelectorAll<HTMLElement>('[role="option"]')];
     const at = rows.findIndex((row) => row.dataset.tool === active?.id);
-    const from = rows[Math.max(at, 0)];
-    if (from === undefined) return;
     const next =
       key === 'ArrowDown'
         ? rows[Math.min(at + 1, rows.length - 1)]
         : key === 'ArrowUp'
           ? rows[Math.max(at - 1, 0)]
-          : acrossColumns(rows, from, key);
-    if (next?.dataset.tool === undefined) return;
-    setActiveId(next.dataset.tool);
+          : // Only without a word, when every tool has its row.
+            acrossColumns(rows, rows[Math.max(at, 0)] as HTMLElement, key);
+    // Nothing was found, or this is the last column.
+    if (next === undefined) return;
+    setActiveId(next.dataset.tool as string);
     next.scrollIntoView({ block: 'nearest' });
   };
 
@@ -216,12 +217,8 @@ export function ToolLibrary({
   );
 
   return (
-    <Dialog.Root
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
+    // Always open and without a trigger, so it only ever asks to close.
+    <Dialog.Root open onOpenChange={() => onClose()}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-50 bg-pdf-scrim" />
         <Dialog.Popup
@@ -256,7 +253,7 @@ export function ToolLibrary({
                 onChange={(event) => {
                   setQuery(event.target.value);
                   setActiveId(null);
-                  if (listRef.current !== null) listRef.current.scrollTop = 0;
+                  (listRef.current as HTMLElement).scrollTop = 0;
                 }}
                 onKeyDown={onKeyDown}
                 className="h-full min-w-0 flex-1 bg-transparent text-base placeholder:text-kumo-subtle"

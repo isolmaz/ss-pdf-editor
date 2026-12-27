@@ -212,7 +212,7 @@ describe('purgeActiveDocument', () => {
     expect(notice()).toBe(t('vault.incomplete'));
   });
 
-  it('words a failure on the notice line', async () => {
+  it('words a failure in a message', async () => {
     handles.deleteRecentHandle.mockRejectedValue(new Error('locked'));
     const session = new SessionStore();
     openTab(session);

@@ -71,6 +71,19 @@ describe('how long a message stays', () => {
     expect(toastText()).toBeNull();
   });
 
+  it('stays while the focus goes from one of its buttons to another', () => {
+    act(() => showResult('downloaded', { label: 'Details', run: vi.fn() }));
+    const details = screen.getByRole('button', { name: 'Details' });
+    const close = screen.getByRole('button', { name: t('op.close') });
+    fireEvent.focusIn(details);
+    fireEvent.focusOut(details, { relatedTarget: close });
+    wait(60_000);
+    expect(toastText()).toBe('downloaded');
+    fireEvent.focusOut(close, { relatedTarget: document.body });
+    wait(6100);
+    expect(toastText()).toBeNull();
+  });
+
   it('starts anew for the message that takes its place', () => {
     act(() => showResult('first'));
     wait(5000);

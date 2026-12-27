@@ -197,9 +197,7 @@ const cyclicTree = (bytes: Uint8Array) =>
     doc.getTrailer().get('Root').resolve().put('Names', names);
   });
 
-test('a name tree the engine cannot walk is reported in the panel and on the notice line', async ({
-  page,
-}) => {
+test('a name tree the engine cannot walk is reported in the panel and in a message', async ({ page }) => {
   await openPdf(page, 'cycle.pdf', await cyclicTree(toolFixturePdf()));
   await openLeftView(page, 'Attachments');
   await expect(page.getByText('Something unexpected went wrong.').first()).toBeVisible();

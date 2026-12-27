@@ -414,7 +414,7 @@ export function MarkInteractionLayer({
         const current = latest.current;
         if (event.detail !== 0 || event.ctrlKey || event.metaKey) return;
         if (current.mode !== 'select' || current.disabled || current.onLinkOffer === undefined) return;
-        const key = linkKeyOf(event.target);
+        const key = linkKeyOf(event.target as Element);
         if (key === null || !current.targets.some((target) => target.key === key)) return;
         current.onLinkOffer(key);
       }

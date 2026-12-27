@@ -177,4 +177,20 @@ describe('createPageFind', () => {
     controller.scrollMatchIntoView({ element, pageIndex: 0, matchIndex: 0 });
     expect(container.scrollTop).toBe(510);
   });
+
+  it.each([
+    ['beyond the right edge', 380, 1200],
+    ['beyond the left edge', -20, 800],
+    ['in view', 300, 1000],
+  ])('scrolls sideways only as far as a match %s needs', async (_name, left, to) => {
+    const { find, selected, container } = finder(documentOf(['harf']));
+    vi.spyOn(container, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 400, 600));
+    container.scrollLeft = 1000;
+    const element = globalThis.document.createElement('span');
+    vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(new DOMRect(left, 390, 40, 20));
+    find.start('harf', 0);
+    await vi.waitFor(() => expect(selected()).toEqual({ pageIdx: 0, matchIdx: 0 }));
+    find.controller.scrollMatchIntoView({ element, pageIndex: 0, matchIndex: 0 });
+    expect(container.scrollLeft).toBe(to);
+  });
 });

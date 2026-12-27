@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs';
 import type { Page } from 'playwright/test';
 import {
+  dismissNotice,
   documentButton,
   installPickers,
   notice,
@@ -19,8 +20,9 @@ import {
 import { expect, test } from './test';
 import { labelledPdf } from './tool-fixture';
 import { layerTreePdf } from './ui-form-panel-helpers';
-import { chooseTool, openLeftView, reviewHeading } from './ui-helpers';
+import { chooseTool, openLeftView, openPdf, reviewHeading } from './ui-helpers';
 import { clickAt, ofSubtype, readAnnotations } from './ui-layers-helpers';
+import { placePicture } from './ui-marks-helpers';
 import { dynamicXfaPdf } from './ui-xfa-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -337,4 +339,54 @@ test('an XFA form that could not be saved beside refused text does not open, and
   await expect(notice(page, /The text you are typing is not on the page yet/)).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(editor(page)).toHaveValue('10 → 20');
+});
+
+test('refused text says so at every step of a picture handle, and the steps go on once it is gone', async ({
+  page,
+}) => {
+  await openPdf(page);
+  await placePicture(page, 120, 120, 400, 500);
+  await typeRefused(page);
+  await chooseTool(page, 'Annotate', 'Select');
+  await clickAt(page, 400, 500);
+  const handle = page.locator('[data-mark-resize="se"]');
+  for (let step = 0; step < 2; step += 1) {
+    await handle.focus();
+    await page.keyboard.press('ArrowRight');
+    const told = 'The text you are typing is not on the page yet';
+    await expect(notice(page, told), `step ${step + 1} says why`).toBeVisible();
+    await dismissNotice(page, told);
+  }
+  await editor(page).fill('');
+  const frame = page.locator('[data-mark-selection]');
+  const width = (await frame.boundingBox())?.width ?? 0;
+  await handle.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(async () => (await frame.boundingBox())?.width ?? 0).toBeGreaterThan(width + 1);
+});
+
+test('closing a document behind goes to the page its refused text is on', async ({ page }) => {
+  await openApp(page, 'Long.pdf', labelledPdf('Long', 4));
+  const number = page.getByRole('textbox', { name: 'Page number' });
+  await number.fill('3');
+  await number.press('Enter');
+  const third = page.locator('.pdfViewer[data-active-viewer] .page[data-page-number="3"]');
+  await expect(third.locator('.textLayer')).toContainText('Long 3', { timeout: 30_000 });
+  await page.locator('[data-page-scroller]').focus();
+  await page.keyboard.press('t');
+  await expect(async () => {
+    await third.click({ position: { x: 150, y: 300 } });
+    await expect(editor(page)).toBeFocused({ timeout: 2000 });
+  }).toPass({ timeout: 30_000 });
+  await page.keyboard.type('10 → 20');
+  await page.keyboard.press('Control+Enter');
+  await expect(refusal(page)).toBeVisible();
+  await page.locator('input[type="file"][accept*="application/pdf"]').first().setInputFiles(pdf('First'));
+  await inFront(page, 'First.pdf');
+  await documentButton(page, 'First.pdf').click();
+  await page.getByRole('menuitem', { name: 'Close Long.pdf', exact: true }).click();
+  await expect(documentButton(page, 'Long.pdf')).toBeVisible();
+  await expect(editor(page)).toHaveValue('10 → 20', { timeout: 30_000 });
+  await expect(editor(page)).toBeInViewport();
+  await expect(number).toHaveValue('3');
 });

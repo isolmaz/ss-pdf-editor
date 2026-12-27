@@ -258,6 +258,22 @@ describe('opening and closing', () => {
     expect(asked).toEqual(['stop']);
   });
 
+  it('leaves the focus on a control the reader has gone on to', () => {
+    render(
+      <>
+        <button type="button">sayfa</button>
+        <button type="button">araç</button>
+        <DocumentSearch t={t} />
+      </>,
+    );
+    act(() => screen.getByRole('button', { name: 'sayfa' }).focus());
+    press('f', { ctrlKey: true });
+    type('sulama');
+    act(() => screen.getByRole('button', { name: 'araç' }).focus());
+    act(() => void closeFind());
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'araç' }));
+  });
+
   it('says that nothing was open to a second close', () => {
     render(<DocumentSearch t={t} />);
     act(() => openFind());

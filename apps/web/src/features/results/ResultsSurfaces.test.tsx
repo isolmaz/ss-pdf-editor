@@ -251,7 +251,7 @@ describe('AccessibilityDock', () => {
     ]);
   });
 
-  it('turns pages, reads the working bytes and reports notices on the status line', async () => {
+  it('turns pages, reads the working bytes and shows its notices as messages', async () => {
     const user = userEvent.setup();
     const { read, onGoToPage } = dock();
     await screen.findByRole('region', { name: 'accessibility panel' });

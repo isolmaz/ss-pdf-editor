@@ -140,10 +140,10 @@ export function typedInForm({ dialogInput, dialogSpec, typed }: DialogsState): D
     : (typed.get(dialogInput.tabId)?.[dialogSpec.id] as DialogParams | undefined);
 }
 
-/** The user set the field `id` of the open operation form. */
+/** The user set the field `id` of the open operation form, which is on screen for that. */
 export function fieldTyped(id: string, value: FieldValue): void {
-  const { dialogInput, dialogSpec } = dialogsStore.get();
-  if (dialogInput !== null && dialogSpec !== null) keepTyped(dialogInput.tabId, dialogSpec.id, id, value);
+  const form = openForm() as FormPlace;
+  keepTyped(form.tabId, form.id, id, value);
 }
 
 /** Keep `value` for the field `id` of a form or panel of the document `tabId`; `undefined` drops it. */

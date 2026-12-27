@@ -286,6 +286,17 @@ describe('openDialog', () => {
     await settled();
   };
 
+  it('brings back the panel of a form at work instead of opening the form again', async () => {
+    openers().openDialog('compress');
+    await settled();
+    dialogRunChanged({ progress: null, stopping: false, stop: () => {} });
+    shellStore.set(initialShellState());
+    openers().openDialog('compress');
+    expect(shellStore.get().rightPanel.command).toBe('tools.optimize');
+    expect(notice()).toBeNull();
+    expect(mocks.materializeBase).toHaveBeenCalledOnce();
+  });
+
   it('opens no panel for erasing asked for in the strip of a narrow window', async () => {
     coreStore.set({ compactViewport: true });
     await eraseAsked();
@@ -295,8 +306,9 @@ describe('openDialog', () => {
 
   it('holds the document until the erasure has started, which then holds it itself', async () => {
     await eraseAsked();
-    // What the form says when it comes on screen.
+    // What the form says when it comes on screen, and a dialog that opens beside it.
     dialogRunChanged(null);
+    shortcutsOpened();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(busy()).toBe(true);
     await eraseStarted();
@@ -826,6 +838,25 @@ describe('dialogResult', () => {
     expect(notice()).toBe('op.result.opened {"name":"out.pdf"} copy not stored');
     expect(dialogsStore.get().dialogSpec).toBeNull();
     expect(busy()).toBe(false);
+  });
+
+  it('says why a new-tab result did not open and keeps the form', async () => {
+    const error = new ToolError('page-limit', { engine: 'model' });
+    openProducedTab.mockRejectedValue(error);
+    openFrozen(spec({ resultKind: 'new-tab' }));
+    await runs().dialogResult(result());
+    expect(notice()).toBe(failure(error));
+    expect(dialogsStore.get().dialogSpec).not.toBeNull();
+    expect(busy()).toBe(false);
+  });
+
+  it('refuses a result with a place of its own while another operation holds the gate', async () => {
+    openFrozen(spec({ resultKind: 'download' }));
+    setBusy(true);
+    await runs().dialogResult(result());
+    expect(notice()).toBe(t('op.busy'));
+    expect(mocks.downloadFiles).not.toHaveBeenCalled();
+    expect(dialogsStore.get().dialogSpec).not.toBeNull();
   });
 
   it('opens the new-tab result of a document opened with its password as sensitive', async () => {

@@ -72,7 +72,7 @@ describe('LayerBoundary', () => {
     expect(toastText()).toBeNull();
   });
 
-  it('draws nothing for a layer that cannot load, and says why on the notice line', () => {
+  it('draws nothing for a layer that cannot load, and says why in a message', () => {
     render(
       <div>
         <p>the pages</p>

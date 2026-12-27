@@ -1417,6 +1417,35 @@ describe('a file that did not open', () => {
     expect(busy()).toBe(false);
   });
 
+  it('says beside a warning when nothing was damaged, and leaves the rest to the report', async () => {
+    const notes = [
+      { kind: 'warning', key: 'op.note.repair.recovered', params: { pages: 2, total: 2 } },
+      { kind: 'preserved', key: 'op.note.repair.verified', params: { pages: 2 } },
+    ];
+    outside.repairDocument.mockResolvedValue({
+      bytes: new Uint8Array([9]),
+      repaired: false,
+      report: { notes },
+    });
+    await actions().repairAndOpen(damaged);
+    expect(notice()).toBe(
+      'repair.doneClean {"name":"broken-repair.suffix.pdf"} op.note.repair.recovered {"pages":2,"total":2}',
+    );
+  });
+
+  it('says why a repair failed for another reason than the damage', async () => {
+    outside.repairDocument.mockRejectedValue(new ToolError('page-limit', { engine: 'model' }));
+    await actions().repairAndOpen(damaged);
+    expect(failed()).toEqual([expect.stringContaining('error.page-limit.message')]);
+  });
+
+  it('is not repaired while another operation runs', async () => {
+    setBusy(true);
+    await actions().repairAndOpen(damaged);
+    expect(failed()).toEqual(['open.refusedBusy']);
+    expect(outside.repairDocument).not.toHaveBeenCalled();
+  });
+
   it('is not offered for repair again when the repair found nothing to read', async () => {
     outside.repairDocument.mockRejectedValue(corrupt);
     await actions().repairAndOpen(damaged);
@@ -1475,6 +1504,30 @@ describe('giving up an open', () => {
     expect(late.destroy).toHaveBeenCalledOnce();
     expect(session.getSnapshot().tabs).toEqual([]);
     expect(openStore.get()).toMatchObject({ opening: null, failures: [], pendingHomeCommand: null });
+    expect(notice()).toBeNull();
+    expect(busy()).toBe(false);
+  });
+
+  it.each([
+    ['a conversion', 'note.txt', false, 'convertToPdf'],
+    ['a repair', 'broken.pdf', true, 'repairDocument'],
+  ] as const)('stops %s the same way', async (_what, name, repairing, work) => {
+    outside[work].mockImplementation(
+      (_input: unknown, { signal }: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('stopped')));
+        }),
+    );
+    const { convertAndOpen, repairAndOpen } = actions();
+    const opening = (repairing ? repairAndOpen : convertAndOpen)(pdfFile(name));
+    await vi.waitFor(() => expect(outside[work]).toHaveBeenCalled());
+    expect(openStore.get().opening).toMatchObject({ name, repairing });
+
+    openStore.get().opening?.cancel?.();
+    await opening;
+
+    expect(session.getSnapshot().tabs).toEqual([]);
+    expect(openStore.get()).toMatchObject({ opening: null, failures: [] });
     expect(notice()).toBeNull();
     expect(busy()).toBe(false);
   });

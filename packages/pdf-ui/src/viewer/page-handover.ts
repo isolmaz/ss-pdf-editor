@@ -2,18 +2,21 @@
  * What the reader is doing on the pages when a rewritten document replaces them: the field or link that
  * has the focus, the caret in it, and the values that were typed and are kept nowhere else yet.
  *
+ * A rewrite can give the number of one field to another, so no number of the replaced document is used in
+ * the new one: a value goes to the field of the same name, under the number the new document gives it. A
+ * field that is gone takes its value with it.
+ *
  * The replaced pages take the keys until the new ones are drawn, and then hand over in one step, so no key
  * falls between them. A field whose page is not drawn yet leaves a hidden text field in its place, which
  * takes the keys for it; without one, letters typed into a form would run as shortcuts.
  */
 
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-
-type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+import { type FieldWidget, fieldWidgets } from './form-fields';
 
 const PLACES = '.annotationLayer :is(input, textarea, select, button, a)';
 
-/** One field or link of the pages, by what it is and not by its object number, which a rewrite can change. */
+/** One link of the pages, or a field the form does not list, by what it is and where. */
 interface Place {
   readonly page: number;
   readonly tag: string;
@@ -27,8 +30,10 @@ type Selection = readonly [start: number, end: number];
 
 /** A field whose page is not drawn: the hidden text field that has the focus for it. */
 interface Pending {
-  place: Place;
+  readonly widget: FieldWidget;
+  /** The caret in the field, `null` in one that holds no text. */
   readonly selection: Selection | null;
+  readonly label: string;
   readonly sink: HTMLTextAreaElement;
 }
 
@@ -56,17 +61,10 @@ function placeOf(element: Element): Place | null {
   };
 }
 
-/** The element at `place` in the pages of `slot`; a named field is found on whichever page it is now. */
 function find(slot: Element, place: Place): HTMLElement | null {
   const page = slot.querySelector(`.page[data-page-number="${place.page}"]`);
-  const here = page === null ? undefined : alike(page, place)[place.index];
-  return here ?? (place.name === '' ? null : (alike(slot, place)[0] ?? null));
+  return (page === null ? undefined : alike(page, place)[place.index]) ?? null;
 }
-
-const isField = (element: Element | null): element is Field =>
-  element instanceof HTMLInputElement ||
-  element instanceof HTMLTextAreaElement ||
-  element instanceof HTMLSelectElement;
 
 /** Whether `field` holds text with a caret, as opposed to a box to tick or a list. */
 const takesText = (field: Element): field is HTMLInputElement | HTMLTextAreaElement =>
@@ -75,18 +73,41 @@ const takesText = (field: Element): field is HTMLInputElement | HTMLTextAreaElem
 
 function selectionOf(element: Element): Selection | null {
   if (!takesText(element)) return null;
-  const end = element.value.length;
-  return [element.selectionStart ?? end, element.selectionEnd ?? end];
+  return [Number(element.selectionStart), Number(element.selectionEnd)];
 }
 
-function copyValue(from: Field, to: Field): void {
-  if (from instanceof HTMLSelectElement) {
-    if (!(to instanceof HTMLSelectElement)) return;
-    for (const [index, option] of [...to.options].entries())
-      option.selected = from.options[index]?.selected ?? false;
-  } else if (from.type === 'checkbox' || from.type === 'radio') {
-    if (to instanceof HTMLInputElement) to.checked = (from as HTMLInputElement).checked;
-  } else if (takesText(to)) to.value = from.value;
+/** What pdf.js stores for a widget. */
+interface Stored {
+  readonly value?: unknown;
+  readonly formattedValue?: unknown;
+}
+
+/** Shows a stored value in the element drawn for it, as pdf.js does when it draws one. */
+function show(element: Element | null, { value, formattedValue }: Stored): void {
+  if (element instanceof HTMLSelectElement) {
+    const chosen: readonly unknown[] = Array.isArray(value) ? value : [value];
+    for (const option of element.options) option.selected = chosen.includes(option.value);
+  } else if (element !== null && takesText(element)) element.value = String(formattedValue || value);
+  else if (element instanceof HTMLInputElement) element.checked = value === true;
+}
+
+const isButton = ({ type }: FieldWidget): boolean => type === 'checkbox' || type === 'radiobutton';
+
+/**
+ * The widgets of `to` that are the field of `widget`, one of `from`: those of its name. A field without a
+ * name is known by its place on the page alone, and only where no other field has the same.
+ */
+function counterparts(
+  widget: FieldWidget,
+  from: readonly FieldWidget[],
+  to: readonly FieldWidget[],
+): readonly FieldWidget[] {
+  if (widget.name !== '') return to.filter(({ name, type }) => name === widget.name && type === widget.type);
+  const place = String(widget.rect?.map(Math.round));
+  const same = ({ name, type, rect }: FieldWidget) =>
+    name === '' && type === widget.type && String(rect?.map(Math.round)) === place;
+  const found = to.filter(same);
+  return found.length === 1 && from.filter(same).length === 1 ? found : [];
 }
 
 export interface PageHandoverOptions {
@@ -95,143 +116,257 @@ export interface PageHandoverOptions {
   /** The element these pages are drawn in. */
   readonly slot: HTMLElement;
   readonly document: PDFDocumentProxy;
+  /** The pages these replace, which stay on screen until {@link PageHandover.takeOver}. */
+  readonly replaces: PageHandover | null;
   /** Show page `page` (1-based), which draws it. */
   readonly goToPage: (page: number) => void;
+  /** The fields of both documents are known, which {@link PageHandover.ready} waits for. */
+  readonly onFieldsKnown: () => void;
 }
 
 export class PageHandover {
   readonly #options: PageHandoverOptions;
-  /** The fields with a value the shell has not taken yet. */
-  readonly #untaken = new Set<Field>();
+  #widgets: readonly FieldWidget[] = [];
+  #reading: Promise<void> | null = null;
+  /** The fields of this document and of the replaced one are read. */
+  readonly #learning: Promise<void>;
+  #learned = false;
+  #replaces: PageHandover | null;
+  /** The widgets with a value the shell has not taken yet, the last edited last, each with its edit. */
+  readonly #edited = new Map<string, number>();
+  #edits = 0;
+  /** The edits of the replaced pages that are in this document. */
+  readonly #adopted = new Map<string, number>();
   #composing = false;
   #pending: Pending | null = null;
 
   constructor(options: PageHandoverOptions) {
     this.#options = options;
+    this.#replaces = options.replaces;
     const { container } = options;
-    container.addEventListener('input', this.#onEdit, true);
-    container.addEventListener('change', this.#onEdit, true);
+    // Not in the capture phase: the field stores its value first.
+    container.addEventListener('input', this.#onEdit);
+    container.addEventListener('change', this.#onEdit);
     container.addEventListener('compositionstart', this.#onComposition, true);
     container.addEventListener('compositionend', this.#onComposition, true);
+    this.#learning = options.replaces === null ? Promise.resolve() : this.#learn(options.replaces);
   }
 
   dispose(): void {
     const { container } = this.#options;
-    container.removeEventListener('input', this.#onEdit, true);
-    container.removeEventListener('change', this.#onEdit, true);
+    container.removeEventListener('input', this.#onEdit);
+    container.removeEventListener('change', this.#onEdit);
     container.removeEventListener('compositionstart', this.#onComposition, true);
     container.removeEventListener('compositionend', this.#onComposition, true);
-    this.#pending?.sink.remove();
-    this.#pending = null;
+    this.#over();
+  }
+
+  async #learn(replaced: PageHandover): Promise<void> {
+    await Promise.all([this.#read(), replaced.#read()]);
+    this.#learned = true;
+    this.#options.onFieldsKnown();
+  }
+
+  #read(): Promise<void> {
+    this.#reading ??= fieldWidgets(this.#options.document).then(
+      (widgets) => {
+        this.#widgets = widgets;
+      },
+      // Without the list, a field is still found by its name among those that are drawn.
+      () => undefined,
+    );
+    return this.#reading;
   }
 
   readonly #onEdit = ({ target }: Event): void => {
-    if (target instanceof Element && isField(target) && this.#options.slot.contains(target))
-      this.#untaken.add(target);
+    if (target instanceof HTMLElement && this.#options.slot.contains(target) && target.dataset.elementId)
+      this.#note(target.dataset.elementId);
   };
 
   readonly #onComposition = ({ type, target }: Event): void => {
-    if (target instanceof Element && this.#options.slot.contains(target))
-      this.#composing = type === 'compositionstart';
+    if (target !== this.#pending?.sink && !this.#options.slot.contains(target as Element)) return;
+    this.#composing = type === 'compositionstart';
+    this.drawn();
   };
 
-  /** The shell has the values as they are now. */
-  taken(): void {
-    this.#untaken.clear();
+  #note(id: string): void {
+    this.#edited.delete(id);
+    this.#edits += 1;
+    this.#edited.set(id, this.#edits);
+  }
+
+  #store(id: string, value: Stored): void {
+    this.#options.document.annotationStorage.setValue(id, value);
+    show(this.#drawnFor(id), value);
+    this.#note(id);
+  }
+
+  #drawnFor(id: string): HTMLElement | null {
+    return this.#options.slot.querySelector(`[data-element-id="${id}"]`);
+  }
+
+  /** Whether the value of `id` was typed after this document was made, so an older one must not replace it. */
+  holds(id: string): boolean {
+    return this.#edited.has(id);
   }
 
   /**
-   * Whether the pages can go now: no character is being composed on them, and the page of the field or link
-   * with the focus has its fields in the new document too, or is not in view there.
+   * Puts the values typed on the replaced pages into this document. Resolves with what to call once the
+   * shell has the values the document holds now; one that is edited in between stays to be handed over.
+   */
+  async settle(): Promise<() => void> {
+    const replaced = this.#replaces;
+    if (replaced !== null) {
+      await this.#learning;
+      this.#adopt(replaced);
+    }
+    const taken = [...this.#edited];
+    const adopted = [...this.#adopted];
+    return () => {
+      this.#forget(taken);
+      if (replaced !== null) replaced.#forget(adopted);
+    };
+  }
+
+  #forget(taken: readonly (readonly [string, number])[]): void {
+    for (const [id, edit] of taken) if (this.#edited.get(id) === edit) this.#edited.delete(id);
+  }
+
+  #adopt(replaced: PageHandover): void {
+    for (const [id, edit] of [...replaced.#edited]) {
+      if (this.#adopted.get(id) === edit) continue;
+      const stored = replaced.#options.document.annotationStorage.getRawValue(id) as Stored | undefined;
+      if (stored === undefined) continue;
+      const widget = replaced.#listed(id);
+      if (widget === undefined) {
+        const target = this.#unlisted(replaced.#drawnFor(id))?.dataset.elementId;
+        // Its page may still be drawn before the replaced ones go.
+        if (target === undefined) continue;
+        this.#store(target, { ...stored });
+      } else if (widget.type !== 'radiobutton' || stored.value === true) {
+        // The widgets of one name are one field; a button is on where it stands for the value that is on.
+        for (const target of this.#counterparts(widget, replaced)) {
+          const value = isButton(widget)
+            ? stored.value === true && target.exportValues === widget.exportValues
+            : stored.value;
+          this.#store(target.id, { ...stored, value });
+        }
+      }
+      this.#adopted.set(id, edit);
+    }
+  }
+
+  #listed(id: string | undefined): FieldWidget | undefined {
+    return this.#widgets.find((widget) => widget.id === id);
+  }
+
+  #counterparts(widget: FieldWidget, replaced: PageHandover): readonly FieldWidget[] {
+    return counterparts(widget, replaced.#widgets, this.#widgets);
+  }
+
+  /** The one of them that stands where `widget` does among those of its field; `null`: the field is gone. */
+  #counterpart(widget: FieldWidget, replaced: PageHandover): FieldWidget | null {
+    const were = counterparts(widget, replaced.#widgets, replaced.#widgets);
+    const are = this.#counterparts(widget, replaced);
+    return are[were.indexOf(widget)] ?? are[0] ?? null;
+  }
+
+  /** The element here for one of the replaced pages that is a link, or a field the form does not list. */
+  #unlisted(element: Element | null): HTMLElement | null {
+    const place = element === null ? null : placeOf(element);
+    if (place === null || (place.tag !== 'A' && place.name === '')) return null;
+    return find(this.#options.slot, place);
+  }
+
+  /**
+   * Whether the replaced pages can go now: the fields of both documents are known, no character is being
+   * composed, and the page of the field or link with the focus has its fields here too, or is not in view.
    */
   ready(visible: ReadonlySet<number>, drawn: ReadonlySet<number>): boolean {
-    if (this.#composing) return false;
+    const replaced = this.#replaces;
+    if (replaced === null || !this.#learned || replaced.#composing) return false;
     const { activeElement } = document;
-    const place =
-      activeElement !== null && this.#options.slot.contains(activeElement) ? placeOf(activeElement) : null;
-    return place === null || !visible.has(place.page) || drawn.has(place.page);
+    if (!(activeElement instanceof HTMLElement) || !replaced.#options.slot.contains(activeElement))
+      return true;
+    const widget = replaced.#listed(activeElement.dataset.elementId);
+    // A field that is gone is on no page, and nothing waits for it.
+    const page =
+      widget === undefined
+        ? (placeOf(activeElement)?.page ?? 0)
+        : (this.#counterpart(widget, replaced)?.page ?? -1) + 1;
+    return !visible.has(page) || drawn.has(page);
   }
 
-  /** Give the values and the focus to the pages that replace these; whether a value went along. */
-  handOver(next: PageHandover): boolean {
-    const { slot } = this.#options;
-    const names = new Set([...this.#untaken].map(nameOf));
-    // Widgets of one name are one field: pdf.js keeps a value for each of them.
-    const edited = [...slot.querySelectorAll<HTMLElement>(PLACES)].filter(
-      (element): element is Field => isField(element) && names.has(nameOf(element)),
-    );
-    for (const field of edited) this.#carry(field, next);
-
+  /** Take the values and the focus from the replaced pages, which go now; whether a value came along. */
+  takeOver(): boolean {
+    const replaced = this.#replaces;
+    if (replaced === null) return false;
+    this.#adopt(replaced);
+    this.#replaces = null;
     const { activeElement } = document;
-    if (this.#pending !== null) {
-      const { place, selection, sink } = this.#pending;
-      next.#wait(place, selection, sink.getAttribute('aria-label') ?? place.name, sink.value);
-    } else if (activeElement !== null && slot.contains(activeElement)) {
-      const place = placeOf(activeElement);
-      const target = place === null ? null : find(next.#options.slot, place);
+    const pending = replaced.#pending;
+    if (pending !== null) {
+      const { widget, label } = pending;
+      this.#focus(this.#counterpart(widget, replaced), replaced.#caret(pending), label);
+    } else if (activeElement instanceof HTMLElement && replaced.#options.slot.contains(activeElement)) {
+      const widget = replaced.#listed(activeElement.dataset.elementId);
       const selection = selectionOf(activeElement);
-      if (target !== null) {
-        target.focus({ preventScroll: true });
-        if (selection !== null && takesText(target)) target.setSelectionRange(...selection);
-      } else if (place !== null && isField(activeElement))
-        next.#wait(place, selection, activeElement.getAttribute('aria-label') ?? place.name, '');
-      else this.#options.container.focus({ preventScroll: true });
+      if (widget === undefined) this.#focusElement(this.#unlisted(activeElement), selection);
+      else {
+        const label = activeElement.getAttribute('aria-label') ?? widget.name;
+        this.#focus(this.#counterpart(widget, replaced), selection, label);
+      }
     }
-    return edited.length > 0;
+    return this.#edited.size > 0;
   }
 
-  #carry(field: Field, next: PageHandover): void {
-    const place = placeOf(field);
-    const target = place === null ? null : find(next.#options.slot, place);
-    const id = field.dataset.elementId;
-    const value = id === undefined ? undefined : this.#options.document.annotationStorage.getRawValue(id);
-    if (id === undefined || value === undefined) return;
-    next.#options.document.annotationStorage.setValue(target?.dataset.elementId ?? id, { ...value });
-    if (!isField(target)) return;
-    copyValue(field, target);
-    next.#untaken.add(target);
+  #focus(widget: FieldWidget | null, selection: Selection | null, label: string): void {
+    const element = widget === null ? null : this.#drawnFor(widget.id);
+    if (widget === null || element !== null) this.#focusElement(element, selection);
+    else this.#wait(widget, selection, label);
+  }
+
+  #focusElement(element: HTMLElement | null, selection: Selection | null): void {
+    (element ?? this.#options.container).focus({ preventScroll: true });
+    if (element !== null && selection !== null && takesText(element)) element.setSelectionRange(...selection);
   }
 
   /** The page of a field is not drawn: a hidden text field takes the keys until it is. */
-  #wait(place: Place, selection: Selection | null, label: string, typed: string): void {
+  #wait(widget: FieldWidget, selection: Selection | null, label: string): void {
     const { container, document: pdf, goToPage } = this.#options;
+    const stored = pdf.annotationStorage.getRawValue(widget.id) as Stored | undefined;
+    const before = String(stored?.value ?? widget.value ?? '');
     const sink = document.createElement('textarea');
     sink.setAttribute('aria-label', label);
     sink.dataset.fieldKeys = '';
-    sink.value = typed;
     // Under 16 px a phone zooms into a field that takes the focus.
     sink.style.cssText =
       'position:fixed;top:0;left:0;width:1px;height:1px;padding:0;border:0;opacity:0;font-size:16px;pointer-events:none;resize:none';
-    const pending: Pending = { place, selection, sink };
-    this.#pending = pending;
-    // Typing into a field out of view brings it into view, as the browser does.
-    sink.addEventListener('input', () => goToPage(pending.place.page));
-    sink.addEventListener('blur', () => {
-      if (sink.value === '' && this.#pending === pending) this.#over();
+    if (selection !== null && widget.charLimit)
+      sink.maxLength = Math.max(0, widget.charLimit - before.length + selection[1] - selection[0]);
+    sink.addEventListener('input', () => {
+      if (selection !== null) {
+        const value = before.slice(0, selection[0]) + sink.value + before.slice(selection[1]);
+        for (const { id } of counterparts(widget, this.#widgets, this.#widgets))
+          this.#store(id, { value, ...(stored?.formattedValue ? { formattedValue: null } : {}) });
+      }
+      // Typing into a field out of view brings it into view, as the browser does.
+      if (widget.page >= 0) goToPage(widget.page + 1);
     });
+    sink.addEventListener('blur', () => {
+      // Another window has the keys for now: the field is still the one with the focus.
+      if (this.#pending?.sink === sink && document.activeElement !== sink) this.#over();
+    });
+    this.#pending = { widget, selection, label, sink };
     container.append(sink);
     sink.focus({ preventScroll: true });
-    if (typed !== '') goToPage(place.page);
-    void this.#locate(pdf, pending);
   }
 
-  /** The new document may have the field on another page, or not at all. */
-  async #locate(pdf: PDFDocumentProxy, pending: Pending): Promise<void> {
-    const fields = (await pdf.getFieldObjects().catch(() => null)) as ReadonlyMap<
-      string,
-      readonly { readonly page: number }[]
-    > | null;
-    if (this.#pending !== pending) return;
-    const pages = (fields?.get(pending.place.name) ?? []).map(({ page }) => page + 1);
-    const [first] = pages;
-    if (first === undefined) {
-      const focused = document.activeElement === pending.sink;
-      this.#over();
-      if (focused) this.#options.container.focus({ preventScroll: true });
-    } else if (!pages.includes(pending.place.page)) {
-      pending.place = { ...pending.place, page: first };
-      if (pending.sink.value !== '') this.#options.goToPage(first);
-    }
+  /** Where the caret of a waiting field is, after what was typed for it. */
+  #caret({ selection, sink }: Pending): Selection | null {
+    if (selection === null || sink.value === '') return selection;
+    const at = selection[0] + sink.value.length;
+    return [at, at];
   }
 
   #over(): void {
@@ -240,24 +375,18 @@ export class PageHandover {
     sink?.remove();
   }
 
-  /** The fields of a page were drawn: the one that waits for the focus takes it, with what was typed for it. */
+  /** The fields of a page were drawn: the one that waits for the focus takes it, with its caret. */
   drawn(): void {
     const pending = this.#pending;
-    if (pending === null) return;
-    const target = find(this.#options.slot, pending.place);
-    if (target === null) return;
-    const { selection, sink } = pending;
-    const typed = sink.value;
-    const focused = document.activeElement === sink;
+    const target = pending === null || this.#composing ? null : this.#drawnFor(pending.widget.id);
+    if (pending === null || target === null) return;
     // Gone from here on: the field takes the focus from it, and its blur ends nothing.
     this.#pending = null;
-    if (focused) target.focus({ preventScroll: typed === '' });
-    sink.remove();
-    if (!takesText(target)) return;
-    if (selection !== null) target.setSelectionRange(...selection);
-    if (typed === '') return;
-    const [start, end] = selection ?? [target.value.length, target.value.length];
-    target.setRangeText(typed, start, end, 'end');
-    target.dispatchEvent(new Event('input', { bubbles: true }));
+    const stored = this.#options.document.annotationStorage.getRawValue(pending.widget.id);
+    if (stored !== undefined) show(target, stored as Stored);
+    target.focus({ preventScroll: pending.sink.value === '' });
+    const caret = this.#caret(pending);
+    if (caret !== null && takesText(target)) target.setSelectionRange(...caret);
+    pending.sink.remove();
   }
 }

@@ -172,8 +172,8 @@ afterEach(() => {
   for (const id of tabIds) dropHandle(id);
 });
 
-describe('ShellBody home screen', () => {
-  it('shows the home screen with no document, and no editor', () => {
+describe('ShellBody start screen', () => {
+  it('shows the start screen with no document, and no editor', () => {
     renderBody();
     const home = screen.getByLabelText('home screen');
     expect(home.dataset.busy).toBe('false');
@@ -211,7 +211,7 @@ describe('ShellBody home screen', () => {
     main.remove();
   });
 
-  it('tells the home screen an operation is running', () => {
+  it('tells the start screen an operation is running', () => {
     renderBody();
     act(() => setBusy(true));
     expect(screen.getByLabelText('home screen').dataset.busy).toBe('true');
@@ -249,7 +249,7 @@ describe('ShellBody home screen', () => {
 });
 
 describe('ShellBody editor', () => {
-  it('shows the editor in the place of the home screen for the open document', () => {
+  it('shows the editor in the place of the start screen for the open document', () => {
     openTab();
     renderBody();
     expect(screen.queryByLabelText('home screen')).toBeNull();
@@ -283,7 +283,7 @@ describe('ShellBody editor chunk', () => {
     expect(editorStore.get().surfaces).not.toBeNull();
   });
 
-  it('requests nothing on the home screen with no file opening', () => {
+  it('requests nothing on the start screen with no file opening', () => {
     editorStore.set(initialEditorState());
     renderBody();
     expect(editorStore.get().loading).toBeNull();
@@ -324,7 +324,7 @@ describe('ShellBody dialogs and messages', () => {
     expect(props.startResult).toHaveBeenCalledTimes(2);
   });
 
-  it('hands the scanned document to the shell from the home screen too', async () => {
+  it('hands the scanned document to the shell from the start screen too', async () => {
     renderBody();
     await userEvent.click(screen.getByRole('button', { name: 'scan produced' }));
     expect(props.scanDocument).toHaveBeenCalledWith({ name: 's.pdf' });

@@ -336,10 +336,12 @@ describe('reading one file out', () => {
     expect(coreStore.get().busy).toBe(true);
   });
 
-  it('does nothing for a name the document does not carry, or without a handle', async () => {
+  it('does nothing for a name the document does not carry, or without a handle or a document', async () => {
     mocks.listPdfAttachments.mockResolvedValue([{ filename: 'a.txt', description: '' }]);
     await actions().readOut('missing.txt');
     dropHandle(tab.id);
+    await actions().readOut('a.txt');
+    session.closeTab(tab.id);
     await actions().readOut('a.txt');
 
     expect(mocks.readPdfAttachment).not.toHaveBeenCalled();

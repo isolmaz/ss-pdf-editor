@@ -46,6 +46,7 @@ export function LeftPanelSurface({ session, tier, t, actions }: LeftPanelSurface
   return (
     <LeftPanel
       document={activeHandle}
+      documentId={activeTab.id}
       t={t}
       view={view}
       onViewChange={openLeftPanel}

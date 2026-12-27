@@ -1249,7 +1249,7 @@ async function main() {
       swManifestVersion = 'v2';
     };
     const refused = 'the origin serves release v2, not v1';
-    const stored = (h) => [...h.cached.keys()].filter((url) => url !== '/offline-manifest.json');
+    const stored = (h) => [...h.cached.keys()];
     try {
       // Between the shell's first file and its last.
       const during = swHarness();
@@ -1267,6 +1267,28 @@ async function main() {
       assert.deepEqual(stored(before), []);
     } finally {
       swManifestVersion = 'v1';
+    }
+  });
+  await check('a page that deletes the cache ends an install, which then fails', async () => {
+    // A page of the shell, before anything is stored, and a catalogue, after the pages are.
+    for (const path of ['/theme-boot.js', '/editor/assets/en-1.js']) {
+      const h = swHarness();
+      h.held.set(path, new Promise(() => {}));
+      let outcome = 'under way';
+      Promise.all(h.dispatch('install').lifetimes).then(
+        () => {
+          outcome = 'installed';
+        },
+        () => {
+          outcome = 'failed';
+        },
+      );
+      await tick();
+      assert.equal((await askWorker(h, { type: 'STOP_COPIES' })).type, 'COPIES_STOPPED', path);
+      h.cached.clear();
+      await tick();
+      assert.equal(outcome, 'failed', path);
+      assert.equal(h.cached.size, 0, path);
     }
   });
   await check(
@@ -2159,6 +2181,8 @@ async function main() {
     );
   process.exitCode = failures.length > 0 ? 1 : 0;
 }
+// Until every check has settled: Node ends without a word when nothing is left to wait for.
+process.exitCode = 1;
 main().catch((error) => {
   console.error(error);
   process.exitCode = 1;

@@ -8,6 +8,7 @@
  */
 
 import type { Translator } from 'pdf-shared';
+import type { TextEditInsert } from 'pdf-text-engine';
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ViewerApi } from '../viewer/PdfViewerPane';
 import { displayedBox, surfaceOf } from './TextLayer';
@@ -39,9 +40,9 @@ function typingBox(target: TextEditTarget, draft: TextDraft): { readonly box: Bo
   // An emptied paragraph keeps the place of its first line.
   const text = draft.text.trim() === '' ? 'x' : draft.text;
   const { face, metrics, request } = layoutDraft(target, { ...draft, text });
-  const lines = request.insert[0]?.lines ?? [];
+  const { lines } = request.insert[0] as TextEditInsert;
   const left = Math.min(rect[0], ...lines.map((line) => line.x));
-  const right = Math.max(rect[2], ...lines.map((line) => line.x + (line.width ?? 0)));
+  const right = Math.max(rect[2], ...lines.map((line) => line.x + line.width));
   // The writer sets the first ascent at the top of the box; a text field puts half the leading above it.
   const content = ((metrics.ascender - metrics.descender) * draft.fontSize) / metrics.unitsPerEm;
   const top = rect[1] - (draft.leading - content) / 2;
@@ -105,7 +106,7 @@ export function ParagraphEditor({
   // biome-ignore lint/correctness/useExhaustiveDependencies: the caret is set once, where the paragraph was clicked
   useEffect(() => {
     const field = fieldRef.current;
-    if (field === null) return;
+    if (field === null || page === null || view === null) return;
     field.focus({ preventScroll: true });
     field.setSelectionRange(caret, caret);
     // A paragraph that is brought back can be anywhere in the document; one that is clicked is in view.
@@ -113,7 +114,6 @@ export function ParagraphEditor({
     const { top: from, bottom: to } = field.getBoundingClientRect();
     if (shownIn !== undefined && (to <= shownIn.top || from >= shownIn.bottom))
       field.scrollIntoView({ block: 'center' });
-    if (page === null || view === null) return;
     const shown = displayedBox(
       block.rect,
       { ...view, width: model.width, height: model.height },

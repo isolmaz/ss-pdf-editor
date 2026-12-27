@@ -19,10 +19,10 @@ const pageIndexOf = (link: Element): number =>
   Number(link.closest('[data-page-number]')?.getAttribute('data-page-number')) - 1;
 
 /** The mark key of the link an element belongs to, or `null`. */
-export function linkKeyOf(element: EventTarget | null): string | null {
-  const link = element instanceof Element ? element.closest(LINK) : null;
+export function linkKeyOf(element: Element): string | null {
+  const link = element.closest(LINK);
   const id = link?.getAttribute('data-annotation-id');
-  return link == null || id == null ? null : markTargetKey('existing', id, pageIndexOf(link));
+  return link === null || id == null ? null : markTargetKey('existing', id, pageIndexOf(link));
 }
 
 /**
@@ -67,7 +67,7 @@ export function describeLinks(
         (targets) => {
           if (!active) return;
           for (const link of onPage) {
-            const target = targets.get(link.dataset.annotationId ?? '');
+            const target = targets.get(link.dataset.annotationId as string);
             if (target !== undefined) label(link, target);
           }
         },

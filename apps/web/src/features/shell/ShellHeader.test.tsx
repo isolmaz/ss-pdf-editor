@@ -73,7 +73,7 @@ afterEach(() => {
   for (const id of tabIds) dropHandle(id);
 });
 
-describe('ShellHeader on the home screen', () => {
+describe('ShellHeader on the start screen', () => {
   it('shows the home header with no document, naming none', () => {
     renderHeader();
     const header = screen.getByLabelText('home header');

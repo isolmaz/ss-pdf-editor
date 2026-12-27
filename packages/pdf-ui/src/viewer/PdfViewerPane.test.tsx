@@ -634,6 +634,132 @@ describe('a rewritten document', () => {
     expect(lastViewer().scaleValues).toEqual(['page-width']);
   });
 
+  /** A form whose fields carry the given numbers. */
+  const formDocument = (who: string, other: string) => {
+    const made = makeDocument({ fingerprint: 'form' });
+    const values = new Map<string, unknown>();
+    made.storage.serializable = { map: values };
+    made.storage.setValue.mockImplementation((id: string, value: unknown) => values.set(id, value));
+    Object.assign(made.handle.raw.annotationStorage, { getRawValue: (id: string) => values.get(id) });
+    Object.assign(made.handle.raw, {
+      getFieldObjects: async () =>
+        new Map([
+          ['who', [{ id: who, name: 'who', type: 'text', page: 1 }]],
+          ['other', [{ id: other, name: 'other', type: 'text', page: 2 }]],
+        ]),
+    });
+    return { ...made, values };
+  };
+
+  it('has a value typed on the frozen stack in a capture, under the new number of its field', async () => {
+    const first = formDocument('7R', '8R');
+    const pane = await mount(first);
+    emit(lastBus(), 'pagerendered', { pageNumber: 1 });
+    // The rewrite gave each field the number of the other one, and nothing of it is painted.
+    pane.rerender({ document: formDocument('8R', '7R').handle });
+    await settle(() => expect(viewers()).toHaveLength(2));
+    pane.slots[0].innerHTML = '<input type="text" name="who" data-element-id="7R">';
+    first.values.set('7R', { value: 'Ada' });
+    pane.slots[0].querySelector('input')?.dispatchEvent(new Event('input', { bubbles: true }));
+    const wanted = { entries: [{ key: '8R', value: { value: 'Ada' } }], dropped: 0 };
+    await apiOf(pane).settleValues();
+    expect(await apiOf(pane).captureEngineValues()).toEqual(wanted);
+    // An older value the shell puts back does not replace it.
+    await apiOf(pane).applyEngineValues({ entries: [{ key: '8R', value: { value: 'old' } }], dropped: 0 });
+    expect(await apiOf(pane).captureEngineValues()).toEqual(wanted);
+  });
+
+  it('keeps a value that was captured right before the document was replaced', async () => {
+    const first = formDocument('7R', '8R');
+    const pane = await mount(first);
+    emit(lastBus(), 'pagerendered', { pageNumber: 1 });
+    pane.slots[0].innerHTML = '<input type="text" name="who" data-element-id="7R">';
+    first.values.set('7R', { value: 'Ada' });
+    pane.slots[0].querySelector('input')?.dispatchEvent(new Event('input', { bubbles: true }));
+    await apiOf(pane).captureEngineValues();
+    pane.rerender({ document: formDocument('8R', '7R').handle });
+    await settle(() => expect(viewers()).toHaveLength(2));
+    runFrames();
+    expect(await apiOf(pane).captureEngineValues()).toEqual({
+      entries: [{ key: '8R', value: { value: 'Ada' } }],
+      dropped: 0,
+    });
+  });
+
+  it('hears nothing more of a search in the replaced document', async () => {
+    const onFindReport = vi.fn();
+    const pane = await mount(makeDocument(), { onFindReport });
+    const firstBus = lastBus();
+    emit(firstBus, 'pagerendered', { pageNumber: 1 });
+    apiOf(pane).find('tax');
+    emit(firstBus, 'updatefindcontrolstate', { state: 3 });
+    pane.rerender({ document: makeDocument().handle });
+    await settle(() => expect(viewers()).toHaveLength(2));
+    onFindReport.mockClear();
+    emit(firstBus, 'updatefindcontrolstate', { state: 0, matchesCount: { total: 7, current: 1 } });
+    expect(onFindReport).not.toHaveBeenCalled();
+  });
+
+  it('takes over once the field with the focus is drawn, with its value reported and the keys going on', async () => {
+    const first = formDocument('7R', '8R');
+    const pane = await mount(first);
+    layOut(pane.container, {}, new DOMRect(0, 0, 800, 600));
+    emit(lastBus(), 'pagerendered', { pageNumber: 1 });
+    const second = formDocument('8R', '7R');
+    pane.rerender({ document: second.handle });
+    await settle(() => expect(viewers()).toHaveLength(2));
+    pane.slots[0].innerHTML = '<input type="text" name="who" data-element-id="7R">';
+    first.values.set('7R', { value: 'Ada' });
+    const input = pane.slots[0].querySelector('input');
+    input?.focus();
+    input?.dispatchEvent(new Event('input', { bubbles: true }));
+    lastViewer().pagesCount = 2;
+    lastViewer().pageViews = [
+      pageView(new DOMRect(0, -700, 500, 700)),
+      pageView(new DOMRect(0, 0, 500, 700)),
+    ];
+    emit(lastBus(), 'pagerendered', { pageNumber: 2 });
+    await settle(() => expect(second.values.size).toBe(0));
+    expect(pane.onDocumentReleased).not.toHaveBeenCalled();
+    pane.onModifiedChange.mockClear();
+    emit(lastBus(), 'annotationlayerrendered', { pageNumber: 2 });
+    expect(pane.onDocumentReleased).toHaveBeenCalledExactlyOnceWith(first.handle);
+    expect([...second.values]).toEqual([['8R', { value: 'Ada' }]]);
+    await settle(() => expect(pane.onModifiedChange).toHaveBeenCalled());
+    // The stand-in draws no element for the field, so its keys wait and bring its page into view.
+    const keys = pane.container.querySelector<HTMLTextAreaElement>('[data-field-keys]');
+    expect(document.activeElement).toBe(keys);
+    lastViewer().currentPageNumber = 1;
+    keys?.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(lastViewer().currentPageNumber).toBe(2);
+  });
+
+  it('releases the frozen stack after a scroll to pages that are painted already', async () => {
+    const { pane, first, secondViewer, secondBus } = await rewritten();
+    layOut(pane.container, {}, new DOMRect(0, 0, 800, 600));
+    secondViewer.pagesCount = 2;
+    secondViewer.pageViews = [pageView(new DOMRect(0, 0, 500, 700)), pageView(new DOMRect(0, 700, 500, 700))];
+    emit(secondBus, 'pagerendered', { pageNumber: 2 });
+    expect(pane.onDocumentReleased).not.toHaveBeenCalled();
+    secondViewer.pageViews = [
+      pageView(new DOMRect(0, -700, 500, 700)),
+      pageView(new DOMRect(0, 0, 500, 700)),
+    ];
+    pane.container.dispatchEvent(new Event('scroll'));
+    expect(pane.onDocumentReleased).toHaveBeenCalledExactlyOnceWith(first.handle);
+  });
+
+  it('goes back to the end of a shorter document, whose pages would never paint below it', async () => {
+    const { pane, secondViewer } = await rewritten();
+    layOut(pane.container, { scrollTop: 5000 }, new DOMRect(0, 100, 800, 600));
+    secondViewer.pagesCount = 1;
+    secondViewer.pageViews = [pageView(new DOMRect(0, -900, 500, 700))];
+    layOut(pane.slots[1], {}, new DOMRect(0, -900, 640, 700));
+    pane.container.dispatchEvent(new Event('scroll'));
+    // The end of the page is at the lower edge of the view: 700, from -200.
+    expect(pane.container.scrollTop).toBe(5000 - 900);
+  });
+
   it('releases the frozen stack once the replacement has painted every page in view', async () => {
     const { pane, first, firstViewer, secondViewer, secondBus } = await rewritten();
     layOut(pane.container, {}, new DOMRect(0, 0, 800, 600));
@@ -1414,6 +1540,33 @@ describe('the overlay host', () => {
       // Chosen by the user, fit width fills the window.
       apiOf(pane).setZoom('page-width');
       expect(viewer.scaleValues.slice(3)).toEqual(['page-width']);
+    });
+
+    it('fits both pages of a row when the opening zoom meets another page layout', async () => {
+      const pane = await mount(makeDocument({ pageCount: 3 }));
+      const viewer = lastViewer();
+      const viewport = { viewBox: [0, 0, 612, 792], rotation: 0, userUnit: 1 };
+      viewer.pageViews[0] = { div: document.createElement('div'), viewport } as never;
+      // Two pages of 816 px and the 40 beside them take 1672.
+      layOut(pane.container, { clientWidth: 1671, clientHeight: 600 });
+      emit(lastBus(), 'pagesinit');
+      expect(viewer.scaleValues).toEqual(['1']);
+      apiOf(pane).setSpreadMode('book-even');
+      expect(viewer.scaleValues).toEqual(['1', 'page-width']);
+      layOut(pane.container, { clientWidth: 1672, clientHeight: 600 });
+      sizeChanged();
+      expect(viewer.scaleValues.at(-1)).toBe('1');
+      layOut(pane.container, { clientWidth: 1200, clientHeight: 600 });
+      sizeChanged();
+      expect(viewer.scaleValues.at(-1)).toBe('page-width');
+      // One page alone has room again, and is not enlarged.
+      apiOf(pane).setSpreadMode('single');
+      expect(viewer.scaleValues.at(-1)).toBe('1');
+      // A zoom the user chose stays.
+      apiOf(pane).setZoom(1.5);
+      const chosen = viewer.scaleValues.length;
+      apiOf(pane).setSpreadMode('book-even');
+      expect(viewer.scaleValues).toHaveLength(chosen);
     });
 
     it('leaves a numeric zoom alone', async () => {

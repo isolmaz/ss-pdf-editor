@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
-/** The keyboard in a row of options: one tab stop, and the arrows choose inside it. */
+/** The keyboard in a row of options (one tab stop, and the arrows choose inside it) and in a number field. */
 
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { Segmented } from './SettingControls';
+import { NumberField, Segmented } from './SettingControls';
 
 afterEach(cleanup);
 
@@ -74,4 +74,22 @@ it('leaves the other keys and the shortcuts with an arrow alone', async () => {
   await userEvent.keyboard('{Home}{Control>}{ArrowRight}{/Control}{Alt>}{ArrowRight}{/Alt}');
   expect(onChange).not.toHaveBeenCalled();
   expect(focused()).toBe('Square');
+});
+
+it('takes a typed number on Enter, brought within its bounds', async () => {
+  const onChange = vi.fn();
+  function Size() {
+    const [value, setValue] = useState(12);
+    onChange.mockImplementation(setValue);
+    return <NumberField label="Size" unit="pt" min={6} max={72} value={value} onChange={onChange} />;
+  }
+  render(<Size />);
+  const field = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Size' });
+  await userEvent.clear(field);
+  await userEvent.type(field, '2');
+  expect(onChange).not.toHaveBeenCalled();
+  await userEvent.keyboard('{Enter}');
+  expect(onChange).toHaveBeenCalledExactlyOnceWith(6);
+  expect(field.value).toBe('6');
+  expect(document.activeElement).toBe(field);
 });

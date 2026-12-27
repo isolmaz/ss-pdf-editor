@@ -25,6 +25,22 @@ const t = createTranslator('en');
 beforeEach(clearToasts);
 
 describe('one message at a time', () => {
+  it('keeps the same words about two documents apart, and has one state of each', () => {
+    const over = new Set<string>();
+    const restore = { label: 'Restore', run: vi.fn() };
+    const say = (tabId: string, text: string) => showStanding(tabId, text, () => !over.has(tabId), restore);
+    say('first', 'The text of x.pdf waits.');
+    say('second', 'The text of x.pdf waits.');
+    say('second', 'The text of x.pdf did not fit.');
+    expect(toastText()).toBe('The text of x.pdf did not fit.');
+    over.add('second');
+    forgetSettled();
+    expect(toastText()).toBe('The text of x.pdf waits.');
+    over.add('first');
+    forgetSettled();
+    expect(toastStore.get()).toEqual({ toast: null, waiting: [] });
+  });
+
   it('gives the same words the button of what is said now', () => {
     const run = vi.fn();
     const older = vi.fn();
@@ -39,7 +55,7 @@ describe('one message at a time', () => {
 
   it('keeps a problem that is a state through another try, and lets it go once it is over', () => {
     let over = false;
-    showStanding('kept', () => !over);
+    showStanding('a', 'kept', () => !over);
     showProblem('failed');
     clearToasts();
     expect(toastText()).toBe('kept');
@@ -52,7 +68,7 @@ describe('one message at a time', () => {
     expect(toastStore.get().toast).toBeNull();
 
     over = false;
-    showStanding('kept', () => !over);
+    showStanding('a', 'kept', () => !over);
     over = true;
     forgetSettled();
     expect(toastStore.get().toast).toBeNull();

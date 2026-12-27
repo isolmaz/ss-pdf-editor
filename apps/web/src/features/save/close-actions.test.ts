@@ -173,7 +173,7 @@ describe('closeTab', () => {
     ['an operation is running', () => coreStore.set({ busy: true })],
     ['a save holds the controller', () => coreStore.set({ operation: new AbortController() })],
     [
-      'the operation in the tools panel is running',
+      'the operation in the right panel is running',
       () => dialogsStore.set({ dialogRun: { progress: null, stopping: false, stop: null } }),
     ],
   ])('is refused while %s', (_what, arrange) => {

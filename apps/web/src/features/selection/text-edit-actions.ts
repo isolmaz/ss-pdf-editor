@@ -39,12 +39,11 @@ import {
   showStanding,
 } from '../core/toast-store';
 import { operationApplied } from '../dialogs/dialogs-store';
-import { clearPageSelection } from '../open/open-store';
 import { setProgress } from '../results/results-store';
 import { documentReady } from '../save/document-ready';
 import { currentViewer } from '../save/save-store';
 import { focusCanvas } from '../shell/canvas-focus';
-import { leavePages, shellStore } from '../shell/shell-store';
+import { leavePages } from '../shell/shell-store';
 import {
   discardedForgotten,
   editDiscarded,
@@ -145,7 +144,9 @@ const told = new WeakSet<TextEdit>();
 
 /** Say that the paragraph of `edit` is gone, once, with a way to its text. */
 function sayMissing(host: TextEditHost, edit: TextEdit): void {
-  if (told.has(edit)) return;
+  const tab = documentOf(host.session, edit);
+  // With its document the text is gone too.
+  if (tab === undefined || told.has(edit)) return;
   told.add(edit);
   const { t } = host;
   const copy = {
@@ -159,8 +160,8 @@ function sayMissing(host: TextEditHost, edit: TextEdit): void {
         () => showProblem(t('text.copyFailed'), copy),
       ),
   };
-  const name = documentOf(host.session, edit)?.name ?? '';
-  showStanding(t('text.missing', { name }), () => textToolStore.get().waiting[edit.tabId] === edit, copy);
+  const waits = () => textToolStore.get().waiting[edit.tabId] === edit;
+  showStanding(edit.tabId, t('text.missing', { name: tab.name }), waits, copy);
 }
 
 /** Say again that document `tabId` has text waiting whose paragraph is gone; `false` when it has none. */
@@ -182,10 +183,8 @@ function paragraphMissing(host: TextEditHost, edit: TextEdit): void {
   sayMissing(host, edit);
 }
 
-/** Other bytes came in under the open paragraph: it goes on where it is now, or its text waits. */
-export async function followParagraph(host: TextEditHost): Promise<void> {
-  const { edit } = textToolStore.get();
-  if (edit === null) return;
+/** Other bytes came in under `edit`, the open paragraph: it goes on where it is now, or its text waits. */
+export async function followParagraph(host: TextEditHost, edit: TextEdit): Promise<void> {
   try {
     const here = await inThisVersion(host.session, edit);
     const now = textToolStore.get().edit;
@@ -228,7 +227,12 @@ export async function applyTextEdit(host: TextEditHost, anyway = false): Promise
     }
     if (here !== edit) paragraphMoved(edit, here);
     if (!anyway && (await runsOverWhatIsBelow(here))) {
-      showProblem(t('op.note.textEdit.overflow'), {
+      // The button is about this paragraph, not about one that is open later.
+      const open = () => {
+        const now = textToolStore.get().edit;
+        return now?.tabId === here.tabId && now.target === here.target;
+      };
+      showStanding(edit.tabId, t('op.note.textEdit.overflow'), open, {
         label: t('op.apply'),
         run: () => void applyTextEdit(host, true),
       });
@@ -286,7 +290,7 @@ export function leaveParagraph(host: TextEditHost): void {
 
 /** Bring page `pageIndex` into view, unless some of it is, with the pages in front of the organiser. */
 export function showPage(pageIndex: number): void {
-  if (shellStore.get().task === 'pages') leavePages();
+  leavePages();
   const viewer = currentViewer();
   const view = document.querySelector('[data-page-scroller]')?.getBoundingClientRect();
   if (viewer === null || view === undefined) return;
@@ -356,29 +360,25 @@ async function applyWaiting(host: TextEditHost, edit: TextEdit): Promise<void> {
   for (;;) {
     await idle();
     if (!waits()) return;
-    if (asked.size > 0) {
-      await Promise.all(asked);
-      continue;
-    }
     const tab = documentOf(session, edit);
     if (tab === undefined) {
       waitingOver(edit.tabId);
       return;
     }
     const front = session.active?.id;
-    const controller = beginOperation();
-    // Another operation took the document in the same moment: this one waits for it.
-    if (controller === null) continue;
+    // What the user asked for goes first, and so does an operation that began in the same moment.
+    const controller = asked.size > 0 ? null : beginOperation();
+    if (controller === null) {
+      await Promise.all(asked);
+      continue;
+    }
     const { signal } = controller;
     writing = edit;
     const notApplied = (reason: string) => t('text.notApplied', { name: tab.name, reason });
     const refuse = (text: string) =>
-      showStanding(text, waits, {
+      showStanding(edit.tabId, text, waits, {
         label: t('text.restore'),
-        run: () => {
-          clearPageSelection();
-          session.setActive(edit.tabId);
-        },
+        run: () => session.setActive(edit.tabId),
       });
     try {
       const here = await inThisVersion(session, edit);
@@ -452,7 +452,6 @@ export function restoreTextEdit(host: TextEditHost, edit: TextEdit): void {
   }
   if (textToolStore.get().edit?.tabId === edit.tabId) discardTextEdit(host);
   else leaveParagraph(host);
-  if (session.active?.id !== edit.tabId) clearPageSelection();
   editWaits({ ...edit, caret: edit.draft.text.length });
   session.setActive(edit.tabId);
   void openWaiting(host);

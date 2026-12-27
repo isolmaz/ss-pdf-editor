@@ -17,6 +17,7 @@ import { useCore } from '../core/core-store';
 import { COMPACT_QUERY, NARROW_QUERY, PHONE_QUERY, useMediaQuery } from '../core/use-media-query';
 import { useReading } from '../reading/reading-store';
 import { TOOL_ROW_ID } from './canvas-focus';
+import { whyUnavailable } from './command-of';
 import { putToolAway, useShell } from './shell-store';
 import { type RowSpace, shownTools } from './tool-row-fit';
 
@@ -133,8 +134,7 @@ export function ToolRow({ t, commands, runTool }: ToolRowProps) {
         hintKey,
         icon: TOOL_ICONS[id as PlacedId],
         shortcut: command.shortcut,
-        unavailable:
-          command.disabled === true ? t(command.disabledReason ?? 'cmd.reason.notReady') : undefined,
+        unavailable: whyUnavailable(t, command),
         armed,
         // Beside an armed tool the panel holds its settings, under the name of one of its commands.
         active: armed || (openPanel === id && (kind === 'panel' || canvasTool === 'select')),
@@ -176,7 +176,7 @@ export function ToolRow({ t, commands, runTool }: ToolRowProps) {
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const row = event.currentTarget;
     // The keys of an open menu reach here through its portal.
-    if (!(event.target instanceof Node) || !row.contains(event.target)) return;
+    if (!row.contains(event.target as Node)) return;
     const buttons = [...row.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
     const at = buttons.indexOf(event.target as HTMLButtonElement);
     const next = {

@@ -130,7 +130,7 @@ export function followDocumentTask(session: Pick<SessionStore, 'subscribe' | 'ge
 }
 
 /** The task of each canvas tool; selecting and panning belong to all of them. */
-const TOOL_TASKS: Readonly<Partial<Record<ShortcutTool, TaskId>>> = {
+const TOOL_TASKS: Readonly<Record<Exclude<ShortcutTool, 'select' | 'hand'>, TaskId>> = {
   text: 'edit',
   freetext: 'edit',
   link: 'edit',
@@ -151,14 +151,14 @@ const TOOL_TASKS: Readonly<Partial<Record<ShortcutTool, TaskId>>> = {
  * comes on screen with it, so the button of the active tool is always in view.
  */
 export function pressToolLetter(tool: ShortcutTool): void {
-  setTask(TOOL_TASKS[tool] ?? shellStore.get().task);
+  if (tool !== 'select' && tool !== 'hand') setTask(TOOL_TASKS[tool]);
   closeRightPanel();
   pressTool(tool);
 }
 
 /** Start a canvas tool from outside the tool row (the context menu), with its task on screen. */
-export function startCanvasTool(tool: CanvasToolId): void {
-  setTask(TOOL_TASKS[tool] ?? shellStore.get().task);
+export function startCanvasTool(tool: Exclude<CanvasToolId, 'select' | 'hand' | 'stamp'>): void {
+  setTask(TOOL_TASKS[tool]);
   closeRightPanel();
   selectTool(tool);
 }

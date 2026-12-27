@@ -47,6 +47,8 @@ import { usePageMove } from './use-page-move';
 
 export interface OrganizeViewProps {
   readonly document: PdfDocumentHandle;
+  /** Which document this is, the same for all its versions; a picture stays only within it. */
+  readonly documentId: string;
   readonly t: Translator;
   /** The page the reader was on (0-based): the view opens on it and marks it. */
   readonly currentPage: number;
@@ -98,6 +100,7 @@ function isRtl(): boolean {
 
 interface CardProps {
   readonly document: PdfDocumentHandle;
+  readonly documentId: string;
   readonly page: number;
   readonly caption: string;
   readonly label: string;
@@ -126,6 +129,7 @@ const OrganizeCard = memo(function OrganizeCard({
   drop,
   draggable,
   size,
+  documentId,
   version,
   marks,
 }: CardProps) {
@@ -142,6 +146,7 @@ const OrganizeCard = memo(function OrganizeCard({
       className={`relative cursor-pointer rounded-pdf-control p-1 text-center ${dragging ? 'opacity-40' : ''}`}
     >
       <PageThumbnail
+        key={documentId}
         document={document}
         pageIndex={page}
         version={version}
@@ -185,6 +190,7 @@ export function OrganizeView({
   onOpenPage,
   onPageAction,
   editing,
+  documentId,
   version,
   marks,
 }: OrganizeViewProps) {
@@ -544,6 +550,7 @@ export function OrganizeView({
           <OrganizeCard
             key={page}
             document={document}
+            documentId={documentId}
             page={page}
             caption={pageCaption(labels?.[page], page)}
             label={t('organize.page', { page: page + 1 })}

@@ -9,6 +9,7 @@ import {
   initialTextToolState,
   isChanged,
   paragraphClosed,
+  paragraphMoved,
   paragraphOpened,
   paragraphRefused,
   type TextEdit,
@@ -27,6 +28,16 @@ const state = () => textToolStore.get();
 beforeEach(() => textToolStore.set(initialTextToolState()));
 
 describe('the text tool state', () => {
+  it('moves the paragraph that is open, and no other one', () => {
+    const was = openEdit(tab, 'New words');
+    const now = { ...was, version: 'next', target: { ...paragraph } };
+    paragraphOpened(was);
+    paragraphMoved(was, now);
+    expect(state().edit).toEqual(now);
+    paragraphMoved(was, { ...now, version: 'later' });
+    expect(state().edit?.version).toBe('next');
+  });
+
   it('opens a paragraph as the file has it, which is no change yet', () => {
     paragraphOpened(openEdit(tab));
     expect(state().edit?.draft).toEqual({

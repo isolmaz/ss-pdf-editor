@@ -17,6 +17,7 @@ import {
 } from '../../task-table';
 import { TOOL_ICONS } from '../../tool-icons';
 import { shortcutHint } from '../../useShortcuts';
+import { whyUnavailable } from './command-of';
 
 /** Translators for the languages the interface is not in: a tool is found by its name in any of them. */
 function useOtherLanguages(locale: Translator['locale']): readonly Translator[] {
@@ -56,8 +57,6 @@ export function LibrarySurface({ t, commands, onClose, onChoose, onFindInDocumen
       place: string,
     ): LibraryTool => {
       const command = byId.get(id) as Command;
-      // Without a document the choice is still open: the shell asks for the file first.
-      const blocked = command.disabled === true && command.disabledReason !== 'cmd.reason.noDocument';
       return {
         id,
         icon: TOOL_ICONS[id as PlacedId],
@@ -68,7 +67,9 @@ export function LibrarySurface({ t, commands, onClose, onChoose, onFindInDocumen
         otherNames: others.map((other) => other(command.labelKey)),
         keywords: command.keywords ?? [],
         removes: command.removes,
-        unavailable: blocked ? t(command.disabledReason ?? 'cmd.reason.notReady') : undefined,
+        // Without a document the choice is still open: the shell asks for the file first.
+        unavailable:
+          command.disabledReason === 'cmd.reason.noDocument' ? undefined : whyUnavailable(t, command),
       };
     };
     const placed = (library: PlacedCommand['library']) =>

@@ -91,11 +91,13 @@ export function holdsTypedText(tabId: string): boolean {
 /** The user pointed at a paragraph: it is open for typing. */
 export function paragraphOpened(edit: TextEdit): void {
   textToolStore.set({ edit, refusal: null });
+  forgetSettled();
 }
 
 /** The user pointed at a paragraph that cannot be edited. */
 export function paragraphRefused(refusal: MessageKey): void {
   textToolStore.set({ edit: null, refusal });
+  forgetSettled();
 }
 
 export function draftChanged(change: Partial<TextDraft>): void {
@@ -114,6 +116,7 @@ export function paragraphMoved(from: TextEdit, to: TextEdit): void {
 /** Leave the paragraph, and the reason another one could not be edited. */
 export function paragraphClosed(): void {
   textToolStore.set({ edit: null, refusal: null });
+  forgetSettled();
 }
 
 const without = (edits: TextEditsByTab, tabId: string): TextEditsByTab =>
@@ -126,6 +129,7 @@ export function editWaits(edit: TextEdit): void {
     refusal: null,
     waiting: { ...waiting, [edit.tabId]: edit },
   }));
+  forgetSettled();
 }
 
 export function waitingOver(tabId: string): void {

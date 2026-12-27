@@ -638,6 +638,34 @@ test.describe('the offline copy the editor makes by itself', { tag: '@service-wo
     }
   });
 
+  test('deleting all local data ends an install under way, and the next start installs anew', async ({
+    page,
+    baseURL,
+  }) => {
+    const site = await ownOrigin(baseURL ?? 'http://localhost:4178');
+    try {
+      const last = '/manifest.webmanifest';
+      site.hang(/^\/manifest\.webmanifest$/);
+      await page.goto(site.url);
+      await expect.poll(() => site.requested.includes(last), { timeout: 60_000 }).toBe(true);
+      const settings = await openSettings(page);
+      await settings.getByRole('button', { name: 'Delete everything…', exact: true }).click();
+      await settings.getByRole('button', { name: 'Delete everything', exact: true }).click();
+      await expect.poll(() => site.givenUp.includes(last), { timeout: 30_000 }).toBe(true);
+      await expect
+        .poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length))
+        .toBe(0);
+      expect(await cacheNames(page)).toEqual([]);
+
+      site.hang(null);
+      await page.reload();
+      await automaticCopy(page);
+    } finally {
+      await page.close();
+      await site.stop();
+    }
+  });
+
   test('a release that arrives during the first install is not mixed with the one being installed', async ({
     page,
     baseURL,

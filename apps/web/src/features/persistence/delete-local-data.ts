@@ -76,10 +76,12 @@ async function deleteSettings(): Promise<void> {
 /** How long a worker may take to end its copies; one of an older release does not know the request. */
 const STOP_WAIT_MS = 3000;
 
-/** Ends what a worker may be storing, by itself or for Prepare: it would write on into the deleted cache. */
+/** Ends what a worker may be storing, at its install, by itself or for Prepare: it would write on into the deleted cache. */
 async function stopOfflineCopies(): Promise<void> {
   const registration = await navigator.serviceWorker?.getRegistration('/editor/');
-  const workers = [registration?.active, registration?.waiting].filter((worker) => worker != null);
+  const workers = [registration?.active, registration?.waiting, registration?.installing].filter(
+    (worker) => worker != null,
+  );
   await Promise.all(
     workers.map(
       (worker) =>

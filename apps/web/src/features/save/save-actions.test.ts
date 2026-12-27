@@ -838,6 +838,18 @@ describe('exportDocument', () => {
     expect(coreStore.get().busy).toBe(false);
   });
 
+  it('says nothing more when the user stopped it', async () => {
+    const tab = await open();
+    prepareOutput.mockImplementation(async () => {
+      cancelOperation();
+      throw new Error('stopped');
+    });
+    await exportDocument(host, tab.id);
+    expect(toastText()).toBeNull();
+    expect(mocks.downloadFiles).not.toHaveBeenCalled();
+    expect(coreStore.get().busy).toBe(false);
+  });
+
   it('names what the failure is about', async () => {
     const tab = await open();
     prepareOutput.mockRejectedValue(

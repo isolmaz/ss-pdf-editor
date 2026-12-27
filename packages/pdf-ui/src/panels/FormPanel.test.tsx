@@ -450,6 +450,22 @@ describe('FormPanel: values the document does not have yet', () => {
     expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
   });
 
+  it.each([
+    ['is taken', true],
+    ['is not taken', false],
+  ])('keeps what is typed again while a value is written, when that value %s', async (_name, answer) => {
+    const kept = keptWords();
+    const written = Promise.withResolvers<boolean>();
+    const { user } = show({ onFill: vi.fn(() => written.promise), ...kept.props() });
+    await user.click(rowButton('Name'));
+    await user.type(input('Name'), 'Ada{Enter}');
+    await user.click(rowButton('Name'));
+    await user.type(input('Name'), 'Grace');
+    await act(async () => written.resolve(answer));
+    expect(input('Name').value).toBe('Grace');
+    expect(kept.all()).toEqual({ Name: 'Grace' });
+  });
+
   it('forgets a value the user abandons with Escape', async () => {
     const kept = keptWords();
     const { user } = show(kept.props());

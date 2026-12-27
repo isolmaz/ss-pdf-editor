@@ -3,7 +3,7 @@
 import { SessionStore } from 'pdf-model';
 import { createTranslator } from 'pdf-shared';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { coreStore, endOperation, initialCoreState } from './core-store';
+import { coreStore, endOperation, initialCoreState, selectTool } from './core-store';
 import { stopOperation } from './stop-operation';
 import { toastText } from './toast.fixtures';
 import { clearToasts } from './toast-store';
@@ -38,6 +38,23 @@ describe('stopOperation', () => {
     session.setOverlays(session.active?.id ?? '', { annotations: [] }, 'ann.engineEdit');
     endOperation(controller);
     expect(toastText()).toBeNull();
+  });
+
+  it('claims nothing about a document that was closed by then', () => {
+    const controller = holdDocument();
+    stopOperation(session, t);
+    session.closeTab(session.active?.id ?? '');
+    endOperation(controller);
+    expect(toastText()).toBeNull();
+  });
+
+  it('waits for the work itself, whatever else changes meanwhile', () => {
+    const controller = holdDocument();
+    stopOperation(session, t);
+    selectTool('ink');
+    expect(toastText()).toBeNull();
+    endOperation(controller);
+    expect(toastText()).toBe(t('progress.stopped'));
   });
 
   it('does nothing with no work running', () => {

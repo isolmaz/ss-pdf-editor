@@ -14,6 +14,7 @@ import { useState } from 'react';
 import type { PlacedId } from '../../task-table';
 import { TOOL_ICONS } from '../../tool-icons';
 import { currentViewer, useSave } from '../save/save-store';
+import { commandOf } from './command-of';
 import { PageField } from './PageField';
 import { StatusNotices } from './StatusNotices';
 import { useShell } from './shell-store';
@@ -42,10 +43,7 @@ interface Entry {
 }
 
 function entries(commands: readonly Command[], ids: readonly PlacedId[]): readonly Entry[] {
-  return ids.flatMap((id) => {
-    const command = commands.find((item) => item.id === id);
-    return command === undefined ? [] : [{ command, icon: TOOL_ICONS[id] }];
-  });
+  return ids.map((id) => ({ command: commandOf(commands, id), icon: TOOL_ICONS[id] }));
 }
 
 /** Whether the layout command `id` is the one in force. The viewer owns the layout, so it is asked. */
@@ -69,8 +67,6 @@ export function ViewMenu({ t, commands }: ViewMenuProps) {
       shortcut={command.shortcut}
       kind={radio ? 'radio' : 'checkbox'}
       checked={radio ? isLayoutOn(command.id) : command.checked}
-      disabled={command.disabled}
-      disabledReason={command.disabledReason === undefined ? undefined : t(command.disabledReason)}
       onSelect={command.run}
     />
   );

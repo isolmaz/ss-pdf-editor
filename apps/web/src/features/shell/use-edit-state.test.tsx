@@ -70,7 +70,7 @@ describe('useEditState', () => {
     dropHandle(tab.id);
   });
 
-  it('shows the home screen when the start screen is asked for', () => {
+  it('shows the start screen when it is asked for', () => {
     openTab();
     const { result } = renderHook(() => useEditState(session, 'desktop'));
     expect(result.current.isHome).toBe(false);

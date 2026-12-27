@@ -119,7 +119,7 @@ test('a distance is read live at the pointer, and the exported line carries its 
   expect(line.line[3]).toBeCloseTo(300, 0);
 });
 
-test('the strip edits scale, unit, grid, snapping and style; the exported line carries each of them', async ({
+test('the settings edit scale, unit, grid, snapping and style; the exported line carries each of them', async ({
   page,
 }) => {
   await openPdf(page);

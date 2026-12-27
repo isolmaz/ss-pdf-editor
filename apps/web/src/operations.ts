@@ -50,6 +50,7 @@ import {
 import { checkDocumentLimits, detectDeviceTier, ToolError, type Translator } from 'pdf-shared';
 import type { PageMoveAction } from 'pdf-ui';
 import { type MarkRemovalRequest, normalizePendingMarks } from './annotation-interaction';
+import { currentViewer } from './features/save/save-store';
 // The annotation-removal writer loads on its first call (`lazy-ops.ts`): neither the
 // barrel nor a static module import may put it in the shell's first paint.
 import {
@@ -115,6 +116,7 @@ export async function materializeBase(
   executedSteps?: SaveStepDescription[],
   overlays: PendingOverlays = pendingOverlays(context.tab),
 ): Promise<Uint8Array> {
+  await typedValuesPlaced(context.handle);
   const produced = context.tab.working.produced ?? null;
   const engineDirty = hasEngineEdits(context.handle);
   let bytes = engineDirty
@@ -160,6 +162,12 @@ export async function materializeBase(
     }
   }
   return bytes;
+}
+
+/** A value typed while `handle` took the place of an older version reaches its storage a moment later. */
+async function typedValuesPlaced(handle: PdfDocumentHandle): Promise<void> {
+  const viewer = currentViewer();
+  if (viewer?.document === handle) await viewer.settleValues();
 }
 
 /**
@@ -306,6 +314,7 @@ export async function applyPageAction(
   const overlays = pendingOverlays(context.tab);
   // `extractPages` reads new annotations from the engine's storage but never a form value, so
   // whatever the storage holds is written into the bytes first.
+  await typedValuesPlaced(context.handle);
   const pending =
     overlays.annotations.length > 0 || overlays.measures.length > 0 || hasEngineEdits(context.handle);
   const executedSteps: SaveStepDescription[] = [];

@@ -148,6 +148,20 @@ describe('the entry point', () => {
     expect(outside.fillOfflineCopy).toHaveBeenCalledTimes(1);
   });
 
+  it('starts without an error when the offline copy cannot be asked for', async () => {
+    outside.fillOfflineCopy.mockRejectedValue(new Error('no service worker'));
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      await runMain();
+      await new Promise<void>((resolve) => setTimeout(resolve, 50));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+    expect(document.getElementById('root')?.textContent).toBe('the editor shell');
+  });
+
   it('leaves the offline copy alone while offline and completes it when the network is back', async () => {
     const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     try {

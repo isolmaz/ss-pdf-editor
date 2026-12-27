@@ -9,7 +9,7 @@ import type { Page } from 'playwright/test';
 import { closeDocument, documentButton, notice, settled } from './app-helpers';
 import { expect, test } from './test';
 import { labelledPdf, readProducedEntry, readProducedPageTexts } from './tool-fixture';
-import { exportBytes, leftPanel, openPdf, pageOptions, pdfFile } from './ui-helpers';
+import { exportBytes, leftPanel, openPdf, openTask, pageOptions, pdfFile } from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 180_000 });
@@ -142,3 +142,36 @@ test('undo and redo that change the page count keep the page inside the document
   await expect(pageOptions(page)).toHaveCount(3);
   await expectOnPage(page, 3);
 });
+
+for (const place of ['page list', 'organiser'] as const) {
+  test(`after a switch the ${place} never shows a picture of the other document`, async ({ page }) => {
+    await openTwo(page, 6);
+    await switchTo(page, 'b.pdf', 'a.pdf');
+    if (place === 'organiser') await openTask(page, 'Pages');
+    const pictures = page.locator('[data-thumbnail-page] canvas');
+    await expect(pictures.nth(2)).toBeVisible();
+    // Every frame from the moment `b.pdf` is in front: is a picture drawn for `a.pdf` still there?
+    await page.evaluate(() => {
+      const drawn = '[data-thumbnail-page] canvas';
+      const old = new Set(document.querySelectorAll(drawn));
+      const seen = { frames: 0, stale: 0 };
+      Object.assign(window, { seen });
+      const look = () => {
+        if (document.querySelector('header button[aria-haspopup="menu"]')?.textContent?.includes('b.pdf')) {
+          seen.frames += 1;
+          if ([...document.querySelectorAll(drawn)].some((canvas) => old.has(canvas))) seen.stale += 1;
+        }
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    await switchTo(page, 'a.pdf', 'b.pdf');
+    await expect(pictures.nth(2)).toBeVisible();
+    await settled(page);
+    const seen = await page.evaluate(
+      () => (window as unknown as { seen: { frames: number; stale: number } }).seen,
+    );
+    expect(seen.frames).toBeGreaterThan(0);
+    expect(seen.stale).toBe(0);
+  });
+}

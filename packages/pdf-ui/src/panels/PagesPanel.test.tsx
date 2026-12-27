@@ -154,6 +154,7 @@ function Host({
   };
   return (
     <PagesPanel
+      documentId="a"
       t={t}
       currentPage={0}
       selectedPages={selected}
@@ -947,6 +948,25 @@ describe('PagesPanel thumbnails', () => {
     expect(option(1).querySelector('[data-thumbnail-marks]')).toBeNull();
     reveal(holderOf(1));
     await waitFor(() => expect(second.renderPage).toHaveBeenCalledOnce());
+  });
+
+  it('shows no picture of the document before when another one takes its place', async () => {
+    const spies: Spies = { onSelectionChange: vi.fn(), onGoToPage: vi.fn(), onPageAction: vi.fn() };
+    const host = (documentId: string) => (
+      <Host
+        spies={spies}
+        initial={[]}
+        document={fakeDocument(1).handle}
+        documentId={documentId}
+        version="source"
+      />
+    );
+    const { rerender } = render(host('a'));
+    reveal(holderOf(1));
+    await waitFor(() => expect(holderOf(1).querySelector('canvas')).not.toBeNull());
+
+    rerender(host('b'));
+    expect(holderOf(1).querySelector('canvas')).toBeNull();
   });
 
   it('draws a new document version in the same element, with the old picture up until then', async () => {

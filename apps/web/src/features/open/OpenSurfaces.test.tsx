@@ -4,13 +4,15 @@
  * file input, as the user sees and drives them.
  */
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createTranslator } from 'pdf-shared';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DropTarget } from './DropTarget';
 import { OpenFileInput, PasswordPromptHost, StartHeader } from './OpenSurfaces';
 import { fileInput } from './open-actions';
 import { askPassword, initialOpenState, openStore } from './open-store';
+import { useFileDrop } from './use-file-drop';
 
 const t = createTranslator('en');
 
@@ -24,6 +26,41 @@ beforeEach(() => {
   fileInput.current = null;
 });
 afterEach(cleanup);
+
+describe('files dragged over the window', () => {
+  function Window() {
+    return (
+      <main {...useFileDrop(vi.fn())}>
+        <p>page</p>
+        <DropTarget t={t} />
+      </main>
+    );
+  }
+  const asked = () => screen.queryByRole('heading', { name: t('start.dropNow') });
+  /** happy-dom drops the related target of a drag event; the browser gives `null` outside the window. */
+  const leaveFor = (from: Element, next: Element | null) => {
+    const event = createEvent.dragLeave(from);
+    Object.defineProperty(event, 'relatedTarget', { value: next });
+    fireEvent(from, event);
+  };
+
+  it('are asked for until they leave the window, not while they move inside it', () => {
+    render(<Window />);
+    const page = screen.getByText('page');
+    expect(asked()).toBeNull();
+    fireEvent.dragEnter(page, { dataTransfer: { types: ['text/plain'] } });
+    expect(asked()).toBeNull();
+
+    fireEvent.dragEnter(page, { dataTransfer: { types: ['Files'] } });
+    expect(asked()).toBeTruthy();
+    // The area over the page is no button and starts nothing.
+    expect(screen.queryByRole('button')).toBeNull();
+    leaveFor(page, screen.getByRole('main'));
+    expect(asked()).toBeTruthy();
+    leaveFor(page, null);
+    expect(asked()).toBeNull();
+  });
+});
 
 describe('StartHeader', () => {
   function header(over: Partial<Parameters<typeof StartHeader>[0]> = {}) {

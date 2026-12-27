@@ -1014,6 +1014,14 @@ describe('PropertiesPanel announcements', () => {
     expect(region?.textContent).toBe('Font list updated: 1');
   });
 
+  it('says nothing when the lists arrive in a panel that opened while they were read', () => {
+    const { container, rerender } = show({ loading: true, fonts: null });
+    rerender(<PropertiesPanel {...baseProps} signatures={[signature()]} fonts={[font()]} />);
+    expect(liveRegion(container)?.textContent).toBe('');
+    rerender(<PropertiesPanel {...baseProps} signatures={[]} fonts={[font()]} />);
+    expect(liveRegion(container)?.textContent).toBe('Signature list updated: 0');
+  });
+
   it('does not announce the first font list, which has nothing to be compared with', () => {
     const { container, rerender } = show({ fonts: null });
     rerender(<PropertiesPanel {...baseProps} fonts={[font()]} />);

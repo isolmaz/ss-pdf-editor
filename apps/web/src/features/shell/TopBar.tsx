@@ -1,7 +1,7 @@
 /** The editor's top bar: the document, its history, the search for words in it, settings and Download. */
 
 import { ArrowUUpLeft, ArrowUUpRight, House, type Icon } from '@phosphor-icons/react';
-import type { SessionStore } from 'pdf-model';
+import type { SessionStore, SessionTab } from 'pdf-model';
 import type { DeviceTier, Translator } from 'pdf-shared';
 import type { Command } from 'pdf-ui';
 import { stepLabel } from 'pdf-ui/ui';
@@ -30,11 +30,12 @@ const ICON_BUTTON =
   'flex size-pdf-control shrink-0 items-center justify-center rounded-pdf-control hover:bg-kumo-tint';
 
 export function TopBar({ session, tier, t, commands, actions }: TopBarProps) {
-  const { activeTab, tabs, canEdit } = useEditState(session, tier);
+  const { activeTab: tab, tabs, canEdit } = useEditState(session, tier);
+  // The editor is on screen only with a document.
+  const activeTab = tab as SessionTab;
   const phone = useMediaQuery(PHONE_QUERY);
   const downloaded = useSave((state) => state.downloaded);
   const panelSteps = useOpenPanelSteps();
-  if (activeTab === null) return null;
   const { entries, cursor } = activeTab.journal;
   const notDownloaded = activeTab.dirty && downloaded.get(activeTab.id) !== activeTab.working.stateId;
   const undone = entries[cursor - 1];

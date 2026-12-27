@@ -146,12 +146,8 @@ export function PanelSurface({
     );
   }
   return (
-    <Dialog.Root
-      open
-      onOpenChange={(open, { reason }) => {
-        if (!open) onClose(reason === 'escape-key');
-      }}
-    >
+    // Always open and without a trigger, so it only ever asks to close.
+    <Dialog.Root open onOpenChange={(_open, { reason }) => onClose(reason === 'escape-key')}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-50 bg-pdf-scrim" />
         <Dialog.Popup

@@ -3,7 +3,7 @@
 import { type JsonValue, type SessionTab, workingBytesKey } from 'pdf-model';
 import type { MarkRect } from 'pdf-ui/tools';
 import { resizedMark } from '../../annotation-interaction';
-import { coreStore } from '../core/core-store';
+import { coreStore, isBusy } from '../core/core-store';
 import { canEdit } from '../core/document';
 import { saveStore } from '../save/save-store';
 import { resizeStamp } from '../stamps/stamp-actions';
@@ -38,7 +38,8 @@ function resizePicture(host: ResizeHost, tab: SessionTab | null, key: string, re
     },
     t,
   });
-  if (!started || tab === null) return;
+  // Text being typed on the page can refuse the write: then nothing holds the document, and nothing ends.
+  if (!started || tab === null || !isBusy()) return;
 
   const resize: PictureResize = { tabId: tab.id, key, wanted: rect };
   current = resize;

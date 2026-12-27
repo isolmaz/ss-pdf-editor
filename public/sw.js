@@ -76,14 +76,14 @@ async function manifestOf(response) {
  * The manifest the build wrote, or `null` when there is none to read: this worker is running
  * unbuilt, or the network is away and this release's list is not in its cache. The list of this
  * very release is kept beside the files it names, so that offline the worker can still tell which
- * of them are missing.
+ * of them are missing; `store: false` only reads it.
  */
-async function readManifest() {
+async function readManifest({ store = true } = {}) {
   try {
     const response = await fetch(MANIFEST_URL, { cache: 'no-store' });
     const copy = response.clone();
     const manifest = await manifestOf(response);
-    if (manifest?.version === CACHE_VERSION) await remember(MANIFEST_URL, copy);
+    if (store && manifest?.version === CACHE_VERSION) await remember(MANIFEST_URL, copy);
     if (manifest !== null) return manifest;
   } catch {
     // Offline, or an answer that is not the manifest: the kept list is the only one there is.
@@ -146,9 +146,9 @@ function requireThisRelease(manifest) {
 }
 
 /** A file and its whole body, or `null` when it cannot be had. */
-async function download(path) {
+async function download(path, signal) {
   try {
-    const response = await fetch(path);
+    const response = await fetch(path, { signal });
     if (!response.ok) return null;
     await response.clone().arrayBuffer();
     return response;
@@ -161,18 +161,20 @@ async function download(path) {
  * Stores the shell. Its pages and fonts keep their address from release to release, so they are
  * stored only when the origin still names this release after the last of them has arrived. If it
  * names another one, the install fails with nothing stored, and the browser's next look at
- * `sw.js` finds that release's own worker.
+ * `sw.js` finds that release's own worker. It fails as well when a page stops it to delete the
+ * cache: a worker without its shell could not start the editor offline.
  */
-async function installShell() {
-  const manifest = await readManifest();
+async function installShell(signal) {
+  const manifest = await readManifest({ store: false });
   requireThisRelease(manifest);
   // The interface's own fonts are the shell too: the first visit fetched them before this worker
   // controlled the page, so nothing else would cache them, and a reload offline would fall back
   // to system fonts.
   const paths = [...new Set([...CORE_SHELL_URLS, ...pathsOf(manifest, ['core'])])];
-  const files = new Map(await Promise.all(paths.map(async (path) => [path, await download(path)])));
+  const files = new Map(await Promise.all(paths.map(async (path) => [path, await download(path, signal)])));
   const lost = CORE_SHELL_URLS.filter((path) => files.get(path) === null);
   if (lost.length > 0) throw new Error(`the shell is incomplete: ${lost.join(', ')}`);
+  signal.throwIfAborted();
   requireThisRelease(await readManifest());
 
   const html = await files.get('/editor/index.html').clone().text();
@@ -186,14 +188,15 @@ async function installShell() {
   for (const path of CORE_SHELL_URLS) rest.delete(path);
   await Promise.all(
     [...rest].map(async (path) => {
-      const response = files.get(path) ?? (await download(path));
+      const response = files.get(path) ?? (await download(path, signal));
       if (response !== null) await cache.put(path, response).catch(() => undefined);
     }),
   );
+  signal.throwIfAborted();
 }
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(installShell());
+  event.waitUntil(startCopy(installShell).done);
 });
 
 /**
@@ -458,7 +461,7 @@ async function fillCache(names, signal) {
   }
 }
 
-/** The preparations that are writing into the cache: the end of each, and what stops it. */
+/** What is writing into the cache, the install included: the end of each, and what stops it. */
 const copies = new Set();
 
 function startCopy(write) {

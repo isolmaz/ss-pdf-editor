@@ -594,7 +594,7 @@ describe('ComparePanel failures', () => {
     expect(screen.getByRole('button', { name: 'Compare text' }).hasAttribute('disabled')).toBe(false);
   });
 
-  it('reports a failure of the open document without an engine message, and without a notice line', async () => {
+  it('reports a failure of the open document without an engine message, and without a listener for messages', async () => {
     const { user, container } = show({
       readDocument: async () => {
         throw new ToolError('unsupported', { engine: 'ui' });

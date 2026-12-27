@@ -160,10 +160,7 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
       openingFailed([]);
     }
     const fileCount = before === null ? 1 : before.fileCount + (answered ? 0 : 1);
-    let settle = (): void => undefined;
-    const tail = new Promise<void>((resolve) => {
-      settle = resolve;
-    });
+    const { promise: tail, resolve: settle } = Promise.withResolvers<void>();
     openStore.set({
       queue: { tail, fileCount, notes: before?.notes ?? [], failures: before?.failures ?? [] },
     });
