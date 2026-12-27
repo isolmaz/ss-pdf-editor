@@ -1,6 +1,6 @@
 export const errorsPart = {
   'error.pending-redactions.message':
-    'Unapplied redaction marks; saving, exporting, printing and every tool that produces a file or moves pages are held.',
+    'Redaction marks are not applied yet. Until then you cannot save, download, print or create another file, nor insert, replace or crop pages. You can still rotate, move and delete pages.',
   'error.pending-redactions.hint':
     'Nothing was written. Apply the redactions or clear the marks and try again; a file delivered with unapplied marks still carries the content to be removed.',
   'error.range-invalid.message': 'Page range could not be parsed.',

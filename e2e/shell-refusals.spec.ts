@@ -30,7 +30,7 @@ test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 180_000 });
 
 const PENDING =
-  'Unapplied redaction marks; saving, exporting, printing and every tool that produces a file or moves pages are held.';
+  'Redaction marks are not applied yet. Until then you cannot save, download, print or create another file, nor insert, replace or crop pages. You can still rotate, move and delete pages.';
 
 const BUSY = 'Another operation is running — wait for it to complete.';
 

@@ -78,7 +78,7 @@ export function PropertiesFacts({
           ) : null}
           <PropertiesPanel
             t={t}
-            fonts={facts?.fonts ?? null}
+            fonts={facts === null || facts.unread?.includes('fonts') ? null : facts.fonts}
             attachments={facts?.attachments ?? []}
             signatures={facts?.signatures ?? []}
             trustRoots={trustRoots}

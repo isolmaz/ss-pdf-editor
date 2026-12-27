@@ -118,9 +118,10 @@ describe('PropertiesPanel while loading', () => {
 });
 
 describe('PropertiesPanel fonts', () => {
-  it('says when the font list is not read yet or empty', () => {
+  it('says that there are no fonts when the list is empty, and nothing when it is not known', () => {
     const { rerender } = show({ fonts: null });
-    expect(within(regionOf('Fonts')).getByText('No font resources found in document.')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Fonts' })).toBeNull();
+    expect(screen.queryByText('No font resources found in document.')).toBeNull();
     rerender(<PropertiesPanel {...baseProps} fonts={[]} />);
     expect(within(regionOf('Fonts')).getByText('No font resources found in document.')).toBeTruthy();
   });

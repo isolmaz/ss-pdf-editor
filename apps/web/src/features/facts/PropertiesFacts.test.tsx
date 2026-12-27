@@ -198,6 +198,8 @@ describe('PropertiesFacts', () => {
     expect(alert.textContent).toContain(t('inspection.fonts.failed'));
     expect(alert.textContent).toContain(t('inspection.attachments.failed'));
     expect(screen.getByText('loaded enabled')).toBeTruthy();
+    // An unread font list is not an empty one.
+    expect(screen.getByText('fonts:none')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: t('inspection.retry') }));
     expect(handlers.onRetry).toHaveBeenCalledTimes(1);
 

@@ -6,7 +6,7 @@
 
 export const errorsPart = {
   'error.pending-redactions.message':
-    'Uygulanmamış karartma işaretleri var; kaydetme, dışa aktarma, yazdırma ve dosya üreten ya da sayfaları taşıyan her araç durduruldu.',
+    'Karartma işaretleri henüz uygulanmadı. Şimdilik kaydetme, indirme, yazdırma, dosya oluşturma, sayfa ekleme, değiştirme ve kırpma kapalı. Sayfaları döndürebilir, taşıyabilir ve silebilirsiniz.',
   'error.pending-redactions.hint':
     'Hiçbir şey yazılmadı. Karartmaları uygulayın veya işaretleri temizleyip yeniden deneyin; uygulanmamış işaretli dosya, silinecek içeriği hâlâ taşır.',
   'error.range-invalid.message': 'Sayfa aralığı okunamadı.',

@@ -52,6 +52,7 @@ export interface AttachmentRow {
 
 export interface PropertiesPanelProps {
   readonly t: Translator;
+  /** `null` while they are not known: the panel then says nothing about them. */
   readonly fonts: readonly PdfFontInfo[] | null;
   readonly attachments: readonly AttachmentRow[];
   readonly signatures: readonly SignatureVerification[];
@@ -672,20 +673,22 @@ function Facts({
 
   return (
     <>
-      <section aria-labelledby={`${ids}-fonts`} className="flex flex-col gap-1">
-        <h3 id={`${ids}-fonts`} className={HEADING_CLASS}>
-          {t('props.font.title')}
-        </h3>
-        {fonts === null || fonts.length === 0 ? (
-          <PanelMessage text={t('props.font.empty')} />
-        ) : (
-          <ul aria-label={t('props.font.title')} className="flex flex-col gap-1">
-            {fonts.map((font) => (
-              <FontRow key={font.baseFont} font={font} t={t} />
-            ))}
-          </ul>
-        )}
-      </section>
+      {fonts === null ? null : (
+        <section aria-labelledby={`${ids}-fonts`} className="flex flex-col gap-1">
+          <h3 id={`${ids}-fonts`} className={HEADING_CLASS}>
+            {t('props.font.title')}
+          </h3>
+          {fonts.length === 0 ? (
+            <PanelMessage text={t('props.font.empty')} />
+          ) : (
+            <ul aria-label={t('props.font.title')} className="flex flex-col gap-1">
+              {fonts.map((font) => (
+                <FontRow key={font.baseFont} font={font} t={t} />
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       <section aria-labelledby={`${ids}-attachments`} className="flex flex-col gap-1">
         <div className="flex items-center justify-between gap-2">
