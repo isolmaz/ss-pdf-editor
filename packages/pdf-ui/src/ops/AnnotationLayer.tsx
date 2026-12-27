@@ -99,6 +99,7 @@ import { appToDisplayPoint } from 'pdf-core/ops/measure';
 import type { MessageKey, Translator } from 'pdf-shared';
 import { type Ref, useCallback, useEffect, useId, useImperativeHandle, useRef, useState } from 'react';
 import type { ViewerApi } from '../viewer/PdfViewerPane';
+import { selectTextUnderLinks } from './link-text-drag';
 import {
   clickSuppression,
   KEYBOARD_BOX,
@@ -109,6 +110,7 @@ import {
   pageFramesAt,
   pageGestureAt,
   placesMark,
+  readPagesAt,
   releaseFocusHolder,
   visibleMiddle,
 } from './mark-interaction';
@@ -156,6 +158,8 @@ export interface OpenTextBox {
 
 /** Holds the open text box of the document on screen while the layer that shows it is gone. */
 export interface OpenTextKeeper {
+  /** The document on screen: the one the box is typed on. */
+  readonly documentId: string;
   /** The box a layer that is mounted shows again. */
   readonly read: () => OpenTextBox | null;
   /** The box as it is now; `null` once it holds no words, is on the page or is cancelled. */
@@ -280,6 +284,23 @@ function cssOpacity(value: number): number {
   return Math.min(1, Math.max(0, value));
 }
 
+/** The least of a text box, in points, that stays on a page it is moved to. */
+const REACHABLE = 40;
+
+/** A box where it can be reached: on its own page, or on the nearest one left when that page is gone. */
+function reachable(
+  geometryOf: (pageIndex: number) => ReturnType<ViewerApi['pageGeometry']>,
+  box: OpenTextBox,
+): OpenTextBox {
+  let { pageIndex } = box;
+  while (pageIndex > 0 && geometryOf(pageIndex) === null) pageIndex -= 1;
+  const page = geometryOf(pageIndex);
+  if (pageIndex === box.pageIndex || page === null) return box;
+  const inside = (at: number, start: number, size: number): number =>
+    Math.min(Math.max(at, start + REACHABLE), start + size - REACHABLE);
+  return { ...box, pageIndex, x: inside(box.x, page.x, page.width), y: inside(box.y, 0, page.height) };
+}
+
 /** Give the text box's field the height of its lines. */
 function fitToText(field: HTMLTextAreaElement): void {
   field.style.height = 'auto';
@@ -311,6 +332,22 @@ export function AnnotationLayer({
   const layerRef = useRef<HTMLDivElement | null>(null);
   /** The text box being typed, and its field: one at a time, committed on blur. */
   const [draft, setDraft] = useState<OpenTextBox | null>(() => openTextKeeper?.read() ?? null);
+  /** The same box for the handlers, which run before the next render. */
+  const boxRef = useRef(draft);
+  /**
+   * The keeper of the document this layer is mounted over. The next document is in front one render
+   * before the layer goes, so the props name that one while the box still belongs to this one.
+   */
+  const [home] = useState(openTextKeeper);
+  /** The one way the box changes: a command that asks for its words right after finds them as they are. */
+  const changeDraft = useCallback(
+    (box: OpenTextBox | null) => {
+      boxRef.current = box;
+      setDraft(box);
+      home?.keep(box === null || box.text.trim() === '' ? null : box);
+    },
+    [home],
+  );
   const draftRef = useRef<HTMLTextAreaElement | null>(null);
   const attachField = useCallback((field: HTMLTextAreaElement | null) => {
     draftRef.current = field;
@@ -342,12 +379,6 @@ export function AnnotationLayer({
     callbacks.current = { onCreate, onDone, onRegion, currentPage, openTextKeeper };
   });
 
-  // Only a change of the box is told: the document on screen changes before the layer goes, and the
-  // box still belongs to the one it was typed in.
-  useEffect(() => {
-    callbacks.current.openTextKeeper?.keep(draft === null || draft.text.trim() === '' ? null : draft);
-  }, [draft]);
-
   // Mount lifetime, not armed-session lifetime: see `click` above.
   useEffect(() => {
     const onClick = (event: MouseEvent): void => {
@@ -358,6 +389,10 @@ export function AnnotationLayer({
     window.addEventListener('click', onClick, true);
     return () => window.removeEventListener('click', onClick, true);
   }, [click]);
+
+  // A drag that starts on a link selects the words under it, like any other drag of these tools.
+  // Declared before the gestures: the release that makes the mark may put the tool away.
+  useEffect(() => (isTextTool(tool) ? selectTextUnderLinks(click) : undefined), [click, tool]);
 
   const finishMark = useCallback(
     (kind: AnnotationKind, pageIndex: number, boxes: readonly MarkBox[], extra?: Partial<AnnotationMark>) => {
@@ -419,7 +454,7 @@ export function AnnotationLayer({
       const frame = markPageFrameOf(viewer, pageIndex);
       const room =
         frame === null ? TEXT_BOX_WIDTH : (frame.left + frame.width - frame.toScreen(corner).x) / frame.scale;
-      setDraft({
+      changeDraft({
         text: '',
         pageIndex,
         x: corner.x,
@@ -657,6 +692,12 @@ export function AnnotationLayer({
         at(pageIndex, ...middle);
       };
       if (tool === 'freetext') {
+        // As with a press, the open box is dealt with first, and the next Enter opens a new one.
+        if (boxRef.current !== null) {
+          event.preventDefault();
+          commitRef.current();
+          return;
+        }
         place(
           { width: TEXT_BOX_WIDTH, height: fontSize * FREETEXT_LINE_HEIGHT + 2 * FREETEXT_PADDING },
           openDraft,
@@ -704,18 +745,18 @@ export function AnnotationLayer({
       window.removeEventListener('keydown', onKeyDown);
       resetGesture();
     };
-  }, [click, finishMark, fontSize, shape, tool, viewer]);
+  }, [changeDraft, click, finishMark, fontSize, shape, tool, viewer]);
 
   // Putting the tool away drops the box the caret is in, but not a text that was refused: the
   // press on another tool is what tried to commit it, and the words are still the user's. So are
   // those of a box without the caret, which waits for an operation or is back with its document.
+  // The tool that another document comes to the front with is no answer to the box of this one.
   useEffect(() => {
-    if (armed === 'freetext') return;
-    const typing = document.activeElement === draftRef.current;
-    setDraft((open) =>
-      open !== null && (open.refused !== null || (!typing && open.text.trim() !== '')) ? open : null,
-    );
-  }, [armed]);
+    if (armed === 'freetext' || callbacks.current.openTextKeeper?.documentId !== home?.documentId) return;
+    const box = boxRef.current;
+    if (box === null || box.refused !== null) return;
+    if (document.activeElement === draftRef.current || box.text.trim() === '') changeDraft(null);
+  }, [armed, changeDraft, home]);
 
   /** Names the characters of a text the writer cannot draw; `null` until its font is read. */
   const checkRef = useRef<((text: string) => string) | null>(null);
@@ -758,15 +799,16 @@ export function AnnotationLayer({
    * measured, which is also what the writer's own layout arrives at. A text with characters
    * the writer cannot draw stays in its box, which names them: as a mark it would stop every
    * save of the document. So does any text while the tool is suspended: a mark added while an
-   * operation holds the document would miss what that operation writes. Returns whether no typed
-   * text is left unwritten for a reason the user has to deal with.
+   * operation holds the document would miss what that operation writes. Returns whether no words
+   * are left in the box.
    */
   const commitDraft = useCallback(
-    (current: OpenTextBox, field: HTMLTextAreaElement, focusMoved: boolean): boolean => {
-      if (suspended) return current.refused === null;
+    (box: OpenTextBox, field: HTMLTextAreaElement, focusMoved: boolean): boolean => {
+      if (suspended) return box.text.trim() === '';
+      const current = reachable((pageIndex) => viewer.pageGeometry(pageIndex), box);
       const text = current.text.replace(/\s+$/u, '');
       if (text.trim() === '') {
-        setDraft(null);
+        changeDraft(null);
         return true;
       }
       const frame = markPageFrameOf(viewer, current.pageIndex);
@@ -775,12 +817,12 @@ export function AnnotationLayer({
       // Text that was refused and is unchanged stays refused, also before the font is read again.
       const chars = current.refused?.chars ?? checkRef.current?.(text) ?? '';
       if (chars !== '') {
-        setDraft({ ...current, refused: { chars, below: field.offsetHeight / frame.scale } });
+        changeDraft({ ...current, refused: { chars, below: field.offsetHeight / frame.scale } });
         // Ctrl+Enter and a press on the page leave the focus nowhere: it goes back to the text.
         if (!focusMoved) field.focus();
         return false;
       }
-      setDraft(null);
+      changeDraft(null);
       const size = Math.min(Math.max(fontSize, 1), 200);
       const lines = Math.max(
         1,
@@ -813,7 +855,7 @@ export function AnnotationLayer({
       });
       return true;
     },
-    [finishMark, fontSize, suspended, textColor, viewer],
+    [changeDraft, finishMark, fontSize, suspended, textColor, viewer],
   );
   useEffect(() => {
     commitRef.current = () => {
@@ -828,6 +870,8 @@ export function AnnotationLayer({
   // One reading of the pages per layout: three marks on a page are measured once, and a
   // new layout revision measures them again.
   const frames = pageFramesAt(viewer, layout);
+  const geometries = readPagesAt(layout, (pageIndex) => viewer.pageGeometry(pageIndex));
+  const shown = draft === null ? null : reachable(geometries.of, draft);
 
   const renderMark = (mark: AnnotationMark): React.ReactNode => {
     const frame = frames.of(mark.pageIndex);
@@ -920,21 +964,21 @@ export function AnnotationLayer({
             marks up by. The highlights are the one family drawn in the root above. */}
         {marks.filter((mark) => mark.kind !== 'highlight').map(renderMark)}
 
-        {draft === null
+        {shown === null
           ? null
           : (() => {
-              const frame = frames.of(draft.pageIndex);
+              const frame = frames.of(shown.pageIndex);
               if (frame === null) return null;
               // The field is upright on screen whatever the page's own turn: it is
               // placed at the clicked point in screen space, never rotated.
-              const corner = frame.toScreen({ x: draft.x, y: draft.y });
+              const corner = frame.toScreen({ x: shown.x, y: shown.y });
               const placed = {
                 left: corner.x,
                 top: corner.y,
-                width: draft.width * frame.scale,
+                width: shown.width * frame.scale,
                 height: (fontSize * FREETEXT_LINE_HEIGHT + 2 * FREETEXT_PADDING) * frame.scale,
               };
-              const { refused } = draft;
+              const { refused } = shown;
               return (
                 <>
                   <textarea
@@ -942,8 +986,8 @@ export function AnnotationLayer({
                     // The box exists to be typed into: focusing it on open is the point. One that is
                     // shown again leaves the focus where the user is.
                     // biome-ignore lint/a11y/noAutofocus: the field was opened by this click
-                    autoFocus={draft.text === ''}
-                    value={draft.text}
+                    autoFocus={shown.text === ''}
+                    value={shown.text}
                     aria-label={t('ann.freetext.editor')}
                     aria-invalid={refused === null ? undefined : true}
                     aria-describedby={refused === null ? undefined : refusalId}
@@ -952,14 +996,14 @@ export function AnnotationLayer({
                     rows={1}
                     onChange={(event) => {
                       fitToText(event.currentTarget);
-                      setDraft({ ...draft, text: event.currentTarget.value, refused: null });
+                      changeDraft({ ...shown, text: event.currentTarget.value, refused: null });
                     }}
-                    onBlur={(event) => commitDraft(draft, event.currentTarget, event.relatedTarget !== null)}
+                    onBlur={(event) => commitDraft(shown, event.currentTarget, event.relatedTarget !== null)}
                     onKeyDown={(event) => {
                       if (event.key === 'Escape') {
                         event.preventDefault();
                         event.stopPropagation();
-                        setDraft(null);
+                        changeDraft(null);
                         callbacks.current.onDone?.();
                       } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
                         event.preventDefault();

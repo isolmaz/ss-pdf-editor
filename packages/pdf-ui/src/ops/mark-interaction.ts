@@ -373,6 +373,24 @@ export function pageGestureAt(clientX: number, clientY: number): PageGestureOwne
 }
 
 /**
+ * The browser's text caret at a client point. The DOM types declare both APIs; old engines ship
+ * neither, and Chromium grew `caretRangeFromPoint` long before the standard
+ * `caretPositionFromPoint`.
+ */
+export function caretAt(
+  clientX: number,
+  clientY: number,
+): { readonly node: Node; readonly offset: number } | null {
+  if (typeof document.caretPositionFromPoint === 'function') {
+    const caret = document.caretPositionFromPoint(clientX, clientY);
+    if (caret !== null) return { node: caret.offsetNode, offset: caret.offset };
+  }
+  if (typeof document.caretRangeFromPoint !== 'function') return null;
+  const range = document.caretRangeFromPoint(clientX, clientY);
+  return range === null ? null : { node: range.startContainer, offset: range.startOffset };
+}
+
+/**
  * Control that holds the keyboard while it is focused: the property strip's inputs,
  * the form fields pdf.js renders, a comment row's own editor. `button` is absent on
  * purpose — a rail button holds no text, and releasing it is the browser's own

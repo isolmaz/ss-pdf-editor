@@ -10,6 +10,7 @@ import { SessionStore, type SessionTab } from 'pdf-model';
 import { ToolError, type Translator } from 'pdf-shared';
 import type { OperationDialogSpec, OpRunResult } from 'pdf-ui/ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { keepOpenText } from '../annotations/open-text-boxes';
 import {
   cancelOperation,
   clearNotice,
@@ -567,6 +568,34 @@ describe('dialogResult', () => {
     expect(notice()).toBe(t('op.busy'));
     expect(dialogsStore.get().dialogSpec).not.toBeNull();
     expect(mocks.applyProducedBytes).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['refused', { chars: '→', below: 9 }, 'ann.freetext.unfinished'],
+    ['still typed', null, 'ann.freetext.waiting {"page":2}'],
+  ])(
+    'leaves a replace result in its review while %s text is in an open box',
+    async (_what, refused, said) => {
+      openFrozen();
+      keepOpenText(tab.id, { text: '→', pageIndex: 1, x: 1, y: 1, width: 220, refused });
+      await runs().dialogResult(result());
+      expect(mocks.applyProducedBytes).not.toHaveBeenCalled();
+      expect(dialogsStore.get().dialogSpec).not.toBeNull();
+      expect(notice()).toBe(said);
+      expect(busy()).toBe(false);
+
+      keepOpenText(tab.id, null);
+      await runs().dialogResult(result());
+      expect(mocks.applyProducedBytes).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('delivers a file of its own whatever is in an open text box', async () => {
+    openFrozen(spec({ resultKind: 'download' }));
+    keepOpenText(tab.id, { text: '→', pageIndex: 1, x: 1, y: 1, width: 220, refused: null });
+    await runs().dialogResult(result());
+    expect(dialogsStore.get().dialogSpec).toBeNull();
+    keepOpenText(tab.id, null);
   });
 
   it('writes a replace result onto the working document and closes the dialog', async () => {

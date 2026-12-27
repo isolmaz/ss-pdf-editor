@@ -167,6 +167,7 @@ export function ViewerArea({ session, tier, t, actions }: ViewerAreaProps) {
                 suspended={!canEdit}
                 openText={openText}
                 openTextKeeper={{
+                  documentId: activeTab.id,
                   read: () => openTextOf(activeTab.id),
                   keep: (box) => keepOpenText(activeTab.id, box),
                 }}

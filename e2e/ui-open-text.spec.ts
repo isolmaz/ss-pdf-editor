@@ -8,9 +8,10 @@ import { readFileSync } from 'node:fs';
 import type { Page } from 'playwright/test';
 import { installPickers, notice, openApp, openStaged, readFile, stageFile } from './app-helpers';
 import { expect, test } from './test';
+import { tidyPdf } from './tidy-fixture';
 import { labelledPdf } from './tool-fixture';
 import { layerTreePdf } from './ui-form-panel-helpers';
-import { openDockTab } from './ui-helpers';
+import { openDockTab, reviewHeading, runCommand } from './ui-helpers';
 import { clickAt, ofSubtype, readAnnotations } from './ui-layers-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -19,10 +20,10 @@ test.describe.configure({ timeout: 120_000 });
 const editor = (page: Page) => page.getByRole('textbox', { name: 'Text to add to the page', exact: true });
 
 /** Type into a text box on the page and leave the caret in it. */
-async function type(page: Page, text: string): Promise<void> {
+async function type(page: Page, text: string, index = 0): Promise<void> {
   await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeEnabled({ timeout: 30_000 });
   await page.keyboard.press('t');
-  await clickAt(page, 100, 450);
+  await clickAt(page, 100, 450, { index });
   await expect(editor(page)).toBeFocused();
   await page.keyboard.type(text);
 }
@@ -247,6 +248,49 @@ test('refused text stays on its page when a side panel rewrites the document', a
   // The step back out of the rewrite is there once the rewritten document is.
   await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeEnabled({ timeout: 60_000 });
   await backInItsBox(page);
+});
+
+test('a result that removes the page of a refused text waits until the text is dealt with', async ({
+  page,
+}) => {
+  await openApp(page, 'blank.pdf', tidyPdf([{ text: 'One' }, {}]));
+  const thumbs = page.getByRole('option');
+  await expect(thumbs).toHaveCount(2);
+  // The font is read by then, so the text on page 2 is refused at once.
+  await typeRefused(page);
+  await page.keyboard.press('Escape');
+
+  await runCommand(page, 'Remove blank pages');
+  const form = page.getByRole('region', { name: 'Remove blank pages' });
+  await form.getByRole('button', { name: 'Find blank pages', exact: true }).click();
+  await expect(reviewHeading(form)).toBeVisible({ timeout: 60_000 });
+  await page.getByRole('button', { name: 'Next page', exact: true }).click();
+  await type(page, '10 → 20', 1);
+  const apply = form.getByRole('button', { name: 'Apply to document', exact: true });
+  await apply.click();
+  await expect(notice(page, /The text you are typing is not on the page yet/)).toBeVisible();
+  await expect(apply).toBeEnabled();
+  await expect(thumbs).toHaveCount(2);
+  await expect(refusal(page)).toBeVisible();
+
+  await editor(page).press('Escape');
+  await apply.click();
+  await expect(thumbs).toHaveCount(1, { timeout: 60_000 });
+  await page.keyboard.press('Control+z');
+  await expect(thumbs).toHaveCount(2, { timeout: 60_000 });
+});
+
+test('Enter gives the caret to a text box that is back, and opens no empty one over it', async ({ page }) => {
+  await openApp(page, 'First.pdf', labelledPdf('First', 1));
+  await typeRefused(page);
+  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await page.getByRole('button', { name: 'Back to document (First.pdf)' }).click();
+  await inFront(page, 'First.pdf');
+  await backInItsBox(page);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('Enter');
+  await expect(editor(page)).toBeFocused();
+  await expect(editor(page)).toHaveValue('10 → 20');
 });
 
 /** Drop a PDF on the shell. */

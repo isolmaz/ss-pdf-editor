@@ -205,14 +205,15 @@ describe('a text box that is still being typed', () => {
     vi.stubGlobal('showSaveFilePicker', picker);
     render(<App store={store} />);
     act(() => void press('s'));
-    expect(coreStore.get().notice).not.toBe(t('ann.freetext.unfinished'));
+    expect(coreStore.get().notice).toBeNull();
     let id = '';
     act(() => {
       id = openDocument();
     });
-    keepOpenText(id, { text: '10 → 20', pageIndex: 0, x: 1, y: 1, width: 220, refused: null });
+    // Refused, but its message is off the screen with the pages.
+    keepOpenText(id, { text: '→', pageIndex: 2, x: 1, y: 1, width: 220, refused: { chars: '→', below: 9 } });
     act(() => void press('s'));
-    expect(coreStore.get().notice).toBe(t('ann.freetext.unfinished'));
+    expect(coreStore.get().notice).toBe(t('ann.freetext.waiting', { page: 3 }));
     expect(picker).not.toHaveBeenCalled();
 
     act(() => {
@@ -257,6 +258,22 @@ describe('a text box that is still being typed', () => {
     expect(picker).not.toHaveBeenCalled();
     expect(resultsStore.get().printOpen).toBe(false);
     expect(store.getSnapshot().tabs.map((tab) => tab.id)).toEqual([id]);
+  });
+
+  it.each([
+    ['the message under it', { chars: '→', below: 9 }, t('ann.freetext.unfinished')],
+    ['its page while there is no message', null, t('ann.freetext.waiting', { page: 1 })],
+  ])('is named by %s', (_what, refused, said) => {
+    render(<App store={store} />);
+    openText.current = { commit: () => false };
+    let id = '';
+    act(() => {
+      id = openDocument();
+    });
+    keepOpenText(id, { text: '→', pageIndex: 0, x: 1, y: 1, width: 220, refused });
+    act(() => void press('s'));
+    expect(coreStore.get().notice).toBe(said);
+    keepOpenText(id, null);
   });
 
   it('is committed before a save holds the document and asks for a file', async () => {
