@@ -4,7 +4,7 @@
  * says what happened, and the sweep, which runs by itself at start-up, refuses silently.
  */
 
-import { type DraftSnapshot, SessionStore } from 'pdf-model';
+import { type Draft, type DraftSnapshot, SessionStore, type SessionTab } from 'pdf-model';
 import { createTranslator } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addRecentDocument, loadRecentDocuments, saveRecentDocuments } from '../../recent';
@@ -33,8 +33,9 @@ const handles = vi.hoisted(() => {
   return {
     stored,
     deleteRecentHandle: vi.fn(),
-    recentHandlesOf: async (file: unknown) =>
+    recentHandlesOf: vi.fn(async (file: unknown) =>
       [...stored].filter(([, path]) => path === file).map(([id]) => id),
+    ),
     pruneRecentHandles: async (keep: ReadonlySet<string>) => {
       for (const id of [...stored.keys()]) if (!keep.has(id)) stored.delete(id);
     },
@@ -472,6 +473,127 @@ describe('forgetDocument', () => {
       await forgetDocument(session, tab);
       expect(loadRecentDocuments().map((item) => item.id)).toEqual(['namesake', 'live']);
       expect([...handles.stored.keys()]).toEqual(['namesake', 'live']);
+    });
+
+    describe('and the drafts of closed windows', () => {
+      /** The document in front: opened as `opened`, then written as each of `written`. */
+      const document = (session: SessionStore, opened: string, ...written: readonly string[]): SessionTab => {
+        const { id } = openTab(session, opened);
+        for (const sha256 of written) {
+          session.addOutput(id, { writtenTo: { fileName: 'a.pdf', savedAt: 1, sha256 } } as never);
+        }
+        return session.active as SessionTab;
+      };
+      /** A draft of a window opened as `opened` that last wrote `written`, with its two blobs. */
+      const leave = (id: string, opened: string, written?: string): void => {
+        const over = {
+          name: 'a.pdf',
+          sourceKey: `src-${opened}`,
+          snapshots: [snapshotKey(`snapshot-${id}`)],
+          ...(written === undefined ? {} : { lastWrittenSha256: written }),
+        };
+        storage.drafts.set(id, manifest(id, over));
+        for (const key of [`src-${opened}`, `snapshot-${id}`]) storage.sources.set(key, bytes);
+      };
+
+      it.each<[string, readonly [string, ...string[]], readonly [string, string?]]>([
+        ['that saved the file as it is opened here', ['v1'], ['v0', 'v1']],
+        ['that opened the file as this window saved it', ['v0', 'v1'], ['v1']],
+        ['that opened the file between two saves of this window', ['v0', 'v1', 'v2'], ['v1']],
+        ['that saved what this window has saved over since', ['v0', 'v1', 'v2'], ['w0', 'v1']],
+      ])('takes the draft and the copies of a window %s', async (_, [opened, ...written], closed) => {
+        const session = new SessionStore();
+        const tab = document(session, opened, ...written);
+        leave('closed', ...closed);
+        expect(await forgetDocument(session, tab)).toMatchObject({ closedDrafts: 1, copy: 'gone' });
+        expect([...storage.drafts.keys()]).toEqual([]);
+        expect([...storage.sources.keys()]).toEqual([]);
+      });
+
+      it('takes the draft of a window that saved the file twice, found by its handle or its entry', async () => {
+        const session = new SessionStore();
+        const tab = document(session, 'v1');
+        session.setHandle(tab.id, file('/a.pdf'));
+        leave('by-handle', 'v0', 'v2');
+        handles.stored.set('by-handle', '/a.pdf');
+        leave('by-entry', 'w0', 'w2');
+        saveRecentDocuments([entry('by-entry', { sha256: 'v1' })]);
+        const removal = await forgetDocument(session, session.active as SessionTab);
+        expect(removal).toMatchObject({ deleted: 4, closedDrafts: 2, copy: 'gone' });
+        expect([...storage.drafts.keys()]).toEqual([]);
+        expect([...storage.sources.keys()]).toEqual([]);
+        expect([...handles.stored.keys()]).toEqual([]);
+      });
+
+      it('leaves the draft, entry and handle of another document with the same name and size', async () => {
+        const session = new SessionStore();
+        const tab = document(session, 'v0', 'v1');
+        session.setHandle(tab.id, file('/a.pdf'));
+        leave('namesake', 'x0', 'x1');
+        storage.drafts.set('unread', manifest('unread'));
+        storage.inventory = {
+          drafts: [storage.drafts.get('namesake') as Draft],
+          unreadable: ['unread.json'],
+        };
+        // Entries stored without a fingerprint say no more than a name and a size.
+        saveRecentDocuments([entry('namesake'), entry('unread'), entry('closed')]);
+        handles.stored.set('namesake', '/elsewhere/a.pdf');
+        const removal = await forgetDocument(session, session.active as SessionTab);
+        expect(removal).toMatchObject({ closedDrafts: 0 });
+        expect([...storage.drafts.keys()]).toEqual(['namesake', 'unread']);
+        expect([...storage.sources.keys()]).toEqual(['src-x0', 'snapshot-namesake']);
+        expect(loadRecentDocuments().map((item) => item.id)).toEqual(['namesake', 'unread']);
+        expect([...handles.stored.keys()]).toEqual(['namesake']);
+      });
+
+      it('takes no draft by an entry that has only a name, when the drafts cannot be listed', async () => {
+        const session = new SessionStore();
+        const tab = document(session, 'v0');
+        leave('namesake', 'x0');
+        storage.failInventory = true;
+        saveRecentDocuments([entry('namesake')]);
+        expect(await forgetDocument(session, tab)).toMatchObject({ copy: 'unchecked' });
+        expect([...storage.drafts.keys()]).toEqual(['namesake']);
+      });
+
+      it('leaves the draft of a window that saved the file and is still open, and says a copy stays', async () => {
+        persistenceStore.set({ channel: fakeChannel({ claimDraft: async (id) => id !== 'live' }) });
+        const session = new SessionStore();
+        const tab = document(session, 'v1');
+        storage.sources.set('src-v1', bytes);
+        leave('live', 'v0', 'v1');
+        expect(await forgetDocument(session, tab)).toEqual({ deleted: 1, closedDrafts: 0, copy: 'used' });
+        expect([...storage.drafts.keys()]).toEqual(['live']);
+        expect([...storage.sources.keys()]).toEqual(['src-v0', 'snapshot-live']);
+      });
+
+      it('takes an unreadable draft that names what this window saved, and its handle', async () => {
+        const session = new SessionStore();
+        const tab = document(session, 'v0', 'v1');
+        handles.stored.set('newer', '/a.pdf');
+        storage.drafts.set('newer', manifest('newer'));
+        storage.inventory = {
+          drafts: [],
+          unreadable: ['newer.json'],
+          unreadableText: { 'newer.json': '{"lastWrittenSha256":"v1"}' },
+        };
+        expect(await forgetDocument(session, tab)).toMatchObject({ copy: 'gone' });
+        expect([...storage.drafts.keys()]).toEqual([]);
+        expect([...handles.stored.keys()]).toEqual([]);
+      });
+
+      it('has deleted what the content alone finds before it reads a handle', async () => {
+        const session = new SessionStore();
+        const tab = document(session, 'v1');
+        session.setHandle(tab.id, file('/a.pdf'));
+        storage.sources.set('src-v1', bytes);
+        leave('closed', 'v0', 'v1');
+        // A page can end while it reads a stored handle.
+        handles.recentHandlesOf.mockImplementationOnce(() => Promise.reject(new Error('gone')));
+        await expect(forgetDocument(session, session.active as SessionTab)).rejects.toThrow('gone');
+        expect([...storage.drafts.keys()]).toEqual([]);
+        expect([...storage.sources.keys()]).toEqual([]);
+      });
     });
 
     it('leaves every handle nobody can place when the drafts cannot be listed', async () => {
