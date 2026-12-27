@@ -12,6 +12,7 @@ import {
   decompressed,
   drawOnPage,
   groupForm,
+  inProduced,
   mark,
   pageTexts,
   softMaskState,
@@ -19,6 +20,7 @@ import {
   tilingPattern,
 } from './redact.fixtures';
 import { changes, drawImage, imageObject, pathCorners } from './redact-art.fixtures';
+import { settleForms } from './redact-state';
 
 const run = { signal: new AbortController().signal };
 
@@ -447,15 +449,32 @@ describe('redactDocument: the graphics state a form is drawn with', () => {
 
   it('passes over operators without their operands or resources, as readers do', async () => {
     const content = [
-      'Q /Fm Do /Fm Do 1 0 0 1 cm 5 TD Do gs 12 Tf /Gone 12 Tf cs /Gone gs /Gone Do 1 0 0 rg',
-      'BT /Glyphs 40 Tf 200 200 Td (a) Tj /Glyphs 60 Tf (a) Tj ET 0 g /Fm Do 1 0 0 1 0 90 cm /Fm Do',
+      'Q /Fm Do /Same Do 1 0 0 1 cm 5 TD Do gs 12 Tf /Gone 12 Tf cs /Gone gs /Gone Do 1 0 0 rg',
+      'BT /Glyphs 40 Tf 200 200 Td (a) Tj /Glyphs 60 Tf (a) Tj ET 0 g /Fm Do 1 0 0 1 0 90 cm /Fm Do /Gone cs',
     ].join(' ');
     const result = await redactDrawing(content, (doc) => ({
       Font: { Glyphs: glyphFont(doc, '1000 0 d0 0 0 700 700 re f') },
-      XObject: { Fm: box(doc) },
+      XObject: ((form) => ({ Fm: form, Same: form }))(box(doc)),
     }));
     expect(result).toMatchObject(CLEAN);
   });
+
+  it.each(['null', 'reference to nothing', 'number'])(
+    'reads past an entry of the page content that is no stream, as readers do: %s',
+    async (entry) => {
+      const source = await build([TWO_LINES], (doc) => {
+        drawOnPage(doc, '30 w /Fm Do', { XObject: { Fm: line(doc) } });
+        const other = { null: null, 'reference to nothing': doc.newIndirect(9999), number: 3 }[entry];
+        const parts = doc.findPage(0).get('Contents');
+        doc.findPage(0).put('Contents', [parts.get(0), other, parts.get(1)] as never);
+      });
+      const outcome = await redactDocument(source, { ...ERASE, marks: [MARK] }, run);
+      expect(await changes(source, outcome.bytes, MARK.rect, { margin: 31 })).toEqual({
+        outside: 0,
+        inkUnder: 0,
+      });
+    },
+  );
 
   it('settles a page without resources', async () => {
     const source = await build([{ lines: [] }], (doc) => {
@@ -465,6 +484,21 @@ describe('redactDocument: the graphics state a form is drawn with', () => {
     });
     const outcome = await redactDocument(source, { ...ERASE, marks: [MARK] }, run);
     expect(await changes(source, outcome.bytes, MARK.rect)).toEqual({ outside: 0, inkUnder: 0 });
+  });
+
+  it('copies a form once for all the places that draw it with one state', async () => {
+    const draws = 'q 1 0 0 1 1 1 cm /Fm Do Q '.repeat(50);
+    const source = await build([TWO_LINES], (doc) => {
+      const resources = { Pattern: { P: stripes(doc) }, XObject: { Fm: box(doc, {}) } };
+      drawOnPage(doc, `1 0 0 rg 4 w ${draws} 6 w ${draws} /Pattern cs /P scn ${draws}`, resources);
+    });
+    const added = await inProduced(source, (doc) => {
+      const before = doc.countObjects();
+      expect(settleForms(doc, doc.findPage(0))).toBe(true);
+      return doc.countObjects() - before;
+    });
+    // The page's content, the form for each line width and with the pattern, and the pattern as placed there.
+    expect(added).toBe(5);
   });
 
   it('leaves out a form that draws itself inside itself, as readers do', async () => {
@@ -502,6 +536,146 @@ describe('redactDocument: the graphics state a form is drawn with', () => {
     const outcome = await redactDocument(source, { ...ERASE, marks: [MARK] }, run);
     const change = await changes(source, outcome.bytes, [0, 0, 0, 0], { pageIndex: 1 });
     expect(change.outside).toBe(0);
+  });
+});
+
+/** An RGB profile: the sRGB primaries, with gamma 2.2. */
+function rgbProfile(): Uint8Array {
+  const fixed = (value: number) => Math.round(value * 65536);
+  const xyz = (...values: readonly number[]) => [0x58595a20, 0, ...values.map(fixed)];
+  const gamma = [0x63757276, 0, 1, 0x02330000];
+  const tags: readonly (readonly [string, readonly number[]])[] = [
+    ['wtpt', xyz(0.9642, 1, 0.8249)],
+    ['rXYZ', xyz(0.4361, 0.2225, 0.0139)],
+    ['gXYZ', xyz(0.3851, 0.7169, 0.0971)],
+    ['bXYZ', xyz(0.1431, 0.0606, 0.7141)],
+    ['rTRC', gamma],
+    ['gTRC', gamma],
+    ['bTRC', gamma],
+  ];
+  const start = 132 + tags.length * 12;
+  const bytes = new Uint8Array(start + tags.length * 20);
+  const view = new DataView(bytes.buffer);
+  const name = (at: number, text: string) => bytes.set(new TextEncoder().encode(text), at);
+  view.setUint32(0, bytes.length);
+  view.setUint32(8, 0x02100000);
+  name(12, 'mntrRGB XYZ ');
+  name(36, 'acsp');
+  [0.9642, 1, 0.8249].forEach((value, index) => {
+    view.setUint32(68 + index * 4, fixed(value));
+  });
+  view.setUint32(128, tags.length);
+  tags.forEach(([tag, words], index) => {
+    const at = start + index * 20;
+    name(132 + index * 12, tag);
+    view.setUint32(136 + index * 12, at);
+    view.setUint32(140 + index * 12, tag.endsWith('TRC') ? 14 : 20);
+    words.forEach((word, position) => {
+      view.setUint32(at + position * 4, word);
+    });
+  });
+  return bytes;
+}
+
+describe('redactDocument: the same numbers in another colour space', () => {
+  const spaces = (doc: PDFDocument) => {
+    const tint = (name: string, white: readonly number[]) => [
+      'Separation',
+      name,
+      'DeviceRGB',
+      { FunctionType: 2, Domain: [0, 1], C0: white, C1: [1, 0, 0], N: 1 },
+    ];
+    // A profile no reader can use: MuPDF takes the device space of as many components.
+    const profile = doc.addStream('no profile', { N: 3 });
+    const hatch = tilingPattern(doc, '0 0 50 10 re f', {});
+    hatch.put('PaintType', 2);
+    return {
+      ColorSpace: {
+        Cal: ['CalRGB', { WhitePoint: [0.9505, 1, 1.089] }],
+        Icc: ['ICCBased', doc.addStream(rgbProfile(), { N: 3 })],
+        Broken: ['ICCBased', profile],
+        Alias: 'DeviceRGB',
+        Spot: tint('Spot', [1, 1, 1]),
+        Dye: tint('Dye', [0, 1, 1]),
+        Inked: ['Pattern', 'DeviceGray'],
+        Tinted: ['Pattern', tint('Spot', [1, 1, 1])],
+      },
+      Pattern: { Hatch: hatch },
+    };
+  };
+  const PANEL = '200 220 150 60 re';
+
+  it.each<readonly [string, string, string?]>([
+    ['CalRGB, filled', `1 1 1 rg 20 20 10 10 re f /Cal cs 1 1 1 sc ${PANEL} f`],
+    ['CalRGB, stroked', `1 1 1 RG 9 w 20 20 10 10 re S /Cal CS 1 1 1 SC ${PANEL} S`],
+    ['ICCBased, filled', `0.9 0.8 1 rg 20 20 10 10 re f /Icc cs 0.9 0.8 1 scn ${PANEL} f`],
+    ['ICCBased, stroked', `0.9 0.8 1 RG 9 w 20 20 10 10 re S /Icc CS 0.9 0.8 1 SCN ${PANEL} S`],
+    [
+      'ICCBased without a usable profile',
+      `0.9 0.8 1 rg 20 20 10 10 re f /Broken cs 0.9 0.8 1 scn ${PANEL} f`,
+    ],
+    ['Separation, filled', `0.7 g 20 20 10 10 re f /Spot cs 0.7 scn ${PANEL} f`],
+    ['Separation, stroked', `0.7 G 9 w 20 20 10 10 re S /Spot CS 0.7 SCN ${PANEL} S`],
+    [
+      'two of one kind',
+      `/Spot cs 0.4 scn 20 20 10 10 re f /Dye cs 0.4 scn ${PANEL} f /Spot cs 0.4 scn ${PANEL} f`,
+    ],
+    ['another name of a device space, and back', `/Alias cs 1 1 1 sc 20 20 10 10 re f 1 1 1 rg ${PANEL} f`],
+    [
+      'the colour a space starts with',
+      `/Cal cs 20 20 10 10 re f /Spot cs 0 scn 20 60 9 9 re f /Dye cs 0 scn ${PANEL} f`,
+    ],
+    [
+      'a space without a colour, after one that painted nothing',
+      `0.7 g /Spot cs ${PANEL} f 0.7 G 9 w /Dye CS ${PANEL} S`,
+    ],
+    ['a colour set back by Q', `q 0.7 g 20 20 10 10 re f Q /Spot cs q 0.7 scn ${PANEL} f Q`],
+    ['numbers that are one once rounded', `0.7 g 20 20 10 10 re f /Spot cs 0.7000000001 scn ${PANEL} f`],
+    ['the colour of a pattern', `/Inked cs 0.7 /Hatch scn 20 20 60 60 re f /Spot cs 0.7 scn ${PANEL} f`],
+    [
+      'a pattern in another colour',
+      `/Inked cs 0.7 /Hatch scn 20 20 60 60 re f /Tinted cs 0.7 /Hatch scn ${PANEL} f`,
+    ],
+    ['text', '0.7 g BT /F1 40 Tf 200 220 Td (ab) Tj /Spot cs 0.7 scn (cd) Tj 0 40 Td 0.7 g (ef) Tj ET'],
+    [
+      'a form that clips before it sets its colour',
+      '1 1 1 rg 20 20 10 10 re f /Fm Do',
+      `q 0 0 400 500 re W n /Cal cs 1 1 1 sc ${PANEL} f 0 g 210 230 20 20 re f Q`,
+    ],
+    ['a form, stroked', '0.7 G 9 w /Fm Do', `20 20 10 10 re S /Spot CS 0.7 SCN ${PANEL} S`],
+    [
+      'a form that goes on in the colour space it got',
+      '/Spot cs 0.7 scn /Fm Do',
+      `0.7 g 20 20 9 9 re f /Dye cs 0.3 scn 40 20 9 9 re f ${PANEL} f`,
+    ],
+    [
+      'a form that sets the space it got again',
+      '/Spot cs 0.7 scn /Fm Do',
+      `q 0.7 g 20 20 9 9 re f Q 20 40 9 9 re f 0.7 scn ${PANEL} f`,
+    ],
+    [
+      'a form drawn with the colour a space starts with',
+      '/Dye cs /Fm Do',
+      `20 20 9 9 re f /Spot cs 1 scn ${PANEL} f`,
+    ],
+  ])('keeps the colour: %s', async (_label, content, form) => {
+    const result = await redactDrawing(content ?? '', (doc) => ({
+      ...spaces(doc),
+      XObject: {
+        // The drawing sits in a form in a form.
+        Fm: groupForm(doc, '/In Do', { XObject: { In: groupForm(doc, form ?? '', spaces(doc)) } }),
+      },
+    }));
+    expect(result.outside).toBe(0);
+    expect(result.keys).toContain('op.note.redact.verified');
+  });
+
+  it('leaves a page alone whose colours no other space repeats', async () => {
+    const both = `0.7 g 20 20 10 10 re f /Spot cs 0.3 scn ${PANEL} f `;
+    const content = both.repeat(2);
+    const result = await redactDrawing(content, spaces);
+    expect(result.outside).toBe(0);
+    expect(await decompressed(result.outcome.bytes)).not.toContain('ExtGState');
   });
 });
 

@@ -303,6 +303,16 @@ describe('redactDocument: the original of an erased image', () => {
     expect(await storesPhoto(outcome.bytes)).toBe(true);
   });
 
+  it('leaves a file whose marked page has an entry in its content that is no stream', async () => {
+    const source = await listing((doc, resources) => {
+      doc.findPage(1).put('Resources', resources);
+      const parts = doc.findPage(0).get('Contents');
+      doc.findPage(0).put('Contents', [null, parts.get(0), parts.get(1)] as never);
+    });
+    const outcome = await redactDocument(source, { ...ERASE, marks: [PICTURE_MARK] }, run);
+    expect(await storesPhoto(outcome.bytes)).toBe(false);
+  });
+
   it('leaves a file whose other page lists it and draws nothing at all', async () => {
     const source = await listing((doc, resources) => {
       doc.findPage(1).put('Resources', resources);

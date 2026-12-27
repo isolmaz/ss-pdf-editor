@@ -185,6 +185,8 @@ Drafts and document copies live in the origin's private file system, which all w
 - MuPDF filters a form as if it stood alone: it drops what the form inherits from the page around it. Before
   the marks are applied, each form is replaced by a copy that sets the colours, line style, text state and
   resources it inherits.
+- MuPDF compares only the numbers of a colour with the last ones it wrote, not their colour space, and drops an
+  equal colour after a change of space. The content is prepared so that such a colour is written out.
 - `/PieceInfo` and the `/Metadata` of marked pages and their forms are always removed: applications keep whole
   copies of a page there.
 - A tiling pattern under a mark is accepted only if a whole cell of it also shows outside the marks. Otherwise
