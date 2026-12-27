@@ -1,7 +1,7 @@
 import type { Locator, Page } from 'playwright/test';
 import { expect, test } from './test';
 import { encryptedToolFixturePdf, PAGE_ONE_LINES } from './tool-fixture';
-import { CANVAS, pdfFile } from './ui-helpers';
+import { CANVAS, chooseTool, pdfFile } from './ui-helpers';
 
 /**
  * Opening a password-protected PDF: the shell asks for the open password in a dialog,
@@ -68,6 +68,19 @@ test('pressing Enter in the field submits the password', async ({ page }) => {
   await page.keyboard.press('Enter');
   await expect(page.locator(CANVAS).first()).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('dialog', { name: /Password required/ })).toHaveCount(0);
+});
+
+test('the properties of a document opened with its password list its fonts', async ({ page }) => {
+  await offerLockedFile(page);
+  await submit(page, PASSWORD);
+  await expect(page.locator(CANVAS).first()).toBeVisible({ timeout: 30_000 });
+  await chooseTool(page, 'Document tools', 'Document properties');
+  const panel = page.getByRole('region', { name: 'Document information' });
+  const fonts = panel.getByRole('list', { name: 'Fonts' }).getByRole('listitem');
+  await expect(fonts).toHaveCount(1);
+  await expect(fonts).toContainText('Helvetica');
+  await expect(fonts).toContainText('2 page(s)');
+  await expect(panel.getByText('The fonts of this document could not be read')).toHaveCount(0);
 });
 
 test('Cancel closes the dialog and opens nothing', async ({ page }) => {

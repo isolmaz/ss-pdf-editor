@@ -10,6 +10,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import { SessionStore, type SessionTab, workingBytesKey } from 'pdf-model';
 import { createTranslator, ToolError } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { initialOpenState, lockTab, openStore } from '../open/open-store';
 import { currentFacts, currentFactsError, factsReading, factsStore } from './facts-store';
 import { trustStore } from './trust-store';
 import { useDocumentFacts } from './use-document-facts';
@@ -43,6 +44,7 @@ const t = createTranslator('en');
 const bytes = new Uint8Array([1, 2, 3]);
 const handle = { name: 'handle' } as never;
 const otherHandle = { name: 'other' } as never;
+const unlock = vi.fn();
 const empty = trustStore.get();
 
 function openTab(store = new SessionStore()): SessionTab {
@@ -88,6 +90,8 @@ function Follower(props: {
 beforeEach(() => {
   factsReading();
   trustStore.set(empty);
+  openStore.set(initialOpenState());
+  unlock.mockReset();
   for (const call of Object.values(calls)) call.mockReset();
   calls.materializeBase.mockResolvedValue(bytes);
   calls.listPdfFonts.mockResolvedValue([{ name: 'Helvetica' }]);
@@ -96,7 +100,9 @@ beforeEach(() => {
     encrypted: true,
     permissions: { print: true, copy: false, modify: true },
   });
-  calls.withSharedDocument.mockImplementation(async (_bytes: Uint8Array, run: () => unknown) => await run());
+  calls.withSharedDocument.mockImplementation(
+    async (_bytes: Uint8Array, run: (open: typeof unlock) => unknown) => await run(unlock),
+  );
   calls.listPdfAttachments.mockResolvedValue([]);
   calls.readPdfAttachment.mockResolvedValue(new Uint8Array(0));
 });
@@ -143,6 +149,46 @@ describe('useDocumentFacts', () => {
       security: { encrypted: true, permissions: ['print', 'modify'] },
       unread: [],
     });
+  });
+
+  it('unlocks a protected document with its password after its protection and before its content is read', async () => {
+    const order: string[] = [];
+    calls.inspectProtection.mockImplementation(async () => {
+      await Promise.resolve();
+      order.push('protection');
+      return { encrypted: true, permissions: { print: true, copy: false } };
+    });
+    unlock.mockImplementation((password: string) => order.push(`unlocked with ${password}`));
+    calls.listPdfFonts.mockImplementation(async () => {
+      order.push('fonts');
+      return [{ name: 'Helvetica' }];
+    });
+    calls.verifySignatures.mockImplementation(async () => {
+      order.push('signatures');
+      return [];
+    });
+    const store = new SessionStore();
+    const tab = openTab(store);
+    lockTab('another tab', 'other');
+    lockTab(tab.id, 'secret');
+    render(<Follower store={store} tab={tab} handle={handle} />);
+    await act(async () => undefined);
+    expect(order).toEqual(['protection', 'unlocked with secret', 'fonts', 'signatures']);
+    expect(currentFacts(tab)).toMatchObject({
+      fonts: [{ name: 'Helvetica' }],
+      security: { encrypted: true, permissions: ['print'] },
+      unread: [],
+    });
+  });
+
+  it('unlocks nothing for a document that opened without a password', async () => {
+    const store = new SessionStore();
+    const tab = openTab(store);
+    lockTab('another tab', 'other');
+    render(<Follower store={store} tab={tab} handle={handle} />);
+    await act(async () => undefined);
+    expect(unlock).not.toHaveBeenCalled();
+    expect(currentFacts(tab)?.unread).toEqual([]);
   });
 
   it('has no facts without a document or a handle, and forgets the previous ones', async () => {

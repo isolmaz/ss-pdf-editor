@@ -360,12 +360,12 @@ export function isEncrypted(mupdf: Mupdf, doc: PDFDocument): boolean {
 /** Read the protection state without changing the document or writing anything. */
 export async function inspectProtection(bytes: Uint8Array): Promise<ProtectionState> {
   const mupdf = await loadMupdf();
-  const { doc, close } = openForReading(mupdf, bytes);
+  const { doc, locked, close } = openForReading(mupdf, bytes);
   try {
     const cipher = cipherFromEngine(doc.getMetaData(mupdf.Document.META_ENCRYPTION));
     return {
       encrypted: cipher !== 'none',
-      needsPassword: doc.needsPassword(),
+      needsPassword: locked,
       cipher,
       // `hasPermission` reports the stored bitmask even before authentication
       // (measured: an unauthenticated document with all bits set answers `true` for

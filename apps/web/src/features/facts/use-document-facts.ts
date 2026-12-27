@@ -6,6 +6,7 @@ import { useEffect } from 'react';
 import { inspectProtection, listPdfFonts, verifySignatures, withSharedDocument } from '../../lazy-ops';
 import { EMPTY_OVERLAYS, materializeBase } from '../../operations';
 import { measuredAttachments } from '../attachments/attachments';
+import { openStore } from '../open/open-store';
 import { factsFailed, factsRead, factsReading } from './facts-store';
 import { useTrust } from './trust-store';
 
@@ -54,20 +55,26 @@ export function useDocumentFacts({ store, t, tab, handle, revision }: DocumentFa
           EMPTY_OVERLAYS,
         );
         // The readers share one opened document: opening parses the whole file on the main thread.
-        const [fonts, signatures, attachments, protection] = await withSharedDocument(bytes, () =>
-          Promise.allSettled([
-            listPdfFonts(bytes, controller.signal),
-            verifySignatures(bytes, controller.signal, { roots: rootBytes, crls: listBytes }),
-            measuredAttachments(handle, controller.signal),
-            inspectProtection(bytes),
-          ]),
+        const { protection, fonts, signatures, attachments } = await withSharedDocument(
+          bytes,
+          async (unlock) => {
+            // Before the password: the owner's lifts the restrictions the file stores.
+            const protection = await inspectProtection(bytes);
+            const password = openStore.get().lockedTabs.get(current.id);
+            if (password !== undefined) unlock(password);
+            const [fonts, signatures, attachments] = await Promise.allSettled([
+              listPdfFonts(bytes, controller.signal),
+              verifySignatures(bytes, controller.signal, { roots: rootBytes, crls: listBytes }),
+              measuredAttachments(handle, controller.signal),
+            ]);
+            return { protection, fonts, signatures, attachments };
+          },
         );
         if (controller.signal.aborted) return;
         // A write is judged by the signatures and the protection, so the read fails without
         // them. The fonts and the attachments are only shown: a document whose font table
         // cannot be read can still be saved, and the panel says what is missing.
         if (signatures.status === 'rejected') throw signatures.reason;
-        if (protection.status === 'rejected') throw protection.reason;
         factsRead({
           tabId: current.id,
           bytesKey: key,
@@ -78,12 +85,12 @@ export function useDocumentFacts({ store, t, tab, handle, revision }: DocumentFa
           // unencrypted document reports `encrypted: false` and no permissions, which is a
           // fact and not an empty table.
           security: {
-            encrypted: protection.value.encrypted,
+            encrypted: protection.encrypted,
             // Only the permissions the document actually **grants** are listed: a table of
             // every bit with a yes/no column would bury the one line the user is looking for.
-            permissions: (
-              Object.keys(protection.value.permissions) as (keyof ProtectionPermissions)[]
-            ).filter((name) => protection.value.permissions[name]),
+            permissions: (Object.keys(protection.permissions) as (keyof ProtectionPermissions)[]).filter(
+              (name) => protection.permissions[name],
+            ),
           },
           unread: [
             ...(fonts.status === 'rejected' ? (['fonts'] as const) : []),

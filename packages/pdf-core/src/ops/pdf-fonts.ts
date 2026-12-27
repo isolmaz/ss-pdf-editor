@@ -180,9 +180,9 @@ function walkPages(doc: PDFDocument, signal: AbortSignal | undefined): readonly 
  * empty list, not an error.
  */
 export async function listPdfFonts(bytes: Uint8Array, signal?: AbortSignal): Promise<readonly PdfFontInfo[]> {
-  const { doc, close } = openForReading(await loadMupdf(), bytes);
+  const { doc, locked, close } = openForReading(await loadMupdf(), bytes);
   try {
-    if (doc.needsPassword()) {
+    if (locked) {
       throw new ToolError('encrypted-unsupported', {
         engine: 'mupdf',
         engineMessage: 'the document needs a password to be read',
