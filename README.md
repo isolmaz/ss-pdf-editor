@@ -9,6 +9,8 @@ your device and are never uploaded. The interface is in Turkish and English.
 [Website](https://pdf.isolmaz.com/) ·
 [Report a bug](https://github.com/isolmaz/ss-pdf-editor/issues/new/choose)
 
+![The editor with an open report: tasks and tools at the top, page thumbnails on the left](docs/images/editor.webp)
+
 ## Features
 
 - **Read:** search, thumbnails, outline, tabs, book and full-screen views, reading mode with
