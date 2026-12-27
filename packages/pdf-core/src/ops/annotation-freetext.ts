@@ -24,15 +24,16 @@
  */
 
 import { ToolError } from 'pdf-shared';
-import { mapMupdfError } from '../engines/mupdf';
+import { loadMupdf, mapMupdfError } from '../engines/mupdf';
 import {
   annotsOf,
   embedNotoSans,
+  missingGlyphs,
+  namedCharacters,
   openForWrite,
   pageObjects,
   pdfDate,
   readName,
-  requireGlyphs,
   resolved,
   saveRewrite,
   subsetEmbeddedFaces,
@@ -113,6 +114,21 @@ export function freeTextSize(mark: AnnotationMark): number {
 }
 
 /**
+ * Load the check a typed text goes through before it becomes a mark: the characters of a text
+ * that {@link writeFreeTextAnnotations} would refuse, as a message names them, or `''`.
+ */
+export async function loadFreeTextCheck(): Promise<(text: string) => string> {
+  const mupdf = await loadMupdf();
+  const doc = new mupdf.PDFDocument();
+  try {
+    const font = await embedNotoSans(mupdf, doc);
+    return (value) => namedCharacters(missingGlyphs(font, value));
+  } finally {
+    doc.destroy();
+  }
+}
+
+/**
  * Append one `/FreeText` per mark, each with a Noto Sans appearance.
  *
  * The mark's `rect` fixes the box's top-left corner and its width (page space, top-left
@@ -166,7 +182,15 @@ export async function writeFreeTextAnnotations(
         const width = Math.max(Math.abs(box[2] - box[0]), size + 2 * FREETEXT_PADDING);
         const top = Math.min(box[1], box[3]);
         const contents = mark.contents.normalize('NFC');
-        requireGlyphs(font, contents, mark.pageIndex);
+        const missing = missingGlyphs(font, contents);
+        if (missing.length > 0) {
+          // The mark stops every write of the document, so the refusal says where it is.
+          throw new ToolError('typed-text-refused', {
+            engine: 'mupdf',
+            pageIndex: mark.pageIndex,
+            params: { page: mark.pageIndex + 1, chars: namedCharacters(missing) },
+          });
+        }
         const layout = planFreeTextLayout(contents, width, size, (value) =>
           font.widthOfTextAtSize(value, size),
         );

@@ -16,7 +16,12 @@ import { existingTarget, redactionMark, redactionTarget, t } from './marks-fixtu
 import { initialMarksState, marksStore } from './marks-store';
 import { RedactionDock, RedactionMarkLayer } from './RedactionSurfaces';
 
-const viewer = { pointToPage: vi.fn<ViewerApi['pointToPage']>(() => null) } as unknown as ViewerApi;
+const viewer = {
+  pointToPage: vi.fn<ViewerApi['pointToPage']>(() => null),
+  pageGeometry: () => ({ x: 0, y: 0, width: 600, height: 800, rotation: 0 }),
+  pageRect: () => ({ x: 0, y: 0, width: 600, height: 800 }),
+  containerRect: () => ({ x: 0, y: 0, width: 600, height: 800 }),
+} as unknown as ViewerApi;
 
 beforeEach(() => {
   coreStore.set(initialCoreState());

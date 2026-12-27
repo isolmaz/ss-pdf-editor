@@ -8,7 +8,8 @@
  *    underline, strikeout, squiggly) measure the real selection in the text
  *    layer, so a mark covers exactly the words the user selected; ink and the
  *    shapes are pointer gestures in page points; a note is a single click. A shape
- *    or a link area is a drag, or a click on each of two opposite corners. Enter
+ *    or a link area is a drag, or a click on each of two opposite corners (a press that
+ *    moves is a drag of its own, whatever was clicked before it). Enter
  *    places a text box, a note, a shape or a link area in the middle of the visible
  *    part of the page.
  *  - **review**: the marks the session has not written to the file yet are drawn
@@ -88,6 +89,7 @@ import {
   FREETEXT_LINE_HEIGHT,
   FREETEXT_PADDING,
   freeTextSize,
+  loadFreeTextCheck,
 } from 'pdf-core/ops/annotation-freetext';
 import { annotationBounds, type MarkTransform, transformPoint } from 'pdf-core/ops/annotation-transform';
 import type { AnnotationKind, AnnotationMark, MarkBox } from 'pdf-core/ops/annotations';
@@ -95,7 +97,7 @@ import { annotationKindKey } from 'pdf-core/ops/annotations';
 import type { LinkTargetRect } from 'pdf-core/ops/link-edit';
 import { appToDisplayPoint } from 'pdf-core/ops/measure';
 import type { MessageKey, Translator } from 'pdf-shared';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ViewerApi } from '../viewer/PdfViewerPane';
 import {
   clickSuppression,
@@ -173,6 +175,11 @@ interface TextDraft {
    * edge, at most {@link TEXT_BOX_WIDTH}. On a turned page that is not the page's own x.
    */
   readonly width: number;
+  /**
+   * Why the text could not be committed: the characters the writer cannot draw, and how far under
+   * the box's top edge (in pixels) the message goes. `null` while nothing is wrong with it.
+   */
+  readonly refused: { readonly chars: string; readonly below: number } | null;
 }
 
 /** The width a new text box starts with, in points; it wraps inside it. */
@@ -189,8 +196,13 @@ interface DragState {
    */
   readonly held: boolean;
   readonly pageIndex: number;
-  readonly startX: number;
-  readonly startY: number;
+  /** Where the box starts: the press, or the first corner an earlier click placed. */
+  startX: number;
+  startY: number;
+  /** Where this press began, and whether it has moved: a press that moves is a drag of its own. */
+  readonly pressX: number;
+  readonly pressY: number;
+  moved: boolean;
   /** The press landed on a link: drawing over one must not also open it. */
   readonly onLink: boolean;
   currentX: number;
@@ -261,6 +273,7 @@ export function AnnotationLayer({
   /** The text box being typed, and its field: one at a time, committed on blur. */
   const [draft, setDraft] = useState<TextDraft | null>(null);
   const draftRef = useRef<HTMLTextAreaElement | null>(null);
+  const refusalId = useId();
   const dragRef = useRef<DragState | null>(null);
   /**
    * The click a press that produced a mark owns, when that press landed on a link:
@@ -359,6 +372,7 @@ export function AnnotationLayer({
         x: corner.x,
         y: corner.y,
         width: Math.max(Math.min(TEXT_BOX_WIDTH, room), 40),
+        refused: null,
       });
     };
 
@@ -382,8 +396,8 @@ export function AnnotationLayer({
       }
       // A line's `rect` is its two ends in the direction it was drawn: the file's `/L`
       // (`annotation-shapes.ts` `lineEndpoints`) and the overlay both read them from there.
-      // The same two ends as a stroke let the hit test follow the visible line instead of the
-      // whole rectangle around it. The writer ignores `strokes` for shapes.
+      // The hit test gets the same two ends as a path, next to the rectangle around them: a
+      // click on either selects the line. The writer ignores `strokes` for shapes.
       const ends: MarkBox = [from.x, from.y, to.x, to.y];
       finishMark('shapes', pageIndex, [rect], {
         shape,
@@ -443,7 +457,7 @@ export function AnnotationLayer({
         // Capture only keeps a drag that leaves the window; the window listeners
         // deliver the rest of the gesture either way.
       }
-      // The press after a first corner places the opposite one; on another page it is a new first corner.
+      // A click after a first corner places the opposite one; on another page it is a new first corner.
       const waiting = dragRef.current;
       const { startX, startY } =
         waiting?.pageIndex === point.pageIndex ? waiting : { startX: point.x, startY: point.y };
@@ -453,6 +467,9 @@ export function AnnotationLayer({
         pageIndex: point.pageIndex,
         startX,
         startY,
+        pressX: point.x,
+        pressY: point.y,
+        moved: false,
         onLink: owner.onLink,
         currentX: point.x,
         currentY: point.y,
@@ -467,7 +484,18 @@ export function AnnotationLayer({
       const drag = dragRef.current;
       if (drag === null || drag.pointerId !== event.pointerId) return;
       const point = viewer.pointToPage(event.clientX, event.clientY);
-      if (point === null || point.pageIndex !== drag.pageIndex) return;
+      const away = point === null || point.pageIndex !== drag.pageIndex;
+      if (
+        drag.held &&
+        !drag.moved &&
+        (away || Math.hypot(point.x - drag.pressX, point.y - drag.pressY) >= MIN_MARK_POINTS)
+      ) {
+        // A drag, not the click that places a corner: its box starts where it was pressed.
+        drag.moved = true;
+        drag.startX = drag.pressX;
+        drag.startY = drag.pressY;
+      }
+      if (away) return;
       drag.currentX = point.x;
       drag.currentY = point.y;
 
@@ -536,8 +564,6 @@ export function AnnotationLayer({
 
       // Only the shapes and link tools press into a rectangle drag (the text tools
       // return, ink and the marker sample a stroke, text and notes finish on the press).
-      // Both a first corner and a finished box are this press's, so a link under it stays shut.
-      if (drag.onLink) click.suppress();
       const width = Math.abs(drag.currentX - drag.startX);
       const height = Math.abs(drag.currentY - drag.startY);
       // A line has a length and no area: straight across the page it is 0 points high.
@@ -545,6 +571,9 @@ export function AnnotationLayer({
         tool === 'shapes' && shape === 'line'
           ? Math.hypot(width, height) >= MIN_MARK_POINTS
           : Math.min(width, height) >= MIN_MARK_POINTS;
+      if (drag.moved && !drawn) return; // too flat to be a box
+      // Both a first corner and a finished box are this press's, so a link under it stays shut.
+      if (drag.onLink) click.suppress();
       if (!drawn) {
         // A click placed the first corner: the box waits for the opposite one.
         dragRef.current = { ...drag, held: false };
@@ -621,9 +650,23 @@ export function AnnotationLayer({
     };
   }, [click, finishMark, fontSize, shape, tool, viewer]);
 
-  // Disarming the tool drops a box nobody committed.
+  // Disarming the tool drops a box nobody committed, but not a text that was refused: the
+  // press on another tool is what tried to commit it, and the words are still the user's.
   useEffect(() => {
-    if (tool !== 'freetext') setDraft(null);
+    if (tool !== 'freetext') setDraft((open) => (open !== null && open.refused !== null ? open : null));
+  }, [tool]);
+
+  /** Names the characters of a text the writer cannot draw; `null` until its font is read. */
+  const checkRef = useRef<((text: string) => string) | null>(null);
+  useEffect(() => {
+    if (tool !== 'freetext' || checkRef.current !== null) return;
+    loadFreeTextCheck().then(
+      (check) => {
+        checkRef.current = check;
+      },
+      // Without the font nothing can be checked here; the writer needs it too and says so.
+      () => undefined,
+    );
   }, [tool]);
 
   /**
@@ -649,12 +692,21 @@ export function AnnotationLayer({
   /**
    * Commit the typed box: an empty one is no mark at all. The rectangle keeps the
    * corner the user clicked and the width it offered; its height is what the text
-   * measured, which is also what the writer's own layout arrives at.
+   * measured, which is also what the writer's own layout arrives at. A text with characters
+   * the writer cannot draw stays in its box, which names them: as a mark it would stop every
+   * save of the document.
    */
   const commitDraft = useCallback(
-    (current: TextDraft, field: HTMLTextAreaElement) => {
-      setDraft(null);
+    (current: TextDraft, field: HTMLTextAreaElement, focusMoved: boolean) => {
       const text = field.value.replace(/\s+$/u, '');
+      const chars = checkRef.current?.(text) ?? '';
+      if (chars !== '') {
+        setDraft({ ...current, refused: { chars, below: field.offsetHeight } });
+        // Ctrl+Enter and a press on the page leave the focus nowhere: it goes back to the text.
+        if (!focusMoved) field.focus();
+        return;
+      }
+      setDraft(null);
       if (text.trim() === '') return;
       const frame = markPageFrameOf(viewer, current.pageIndex);
       if (frame === null) return;
@@ -801,44 +853,60 @@ export function AnnotationLayer({
                 width: draft.width * frame.scale,
                 height: (fontSize * FREETEXT_LINE_HEIGHT + 2 * FREETEXT_PADDING) * frame.scale,
               };
+              const { refused } = draft;
               return (
-                <textarea
-                  ref={draftRef}
-                  // The box exists to be typed into: focusing it on open is the point.
-                  // biome-ignore lint/a11y/noAutofocus: the field was opened by this click
-                  autoFocus
-                  aria-label={t('ann.freetext.editor')}
-                  placeholder={t('ann.freetext.placeholder')}
-                  rows={1}
-                  onInput={(event) => {
-                    const field = event.currentTarget;
-                    field.style.height = 'auto';
-                    field.style.height = `${field.scrollHeight}px`;
-                  }}
-                  onBlur={(event) => commitDraft(draft, event.currentTarget)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Escape') {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      setDraft(null);
-                      callbacks.current.onDone?.();
-                    } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-                      event.preventDefault();
-                      event.currentTarget.blur();
-                    }
-                  }}
-                  className="pointer-events-auto absolute resize-none overflow-hidden border border-dashed border-kumo-focus bg-kumo-base/70 outline-none"
-                  style={{
-                    ...placed,
-                    height: undefined,
-                    minHeight: placed.height,
-                    color: textColor,
-                    fontFamily: TEXT_FACE,
-                    fontSize: fontSize * frame.scale,
-                    lineHeight: FREETEXT_LINE_HEIGHT,
-                    padding: FREETEXT_PADDING * frame.scale,
-                  }}
-                />
+                <>
+                  <textarea
+                    ref={draftRef}
+                    // The box exists to be typed into: focusing it on open is the point.
+                    // biome-ignore lint/a11y/noAutofocus: the field was opened by this click
+                    autoFocus
+                    aria-label={t('ann.freetext.editor')}
+                    aria-invalid={refused === null ? undefined : true}
+                    aria-describedby={refused === null ? undefined : refusalId}
+                    placeholder={t('ann.freetext.placeholder')}
+                    rows={1}
+                    onInput={(event) => {
+                      const field = event.currentTarget;
+                      field.style.height = 'auto';
+                      field.style.height = `${field.scrollHeight}px`;
+                      if (refused !== null) setDraft({ ...draft, refused: null });
+                    }}
+                    onBlur={(event) => commitDraft(draft, event.currentTarget, event.relatedTarget !== null)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Escape') {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        setDraft(null);
+                        callbacks.current.onDone?.();
+                      } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+                        event.preventDefault();
+                        event.currentTarget.blur();
+                      }
+                    }}
+                    className="pointer-events-auto absolute resize-none overflow-hidden border border-dashed border-kumo-focus bg-kumo-base/70 outline-none"
+                    style={{
+                      ...placed,
+                      height: undefined,
+                      minHeight: placed.height,
+                      color: textColor,
+                      fontFamily: TEXT_FACE,
+                      fontSize: fontSize * frame.scale,
+                      lineHeight: FREETEXT_LINE_HEIGHT,
+                      padding: FREETEXT_PADDING * frame.scale,
+                    }}
+                  />
+                  {refused === null ? null : (
+                    <p
+                      id={refusalId}
+                      role="alert"
+                      className="pdf-floating-shadow absolute w-max max-w-72 rounded-sm bg-kumo-base px-2 py-1 text-xs text-kumo-danger"
+                      style={{ left: placed.left, top: placed.top + refused.below + 4 }}
+                    >
+                      {t('error.glyph-missing.message', { chars: refused.chars })}
+                    </p>
+                  )}
+                </>
               );
             })()}
 
@@ -850,13 +918,26 @@ export function AnnotationLayer({
               if (frame === null) return null;
               const placed = frame.toScreenBox(preview.rect);
               if (placed.width <= 4 && placed.height <= 4) return null;
-              if (tool === 'shapes' && shape === 'line') {
-                const [x0, y0, x1, y1] = preview.rect;
-                return lineVisual(frame.toScreen({ x: x0, y: y0 }), frame.toScreen({ x: x1, y: y1 }), {
-                  color,
-                  opacity: cssOpacity(opacity),
-                  stroke: Math.max(1, thickness * frame.scale),
-                });
+              // A shape is drawn as the mark its release makes, stroke and all.
+              if (tool === 'shapes') {
+                return markVisual(
+                  {
+                    id: 'preview',
+                    kind: 'shapes',
+                    pageIndex: preview.pageIndex,
+                    quads: [],
+                    rect: preview.rect,
+                    shape,
+                    color,
+                    opacity,
+                    thickness,
+                    contents: '',
+                    author,
+                    createdAt: '',
+                  },
+                  frame,
+                  false,
+                );
               }
               return (
                 <span

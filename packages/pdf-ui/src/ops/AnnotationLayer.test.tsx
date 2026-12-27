@@ -6,11 +6,14 @@
  * half its pixels away from the page's corner.
  */
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { Dialog } from '@cloudflare/kumo/components/dialog';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
+import { loadFreeTextCheck } from 'pdf-core/ops/annotation-freetext';
 import type { AnnotationKind, AnnotationMark } from 'pdf-core/ops/annotations';
 import { createTranslator } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { removeFontOrigin, useFontOrigin } from '../pdf-fixtures';
 import type { ViewerApi } from '../viewer/PdfViewerPane';
 import {
   AnnotationLayer,
@@ -43,16 +46,27 @@ beforeEach(() => {
   scroller.append(host);
   document.body.append(scroller);
   pane = new DOMRect(0, 0, 1000, 1000);
-  scroller.getBoundingClientRect = () => pane;
+  // The scrolled content starts at the client origin, so what shows of it is the pane's own box.
+  for (const [name, read] of [
+    ['scrollLeft', () => pane.x],
+    ['scrollTop', () => pane.y],
+    ['clientWidth', () => pane.width],
+    ['clientHeight', () => pane.height],
+  ] as const) {
+    Object.defineProperty(scroller, name, { get: read });
+  }
   under = page;
   gestureTarget = page;
   document.elementFromPoint = () => under;
   pointerUser = userEvent.setup();
+  // The text tool asks for its font as soon as it is armed. Without one it checks nothing.
+  vi.stubGlobal('fetch', async () => new Response('', { status: 404 }));
 });
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  removeFontOrigin();
   Reflect.deleteProperty(HTMLElement.prototype, 'setPointerCapture');
   document.body.replaceChildren();
 });
@@ -924,9 +938,9 @@ describe('abandoned gestures', () => {
     const { onCreate, content } = show({ tool: 'shapes' });
     await press(at(100, 100));
     await moveTo(at(300, 300));
-    expect(content.querySelector('span[aria-hidden]')).not.toBeNull();
+    expect(content.querySelector(PREVIEW)).not.toBeNull();
     fireEvent.blur(window);
-    expect(content.querySelector('span[aria-hidden]')).toBeNull();
+    expect(content.querySelector(PREVIEW)).toBeNull();
     await release(at(300, 300));
     expect(onCreate).not.toHaveBeenCalled();
   });
@@ -942,11 +956,14 @@ describe('abandoned gestures', () => {
   });
 });
 
+/** The box being drawn: the link area's tinted box, or the shape itself. */
+const PREVIEW = 'span[aria-hidden], svg rect, svg ellipse, svg line';
+
 describe('shapes and the link tool', () => {
-  it('shows the rectangle while it is dragged, once it is large enough to see', async () => {
-    const { content } = show({ tool: 'shapes' });
+  it('shows the link area while it is dragged, once it is large enough to see', async () => {
+    const { content } = show({ tool: 'link' });
     await press(at(100, 100));
-    expect(content.querySelector('span[aria-hidden]')).toBeNull();
+    expect(content.querySelector(PREVIEW)).toBeNull();
     await moveTo(at(300, 200));
     const preview = content.querySelector<HTMLElement>('span[aria-hidden]');
     expect([preview?.style.left, preview?.style.top, preview?.style.width, preview?.style.height]).toEqual([
@@ -959,16 +976,36 @@ describe('shapes and the link tool', () => {
     expect(preview?.style.background).toBe('#ff0000');
   });
 
-  it('shows a thin rectangle that is long enough on one side, and none for a page that left the screen', async () => {
+  it('shows a thin link area that is long enough on one side, and none for a page that left the screen', async () => {
     const { viewer, state } = switchable();
-    const { content } = show({ tool: 'shapes', viewer, opacity: 0.2 });
+    const { content } = show({ tool: 'link', viewer, opacity: 0.2 });
     await press(at(100, 100));
     await moveTo(at(300, 101));
     expect(content.querySelector<HTMLElement>('span[aria-hidden]')?.style.opacity).toBe('0.2');
     state.hidden = true;
     await moveTo(at(300, 150));
-    expect(content.querySelector('span[aria-hidden]')).toBeNull();
+    expect(content.querySelector(PREVIEW)).toBeNull();
   });
+
+  it.each(['square', 'circle', 'line'] as const)(
+    'shows a %s while it is dragged exactly as it stands after the release',
+    async (shape) => {
+      const { content, onCreate, rerender } = show({ tool: 'shapes', shape, thickness: 20 });
+      await press(at(100, 200));
+      expect(content.querySelector(PREVIEW)).toBeNull();
+      await moveTo(at(300, 100));
+      const dragged = content.querySelector('svg');
+      const drawn = dragged?.outerHTML;
+      const clip = dragged?.parentElement?.style.clipPath;
+      await release(at(300, 100));
+      const mark = onCreate.mock.calls[0]?.[0] as AnnotationMark;
+      rerender({ tool: null, marks: [mark] });
+      expect(parts(content, mark.id)[0]?.outerHTML).toBe(drawn);
+      expect(ann(content, mark.id).style.clipPath).toBe(clip);
+      // The stroke is 20 pt, 10 px on this page.
+      expect(content.querySelector('svg [stroke-width]')?.getAttribute('stroke-width')).toBe('10');
+    },
+  );
 
   it.each<[AnnotationLayerProps['shape'], Record<string, unknown>]>([
     [undefined, { shape: 'square' }],
@@ -1018,21 +1055,6 @@ describe('shapes and the link tool', () => {
     ]);
   });
 
-  it('shows a line while it is dragged, from the first point to the pointer', async () => {
-    const { content } = show({ tool: 'shapes', shape: 'line' });
-    await press(at(100, 200));
-    await moveTo(at(300, 100));
-    const line = content.querySelector('line');
-    expect(['x1', 'y1', 'x2', 'y2', 'stroke-width'].map((name) => line?.getAttribute(name))).toEqual([
-      '150',
-      '150',
-      '250',
-      '100',
-      '1.5',
-    ]);
-    expect(content.querySelector('span[aria-hidden]')).toBeNull();
-  });
-
   it.each<[AnnotationTool, AnnotationLayerProps['shape']]>([
     ['shapes', 'square'],
     ['shapes', 'circle'],
@@ -1047,7 +1069,7 @@ describe('shapes and the link tool', () => {
     expect(onDone).not.toHaveBeenCalled();
     // Between the clicks the box follows the pointer.
     await moveTo(at(300, 200));
-    expect(content.querySelector(shape === 'line' ? 'line' : 'span[aria-hidden]')).not.toBeNull();
+    expect(content.querySelector(PREVIEW)).not.toBeNull();
     await click(at(400, 250));
     if (tool === 'link') {
       expect(onRegion).toHaveBeenCalledExactlyOnceWith({ pageIndex: 0, rect: [100, 100, 400, 250] });
@@ -1056,7 +1078,72 @@ describe('shapes and the link tool', () => {
       expect(onCreate.mock.calls[0]?.[0]).toMatchObject({ shape, quads: [[100, 100, 400, 250]] });
     }
     expect(onDone).toHaveBeenCalledTimes(1);
-    expect(content.querySelector('span[aria-hidden], line')).toBeNull();
+    expect(content.querySelector(PREVIEW)).toBeNull();
+  });
+
+  it.each<[AnnotationTool, AnnotationLayerProps['shape']]>([
+    ['shapes', 'square'],
+    ['shapes', 'line'],
+    ['link', undefined],
+  ])('draws what is dragged with the %s tool (%s), whatever was clicked before', async (tool, shape) => {
+    const { onCreate, onRegion, content } = show({ tool, ...(shape === undefined ? {} : { shape }) });
+    const drawn = () => [
+      ...onCreate.mock.calls.map(([mark]) => mark.quads[0]),
+      ...onRegion.mock.calls.map(([region]) => region.rect),
+    ];
+    // A stray click, then a drag elsewhere.
+    await click(at(500, 600));
+    await drag(at(100, 100), at(200, 110), at(300, 140));
+    expect(drawn()).toEqual([[100, 100, 300, 140]]);
+    // A stray click, Escape, then a drag.
+    await click(at(500, 600));
+    await user().keyboard('{Escape}');
+    await drag(at(100, 200), at(300, 240));
+    expect(drawn()).toEqual([
+      [100, 100, 300, 140],
+      [100, 200, 300, 240],
+    ]);
+    expect(content.querySelector(PREVIEW)).toBeNull();
+  });
+
+  it('forgets a drag too flat to be a box, so the next drag marks its own area', async () => {
+    const { opened } = linkOnPage();
+    const { onCreate, content } = show({ tool: 'shapes' });
+    await drag(at(100, 300), at(300, 301));
+    expect(content.querySelector(PREVIEW)).toBeNull();
+    // It made nothing, so the link it began on keeps its click.
+    expect(opened).toHaveBeenCalledTimes(1);
+    await drag(at(100, 290), at(300, 312));
+    expect(onCreate.mock.calls.map(([mark]) => mark.quads[0])).toEqual([[100, 290, 300, 312]]);
+  });
+
+  it('takes a press that leaves the page for a drag, not for the opposite corner', async () => {
+    const { onCreate } = show({ tool: 'shapes' });
+    await click(at(100, 100));
+    await press(at(300, 300));
+    await moveTo({ clientX: 5, clientY: 5 });
+    await release({ clientX: 5, clientY: 5 });
+    await press(at(300, 300));
+    await moveTo(at(400, 200, 1));
+    await release(at(400, 200, 1));
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+
+  it('keeps the first corner waiting after a second click too close to it', async () => {
+    const { onCreate } = show({ tool: 'shapes' });
+    await click(at(100, 100));
+    await click(at(300, 101));
+    expect(onCreate).not.toHaveBeenCalled();
+    await click(at(300, 200));
+    expect(onCreate.mock.calls.map(([mark]) => mark.quads[0])).toEqual([[100, 100, 300, 200]]);
+  });
+
+  it('drops the first corner when the viewer shows another document', async () => {
+    const { onCreate, rerender } = show({ tool: 'shapes' });
+    await click(at(100, 100));
+    rerender({ tool: 'shapes', viewer: fakeViewer() });
+    await click(at(300, 200));
+    expect(onCreate).not.toHaveBeenCalled();
   });
 
   it('takes two taps, which report no movement between them', async () => {
@@ -1094,7 +1181,7 @@ describe('shapes and the link tool', () => {
     await click(at(100, 100));
     await moveTo(at(300, 200));
     await user().keyboard('{Escape}');
-    expect(content.querySelector('span[aria-hidden]')).toBeNull();
+    expect(content.querySelector(PREVIEW)).toBeNull();
     await click(at(300, 200));
     expect(onCreate).not.toHaveBeenCalled();
   });
@@ -1110,7 +1197,7 @@ describe('shapes and the link tool', () => {
     expect(onDone).not.toHaveBeenCalled();
   });
 
-  it('treats a drag under three points on either side as a click', async () => {
+  it('draws nothing from a drag under three points on either side', async () => {
     const { onCreate, onRegion } = show({ tool: 'shapes' });
     await drag(at(100, 100), at(101, 101));
     await drag(at(100, 100), at(300, 101));
@@ -1499,6 +1586,23 @@ describe('placing a mark with Enter', () => {
     },
   );
 
+  it('leaves Enter to an open dialog, even while nothing in it has the focus', async () => {
+    const { onCreate } = show({ tool: 'note' });
+    const dialog = render(
+      <Dialog.Root open>
+        <Dialog>
+          <Dialog.Title>Open dialog</Dialog.Title>
+        </Dialog>
+      </Dialog.Root>,
+    );
+    await screen.findByText('Open dialog');
+    fireEvent.keyDown(document.body, { key: 'Enter' });
+    expect(onCreate).not.toHaveBeenCalled();
+    dialog.unmount();
+    fireEvent.keyDown(document.body, { key: 'Enter' });
+    expect(onCreate).toHaveBeenCalledTimes(1);
+  });
+
   it('is heard on the page, and left to a control, a link or a shortcut that has the key', async () => {
     const { onCreate } = show({ tool: 'note' });
     const text = document.createElement('div');
@@ -1518,6 +1622,67 @@ describe('placing a mark with Enter', () => {
     expect(onCreate).not.toHaveBeenCalled();
     text.focus();
     await user().keyboard('{Enter}');
+    expect(onCreate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('typed text the font cannot write', () => {
+  beforeEach(useFontOrigin);
+
+  const editor = () => screen.getByRole<HTMLTextAreaElement>('textbox');
+
+  /** Arm the text tool and wait until its font is read. */
+  async function type(text: string, overrides: Partial<AnnotationLayerProps> = {}) {
+    const shown = show({ tool: 'freetext', ...overrides });
+    await act(async () => void (await loadFreeTextCheck()));
+    await click(at(100, 100));
+    await user().keyboard(text);
+    return shown;
+  }
+
+  it('stays in its box, which names the characters and has the caret, until it is corrected', async () => {
+    const { onCreate, onDone } = await type('10 → 20 ✓');
+    await user().keyboard('{Control>}{Enter}{/Control}');
+    expect(onCreate).not.toHaveBeenCalled();
+    expect(editor().value).toBe('10 → 20 ✓');
+    expect(document.activeElement).toBe(editor());
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toBe(t('error.glyph-missing.message', { chars: '→ ✓' }));
+    expect(editor().getAttribute('aria-invalid')).toBe('true');
+    expect(editor().getAttribute('aria-describedby')).toBe(alert.id);
+
+    await user().clear(editor());
+    await user().keyboard('10 to 20');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(editor().getAttribute('aria-invalid')).toBeNull();
+    await user().keyboard('{Control>}{Enter}{/Control}');
+    expect(onCreate.mock.calls[0]?.[0].contents).toBe('10 to 20');
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('is kept when another tool is armed, and goes with Escape', async () => {
+    const { rerender } = await type('≥ 5 ✓');
+    const button = document.createElement('button');
+    document.body.append(button);
+    act(() => button.focus());
+    // The focus went to the control that was pressed, and stays there.
+    expect(document.activeElement).toBe(button);
+    rerender({ tool: 'ink' });
+    expect(editor().value).toBe('≥ 5 ✓');
+    fireEvent.keyDown(editor(), { key: 'Escape' });
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it('leaves the writer to refuse it when the font cannot be read here', async () => {
+    const fetchFont = vi.fn(async () => new Response('', { status: 404 }));
+    vi.stubGlobal('fetch', fetchFont);
+    vi.resetModules();
+    const { AnnotationLayer: Fresh } = await import('./AnnotationLayer');
+    const { props, view, onCreate } = show();
+    view.rerender(<Fresh {...props} tool="freetext" />);
+    await vi.waitFor(() => expect(fetchFont).toHaveBeenCalled());
+    await click(at(100, 100));
+    await user().keyboard('10 → 20{Control>}{Enter}{/Control}');
     expect(onCreate).toHaveBeenCalledTimes(1);
   });
 });

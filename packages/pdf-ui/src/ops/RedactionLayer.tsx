@@ -9,13 +9,14 @@
  *
  * The layer is an overlay, not a second viewer: it takes pointer events only while
  * the tool is active (`pointerEvents: 'auto'` on an otherwise inert, transparent
- * box), draws its preview in the same coordinate space as the pointer, and hands
+ * box), draws its preview from page points like the mark itself, and hands
  * the finished mark to the app. It never touches the document (state
  * changes go through the model).
  *
  * A drawn box smaller than `MIN_MARK_SIZE` is no redaction mark: a 1-pixel mark would erase
  * nothing while looking like it did. Such a click places the box's first corner instead, and a
- * click on the opposite corner finishes it. Enter marks a box in the middle of the visible part
+ * click on the opposite corner finishes it; a press that moves is a drag of its own and marks what
+ * it covers. Enter marks a box in the middle of the visible part
  * of the page, for the keyboard.
  */
 
@@ -23,7 +24,14 @@ import type { RedactRect } from 'pdf-core';
 import type { Translator } from 'pdf-shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ViewerApi } from '../viewer/PdfViewerPane';
-import { KEYBOARD_BOX, type MarkPoint, placesMark, visibleMiddle } from './mark-interaction';
+import {
+  KEYBOARD_BOX,
+  type MarkPoint,
+  markPageFrameOf,
+  pageFramesAt,
+  placesMark,
+  visibleMiddle,
+} from './mark-interaction';
 
 /** Below this (in CSS pixels) a drag is a click, not a rectangle. */
 const MIN_MARK_SIZE = 6;
@@ -31,6 +39,8 @@ const MIN_MARK_SIZE = 6;
 export interface RedactionLayerProps {
   readonly t: Translator;
   readonly viewer: ViewerApi;
+  /** The shell's layout revision: the box being drawn is placed again when the pages are. */
+  readonly layout: number;
   /** The page a box marked from the keyboard goes on (0-based). */
   readonly currentPage: number;
   /** A finished rectangle, in unrotated page points with a top-left origin. */
@@ -39,6 +49,8 @@ export interface RedactionLayerProps {
   readonly onDone?: () => void;
 }
 
+type PagePoint = NonNullable<ReturnType<ViewerApi['pointToPage']>>;
+
 interface DragState {
   readonly pointerId: number;
   /**
@@ -46,16 +58,19 @@ interface DragState {
    * pointer until the click that places the opposite one.
    */
   readonly held: boolean;
-  /** The first corner on its page; `null` when the press landed off every page. */
-  readonly start: ReturnType<ViewerApi['pointToPage']>;
-  /** The same corner in the layer's own pixels, which a scroll between two clicks leaves alone. */
-  readonly corner: MarkPoint;
+  /** Where the box starts, in page points: the press, or the first corner an earlier click placed. */
+  start: PagePoint;
+  /** Where this press began, on its page and in client pixels. */
+  readonly press: PagePoint & { readonly clientX: number; readonly clientY: number };
+  /** The press has moved: it is a drag of its own, not the click that places a corner. */
+  moved: boolean;
 }
 
-/** Where the pointer is, in the layer's own pixels. */
-function layerPoint(event: React.PointerEvent<HTMLDivElement>): MarkPoint {
-  const bounds = event.currentTarget.getBoundingClientRect();
-  return { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+/** The box being drawn, as two opposite corners in page points. */
+interface Preview {
+  readonly pageIndex: number;
+  readonly from: MarkPoint;
+  readonly to: MarkPoint;
 }
 
 /** The box between two corners, placed with CSS. */
@@ -68,6 +83,19 @@ function boxBetween(from: MarkPoint, to: MarkPoint) {
   };
 }
 
+/** A press that moves is a drag of its own, whatever was clicked before it: its box starts at the press. */
+function follow(drag: DragState, event: React.PointerEvent): void {
+  const { press } = drag;
+  if (
+    !drag.held ||
+    Math.hypot(event.clientX - press.clientX, event.clientY - press.clientY) < MIN_MARK_SIZE
+  ) {
+    return;
+  }
+  drag.moved = true;
+  drag.start = press;
+}
+
 /** The mark between two opposite corners in page points. */
 function redactionMark(pageIndex: number, from: MarkPoint, to: MarkPoint): RedactRect {
   return {
@@ -77,40 +105,61 @@ function redactionMark(pageIndex: number, from: MarkPoint, to: MarkPoint): Redac
   };
 }
 
-export function RedactionLayer({ t, viewer, currentPage, onMark, onDone }: RedactionLayerProps) {
+export function RedactionLayer({ t, viewer, layout, currentPage, onMark, onDone }: RedactionLayerProps) {
   const layerRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DragState | null>(null);
-  const [preview, setPreview] = useState<ReturnType<typeof boxBetween> | null>(null);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const frames = pageFramesAt(viewer, layout);
+
+  /** Show the box from the drag's start to the pointer, which may be past the page's edge. */
+  const showPreview = useCallback(
+    (start: PagePoint, event: React.PointerEvent) => {
+      const frame = markPageFrameOf(viewer, start.pageIndex);
+      const content = viewer.containerRect();
+      setPreview(
+        frame === null
+          ? null
+          : {
+              pageIndex: start.pageIndex,
+              from: start,
+              to: frame.toPage(event.clientX - content.x, event.clientY - content.y),
+            },
+      );
+    },
+    [viewer],
+  );
 
   const onPointerDown = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
       const waiting = dragRef.current;
       if (event.button !== 0 || waiting?.held === true) return;
-      event.currentTarget.setPointerCapture(event.pointerId);
-      const at = layerPoint(event);
       const point = viewer.pointToPage(event.clientX, event.clientY);
-      // The press after a first corner places the opposite one; on another page it is a new first corner.
-      const first =
-        waiting !== null && waiting.start?.pageIndex === point?.pageIndex
-          ? waiting
-          : { start: point, corner: at };
+      if (point === null) return;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      // A click after a first corner places the opposite one; on another page it is a new first corner.
+      const start = waiting?.start.pageIndex === point.pageIndex ? waiting.start : point;
       dragRef.current = {
         pointerId: event.pointerId,
         held: true,
-        start: first.start,
-        corner: first.corner,
+        start,
+        press: { ...point, clientX: event.clientX, clientY: event.clientY },
+        moved: false,
       };
-      setPreview(boxBetween(first.corner, at));
+      showPreview(start, event);
     },
-    [viewer],
+    [showPreview, viewer],
   );
 
-  const onPointerMove = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current;
-    // Another pointer (a second finger, a pen beside the mouse) is not this drag's.
-    if (drag === null || drag.pointerId !== event.pointerId) return;
-    setPreview(boxBetween(drag.corner, layerPoint(event)));
-  }, []);
+  const onPointerMove = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      const drag = dragRef.current;
+      // Another pointer (a second finger, a pen beside the mouse) is not this drag's.
+      if (drag === null || drag.pointerId !== event.pointerId) return;
+      follow(drag, event);
+      showPreview(drag.start, event);
+    },
+    [showPreview],
+  );
 
   /**
    * Ends the drag the event's own pointer began — the preview goes, the capture is given
@@ -140,22 +189,36 @@ export function RedactionLayer({ t, viewer, currentPage, onMark, onDone }: Redac
     (event: React.PointerEvent<HTMLDivElement>) => {
       const drag = endDrag(event);
       if (drag === null) return;
+      follow(drag, event);
+      const { start, moved } = drag;
       // Both corners go through the viewer's own mapping, so the rectangle is correct even
       // when the page is rotated. A box that leaves its page is no mark.
       const end = viewer.pointToPage(event.clientX, event.clientY);
-      const { start } = drag;
-      if (start === null || end === null || start.pageIndex !== end.pageIndex) return;
-      const box = boxBetween(drag.corner, layerPoint(event));
+      const frame = markPageFrameOf(viewer, start.pageIndex);
+      if (end === null || frame === null || start.pageIndex !== end.pageIndex) return;
+      const box = boxBetween(frame.toScreen(start), frame.toScreen(end));
       if (box.width < MIN_MARK_SIZE || box.height < MIN_MARK_SIZE) {
+        if (moved) return; // too flat to be a box
         // A click placed the first corner: the box waits for the opposite one.
         dragRef.current = { ...drag, held: false };
-        setPreview(box);
+        showPreview(start, event);
         return;
       }
       onMark(redactionMark(start.pageIndex, start, end));
       onDone?.();
     },
-    [endDrag, onDone, onMark, viewer],
+    [endDrag, onDone, onMark, showPreview, viewer],
+  );
+
+  // A first corner belongs to the pages it was placed on: a rewritten document has others.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the viewer is the trigger of the cleanup.
+  useEffect(
+    () => () => {
+      // Read when the viewer goes, on purpose: the ref holds a gesture, not a node.
+      dragRef.current = null;
+      setPreview(null);
+    },
+    [viewer],
   );
 
   // Enter marks a box on the page being read; Escape drops a first corner.
@@ -177,6 +240,12 @@ export function RedactionLayer({ t, viewer, currentPage, onMark, onDone }: Redac
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [currentPage, onDone, onMark, viewer]);
+
+  const frame = preview === null ? null : frames.of(preview.pageIndex);
+  const box =
+    preview === null || frame === null
+      ? null
+      : boxBetween(frame.toScreen(preview.from), frame.toScreen(preview.to));
 
   return (
     <div
@@ -202,15 +271,15 @@ export function RedactionLayer({ t, viewer, currentPage, onMark, onDone }: Redac
       <p className="sr-only" aria-live="polite">
         {t('redact.mode.box')}
       </p>
-      {preview === null ? null : (
+      {box === null ? null : (
         <span
           aria-hidden="true"
           className="pointer-events-none absolute border border-kumo-danger bg-kumo-danger/25"
           style={{
-            left: `${preview.left}px`,
-            top: `${preview.top}px`,
-            width: `${preview.width}px`,
-            height: `${preview.height}px`,
+            left: `${box.left}px`,
+            top: `${box.top}px`,
+            width: `${box.width}px`,
+            height: `${box.height}px`,
           }}
         />
       )}

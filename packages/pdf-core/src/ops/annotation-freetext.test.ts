@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   FREETEXT_LINE_HEIGHT,
   FREETEXT_PADDING,
+  loadFreeTextCheck,
   planFreeTextLayout,
   writeFreeTextAnnotations,
 } from './annotation-freetext';
@@ -235,7 +236,16 @@ describe('writeFreeTextAnnotations', () => {
       writeFreeTextAnnotations(await blankPdf(), [mark(), mark({ id: 'text-2', contents: 'Not: 好 😀' })], {
         signal: new AbortController().signal,
       }),
-    ).rejects.toMatchObject({ code: 'glyph-missing', details: { params: { chars: '好 😀' }, pageIndex: 0 } });
+    ).rejects.toMatchObject({
+      code: 'typed-text-refused',
+      details: { params: { page: 1, chars: '好 😀' }, pageIndex: 0 },
+    });
+  });
+
+  it('names before the write the characters it would refuse, and no accent written apart', async () => {
+    const check = await loadFreeTextCheck();
+    expect(check('Not: 好 😀 好')).toBe('好 😀');
+    expect(check('Çağrı\nşöyle'.normalize('NFD'))).toBe('');
   });
 
   it('paints accents written apart on their letters', async () => {
