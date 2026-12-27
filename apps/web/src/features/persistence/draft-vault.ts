@@ -166,11 +166,17 @@ export interface DocumentRemoval {
  * An unreadable draft file protects nothing here, unlike in the sweep: no draft comes back from it,
  * and a document the user wants off the device must not stay for its sake.
  *
- * What the content finds is deleted before a stored handle is read: Chromium 153 ends a private
- * window that reads one.
+ * The document's own entry and handle go first, so a storage that fails later leaves neither. What
+ * the content finds is deleted before a stored handle is read: Chromium 153 ends a private window
+ * that reads one.
  */
 export async function forgetDocument(session: SessionStore, tab: SessionTab): Promise<DocumentRemoval> {
   const { channel } = persistenceStore.get();
+  const forgetEntry = async (id: string): Promise<void> => {
+    removeRecentDocument(id);
+    await deleteRecentHandle(id);
+  };
+  await forgetEntry(tab.id);
   const storage = draftStorage();
   const inventory = await readInventory();
   const open = new Set(session.getSnapshot().tabs.map((item) => item.id));
@@ -212,10 +218,6 @@ export async function forgetDocument(session: SessionStore, tab: SessionTab): Pr
   let deleted = 0;
   let unplanned = false;
   let inUse = false;
-  const forgetEntry = async (id: string): Promise<void> => {
-    removeRecentDocument(id);
-    await deleteRecentHandle(id);
-  };
   /** Remove the drafts `ids` of closed windows, their entries, and the blobs only they and `keys` name. */
   const remove = async (ids: readonly string[], keys: readonly string[]): Promise<void> => {
     const closed = new Set<string>();
@@ -254,7 +256,6 @@ export async function forgetDocument(session: SessionStore, tab: SessionTab): Pr
     ],
     [...sources, ...(own === undefined ? persistedKeysFor(tab.id) : keysForDraft(own))],
   );
-  await forgetEntry(tab.id);
   for (const { id, name, sizeBytes, sha256 } of entries) {
     const alike = sha256 === undefined && name === tab.source.name && sizeBytes === tab.source.size;
     if (alike && !gone.has(id) && !drafted.has(id) && (await abandoned(id))) await forgetEntry(id);

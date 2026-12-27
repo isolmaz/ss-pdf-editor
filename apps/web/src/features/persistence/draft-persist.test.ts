@@ -376,6 +376,15 @@ describe('toggleSensitiveSession', () => {
     await vi.waitFor(() => expect(notice()).toBe(t('vault.copyUnchecked')));
   });
 
+  it('has forgotten the reopening handle when the stored copies cannot be asked for, and says the write failed', async () => {
+    vi.spyOn(storage, 'hasSource').mockRejectedValue(new Error('locked'));
+    const session = new SessionStore();
+    const tab = openTab(session);
+    toggleSensitiveSession(session, t);
+    await vi.waitFor(() => expect(notice()).toBe(t('error.write-failed.message')));
+    expect(outside.deleteRecentHandle).toHaveBeenCalledWith(tab.id);
+  });
+
   it('says the write failed when the cleanup throws', async () => {
     outside.deleteRecentHandle.mockRejectedValue(new Error('locked'));
     const session = new SessionStore();

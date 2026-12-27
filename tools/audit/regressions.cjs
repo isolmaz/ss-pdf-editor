@@ -485,6 +485,7 @@ async function main() {
           },
           draftStorage: {
             readDraftInventory: async () => ({ drafts: [], unreadable: [] }),
+            hasSource: async () => false,
             deleteDraft: async () => {},
             deleteSource: async () => {},
           },
