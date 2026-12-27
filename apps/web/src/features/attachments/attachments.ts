@@ -12,16 +12,16 @@ import type { OperationOutcome } from 'pdf-core';
 import { listPdfAttachments, readPdfAttachment } from 'pdf-core/attachments';
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import { type SessionStore, type SessionTab, workingPageCount } from 'pdf-model';
-import { failureLine, type MessageKey, type Translator } from 'pdf-shared';
+import type { MessageKey, Translator } from 'pdf-shared';
 import type { AttachmentRow } from 'pdf-ui';
 import { addAttachments, removeAttachments } from '../../lazy-ops';
 import { appendWarning, warningLine } from '../../notices';
 import { applyProducedBytes, downloadFiles, materializeBase } from '../../operations';
 import { type SaveStepDescription, stepWarnings, withStepWarnings } from '../../save-plan';
-import { showNotice } from '../core/core-store';
 import { documentContext } from '../core/document';
 import { runGatedOperation } from '../core/gated-operation';
 import { handleFor, swapHandle } from '../core/handles';
+import { showChange, showFailure, showResult } from '../core/toast-store';
 
 /** What the shell still holds that the attachment handlers run on. */
 export interface AttachmentDeps {
@@ -145,11 +145,13 @@ export function createAttachmentActions(deps: AttachmentDeps): AttachmentActions
           { signal },
         );
         swapHandle(deps.t, tab.id, next);
-        showNotice(
+        showChange(
           appendWarning(
             t('props.attach.added', { count: outcome.added.length }),
             warningLine(stepWarnings(executed), t),
           ),
+          deps.session,
+          tab.id,
         );
       },
     );
@@ -175,13 +177,15 @@ export function createAttachmentActions(deps: AttachmentDeps): AttachmentActions
           { signal },
         );
         swapHandle(deps.t, tab.id, next);
-        showNotice(
+        showChange(
           appendWarning(
             outcome.missing.length > 0
               ? t('props.attach.missing', { count: outcome.missing.length })
               : t('props.attach.removed', { count: outcome.removed.length }),
             warningLine(stepWarnings(executed), t),
           ),
+          deps.session,
+          tab.id,
         );
       },
     );
@@ -197,9 +201,9 @@ export function createAttachmentActions(deps: AttachmentDeps): AttachmentActions
       if (attachment === undefined) return;
       const bytes = await readPdfAttachment(document.handle, attachment);
       downloadFiles([{ name: attachment.filename, bytes, mime: 'application/octet-stream' }]);
-      showNotice(t('props.attach.readNamed', { name: attachment.filename }));
+      showResult(t('props.attach.readNamed', { name: attachment.filename }));
     } catch (error) {
-      showNotice(failureLine(error, t));
+      showFailure(error, t);
     }
   }
 

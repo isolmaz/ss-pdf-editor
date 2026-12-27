@@ -14,7 +14,8 @@
 
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import type { Translator } from 'pdf-shared';
-import { bumpHandleVersion, showNotice, useCore } from './core-store';
+import { bumpHandleVersion, useCore } from './core-store';
+import { showProblem } from './toast-store';
 
 const handles = new Map<string, PdfDocumentHandle>();
 const retired = new Set<PdfDocumentHandle>();
@@ -68,12 +69,12 @@ export function replaceHandle(tabId: string, handle: PdfDocumentHandle, onDestro
  * shut down says so on the status line, in the language of `t`.
  */
 export function swapHandle(t: Translator, tabId: string, handle: PdfDocumentHandle): void {
-  replaceHandle(tabId, handle, () => showNotice(t('notice.engineReleaseFailed')));
+  replaceHandle(tabId, handle, () => showProblem(t('notice.engineReleaseFailed')));
 }
 
 /** The viewer let `handle` go; a handle that would not shut down says so, in the language of `t`. */
 export function releaseHandle(t: Translator, handle: PdfDocumentHandle): void {
-  handleReleased(handle, () => showNotice(t('notice.engineReleaseFailed')));
+  handleReleased(handle, () => showProblem(t('notice.engineReleaseFailed')));
 }
 
 /** The handle of `tabId` (`null` for no tab or no handle yet), re-read whenever one is swapped. */

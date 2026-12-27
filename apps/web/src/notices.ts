@@ -1,5 +1,5 @@
 /**
- * The sentences the shell puts on its notice line, as data.
+ * The sentences the shell says about what it did, as data.
  *
  * Three failure paths in the shell's features must not end in silence or in a sentence that
  * is not about what happened: a restored draft whose engine values were all dropped must say
@@ -14,31 +14,31 @@
  * result. A descriptor carries the dictionary key plus the numbers that key
  * interpolates, never English text: `renderNotice` is the one place that reaches the
  * translator. Facts of the verification table travel as *keys* too and are
- * translated where they are rendered, because "verified" without its list is the
- * sentence this module exists to stop producing.
+ * translated where they are rendered.
  */
 
 import { isToolError, type MessageKey, type Translator } from 'pdf-shared';
 import type { DocumentFact, FactCheck, WriteVerification } from './operations';
 
 /**
- * One notice line, before it is words. `params` is what the key interpolates; `facts`
- * are the document facts the sentence names, each with the reason it carries in
- * parentheses. Facts travel as *keys* and are translated where they are rendered,
- * because "verified" without its list is the sentence this module exists to stop
- * producing.
+ * One sentence of a message, before it is words. `params` is what the key interpolates.
  */
 export interface NoticeDescriptor {
   readonly key: MessageKey;
   readonly params?: Readonly<Record<string, string | number>>;
-  readonly facts?: readonly NoticeFact[];
 }
 
-/** One named fact in a notice: its key, and why it did not come back clean. */
+/** One named fact: its key, and why it did not come back clean. */
 export interface NoticeFact {
   readonly key: MessageKey;
   readonly reason?: MessageKey;
   readonly reasonParams?: Readonly<Record<string, string | number>>;
+}
+
+/** Facts under one heading. */
+export interface FactGroup {
+  readonly key: MessageKey;
+  readonly facts: readonly NoticeFact[];
 }
 
 /** The dictionary key naming one document fact (`verify.fact.*`). */
@@ -69,28 +69,14 @@ const REASON_KEYS: Readonly<Record<NonNullable<FactCheck['reason']>, MessageKey>
   'trust-policy': 'verify.reason.trust-policy',
 };
 
-/** One descriptor as the words the notice line shows. */
+/** One descriptor in words. */
 export function renderNotice(descriptor: NoticeDescriptor, t: Translator): string {
-  const facts =
-    descriptor.facts === undefined
-      ? undefined
-      : descriptor.facts
-          .map((fact) =>
-            fact.reason === undefined
-              ? t(fact.key)
-              : `${t(fact.key)} (${t(fact.reason, fact.reasonParams ?? {})})`,
-          )
-          .join(', ');
-  return t(descriptor.key, {
-    ...descriptor.params,
-    ...(facts === undefined ? {} : { facts }),
-  });
+  return t(descriptor.key, descriptor.params);
 }
 
 /**
- * The notice line as the shell shows it: one sentence after another, space separated —
- * the shape every existing call site already used by hand (`${t(a)} ${t(b)}`). One
- * function, because joining notices by hand is how a sentence gets dropped.
+ * A message of several sentences: one after another, space separated. One function, because joining
+ * them by hand is how a sentence gets dropped.
  */
 export function noticeLine(descriptors: readonly NoticeDescriptor[], t: Translator): string {
   return descriptors.map((descriptor) => renderNotice(descriptor, t)).join(' ');
@@ -139,9 +125,9 @@ export function storageReasonKey(error: unknown): MessageKey {
 }
 
 /**
- * A success line followed by the warning the same action raised, if any. The shell has one
- * notice line, so a later `showNotice(success)` would silently replace a warning set before
- * it; the callers of an open that can warn put both in the one line they set.
+ * A success line followed by the warning the same action raised, if any. One
+ * message is on screen at a time, so a later success would replace a warning shown before
+ * it; the callers of an open that can warn put both in the one message they show.
  */
 export function appendWarning(line: string, warning: string | null): string {
   return warning === null ? line : `${line} ${warning}`;
@@ -166,17 +152,13 @@ function factNotice(check: FactCheck): NoticeFact {
 }
 
 /**
- * The verification table of a save or export, as notice lines.
- *
- * The verified group is always reported, because "the save was verified" is a claim
- * about specific checks and the user is entitled to see which. The declared group is
- * reported only when there is one and something is wrong with the rest, so an ordinary save is not
- * buried under the list of facts the operation was allowed to touch. A fact whose
+ * The verification table of a written file, in groups under a heading: what was compared and found
+ * the same, what could be compared only in part or not at all, and what the operation may change. A fact whose
  * verdict is `failed` cannot appear here: that verdict throws instead
  * (`operations.ts` `verifyForWrite`).
  */
-export function verificationNotices(verification: WriteVerification): readonly NoticeDescriptor[] {
-  const group = (verdict: FactCheck['verdict'], key: MessageKey): readonly NoticeDescriptor[] => {
+export function verificationGroups(verification: WriteVerification): readonly FactGroup[] {
+  const group = (verdict: FactCheck['verdict'], key: MessageKey): readonly FactGroup[] => {
     const checks = verification.checks.filter((check) => check.verdict === verdict);
     if (checks.length === 0) return [];
     return [{ key, facts: checks.map(factNotice) }];
@@ -185,7 +167,7 @@ export function verificationNotices(verification: WriteVerification): readonly N
     ...group('verified', 'verify.verified'),
     ...group('degraded', 'verify.degraded'),
     ...group('unsupported', 'verify.unsupported'),
-    ...(verification.state === 'verified' || verification.declared.length === 0
+    ...(verification.declared.length === 0
       ? []
       : [
           {

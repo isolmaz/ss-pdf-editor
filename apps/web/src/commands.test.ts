@@ -1,7 +1,6 @@
 /**
  * The command list: each entry must do exactly what its id says (a menu item that opens the
- * wrong dialog is invisible to every other test), be disabled for the states the host
- * reports, and be filtered by the interface mode the way the menus expect.
+ * wrong dialog is invisible to every other test) and be disabled for the states the host reports.
  */
 
 import { createTranslator, loadLocale } from 'pdf-shared';
@@ -9,15 +8,7 @@ import type { Command } from 'pdf-ui';
 import type { CanvasToolId } from 'pdf-ui/tools';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { type Call, recordingHost } from './command-host.fixtures';
-import {
-  buildCommands,
-  type CommandHost,
-  isCommandVisible,
-  menuCommands,
-  SOURCE_URL,
-  STANDALONE_COMMAND_IDS,
-  visibleCommands,
-} from './commands';
+import { buildCommands, type CommandHost, SOURCE_URL, STANDALONE_COMMAND_IDS } from './commands';
 import { PLACED_COMMANDS, TASKS } from './task-table';
 
 const dialog = (id: string): Call => ['openDialog', id];
@@ -60,7 +51,7 @@ const EXPECTED: Readonly<Record<string, Call>> = {
   'view.layers': ['openLeftTab', 'layers'],
   'view.outline': ['openLeftTab', 'outline'],
   'view.left-dock': ['toggleLeftDock'],
-  'view.right-dock': ['toggleRightDock'],
+  'view.right-dock': ['toggleRightPanel'],
   'page.rotate-left': ['pageAction', { kind: 'rotate', direction: 'left' }],
   'page.rotate-right': ['pageAction', { kind: 'rotate', direction: 'right' }],
   'page.duplicate': ['pageAction', { kind: 'duplicate' }],
@@ -79,7 +70,7 @@ const EXPECTED: Readonly<Record<string, Call>> = {
   'tools.numbering': dialog('page-numbers'),
   'tools.watermark': dialog('watermark'),
   'tools.optimize': dialog('compress'),
-  'tools.redact': dialog('redact'),
+  'tools.redact': tool('redact'),
   'tools.security': dialog('protect'),
   'tools.unlock': dialog('unlock'),
   'tools.sanitize': dialog('sanitize'),
@@ -88,7 +79,7 @@ const EXPECTED: Readonly<Record<string, Call>> = {
   'tools.export-text': dialog('export-text'),
   'tools.export-office': dialog('export-office'),
   'tools.pdfa': dialog('pdfa'),
-  'tools.pdfa-check': ['showRightTab', 'pdfa'],
+  'tools.pdfa-check': ['openPanel', 'tools.pdfa-check'],
   'tools.outline-edit': dialog('outline-edit'),
   'tools.impose': dialog('impose'),
   'tools.ocr': dialog('ocr'),
@@ -107,12 +98,12 @@ const EXPECTED: Readonly<Record<string, Call>> = {
   'tools.measure-distance': ['measure', 'distance'],
   'tools.measure-perimeter': ['measure', 'perimeter'],
   'tools.measure-area': ['measure', 'area'],
-  'tools.compare': ['showRightTab', 'compare'],
-  'tools.accessibility': ['showRightTab', 'accessibility'],
+  'tools.compare': ['openPanel', 'tools.compare'],
+  'tools.accessibility': ['openPanel', 'tools.accessibility'],
   'tools.sign': dialog('sign'),
   'tools.signature-simple': ['openSignature'],
   'tools.image-add': ['addImage'],
-  'tools.form-fields': dialog('form-fields'),
+  'tools.form-fields': ['openPanel', 'tools.form-fields'],
   'tools.form-create': dialog('form-create-field'),
   'tools.form-detect': ['detectFormFields'],
   'tools.form-data': dialog('form-data'),
@@ -120,7 +111,7 @@ const EXPECTED: Readonly<Record<string, Call>> = {
   'tools.xfa-remove': dialog('xfa-remove'),
   'tools.xfa-flatten': dialog('xfa-flatten'),
   'tools.xfa-data': dialog('xfa-data'),
-  'tools.redaction-audit': ['showRedactionAudit'],
+  'tools.redaction-audit': ['openPanel', 'tools.redaction-audit'],
   'settings.open': ['openSettings'],
   'settings.theme.light': ['setTheme', 'light'],
   'settings.theme.dark': ['setTheme', 'dark'],
@@ -133,7 +124,7 @@ const EXPECTED: Readonly<Record<string, Call>> = {
   'help.prepare-offline': ['prepareOfflinePackages'],
   'panel.attachments': ['openLeftTab', 'attachments'],
   'panel.signatures': ['openLeftTab', 'signatures'],
-  'panel.comments': ['showRightTab', 'comments'],
+  'panel.comments': ['openPanel', 'panel.comments'],
   'tools.freetext': tool('freetext'),
 };
 
@@ -343,6 +334,15 @@ describe('buildCommands', () => {
     }
   });
 
+  it('never offers to delete every page, and says why', () => {
+    const remove = (selectedPages: number[], pageCount: number) =>
+      byId(buildCommands(recordingHost({ selectedPages, pageCount }).host), 'page.delete');
+    expect(remove([0, 1], 3).disabled).toBeFalsy();
+    for (const command of [remove([0, 1, 2], 3), remove([], 1)]) {
+      expect(command).toMatchObject({ disabled: true, disabledReason: 'cmd.reason.everyPage' });
+    }
+  });
+
   it('keeps the page commands available with no page selected, so they act on the page on screen', () => {
     const ids = [
       'page.rotate-left',
@@ -460,78 +460,20 @@ describe('buildCommands', () => {
     expect(byId(perimeter, 'tools.measure-perimeter').checked).toBe(true);
     expect(byId(perimeter, 'settings.theme.system').checked).toBe(true);
   });
-});
 
-describe('menu layout', () => {
-  const commands = buildCommands(recordingHost().host);
-
-  it('gives every command the section of its place in the task table', () => {
-    const section = (id: string) => byId(commands, id).section;
-    expect(section('tools.text-edit')).toBe('edit/row');
-    expect(section('tools.watermark')).toBe('edit/more');
-    expect(section('file.print')).toBe('downloadMenu');
-    expect(commands.filter((command) => command.section === undefined)).toEqual([]);
-  });
-
-  it('draws the entries of one section of a menu together', () => {
-    for (const group of new Set(commands.map((command) => command.group))) {
-      const sections = commands
-        .filter((command) => command.group === group)
-        .map((command) => command.section);
-      const runs = sections.filter((section, index) => section !== sections[index - 1]);
-      expect(runs, group).toEqual([...new Set(runs)]);
-    }
-  });
-
-  it('keeps the settings entry out of the simple mode menu, where the header button is its twin', () => {
-    const ids = (mode: 'simple' | 'advanced') => menuCommands(commands, mode).map((command) => command.id);
-    expect(ids('simple')).not.toContain('settings.open');
-    expect(menuCommands(commands, 'simple').some((command) => command.group === 'settings')).toBe(false);
-    // The tool library still offers it, and the advanced menu has more in the group.
-    expect(visibleCommands(commands, 'simple').map((command) => command.id)).toContain('settings.open');
-    expect(ids('advanced')).toContain('settings.open');
-    expect(ids('advanced')).toHaveLength(commands.length);
-    expect(ids('simple')).toHaveLength(visibleCommands(commands, 'simple').length - 1);
+  it('checks the picture tool that placed what the pointer carries', () => {
+    const checked = (stamp: CommandHost['stamp']) => {
+      const commands = buildCommands(recordingHost({ stamp }).host);
+      return ['tools.signature-simple', 'tools.image-add'].map((id) => byId(commands, id).checked);
+    };
+    expect(checked('signature')).toEqual([true, false]);
+    expect(checked('initials')).toEqual([true, false]);
+    expect(checked('image')).toEqual([false, true]);
+    expect(checked(null)).toEqual([false, false]);
   });
 });
 
-describe('interface mode filtering', () => {
-  const commands = buildCommands(recordingHost().host);
-
-  it('offers everything in the advanced mode', () => {
-    expect(visibleCommands(commands, 'advanced')).toHaveLength(commands.length);
-  });
-
-  it('keeps the everyday capabilities, the way back to the advanced mode and the source link in the simple mode', () => {
-    const simple = visibleCommands(commands, 'simple').map((command) => command.id);
-    for (const id of [
-      'file.save',
-      'edit.undo',
-      'tools.sign',
-      'help.palette',
-      'settings.open',
-      'help.source',
-    ]) {
-      expect(simple, id).toContain(id);
-    }
-    // Bates numbering and watermarks are the `stamp` group, which the simple mode's rail hides
-    // (`SIMPLE_MODE_RAIL_GROUPS`): the menus agree with it.
-    for (const id of [
-      'tools.redact',
-      'tools.ocr',
-      'file.batch',
-      'tools.measure-area',
-      'tools.pdfa',
-      'tools.numbering',
-      'tools.watermark',
-    ]) {
-      expect(simple, id).not.toContain(id);
-      expect(isCommandVisible(byId(commands, id), 'advanced'), id).toBe(true);
-    }
-    expect(isCommandVisible(byId(commands, 'tools.redact'), 'simple')).toBe(false);
-    expect(isCommandVisible(byId(commands, 'tools.redact'), 'advanced')).toBe(true);
-  });
-
+describe('standalone commands', () => {
   it('names the commands that need no document, and each of them is available without one', () => {
     const none = buildCommands(recordingHost({ hasDocument: false, canEdit: false }).host);
     const available = none.filter((command) => command.disabled !== true).map((command) => command.id);

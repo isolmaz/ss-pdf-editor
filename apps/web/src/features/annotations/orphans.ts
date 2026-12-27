@@ -8,20 +8,13 @@
  */
 
 import { workingPageCount } from 'pdf-model';
-import { failureLine } from 'pdf-shared';
 import { warningLine } from '../../notices';
 import { applyProducedBytes, materializeBase } from '../../operations';
 import { type SaveStepDescription, stepWarnings } from '../../save-plan';
-import {
-  beginOperation,
-  endOperation,
-  isBusy,
-  operationRunning,
-  setBusy,
-  showNotice,
-} from '../core/core-store';
+import { beginOperation, endOperation, isBusy, operationRunning, setBusy } from '../core/core-store';
 import { documentContext } from '../core/document';
 import { handleFor, swapHandle } from '../core/handles';
+import { showFailure, showProblem } from '../core/toast-store';
 import { orphanSweepSettled, orphanSweepStarted } from './annotations-store';
 import { takeEngineAnnotations } from './engine-takeover';
 import type { AnnotationHost } from './host';
@@ -84,10 +77,10 @@ async function materializeOrphanAnnotations(host: AnnotationHost): Promise<void>
     );
     swapHandle(t, tab.id, next);
     const warning = warningLine(stepWarnings(executed), t);
-    if (warning !== null) showNotice(warning);
+    if (warning !== null) showProblem(warning);
   } catch (error) {
     if (controller.signal.aborted) return;
-    showNotice(failureLine(error, t));
+    showFailure(error, t);
   } finally {
     if (endOperation(controller)) {
       setBusy(false);

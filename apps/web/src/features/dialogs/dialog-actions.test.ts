@@ -10,15 +10,10 @@ import { SessionStore, type SessionTab } from 'pdf-model';
 import { ToolError, type Translator } from 'pdf-shared';
 import type { OperationDialogSpec, OpRunResult } from 'pdf-ui/ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  cancelOperation,
-  clearNotice,
-  coreStore,
-  initialCoreState,
-  operationRunning,
-  setBusy,
-} from '../core/core-store';
+import { cancelOperation, coreStore, initialCoreState, operationRunning, setBusy } from '../core/core-store';
 import { adoptHandle, dropHandle, handleFor } from '../core/handles';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts, toastStore } from '../core/toast-store';
 import {
   erasedWordsOf,
   initialRedactionState,
@@ -26,6 +21,7 @@ import {
   redactionStore,
 } from '../marks/redaction-store';
 import { initialResultsState, resultsStore } from '../results/results-store';
+import { initialShellState, shellStore } from '../shell/shell-store';
 import { createDialogOpeners, createDialogRuns } from './dialog-actions';
 import {
   dialogsStore,
@@ -67,8 +63,12 @@ const t = ((key: string, params?: Record<string, unknown>) =>
 
 const handle = { name: 'handle' } as unknown as PdfDocumentHandle;
 const produced = { name: 'produced' } as unknown as PdfDocumentHandle;
-const notice = () => coreStore.get().notice;
-const noticeAction = () => coreStore.get().noticeAction;
+const notice = toastText;
+/** The action of the message on screen, `null` for a change: its Undo is the history's. */
+const noticeAction = () => {
+  const { toast } = toastStore.get();
+  return toast === null || toast.kind === 'change' ? null : (toast.actions[0] ?? null);
+};
 const busy = () => coreStore.get().busy;
 const failure = (error: ToolError) => `${error.messageKey} ${error.hintKey}`;
 const internal = new ToolError('internal', { engine: 'model' });
@@ -131,6 +131,8 @@ const bytes = new Uint8Array([4, 5, 6]);
 beforeEach(() => {
   vi.clearAllMocks();
   coreStore.set(initialCoreState());
+  clearToasts();
+  shellStore.set(initialShellState());
   resultsStore.set(initialResultsState());
   dialogsStore.set(initialDialogsState());
   redactionStore.set(initialRedactionState());
@@ -159,10 +161,8 @@ afterEach(() => {
 
 describe('openDialog', () => {
   it('opens the camera scanner as a modal of its own, not an operation dialog', () => {
-    coreStore.set({ notice: 'old' });
     openers().openDialog('scan-camera');
     expect(resultsStore.get().scanOpen).toBe(true);
-    expect(notice()).toBeNull();
     expect(mocks.materializeBase).not.toHaveBeenCalled();
     expect(busy()).toBe(false);
   });
@@ -178,7 +178,6 @@ describe('openDialog', () => {
   it('loads a standalone operation’s spec into its modal without freezing any bytes', async () => {
     mocks.isStandaloneDialog.mockReturnValue(true);
     specs.set('merge', spec({ id: 'merge' }));
-    coreStore.set({ notice: 'old' });
     openers().openDialog('merge');
     await vi.waitFor(() => expect(dialogsStore.get().startSpec).toBe(specs.get('merge')));
     expect(notice()).toBeNull();
@@ -218,14 +217,14 @@ describe('openDialog', () => {
     openers().openDialog('compress');
     expect(mocks.materializeBase).not.toHaveBeenCalled();
     expect(busy()).toBe(false);
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastText()).toBeNull();
   });
 
   it('refuses while another operation holds the gate, whether it is the flag or a run in flight', () => {
     setBusy(true);
     openers().openDialog('compress');
     expect(notice()).toBe(t('op.busy'));
-    clearNotice();
+    clearToasts();
     setBusy(false);
     coreStore.set({ operation: new AbortController() });
     openers().openDialog('compress');
@@ -233,8 +232,7 @@ describe('openDialog', () => {
     expect(mocks.materializeBase).not.toHaveBeenCalled();
   });
 
-  it('freezes the working bytes, stores the dialog beside them and opens the tools panel', async () => {
-    coreStore.set({ notice: 'old', rightDock: false, rightTab: 'history' });
+  it('freezes the working bytes, stores the dialog beside them and opens its panel', async () => {
     openers().openDialog('compress');
 
     expect(busy()).toBe(true);
@@ -259,7 +257,7 @@ describe('openDialog', () => {
     expect(Object.hasOwn(dialogsStore.get().dialogInput ?? {}, 'presets')).toBe(false);
     expect(setImages).toHaveBeenCalledWith(null);
     expect(mocks.listPdfImages).not.toHaveBeenCalled();
-    expect(coreStore.get()).toMatchObject({ rightDock: true, rightTab: 'tools' });
+    expect(shellStore.get().rightPanel.command).toBe('tools.optimize');
     expect(operationRunning()).toBe(false);
   });
 
@@ -549,7 +547,7 @@ describe('dialogResult', () => {
     setBusy(true);
     await runs().dialogResult(result());
     expect(notice()).toBe(t('op.busy'));
-    clearNotice();
+    clearToasts();
     coreStore.set({ operation: new AbortController() });
     setBusy(false);
     await runs().dialogResult(result());
@@ -579,20 +577,20 @@ describe('dialogResult', () => {
     expect(operationRunning()).toBe(false);
   });
 
-  it('says what the dialog asked it to say, then how to undo it, when it is a replace result', async () => {
+  it('says what the dialog asked it to say, as a change, when it is a replace result', async () => {
     openFrozen();
     await runs().dialogResult(result({ noticeKey: 'op.custom', noticeParams: { n: 2 } }));
-    expect(notice()).toBe('op.custom {"n":2} op.result.undoHint');
+    expect(notice()).toBe('op.custom {"n":2}');
   });
 
-  it('says a custom notice with no parameters, and how to undo it', async () => {
+  it('says a custom notice with no parameters', async () => {
     openFrozen();
     await runs().dialogResult(result({ noticeKey: 'op.custom' }));
-    expect(notice()).toBe('op.custom {} op.result.undoHint');
+    expect(notice()).toBe('op.custom {}');
+    expect(toastStore.get().toast?.kind).toBe('change');
   });
 
   it.each([
-    ['replace', {}],
     ['download', {}],
     ['new-tab', {}],
     ['replace', { deliver: 'download' }],
@@ -608,6 +606,17 @@ describe('dialogResult', () => {
       expect(dialogsStore.get().reportView).toEqual({ title: 'op.stamp.title', report: delivered.report });
     },
   );
+
+  it('keeps the report of an applied result for the history of its document', async () => {
+    openFrozen(spec({ titleKey: 'op.stamp.title' }));
+    const applied = result();
+    await runs().dialogResult(applied);
+    expect(dialogsStore.get().applied).toEqual({
+      tabId: tab.id,
+      title: 'op.stamp.title',
+      report: applied.report,
+    });
+  });
 
   it('offers no report on the notice of a result that wrote nothing', async () => {
     openFrozen();
@@ -860,7 +869,7 @@ describe('startResult', () => {
       await runs().startResult(result(over));
       expect(notice()).toBe('op.result.nothing');
       expect(dialogsStore.get().startSpec).toBeNull();
-      clearNotice();
+      clearToasts();
     }
     expect(mocks.downloadFiles).not.toHaveBeenCalled();
     expect(openProducedTab).not.toHaveBeenCalled();
@@ -879,7 +888,7 @@ describe('startResult', () => {
     setBusy(true);
     await runs().startResult(result());
     expect(notice()).toBe(t('op.busy'));
-    clearNotice();
+    clearToasts();
     setBusy(false);
     coreStore.set({ operation: new AbortController() });
     await runs().startResult(result());
@@ -941,7 +950,7 @@ describe('unlockActiveCopy', () => {
   });
 
   beforeEach(() => {
-    clearNotice();
+    clearToasts();
     mocks.unlockDocument.mockResolvedValue(outcome());
   });
 

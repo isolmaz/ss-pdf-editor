@@ -25,6 +25,8 @@ describe('useOpenActions', () => {
       'openFromSurface',
       'openProducedTab',
       'openViaPicker',
+      'passwordGivenUp',
+      'repairAndOpen',
       'selectRecent',
     ]);
   });

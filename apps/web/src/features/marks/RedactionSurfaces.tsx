@@ -1,18 +1,25 @@
 /**
  * The redaction feature's two pieces of the shell's markup: the layer the user draws areas to
- * erase on, and the right dock's list of drawn marks with the tool's own controls.
+ * erase on, and the panel of the areas that wait to be erased.
  */
 
 import type { SessionStore } from 'pdf-model';
 import type { Translator } from 'pdf-shared';
 import { markTargetKey } from 'pdf-ui/tools';
-import { Button, RedactionLayer, RedactionPanel } from 'pdf-ui/ui';
+import { RedactionLayer } from 'pdf-ui/ui';
 import type { ViewerApi } from 'pdf-ui/viewer';
-import type { MarkedRedaction } from '../../annotation-interaction';
-import { selectTool, toggleTool, useCore } from '../core/core-store';
-import { useSave } from '../save/save-store';
+import { lazy, Suspense } from 'react';
+import { useCore } from '../core/core-store';
+import { currentViewer, useSave } from '../save/save-store';
+import type { ShellActions } from '../shell/shell-actions';
 import { useMarks } from './marks-store';
-import { writeRedactions } from './redaction';
+import { useRedactionMarks, writeRedactions } from './redaction';
+import { markedWordsRead, useMarkedWords } from './redaction-store';
+
+const RedactionPanel = lazy(async () => {
+  const module = await import('pdf-ui/panels');
+  return { default: module.RedactionPanel };
+});
 
 /**
  * The layer a drag on a page marks an area to erase with; nothing unless the redact tool is
@@ -37,65 +44,59 @@ export function RedactionMarkLayer({
       t={t}
       viewer={viewer}
       currentPage={currentPage}
-      onMark={(mark) => writeRedactions(session, (marks) => [...marks, { id: crypto.randomUUID(), mark }])}
-      onDone={() => selectTool('select')}
+      onMark={(mark, words) => {
+        const id = crypto.randomUUID();
+        if (session.active !== null) markedWordsRead(session.active.id, id, words);
+        writeRedactions(session, (marks) => [...marks, { id, mark }]);
+      }}
     />
   );
 }
 
-/**
- * The redaction dock: the marks drawn so far, each removable, the tool's toggle and the button
- * that opens the redaction dialog.
- */
-export function RedactionDock({
+/** The panel of the marked areas: each removable, how they are erased, and the button that erases. */
+export function RedactionSettings({
   t,
-  marks,
+  session,
   canEdit,
-  removeTargets,
-  onApply,
+  actions,
 }: {
   readonly t: Translator;
-  readonly marks: readonly MarkedRedaction[];
+  readonly session: SessionStore;
   readonly canEdit: boolean;
-  /** The one removal intent (`removeTargets`). */
-  readonly removeTargets: (keys: readonly string[]) => boolean;
-  /** Open the redaction dialog. */
-  readonly onApply: () => void;
+  readonly actions: {
+    /** The one removal intent (`removeTargets`). */
+    readonly removeTargets: (keys: readonly string[]) => boolean;
+    readonly openDialog: ShellActions['openDialog'];
+  };
 }) {
-  const armed = useCore((state) => state.canvasTool === 'redact');
+  const { redactionMarks } = useRedactionMarks(session);
+  const words = useMarkedWords(session.active?.id ?? '');
   const targets = useMarks((state) => state.targets);
   return (
-    <RedactionPanel
-      t={t}
-      marks={marks.map((item) => ({
-        id: item.id,
-        pageIndex: item.mark.pageIndex,
-      }))}
-      onRemove={(id) => void removeTargets([markTargetKey('redaction', id, 0)])}
-      onClear={() =>
-        void removeTargets(
-          targets.filter((target) => target.family === 'redaction').map((target) => target.key),
-        )
+    <Suspense
+      fallback={
+        <p aria-busy="true" className="px-4 text-kumo-subtle">
+          {t('tool.tools.redact.label')}
+        </p>
       }
     >
-      <Button
-        size="sm"
-        shape="base"
-        aria-pressed={armed}
-        disabled={!canEdit}
-        onClick={() => toggleTool('redact')}
-      >
-        {armed ? t('redact.tool.stop') : t('redact.tool.start')}
-      </Button>
-      <Button
-        size="sm"
-        shape="base"
-        variant="primary"
-        disabled={!canEdit || marks.length === 0}
-        onClick={onApply}
-      >
-        {t('redact.title')}
-      </Button>
-    </RedactionPanel>
+      <RedactionPanel
+        t={t}
+        marks={redactionMarks.map(({ id, mark }) => ({
+          id,
+          pageIndex: mark.pageIndex,
+          words: words?.get(id),
+        }))}
+        canEdit={canEdit}
+        onRemove={(id) => void actions.removeTargets([markTargetKey('redaction', id, 0)])}
+        onClear={() =>
+          void actions.removeTargets(
+            targets.filter((target) => target.family === 'redaction').map((target) => target.key),
+          )
+        }
+        onGoToPage={(pageIndex) => currentViewer()?.goToPage(pageIndex)}
+        onApply={(values) => actions.openDialog('redact', values)}
+      />
+    </Suspense>
   );
 }

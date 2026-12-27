@@ -73,7 +73,7 @@ export function XfaBanner({
       data-testid="xfa-banner"
       className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-kumo-line bg-kumo-tint px-3 py-1 text-xs text-kumo-default"
     >
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0 flex-1 max-phone:basis-full">
         {t(xfaInfo.kind === 'dynamic' ? 'xfa.banner.dynamic' : 'xfa.banner.static')}{' '}
         <button
           type="button"
@@ -86,19 +86,43 @@ export function XfaBanner({
       </span>
       {xfaInfo.kind === 'dynamic' ? (
         <>
-          <Button size="sm" shape="base" disabled={busy} onClick={onFill}>
+          <Button
+            size="sm"
+            shape="base"
+            className="max-phone:min-h-11 pointer-coarse:min-h-11"
+            disabled={busy}
+            onClick={onFill}
+          >
             {t('xfa.banner.fill')}
           </Button>
-          <Button size="sm" shape="base" disabled={!canEdit} onClick={() => onOpenDialog('xfa-flatten')}>
+          <Button
+            size="sm"
+            shape="base"
+            className="max-phone:min-h-11 pointer-coarse:min-h-11"
+            disabled={!canEdit}
+            onClick={() => onOpenDialog('xfa-flatten')}
+          >
             {t('xfa.banner.flatten')}
           </Button>
         </>
       ) : (
-        <Button size="sm" shape="base" disabled={!canEdit} onClick={() => onOpenDialog('xfa-remove')}>
+        <Button
+          size="sm"
+          shape="base"
+          className="max-phone:min-h-11 pointer-coarse:min-h-11"
+          disabled={!canEdit}
+          onClick={() => onOpenDialog('xfa-remove')}
+        >
           {t('xfa.banner.remove')}
         </Button>
       )}
-      <Button size="sm" shape="base" disabled={!canEdit} onClick={() => onOpenDialog('xfa-data')}>
+      <Button
+        size="sm"
+        shape="base"
+        className="max-phone:min-h-11 pointer-coarse:min-h-11"
+        disabled={!canEdit}
+        onClick={() => onOpenDialog('xfa-data')}
+      >
         {t('xfa.banner.data')}
       </Button>
       {detailsOpen ? (

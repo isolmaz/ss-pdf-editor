@@ -13,7 +13,8 @@ import userEvent from '@testing-library/user-event';
 import { revocationListFrom, SessionStore, trustRootFrom, workingBytesKey } from 'pdf-model';
 import { createTranslator, ToolError } from 'pdf-shared';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearNotice, coreStore } from '../core/core-store';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import { type DocumentFacts, factsFailed, factsRead, factsReading } from './facts-store';
 import { PropertiesFacts } from './PropertiesFacts';
 import { trustStore } from './trust-store';
@@ -118,7 +119,7 @@ beforeAll(async () => {
 beforeEach(() => {
   factsReading();
   trustStore.set(empty);
-  clearNotice();
+  clearToasts();
   stored.clear();
   files.read.mockReset().mockImplementation(async (name: string) => stored.get(name) ?? null);
   files.write.mockReset().mockImplementation(async (name: string, value: unknown) => {
@@ -160,14 +161,14 @@ describe('PropertiesFacts', () => {
 
     await user.click(screen.getByRole('button', { name: 'import root' }));
     expect(await screen.findByText(/^roots:Root A,Root B$/)).toBeTruthy();
-    expect(coreStore.get().notice).toBe(t('props.sig.roots.added', { count: 1 }));
+    expect(toastText()).toBe(t('props.sig.roots.added', { count: 1 }));
 
     await user.click(screen.getByRole('button', { name: 'remove root' }));
     expect(await screen.findByText('roots:Root B')).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'import list' }));
     expect(await screen.findByText('lists:CRL A,CRL B')).toBeTruthy();
-    expect(coreStore.get().notice).toBe(t('props.sig.crls.added', { count: 1 }));
+    expect(toastText()).toBe(t('props.sig.crls.added', { count: 1 }));
 
     await user.click(screen.getByRole('button', { name: 'remove list' }));
     expect(await screen.findByText('lists:CRL B')).toBeTruthy();

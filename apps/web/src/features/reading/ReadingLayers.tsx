@@ -3,7 +3,7 @@ import type { Translator } from 'pdf-shared';
 import { Magnifier, ReadingPane, SnapshotMenu } from 'pdf-ui/tools';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import type { RefObject } from 'react';
-import { showNotice } from '../core/core-store';
+import { showResult } from '../core/toast-store';
 import { closeReading, closeSnapshot, setLensZoom, useReading } from './reading-store';
 
 export interface ReadingLayersProps {
@@ -41,7 +41,7 @@ export function ReadingLayers({ t, locale, viewer, viewerRef, pageNumber, read }
         viewer={viewer}
         pageNumber={pageNumber}
         onPageChange={(page) => viewerRef.current?.goToPage(page)}
-        onNotice={showNotice}
+        onNotice={showResult}
       />
       <SnapshotMenu
         t={t}
@@ -49,7 +49,7 @@ export function ReadingLayers({ t, locale, viewer, viewerRef, pageNumber, read }
         read={read}
         open={snapshotOpen}
         onClose={closeSnapshot}
-        onNotice={showNotice}
+        onNotice={showResult}
       />
       <Magnifier t={t} viewer={viewer} active={magnifierOn} zoom={lensZoom} onZoomChange={setLensZoom} />
     </>

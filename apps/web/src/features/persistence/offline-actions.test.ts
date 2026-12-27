@@ -8,6 +8,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as offline from '../../offline';
 import type { PreparationResult, WorkerReadiness } from '../../offline';
 import { coreStore, initialCoreState } from '../core/core-store';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import { checkOffline, prepareOfflinePackages } from './offline-actions';
 
 const worker = vi.hoisted(() => ({ requestOfflineReadiness: vi.fn(), prepareOffline: vi.fn() }));
@@ -34,11 +36,12 @@ function prepared(over: Partial<PreparationResult> = {}): PreparationResult {
 }
 
 function notice(): string | null {
-  return coreStore.get().notice;
+  return toastText();
 }
 
 beforeEach(() => {
   coreStore.set(initialCoreState());
+  clearToasts();
   worker.requestOfflineReadiness.mockReset();
   worker.prepareOffline.mockReset();
 });

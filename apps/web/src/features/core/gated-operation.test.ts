@@ -16,11 +16,16 @@ import {
   setBusy,
 } from './core-store';
 import { runGatedOperation } from './gated-operation';
+import { toastText } from './toast.fixtures';
+import { clearToasts } from './toast-store';
 
 const t = createTranslator('en');
-const notice = () => coreStore.get().notice;
+const notice = toastText;
 
-beforeEach(() => coreStore.set(initialCoreState()));
+beforeEach(() => {
+  coreStore.set(initialCoreState());
+  clearToasts();
+});
 
 describe('runGatedOperation', () => {
   it('holds the busy gate and a registered controller while the work runs, and releases both after', async () => {

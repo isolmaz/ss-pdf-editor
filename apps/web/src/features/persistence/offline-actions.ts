@@ -12,7 +12,7 @@ import {
   requestOfflineReadiness,
   type WorkerReadiness,
 } from '../../offline';
-import { showNotice } from '../core/core-store';
+import { showProblem, showResult } from '../core/toast-store';
 
 /** What each package lets the user do, in their words. */
 const CAPABILITY_NAMES: Readonly<Record<OfflineCapability, MessageKey>> = {
@@ -53,18 +53,19 @@ function missingLine(
 export async function checkOffline(t: Translator): Promise<void> {
   const readiness = await requestOfflineReadiness();
   if (readiness === null) {
-    showNotice(t('offline.unavailable'));
+    showProblem(t('offline.unavailable'));
     return;
   }
   const missing = missingFrom(readiness);
   if (missing === null) {
-    showNotice(t('offline.unknown'));
+    showProblem(t('offline.unknown'));
     return;
   }
   const line = missingLine(missing, EDITING_CAPABILITIES, t);
   const ready = line === null || missing.every((name) => !EDITING_CAPABILITIES.includes(name));
   // "Ready" alone would promise the optional tools too.
-  showNotice(ready ? appendWarning(t('offline.ready'), line) : line);
+  if (ready) showResult(appendWarning(t('offline.ready'), line));
+  else showProblem(line);
 }
 
 /**
@@ -81,14 +82,14 @@ export async function prepareOfflinePackages(t: Translator, extra?: OptionalCapa
   const needed = extra === undefined ? EDITING_CAPABILITIES : [...EDITING_CAPABILITIES, extra];
   const result = await prepareOffline(needed);
   if (result === null) {
-    showNotice(t('offline.unavailable'));
+    showProblem(t('offline.unavailable'));
     return;
   }
   if (result.failed.length > 0) {
-    showNotice(t('offline.prepareFailed', { count: result.prepared, failed: result.failed.length }));
+    showProblem(t('offline.prepareFailed', { count: result.prepared, failed: result.failed.length }));
     return;
   }
   const done = t('offline.prepared', { count: result.prepared });
   const missing = missingFrom(await requestOfflineReadiness());
-  showNotice(appendWarning(done, missing === null ? t('offline.unknown') : missingLine(missing, needed, t)));
+  showResult(appendWarning(done, missing === null ? t('offline.unknown') : missingLine(missing, needed, t)));
 }

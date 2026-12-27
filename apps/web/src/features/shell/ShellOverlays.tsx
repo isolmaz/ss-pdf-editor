@@ -6,8 +6,8 @@ import type { Command } from 'pdf-ui';
 import { lazy } from 'react';
 import { flushSync } from 'react-dom';
 import { chooseAuthor, useAnnotationAuthor } from '../annotations/annotations-store';
-import { useCore } from '../core/core-store';
-import { currentViewer } from '../save/save-store';
+import { useMemorySampler, useMemoryUsage } from '../diagnostics/memory-store';
+import { findInDocument, openFind } from '../search/find-store';
 import { DialogBoundary } from './SurfaceBoundaries';
 import type { ShellActions } from './shell-actions';
 import { closeLibrary, closeSettings, useShell } from './shell-store';
@@ -38,26 +38,29 @@ export function LibraryHost({ session, tier, t, commands, runTool }: LibraryHost
   const libraryTrigger = useShell((state) => state.libraryTrigger);
   const { isHome } = useEditState(session, tier);
   if (!libraryOpen) return null;
+  // The library is gone and the focus back where the user was before anything else starts: a dialog or the
+  // search returns the focus to what has it now.
+  const leave = () => {
+    flushSync(closeLibrary);
+    libraryTrigger?.focus();
+  };
   return (
     <DialogBoundary t={t} onClose={closeLibrary}>
       <LibrarySurface
         t={t}
         commands={commands}
-        onClose={closeLibrary}
+        onClose={leave}
         onChoose={(id) => {
-          // The library is gone and the focus back where the user was before the tool starts: a
-          // dialog it opens returns the focus to what has it now.
-          flushSync(closeLibrary);
-          libraryTrigger?.focus();
+          leave();
           runTool(id);
         }}
         onFindInDocument={
           isHome
             ? undefined
             : (word) => {
-                flushSync(closeLibrary);
-                currentViewer()?.find(word);
-                currentViewer()?.openFind();
+                leave();
+                findInDocument(word);
+                openFind();
               }
         }
       />
@@ -71,7 +74,6 @@ export interface SettingsHostProps {
   readonly t: Translator;
   readonly actions: Pick<
     ShellActions,
-    | 'changeMode'
     | 'toggleSensitiveSession'
     | 'purgeActiveDocument'
     | 'deleteLocalData'
@@ -81,19 +83,22 @@ export interface SettingsHostProps {
   >;
 }
 
-export function SettingsHost({ session, tier, t, actions }: SettingsHostProps) {
+export function SettingsHost(props: SettingsHostProps) {
   const settingsOpen = useShell((state) => state.settingsOpen);
-  const mode = useCore((state) => state.mode);
+  return settingsOpen ? <OpenSettings {...props} /> : null;
+}
+
+/** The dialog with what it measures: the memory is sampled only while somebody can see it. */
+function OpenSettings({ session, tier, t, actions }: SettingsHostProps) {
   const author = useAnnotationAuthor();
   const { activeTab } = useEditState(session, tier);
-  if (!settingsOpen) return null;
+  const memory = useMemoryUsage();
+  useMemorySampler(session, tier);
   return (
     <DialogBoundary t={t} onClose={closeSettings}>
       <SettingsDialog
         t={t}
         onClose={closeSettings}
-        mode={mode}
-        onModeChange={actions.changeMode}
         author={author}
         onAuthorChange={chooseAuthor}
         sensitive={activeTab === null ? null : activeTab.sensitive}
@@ -106,6 +111,8 @@ export function SettingsHost({ session, tier, t, actions }: SettingsHostProps) {
           closeSettings();
           actions.showShortcuts();
         }}
+        memory={memory}
+        tier={tier}
       />
     </DialogBoundary>
   );

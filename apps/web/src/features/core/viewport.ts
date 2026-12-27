@@ -1,7 +1,9 @@
 import { useEffect } from 'react';
-import { COMPACT_VIEW_QUERY, compactViewportChanged } from './core-store';
+import { compactLayoutChanged } from '../shell/shell-store';
+import { compactViewportChanged } from './core-store';
+import { COMPACT_QUERY } from './use-media-query';
 
-/** What `watchCompactViewport` needs of a `MediaQueryList`. */
+/** What `watchCompactViewport` needs of the `MediaQueryList` of `COMPACT_QUERY`. */
 export type CompactViewportQuery = Pick<
   MediaQueryList,
   'matches' | 'addEventListener' | 'removeEventListener'
@@ -9,12 +11,15 @@ export type CompactViewportQuery = Pick<
 
 /** Report every crossing of the compact breakpoint to the core store; returns the stop function. */
 export function watchCompactViewport(media: CompactViewportQuery): () => void {
-  const onChange = () => compactViewportChanged(media.matches);
+  const onChange = () => {
+    compactViewportChanged(media.matches);
+    compactLayoutChanged();
+  };
   media.addEventListener('change', onChange);
   return () => media.removeEventListener('change', onChange);
 }
 
-/** Keep the core store's `compactViewport` (and, on narrowing, the docks) in step with the window. */
+/** Keep the compact layout (and the panels, which cover the page in it) in step with the window. */
 export function useCompactViewport(): void {
-  useEffect(() => watchCompactViewport(window.matchMedia(COMPACT_VIEW_QUERY)), []);
+  useEffect(() => watchCompactViewport(window.matchMedia(COMPACT_QUERY)), []);
 }

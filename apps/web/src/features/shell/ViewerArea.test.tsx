@@ -8,7 +8,7 @@
 
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { AnnotationMark } from 'pdf-core';
+import type { AnnotationMark, ExistingAnnotation } from 'pdf-core';
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import { SessionStore } from 'pdf-model';
 import { createTranslator } from 'pdf-shared';
@@ -27,6 +27,7 @@ import { initialMarksState, marksStore } from '../marks/marks-store';
 import { hideStartScreen, initialOpenState, lockTab, openStore } from '../open/open-store';
 import { initialSaveState, saveStore, viewerChanged } from '../save/save-store';
 import { initialSelectionState, selectionStore } from '../selection/selection-store';
+import { closeRightPanel, initialShellState, openRightPanel, shellStore } from './shell-store';
 import { ViewerArea } from './ViewerArea';
 
 vi.mock('pdf-ui/viewer', async () => {
@@ -43,7 +44,6 @@ vi.mock('pdf-ui/viewer', async () => {
       onScaleChange: (scale: number) => void;
       onModifiedChange: () => void;
       onLayoutChange: () => void;
-      onReplace: ((query: string) => void) | undefined;
       overlay: ReactNode;
     }) =>
       createElement(
@@ -66,13 +66,6 @@ vi.mock('pdf-ui/viewer', async () => {
         createElement('button', { type: 'button', onClick: () => props.onScaleChange(1.5) }, 'scale 1.5'),
         createElement('button', { type: 'button', onClick: props.onModifiedChange }, 'modified'),
         createElement('button', { type: 'button', onClick: props.onLayoutChange }, 'layout'),
-        props.onReplace === undefined
-          ? null
-          : createElement(
-              'button',
-              { type: 'button', onClick: () => props.onReplace?.('needle') },
-              'replace',
-            ),
         props.overlay,
       ),
   };
@@ -88,6 +81,8 @@ vi.mock('pdf-ui/tools', async (original) => {
       selectedKeys: readonly string[];
       disabled: boolean;
       resizeLabel: string;
+      followsLinks: boolean;
+      onLinkOffer: (key: string) => void;
       onSelectionChange: (keys: readonly string[]) => void;
       onMove: (keys: readonly string[], dx: number, dy: number) => void;
       onResize: (key: string, rect: readonly [number, number, number, number]) => void;
@@ -102,7 +97,18 @@ vi.mock('pdf-ui/tools', async (original) => {
           'data-selected': props.selectedKeys.join(','),
           'data-disabled': String(props.disabled),
           'data-resize-label': props.resizeLabel,
+          'data-follows-links': String(props.followsLinks),
         },
+        createElement(
+          'button',
+          { type: 'button', onClick: () => props.onSelectionChange(['existing:0:7R']) },
+          'click link',
+        ),
+        createElement(
+          'button',
+          { type: 'button', onClick: () => props.onLinkOffer('existing:0:7R') },
+          'enter on link',
+        ),
         createElement(
           'button',
           { type: 'button', onClick: () => props.onSelectionChange(['x', 'y']) },
@@ -133,7 +139,9 @@ vi.mock('pdf-ui/ui', async (original) => {
       textColor: string;
       fontSize: number;
       onCreate: (mark: unknown) => void;
-      onDone: () => void;
+      onStart: () => void;
+      isTaken: (clientX: number, clientY: number) => boolean;
+      onPick: (clientX: number, clientY: number) => boolean;
       onRegion: (region: unknown) => void;
     }) =>
       createElement(
@@ -161,7 +169,19 @@ vi.mock('pdf-ui/ui', async (original) => {
           { type: 'button', onClick: () => props.onCreate(markOf('note', 'n1')) },
           'create note',
         ),
-        createElement('button', { type: 'button', onClick: props.onDone }, 'done'),
+        ...(['underline', 'ink', 'shapes', 'freetext'] as const).map((kind) =>
+          createElement(
+            'button',
+            { key: kind, type: 'button', onClick: () => props.onCreate(markOf(kind, kind)) },
+            `create ${kind}`,
+          ),
+        ),
+        createElement('button', { type: 'button', onClick: props.onStart }, 'start another'),
+        createElement(
+          'button',
+          { type: 'button', onClick: () => picked(props.onPick(20, 20)) },
+          'click a mark',
+        ),
         createElement('button', { type: 'button', onClick: () => props.onRegion(region) }, 'region'),
       ),
   };
@@ -230,16 +250,12 @@ vi.mock('../forms/FormsSurface', async () => {
 vi.mock('../selection/TextToolSurface', async () => {
   const { createElement } = await import('react');
   return {
-    TextToolSurface: (props: { layout: number; currentPage: number; onEdit: () => void }) =>
-      createElement(
-        'section',
-        {
-          'aria-label': 'text tool',
-          'data-page': String(props.currentPage),
-          'data-layout': String(props.layout),
-        },
-        createElement('button', { type: 'button', onClick: props.onEdit }, 'edit text'),
-      ),
+    TextToolSurface: (props: { layout: number; currentPage: number }) =>
+      createElement('section', {
+        'aria-label': 'text tool',
+        'data-page': String(props.currentPage),
+        'data-layout': String(props.layout),
+      }),
   };
 });
 
@@ -260,7 +276,7 @@ function markOf(kind: string, id: string): AnnotationMark {
   } as AnnotationMark;
 }
 
-// The right-dock reading-order layer is lazy: resolve the (mocked) panel module up front so the
+// The reading-order layer is lazy: resolve the (mocked) panel module up front so the
 // first open does not wait on a cold import. A static import would defeat the point.
 beforeAll(async () => {
   await import('pdf-ui/panels');
@@ -269,6 +285,8 @@ beforeAll(async () => {
 const t = createTranslator('en');
 const handle = { id: 'handle-1' } as unknown as PdfDocumentHandle;
 const viewer = { document: handle } as unknown as ViewerApi;
+/** What the shell answered to a click of the drawing tool. */
+const picked = vi.fn();
 let session: SessionStore;
 let actions: {
   openDialog: Mock;
@@ -277,7 +295,7 @@ let actions: {
   onDocumentReleased: Mock;
   onModifiedChange: Mock;
   onPlaceStamp: Mock;
-  onResizeStamp: Mock;
+  onResizeMark: Mock;
   onLinkRegion: Mock;
 };
 
@@ -301,6 +319,7 @@ afterEach(cleanup);
 beforeEach(() => {
   vi.clearAllMocks();
   coreStore.set(initialCoreState());
+  shellStore.set(initialShellState());
   saveStore.set(initialSaveState());
   openStore.set(initialOpenState());
   formsStore.set(initialFormsState());
@@ -315,18 +334,15 @@ beforeEach(() => {
     onDocumentReleased: vi.fn(),
     onModifiedChange: vi.fn(),
     onPlaceStamp: vi.fn(),
-    onResizeStamp: vi.fn(),
+    onResizeMark: vi.fn(),
     onLinkRegion: vi.fn(),
   };
 });
 
 describe('ViewerArea', () => {
-  it('shows nothing, not even the dock handles, until the engine has opened the document', () => {
-    coreStore.set({ leftDock: false, rightDock: false });
+  it('shows nothing until the engine has opened the document', () => {
     mount();
     expect(screen.queryByLabelText('viewer pane')).toBeNull();
-    expect(screen.queryByRole('button', { name: t('nav.togglePages') })).toBeNull();
-    expect(screen.queryByRole('button', { name: t('tools.all') })).toBeNull();
   });
 
   it('feeds the viewer the document, and arms its hand tool with the hand tool', () => {
@@ -340,18 +356,44 @@ describe('ViewerArea', () => {
     expect(attribute('viewer pane', 'data-hand')).toBe('false');
   });
 
-  it('reopens each dock from its edge handle and hides the handle while the dock is open', async () => {
-    const user = userEvent.setup();
+  it('lets a click follow a link with the hand tool only', () => {
     openTab();
-    coreStore.set({ leftDock: false, rightDock: false });
+    saveStore.set({ viewer });
     mount();
-    await user.click(screen.getByRole('button', { name: t('nav.togglePages') }));
-    expect(coreStore.get().leftDock).toBe(true);
-    expect(coreStore.get().rightDock).toBe(false);
-    expect(screen.queryByRole('button', { name: t('nav.togglePages') })).toBeNull();
-    await user.click(screen.getByRole('button', { name: t('tools.all') }));
-    expect(coreStore.get().rightDock).toBe(true);
-    expect(screen.queryByRole('button', { name: t('tools.all') })).toBeNull();
+    for (const tool of ['hand', 'select', 'ink'] as const) {
+      act(() => coreStore.set({ canvasTool: tool }));
+      expect(attribute('mark interaction', 'data-follows-links')).toBe(String(tool === 'hand'));
+    }
+  });
+
+  it.each(['click link', 'enter on link'])(
+    'shows the selected link beside the page on "%s"',
+    async (name) => {
+      const tab = openTab();
+      saveStore.set({ viewer });
+      existingInventoryRead({
+        tabId: tab.id,
+        bytesKey: 'source',
+        annotations: [
+          { id: '7R', pageIndex: 0, subtype: 'Link', kind: null } as unknown as ExistingAnnotation,
+        ],
+      });
+      openRightPanel('panel.comments');
+      mount();
+      await userEvent.click(screen.getByRole('button', { name }));
+      expect(selectionStore.get().selectedKeys).toEqual(['existing:0:7R']);
+      expect(selectionStore.get().linkToFocus).toBe(name === 'enter on link' ? 'existing:0:7R' : null);
+      expect(shellStore.get().rightPanel.command).toBe('edit.delete-mark');
+    },
+  );
+
+  it('leaves the open panel alone when other marks are selected', async () => {
+    openTab();
+    saveStore.set({ viewer });
+    openRightPanel('panel.comments');
+    mount();
+    await userEvent.click(screen.getByRole('button', { name: 'select marks' }));
+    expect(shellStore.get().rightPanel.command).toBe('panel.comments');
   });
 
   it('reports what the viewer does to the save store and the shell handlers', async () => {
@@ -396,18 +438,6 @@ describe('ViewerArea', () => {
     const shown = commits;
     await user.click(screen.getByRole('button', { name: 'layout' }));
     expect(commits).toBe(shown + 1);
-  });
-
-  it('opens find-and-replace from the viewer only while the document can be edited', async () => {
-    const user = userEvent.setup();
-    openTab();
-    mount();
-    expect(screen.queryByRole('button', { name: 'replace' })).toBeNull();
-    act(() => viewerChanged(viewer));
-    await user.click(screen.getByRole('button', { name: 'replace' }));
-    expect(actions.openDialog).toHaveBeenCalledWith('find-replace', { find: 'needle' });
-    act(() => coreStore.set({ busy: true }));
-    expect(screen.queryByRole('button', { name: 'replace' })).toBeNull();
   });
 
   it('draws no mark layer until the viewer has handed back its API', () => {
@@ -528,39 +558,50 @@ describe('ViewerArea', () => {
     expect(pendingOverlays(current ?? null).annotations.map((mark) => mark.id)).toEqual(['h1']);
     expect(attribute('annotation layer', 'data-marks')).toBe('1');
     expect(coreStore.get().canvasTool).toBe('highlight');
-    expect(coreStore.get().rightTab).not.toBe('comments');
+    expect(shellStore.get().rightPanel.command).toBeNull();
     expect(selectionStore.get().selectedKeys).toEqual([]);
   });
 
-  it('opens a created note for editing: selected, in the comments dock, with the pointer back on select', async () => {
+  it('opens a created note for editing: selected, in the comments panel, with the pointer back on select', async () => {
     const user = userEvent.setup();
     openTab();
     viewerChanged(viewer);
-    coreStore.set({ canvasTool: 'note', rightDock: false });
+    coreStore.set({ canvasTool: 'note' });
     mount();
     await user.click(screen.getByRole('button', { name: 'create note' }));
     expect(selectionStore.get().selectedKeys).toEqual([markTargetKey('annotation', 'n1', 1)]);
     expect(coreStore.get().canvasTool).toBe('select');
-    expect(coreStore.get().rightDock).toBe(true);
-    expect(coreStore.get().rightTab).toBe('comments');
+    expect(shellStore.get().rightPanel.command).toBe('panel.comments');
   });
 
-  it('puts the pointer back on select when the creation gesture ends', async () => {
+  it.each([
+    ['underline', [], 'null'],
+    ['ink', [], 'null'],
+    ['shapes', [markTargetKey('annotation', 'shapes', 1)], 'adjust'],
+    ['freetext', [markTargetKey('annotation', 'freetext', 1)], 'adjust'],
+  ] as const)('keeps the %s tool after a mark, with %j selected', async (kind, selected, mode) => {
     const user = userEvent.setup();
     openTab();
     viewerChanged(viewer);
-    coreStore.set({ canvasTool: 'ink' });
+    coreStore.set({ canvasTool: kind });
     mount();
-    await user.click(screen.getByRole('button', { name: 'done' }));
-    expect(coreStore.get().canvasTool).toBe('select');
+    await user.click(screen.getByRole('button', { name: `create ${kind}` }));
+    expect(coreStore.get().canvasTool).toBe(kind);
+    expect(selectionStore.get().selectedKeys).toEqual(selected);
+    expect(attribute('mark interaction', 'data-mode')).toBe(mode);
+    // The next one lets go of it.
+    await user.click(screen.getByRole('button', { name: 'start another' }));
+    expect(selectionStore.get().selectedKeys).toEqual([]);
   });
 
-  it('holds a dragged link region for the dialog that asks where it should point', async () => {
+  it('puts the link tool away and holds its region for the dialog that asks where it should point', async () => {
     const user = userEvent.setup();
     openTab();
     viewerChanged(viewer);
+    coreStore.set({ canvasTool: 'link' });
     mount();
     await user.click(screen.getByRole('button', { name: 'region' }));
+    expect(coreStore.get().canvasTool).toBe('select');
     expect(actions.onLinkRegion).toHaveBeenCalledWith(region);
     expect(actions.openDialog).toHaveBeenCalledWith('link-add');
     expect(actions.onLinkRegion.mock.invocationCallOrder[0]).toBeLessThan(
@@ -603,7 +644,7 @@ describe('ViewerArea', () => {
     await user.click(screen.getByRole('button', { name: 'move marks' }));
     expect(actions.transformTargets).toHaveBeenCalledWith(['x'], { dx: 3, dy: 4, rotation: 0 });
     await user.click(screen.getByRole('button', { name: 'resize mark' }));
-    expect(actions.onResizeStamp).toHaveBeenCalledWith('k', [1, 2, 3, 4]);
+    expect(actions.onResizeMark).toHaveBeenCalledWith('k', [1, 2, 3, 4]);
   });
 
   it('hands stamp placement, field candidates and the text tool what they need', async () => {
@@ -618,19 +659,48 @@ describe('ViewerArea', () => {
     expect(attribute('field candidates', 'data-tab')).toBe(tab.id);
     expect(attribute('field candidates', 'data-can-edit')).toBe('true');
     expect(attribute('text tool', 'data-page')).toBe('4');
-    await user.click(screen.getByRole('button', { name: 'edit text' }));
-    expect(actions.openDialog).toHaveBeenCalledWith('text-edit');
   });
 
-  it('draws the reading-order boxes only while the accessibility tab of the open right dock is shown', async () => {
+  it.each([
+    ['shapes', true, 'shape'],
+    ['freetext', true, 'shape'],
+    // One gesture draws a link area; a mark under it is not asked.
+    ['link', false, null],
+  ] as const)('answers a click of the %s tool on a drawn mark: %s', async (tool, answer, key) => {
+    openTab();
+    viewerChanged({
+      ...viewer,
+      pointToPage: (x: number, y: number) => ({ pageIndex: 0, x, y }),
+      pageGeometry: () => null,
+      pageRect: () => null,
+    } as unknown as ViewerApi);
+    coreStore.set({ canvasTool: tool });
+    const box = { pageIndex: 0, boxes: [[10, 10, 40, 40]], label: '' };
+    marksStore.set({
+      targets: [
+        { ...box, key: 'shape', family: 'annotation', id: 'shape' },
+        { ...box, key: 'area', family: 'redaction', id: 'area' },
+      ] as never,
+    });
+    mount();
+    picked.mockClear();
+    await userEvent.click(screen.getByRole('button', { name: 'click a mark' }));
+    expect(picked).toHaveBeenCalledExactlyOnceWith(answer);
+    expect(selectionStore.get().selectedKeys).toEqual(key === null ? [] : [key]);
+    expect(coreStore.get().canvasTool).toBe(tool);
+  });
+
+  it('draws the reading-order boxes only while the accessibility panel is open', async () => {
     openTab();
     viewerChanged(viewer);
-    coreStore.set({ rightDock: true, rightTab: 'accessibility' });
+    openRightPanel('tools.accessibility');
     mount();
     expect(await screen.findByLabelText('reading order')).toBeTruthy();
-    act(() => coreStore.set({ rightTab: 'comments' }));
+    act(() => openRightPanel('panel.comments'));
     expect(screen.queryByLabelText('reading order')).toBeNull();
-    act(() => coreStore.set({ rightTab: 'accessibility', rightDock: false }));
+    act(() => openRightPanel('tools.accessibility'));
+    expect(await screen.findByLabelText('reading order')).toBeTruthy();
+    act(closeRightPanel);
     expect(screen.queryByLabelText('reading order')).toBeNull();
   });
 
@@ -638,7 +708,7 @@ describe('ViewerArea', () => {
     const user = userEvent.setup();
     openTab();
     viewerChanged(viewer);
-    coreStore.set({ rightDock: true, rightTab: 'accessibility' });
+    openRightPanel('tools.accessibility');
     mount();
     const layer = await screen.findByLabelText('reading order');
     const shown = Number(layer.getAttribute('data-layout'));

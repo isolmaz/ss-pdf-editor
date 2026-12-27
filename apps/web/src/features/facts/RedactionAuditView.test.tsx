@@ -13,6 +13,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { cancelOperation, coreStore, initialCoreState, isBusy, operationRunning } from '../core/core-store';
 import { adoptHandle, dropHandle } from '../core/handles';
 import { writeOverlay } from '../core/overlays';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import { RedactionAuditView } from './RedactionAuditView';
 import { redactionAuditStore, runRedactionAudit } from './redaction-audit';
 
@@ -60,6 +62,7 @@ beforeAll(async () => {
 }, 120_000);
 beforeEach(() => {
   coreStore.set(initialCoreState());
+  clearToasts();
   redactionAuditStore.set({ report: null, loading: false });
   ops.materializeBase.mockReset().mockResolvedValue(bytes);
   ops.redactionNeedles.mockReset().mockResolvedValue([]);
@@ -80,7 +83,7 @@ describe('runRedactionAudit', () => {
   it('searches for the words already erased plus those the pending marks cover, once each', async () => {
     const { store, tab } = openSession();
     const mark = { id: 'm1', pageIndex: 0 } as never;
-    writeOverlay(store, 'redactions', [{ id: 'r1', mark }] as never, 'tools.redact');
+    writeOverlay(store, 'redactions', [{ id: 'r1', mark }] as never, 'tool.tools.redact.label');
     ops.redactionNeedles.mockResolvedValue(['beta', 'gamma']);
 
     await runRedactionAudit({ store, t, erasedTerms: (id) => (id === tab.id ? ['alpha', 'beta'] : []) });
@@ -100,9 +103,7 @@ describe('runRedactionAudit', () => {
       report: { workingId: store.active?.working.id, audit: clean },
       loading: false,
     });
-    expect(coreStore.get().notice).toBe(
-      'The redaction audit ran against 3 term(s); the result is in the panel.',
-    );
+    expect(toastText()).toBe('The redaction audit ran against 3 term(s); the result is in the panel.');
   });
 
   it('searches for each longer word of an erased line as well, since a title repeats a name and not the line', async () => {
@@ -124,7 +125,7 @@ describe('runRedactionAudit', () => {
 
     await runRedactionAudit({ store, t, erasedTerms: () => [] });
 
-    expect(coreStore.get().notice).toBe(t('audit.notice.residual', { count: 1 }));
+    expect(toastText()).toBe(t('audit.notice.residual', { count: 1 }));
   });
 
   it('is loading while it runs, and says why when it cannot', async () => {
@@ -137,7 +138,7 @@ describe('runRedactionAudit', () => {
     await running;
 
     expect(redactionAuditStore.get()).toEqual({ report: null, loading: false });
-    expect(coreStore.get().notice).toBe(`${t(failure.messageKey)} ${t(failure.hintKey)}`);
+    expect(toastText()).toBe(`${t(failure.messageKey)} ${t(failure.hintKey)}`);
   });
 
   it('holds the document while it runs, so a second press is refused and Cancel stops it', async () => {
@@ -158,7 +159,7 @@ describe('runRedactionAudit', () => {
     expect(operationRunning()).toBe(true);
 
     await runRedactionAudit({ store, t, erasedTerms: () => [] });
-    expect(coreStore.get().notice).toBe(t('op.busy'));
+    expect(toastText()).toBe(t('op.busy'));
     expect(ops.auditRedactedDocument).toHaveBeenCalledTimes(1);
 
     cancelOperation();
@@ -169,7 +170,7 @@ describe('runRedactionAudit', () => {
     expect(isBusy()).toBe(false);
     expect(operationRunning()).toBe(false);
     // A Cancel the user pressed is not reported as a failure.
-    expect(coreStore.get().notice).toBe(t('op.busy'));
+    expect(toastText()).toBe(t('op.busy'));
   });
 
   it('reports a failure that is not a tool error as an internal one', async () => {
@@ -179,7 +180,7 @@ describe('runRedactionAudit', () => {
 
     await runRedactionAudit({ store, t, erasedTerms: () => [] });
 
-    expect(coreStore.get().notice).toBe(`${t(internal.messageKey)} ${t(internal.hintKey)}`);
+    expect(toastText()).toBe(`${t(internal.messageKey)} ${t(internal.hintKey)}`);
   });
 });
 

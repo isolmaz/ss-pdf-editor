@@ -10,6 +10,7 @@ import { Component, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { coreStore, initialCoreState } from '../core/core-store';
 import { adoptHandle } from '../core/handles';
+import { clearToasts, initialToastState, toastStore } from '../core/toast-store';
 import { factsRead, factsStore } from '../facts/facts-store';
 import { formInventoryKey, formInventoryRead, formsStore, initialFormsState } from '../forms/forms-store';
 import { initialMeasureState, measureStore } from '../measure/measure-store';
@@ -18,13 +19,19 @@ import { readingStore } from '../reading/reading-store';
 import { initialSaveState, saveStore, viewerChanged } from '../save/save-store';
 import { initialSelectionState, selectionStore } from '../selection/selection-store';
 import type { ShellActions } from './shell-actions';
-import { initialShellState, shellStore } from './shell-store';
-import { toggleFullscreen, useShellCommands } from './use-shell-commands';
+import { initialShellState, setTask, shellStore } from './shell-store';
+import { useShellCommands } from './use-shell-commands';
 
 const ui = vi.hoisted(() => ({ theme: 'light', setTheme: vi.fn() }));
 vi.mock('pdf-ui/ui', async (original) => ({
   ...(await original<typeof import('pdf-ui/ui')>()),
   useTheme: () => ({ theme: ui.theme, setTheme: ui.setTheme }),
+}));
+
+const presentation = vi.hoisted(() => ({ toggle: vi.fn() }));
+vi.mock('pdf-ui/tools', async (original) => ({
+  ...(await original<typeof import('pdf-ui/tools')>()),
+  usePresentation: () => presentation,
 }));
 
 const t = createTranslator('en');
@@ -93,8 +100,10 @@ afterEach(() => {
 beforeEach(() => {
   vi.clearAllMocks();
   coreStore.set(initialCoreState());
+  clearToasts();
   saveStore.set(initialSaveState());
   shellStore.set(initialShellState());
+  toastStore.set(initialToastState());
   openStore.set(initialOpenState());
   formsStore.set(initialFormsState());
   factsStore.set({ facts: null, failure: null });
@@ -132,7 +141,6 @@ beforeEach(() => {
       'checkOffline',
       'prepareOfflinePackages',
       'unlockActiveCopy',
-      'changeMode',
     ].map((name) => [name, vi.fn(async () => undefined)]),
   );
 });
@@ -205,14 +213,13 @@ describe('useShellCommands', () => {
     run(result, 'help.palette');
     expect(shellStore.get().libraryOpen).toBe(true);
     run(result, 'tools.compare');
-    expect(coreStore.get().rightTab).toBe('compare');
+    expect(shellStore.get().rightPanel.command).toBe('tools.compare');
     run(result, 'tools.redaction-audit');
-    expect(coreStore.get().rightTab).toBe('redaction-audit');
+    expect(shellStore.get().rightPanel.command).toBe('tools.redaction-audit');
     run(result, 'view.layers');
-    expect(coreStore.get().leftTab).toBe('layers');
-    const left = coreStore.get().leftDock;
+    expect(shellStore.get().leftPanel).toEqual({ open: true, view: 'layers' });
     run(result, 'view.left-dock');
-    expect(coreStore.get().leftDock).toBe(!left);
+    expect(shellStore.get().leftPanel).toEqual({ open: false, view: 'layers' });
     run(result, 'view.right-dock');
     run(result, 'view.reading');
     expect(readingStore.get().reading).toBe(true);
@@ -241,33 +248,23 @@ describe('useShellCommands', () => {
     expect(ui.setTheme).toHaveBeenCalledWith('light');
   });
 
-  it('enters and leaves fullscreen', async () => {
-    const request = vi.fn(async () => undefined);
-    const exit = vi.fn(async () => undefined);
-    Object.defineProperty(document.documentElement, 'requestFullscreen', {
-      configurable: true,
-      value: request,
-    });
-    Object.defineProperty(document, 'exitFullscreen', { configurable: true, value: exit });
-    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: null });
-    await toggleFullscreen();
-    expect(request).toHaveBeenCalled();
-    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: document.body });
-    await toggleFullscreen();
-    expect(exit).toHaveBeenCalled();
-    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: null });
-  });
-
-  it('runs the fullscreen command', () => {
-    const request = vi.fn(async () => undefined);
-    Object.defineProperty(document.documentElement, 'requestFullscreen', {
-      configurable: true,
-      value: request,
-    });
-    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: null });
+  it('leaves the page organiser for a command that shows on the pages', () => {
+    openReadyTab();
     const { result } = mount();
-    run(result, 'view.fullscreen');
-    expect(request).toHaveBeenCalled();
+    const shown: Record<string, () => unknown> = {
+      'view.fullscreen': () => presentation.toggle.mock.calls.length,
+      'view.reading': () => readingStore.get().reading,
+      'view.magnifier': () => readingStore.get().magnifierOn,
+      'view.snapshot': () => actions.openSnapshotMenu?.mock.calls.length,
+    };
+    for (const [id, state] of Object.entries(shown)) {
+      act(() => setTask('annotate'));
+      act(() => setTask('pages'));
+      const before = state();
+      run(result, id);
+      expect(state(), id).not.toEqual(before);
+      expect(shellStore.get().task, id).toBe('annotate');
+    }
   });
 
   it('runs a tool at once when it needs no document', () => {
@@ -365,7 +362,7 @@ describe('useShellCommands', () => {
       openReadyTab();
     });
     expect(actions.openDialog).not.toHaveBeenCalled();
-    expect(coreStore.get().notice).toContain(t('cmd.reason.notProtected'));
+    expect(toastStore.get().toast?.text).toContain(t('cmd.reason.notProtected'));
     expect(openStore.get().pendingHomeCommand).toBeNull();
   });
 

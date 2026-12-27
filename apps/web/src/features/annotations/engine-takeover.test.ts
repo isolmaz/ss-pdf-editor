@@ -11,12 +11,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { pendingOverlays } from '../../operations';
 import { coreStore, initialCoreState } from '../core/core-store';
 import { adoptHandle, dropHandle } from '../core/handles';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import { writeAnnotations } from './annotation-marks';
 import { annotationsStore, chooseAuthor, chooseStyle, initialAnnotationsState } from './annotations-store';
 import { takeEngineAnnotations } from './engine-takeover';
 
 const t = createTranslator('en');
-const notice = () => coreStore.get().notice;
+const notice = toastText;
 
 /** An engine highlight over a text selection (annotation type 9), in PDF user space. */
 const highlight = (id: string, value: Record<string, unknown> = {}) => ({
@@ -49,6 +51,7 @@ const host = (api: ViewerApi | null) => ({ session, t, viewer: { current: api } 
 beforeEach(() => {
   vi.clearAllMocks();
   coreStore.set(initialCoreState());
+  clearToasts();
   annotationsStore.set(initialAnnotationsState());
   session = new SessionStore();
   session.openDocument({ name: 'a.pdf', bytes: new Uint8Array([1]), sha256: 'hash', pageCount: 2 });

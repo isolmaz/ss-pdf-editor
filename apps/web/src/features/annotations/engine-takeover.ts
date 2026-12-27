@@ -12,8 +12,8 @@ import type { AnnotationMark } from 'pdf-core';
 import { marksFromEngineEntries } from 'pdf-core/ops/annotations';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import { pendingOverlays } from '../../operations';
-import { showNotice } from '../core/core-store';
 import { handleFor } from '../core/handles';
+import { showChange } from '../core/toast-store';
 import { writeAnnotations } from './annotation-marks';
 import { annotationsStore } from './annotations-store';
 import type { AnnotationHost } from './host';
@@ -57,6 +57,6 @@ export function takeEngineAnnotations(
   // confusing it with a restored owned annotation.
   const added = marks.map((mark) => ({ ...mark, id: crypto.randomUUID() }));
   writeAnnotations(session, [...current, ...added]);
-  showNotice(t('ann.captured', { count: marks.length }));
+  showChange(t('ann.captured', { count: marks.length }), session);
   return added;
 }

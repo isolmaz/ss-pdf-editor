@@ -1,111 +1,183 @@
-/** The strip under the header: the armed tool's settings (or the protected-copy notice) and the XFA banner. */
+/**
+ * The strip under the page of a narrow window. The page has to stay free while someone marks it, so
+ * the settings do not open by themselves there: the strip says what the armed tool waits for or what
+ * is selected, and holds the way to the settings and the main action.
+ */
 
 import type { SessionStore } from 'pdf-model';
-import type { DeviceTier, Translator } from 'pdf-shared';
-import { ToolProperties } from 'pdf-ui/tools';
-import { Button } from 'pdf-ui/ui';
+import type { DeviceTier, MessageKey, Translator } from 'pdf-shared';
+import type { CanvasToolId } from 'pdf-ui/tools';
+import type { ReactNode } from 'react';
 import { styledToolOf } from '../annotations/annotation-style';
-import { chooseStyle, useToolStyle } from '../annotations/annotations-store';
-import { selectShape, selectTool, useCore } from '../core/core-store';
-import { XfaBanner } from '../forms/FormsSurface';
-import { useExistingAnnotations } from '../forms/forms-store';
-import { useRedactionMarks } from '../marks/redaction';
+import { useToolStyle } from '../annotations/annotations-store';
+import { selectTool, useCore } from '../core/core-store';
+import { reviewRedactions, useRedactionMarks } from '../marks/redaction';
 import type { MarkActions } from '../marks/use-mark-actions';
-import { MeasureSettingsStrip } from '../measure/MeasureSettingsStrip';
-import { useMeasureMode } from '../measure/measure-store';
-import { useSave } from '../save/save-store';
-import { clearMarkSelection, useSelection } from '../selection/selection-store';
+import { useSelection } from '../selection/selection-store';
+import { applyTextEdit, discardTextEdit } from '../selection/text-edit-actions';
+import { useTextTool } from '../selection/text-tool-store';
+import { LinkButton, LinkDetails, useSelectedLink } from './LinkActions';
+import { openSettingsPanel, usePanelSubject } from './right-panel';
+import { useSelectedKind } from './SettingsView';
 import type { ShellActions } from './shell-actions';
+import { useShell } from './shell-store';
 import { useEditState } from './use-edit-state';
+import { useRunningWork } from './use-running-work';
+
+const HINTS: Readonly<Partial<Record<CanvasToolId, MessageKey>>> = {
+  text: 'tool.tools.text-edit.hint',
+  freetext: 'tool.tools.freetext.hint',
+  link: 'tool.tools.link.hint',
+  highlight: 'tool.tools.highlight.hint',
+  underline: 'tool.tools.underline.hint',
+  strikeout: 'tool.tools.strikeout.hint',
+  squiggly: 'tool.tools.squiggly.hint',
+  note: 'tool.tools.note.hint',
+  ink: 'tool.tools.ink.hint',
+  shapes: 'tool.tools.shapes.hint',
+  measure: 'tool.tools.measure-distance.hint',
+  stamp: 'tool.hint.stamp',
+  redact: 'tool.tools.redact.hint',
+};
 
 export interface ToolStripProps {
   readonly session: SessionStore;
   readonly tier: DeviceTier;
   readonly t: Translator;
-  readonly actions: Pick<ShellActions, 'openDialog' | 'openXfaForm'> & {
-    readonly unlockActiveCopy: () => Promise<void>;
-    readonly removeTargets: MarkActions['removeTargets'];
-    readonly transformTargets: MarkActions['transformTargets'];
-  };
+  readonly actions: Pick<MarkActions, 'removeTargets'> & Pick<ShellActions, 'openDialog'>;
+}
+
+function StripButton({
+  danger = false,
+  outlined = false,
+  disabled = false,
+  onClick,
+  children,
+}: {
+  readonly danger?: boolean;
+  readonly outlined?: boolean;
+  readonly disabled?: boolean;
+  readonly onClick: () => void;
+  readonly children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className={`flex h-pdf-control shrink-0 items-center rounded-pdf-control px-3 font-medium hover:bg-kumo-tint ${
+        danger ? 'text-kumo-danger' : ''
+      } ${outlined ? 'border border-pdf-control-line' : ''}`}
+    >
+      {children}
+    </button>
+  );
 }
 
 export function ToolStrip({ session, tier, t, actions }: ToolStripProps) {
-  const { activeTab, canEdit, locked, isHome } = useEditState(session, tier);
-  const busy = useCore((state) => state.busy);
-  const canvasTool = useCore((state) => state.canvasTool);
-  const shape = useCore((state) => state.shape);
-  const viewer = useSave((state) => state.viewer);
-  const measureMode = useMeasureMode();
+  const { activeTab, canEdit } = useEditState(session, tier);
+  const compact = useCore((state) => state.compactViewport);
+  const tool = useCore((state) => state.canvasTool);
+  const { color } = useToolStyle(styledToolOf(tool));
   const selectedKeys = useSelection((state) => state.selectedKeys);
-  const { redactionMarks } = useRedactionMarks(session);
-  const existingAnnotations = useExistingAnnotations(activeTab);
-  // Each tool edits its own style; a tool without one shows no style controls, so the marker's
-  // stands in for it and is never written.
-  const styled = styledToolOf(canvasTool);
-  const style = useToolStyle(styled);
-  const measureStyle = useToolStyle('measure');
-  if (isHome || activeTab === null) return null;
+  const organizing = useShell((state) => state.task === 'pages');
+  const typing = useTextTool((state) => state.edit !== null);
+  const refusal = useTextTool((state) => state.refusal);
+  const kind = useSelectedKind(session, activeTab);
+  const subject = usePanelSubject();
+  const waiting = useRedactionMarks(session).redactionMarks.length;
+  const working = useRunningWork(session, t);
+  const selectedLink = useSelectedLink(session, tier);
+  if (!compact || activeTab === null) return null;
+  if (working !== null) {
+    return (
+      <section
+        aria-label={t('progress.label')}
+        className="flex h-12 shrink-0 items-center border-t border-kumo-line bg-kumo-base ps-4 pe-1 text-kumo-default"
+      >
+        {working}
+      </section>
+    );
+  }
+
+  const hint = HINTS[tool];
+  // The page organiser covers the marks.
+  const keys = organizing ? [] : selectedKeys;
+  let text: string;
+  let controls: ReactNode;
+  let details: ReactNode = null;
+  if (tool === 'redact' && waiting > 0) {
+    text = t('redact.count', { count: waiting });
+    controls = (
+      <>
+        <StripButton onClick={reviewRedactions}>{t('redact.review')}</StripButton>
+        <StripButton danger disabled={!canEdit} onClick={() => actions.openDialog('redact', {})}>
+          {t('op.apply')}
+        </StripButton>
+      </>
+    );
+  } else if (tool === 'text' && typing) {
+    text = t('text.title');
+    controls = (
+      <>
+        <StripButton onClick={openSettingsPanel}>{t('shell.menu.settings')}</StripButton>
+        <StripButton onClick={() => discardTextEdit({ session, t })}>{t('op.cancel')}</StripButton>
+        <StripButton outlined onClick={() => void applyTextEdit({ session, t })}>
+          {t('op.apply')}
+        </StripButton>
+      </>
+    );
+  } else if (tool === 'text' && refusal !== null) {
+    text = t(refusal);
+    controls = <StripButton onClick={() => selectTool('select')}>{t('op.cancel')}</StripButton>;
+  } else if (keys.length > 0 && tool !== 'text') {
+    text = t(kind.titleKey, { count: keys.length });
+    if (selectedLink !== null && selectedLink.target.kind !== 'page') {
+      details = <LinkDetails t={t} target={selectedLink.target} />;
+    }
+    controls = (
+      <>
+        {selectedLink === null ? null : <LinkButton t={t} link={selectedLink} />}
+        <StripButton onClick={openSettingsPanel}>{t('shell.menu.settings')}</StripButton>
+        <StripButton danger disabled={!canEdit} onClick={() => void actions.removeTargets(keys)}>
+          {t('mark.delete')}
+        </StripButton>
+      </>
+    );
+  } else if (hint !== undefined) {
+    text = t(hint);
+    controls =
+      subject?.kind === 'tool' ? (
+        <>
+          {tool === 'redact' ? null : (
+            <span
+              aria-hidden="true"
+              className="size-4 shrink-0 rounded-xs border border-pdf-control-line"
+              style={{ backgroundColor: color }}
+            />
+          )}
+          <StripButton onClick={openSettingsPanel}>{t('shell.menu.settings')}</StripButton>
+        </>
+      ) : (
+        <StripButton onClick={() => selectTool('select')}>{t('op.cancel')}</StripButton>
+      );
+  } else if (waiting > 0) {
+    text = t('redact.waiting', { count: waiting });
+    controls = <StripButton onClick={reviewRedactions}>{t('redact.review')}</StripButton>;
+  } else return null;
+
   return (
-    <>
-      {/* The tool strip: one row of **fixed height** whatever the armed tool offers — the
-          measure tool's own settings included — so arming a tool never moves the document.
-          It scrolls sideways on a narrow screen instead of wrapping into a taller row. */}
-      <div className="flex h-9 shrink-0 items-center overflow-x-auto overflow-y-hidden border-b border-kumo-line bg-kumo-base px-3">
-        {locked ? (
-          <div role="status" className="flex min-w-max items-center gap-2 text-xs text-kumo-warning">
-            <span>{t('locked.banner')}</span>
-            <Button size="sm" shape="base" disabled={busy} onClick={() => void actions.unlockActiveCopy()}>
-              {t('locked.unlockCopy')}
-            </Button>
-          </div>
-        ) : measureMode !== null && viewer !== null ? (
-          <MeasureSettingsStrip
-            t={t}
-            color={measureStyle.color}
-            onColor={(color) => chooseStyle('measure', { color })}
-            opacity={measureStyle.opacity}
-            onOpacity={(opacity) => chooseStyle('measure', { opacity })}
-            thickness={measureStyle.thickness}
-            onThickness={(thickness) => chooseStyle('measure', { thickness })}
-          />
-        ) : (
-          <ToolProperties
-            t={t}
-            tool={canvasTool}
-            color={style.color}
-            opacity={style.opacity}
-            thickness={style.thickness}
-            shape={shape}
-            textColor={style.color}
-            fontSize={style.fontSize}
-            onTextColor={(color) => chooseStyle(styled, { color })}
-            onFontSize={(fontSize) => chooseStyle(styled, { fontSize })}
-            redactionCount={redactionMarks.length}
-            onApplyRedaction={() => actions.openDialog('redact')}
-            onTool={selectTool}
-            selectedCount={selectedKeys.length}
-            disabled={!canEdit || (canvasTool === 'select' && existingAnnotations === null)}
-            onColor={(color) => chooseStyle(styled, { color })}
-            onOpacity={(opacity) => chooseStyle(styled, { opacity })}
-            onThickness={(thickness) => chooseStyle(styled, { thickness })}
-            onShape={selectShape}
-            // Selection actions share one intent across every mark family.
-            onDeleteSelection={() => void actions.removeTargets(selectedKeys)}
-            onRotateSelection={() =>
-              void actions.transformTargets(selectedKeys, { dx: 0, dy: 0, rotation: 90 })
-            }
-            onMoveSelection={(dx, dy) => void actions.transformTargets(selectedKeys, { dx, dy, rotation: 0 })}
-            onClearSelection={clearMarkSelection}
-          />
-        )}
+    <section
+      aria-label={t('panel.toolSettings')}
+      className="shrink-0 border-t border-kumo-line bg-kumo-base text-sm text-kumo-default"
+    >
+      {details === null ? null : <div className="px-4 pt-2">{details}</div>}
+      <div className="flex h-12 items-center gap-1 ps-4 pe-1">
+        <p aria-live="polite" className="min-w-0 flex-1 truncate font-medium">
+          {text}
+        </p>
+        {controls}
       </div>
-      <XfaBanner
-        t={t}
-        tab={activeTab}
-        canEdit={canEdit}
-        onFill={actions.openXfaForm}
-        onOpenDialog={actions.openDialog}
-      />
-    </>
+    </section>
   );
 }

@@ -15,12 +15,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pendingOverlays } from '../../operations';
 import { coreStore, initialCoreState } from '../core/core-store';
 import { adoptHandle, dropHandle } from '../core/handles';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import { exportAnnotationData, importAnnotationData } from './annotation-data';
 import { writeAnnotations } from './annotation-marks';
 import { annotationsStore, existingAnnotationsRead, initialAnnotationsState } from './annotations-store';
 
 const t = createTranslator('en');
-const notice = () => coreStore.get().notice;
+const notice = toastText;
 
 const mark = (id: string, extra: Partial<AnnotationMark> = {}): AnnotationMark => ({
   id,
@@ -53,6 +55,7 @@ const downloads: { name: string; blob: Blob }[] = [];
 
 beforeEach(() => {
   coreStore.set(initialCoreState());
+  clearToasts();
   annotationsStore.set(initialAnnotationsState());
   session = new SessionStore();
   session.openDocument({ name: 'report.pdf', bytes: new Uint8Array([1]), sha256: 'hash', pageCount: 3 });

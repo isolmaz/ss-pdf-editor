@@ -10,6 +10,8 @@ import { createTranslator } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { annotationsStore, initialAnnotationsState } from '../annotations/annotations-store';
 import { coreStore, initialCoreState } from '../core/core-store';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import { trustStore } from '../facts/trust-store';
 import { deleteLocalData } from './delete-local-data';
 import {
@@ -81,10 +83,11 @@ let failing: Set<string>;
 let cacheNames: Set<string>;
 let removeEntry: ReturnType<typeof vi.fn>;
 
-const notice = () => coreStore.get().notice;
+const notice = toastText;
 
 beforeEach(() => {
   coreStore.set(initialCoreState());
+  clearToasts();
   annotationsStore.set({ ...initialAnnotationsState(), author: 'Ada' });
   trustStore.set({
     roots: [{ id: 'root' }] as never,

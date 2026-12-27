@@ -3,22 +3,15 @@
 import type { MarkTransform } from 'pdf-core/ops/annotation-transform';
 import { transformPdfAnnotations } from 'pdf-core/ops/annotation-transform';
 import { type JsonValue, workingBytesKey } from 'pdf-model';
-import { failureLine } from 'pdf-shared';
 import { planMarkTransform } from '../../annotation-interaction';
 import { appendWarning, warningLine } from '../../notices';
 import { applyProducedBytes, hasEngineEdits, materializeBase } from '../../operations';
 import { type SaveStepDescription, stepWarnings } from '../../save-plan';
 import { knownExistingAnnotations } from '../annotations/annotations-store';
-import {
-  beginOperation,
-  endOperation,
-  isBusy,
-  operationRunning,
-  setBusy,
-  showNotice,
-} from '../core/core-store';
+import { beginOperation, endOperation, isBusy, operationRunning, setBusy } from '../core/core-store';
 import { canEdit, documentContext } from '../core/document';
 import { handleFor, swapHandle } from '../core/handles';
+import { showChange, showFailure, showProblem } from '../core/toast-store';
 import type { MarksHost } from './host';
 import { currentMarkTargets } from './marks-store';
 import { editableOverlays } from './overlays';
@@ -52,7 +45,7 @@ export function transformTargets(
       } as unknown as JsonValue,
       'ann.transform',
     );
-    showNotice(t('ann.transformed', { count }));
+    showChange(t('ann.transformed', { count }), session, tab.id);
     return true;
   }
   const controller = beginOperation();
@@ -63,7 +56,7 @@ export function transformTargets(
       const fresh = session.active;
       if (controller.signal.aborted) return;
       if (fresh?.id !== tab.id || workingBytesKey(fresh) !== workingBytesKey(tab)) {
-        showNotice(t('op.runDropped'));
+        showProblem(t('op.runDropped'));
         return;
       }
       const before = editableOverlays(fresh);
@@ -103,10 +96,14 @@ export function transformTargets(
         );
         swapHandle(t, fresh.id, next);
       }
-      showNotice(appendWarning(t('ann.transformed', { count }), warningLine(stepWarnings(executedSteps), t)));
+      showChange(
+        appendWarning(t('ann.transformed', { count }), warningLine(stepWarnings(executedSteps), t)),
+        session,
+        tab.id,
+      );
     } catch (error) {
       if (controller.signal.aborted) return;
-      showNotice(failureLine(error, t));
+      showFailure(error, t);
     } finally {
       if (endOperation(controller)) setBusy(false);
     }

@@ -6,16 +6,23 @@
 
 import type { Translator } from 'pdf-shared';
 import type { FieldValue } from 'pdf-ui';
+import type { OperationDialogSpec } from 'pdf-ui/ui';
 import type { OptionalCapability } from '../../offline';
 import type { PageAction } from '../../operations';
+import type { MarkActions } from '../marks/use-mark-actions';
+import type { SaveOptions } from '../save/save-actions';
 
 export interface ShellActions {
   readonly t: Translator;
   readonly openViaPicker: () => Promise<void>;
-  readonly saveActive: (tabId?: string) => Promise<boolean>;
+  readonly saveActive: (tabId?: string, options?: SaveOptions) => Promise<boolean>;
   readonly exportActive: (tabId?: string) => Promise<void>;
   readonly closeTab: (id: string) => void;
-  readonly openDialog: (id: string, presets?: Readonly<Record<string, FieldValue>>) => void;
+  readonly openDialog: (
+    id: string,
+    presets?: Readonly<Record<string, FieldValue>>,
+    adapt?: (spec: OperationDialogSpec) => OperationDialogSpec,
+  ) => void;
   readonly showShortcuts: () => void;
   readonly runPageAction: (action: PageAction) => void;
   readonly stepHistoryNow: (direction: 'undo' | 'redo') => boolean;
@@ -26,6 +33,8 @@ export interface ShellActions {
   readonly openSignature: () => void;
   readonly pickImage: () => void;
   readonly deleteMarkSelection: () => boolean;
+  /** Move or rotate marks. `false`: nothing started. */
+  readonly transformTargets: MarkActions['transformTargets'];
   readonly selectAllMarks: () => boolean;
   readonly toggleSensitiveSession: () => void;
   readonly purgeActiveDocument: () => Promise<void>;
@@ -34,6 +43,4 @@ export interface ShellActions {
   readonly prepareOfflinePackages: (extra?: OptionalCapability) => Promise<void>;
   /** Open an unlocked copy of a document that was opened with its password, in a new tab. */
   readonly unlockActiveCopy: () => Promise<void>;
-  /** Switch the interface mode; entering the simple mode also closes a dialog it hides. */
-  readonly changeMode: (mode: 'simple' | 'advanced') => void;
 }

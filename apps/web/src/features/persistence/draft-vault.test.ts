@@ -9,6 +9,8 @@ import { createTranslator } from 'pdf-shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadRecentDocuments, saveRecentDocuments } from '../../recent';
 import { coreStore, initialCoreState } from '../core/core-store';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import {
   announceOpenKeys,
   forgetDocument,
@@ -34,11 +36,12 @@ const t = createTranslator('en');
 let storage: MemoryStorage;
 
 function notice(): string | null {
-  return coreStore.get().notice;
+  return toastText();
 }
 
 beforeEach(() => {
   coreStore.set(initialCoreState());
+  clearToasts();
   resetPersistence();
   handles.deleteRecentHandle.mockReset();
   handles.deleteRecentHandle.mockResolvedValue(undefined);

@@ -2,11 +2,12 @@
 
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import type { SessionStore, SessionTab } from 'pdf-model';
-import { failureLine, type Translator } from 'pdf-shared';
+import type { Translator } from 'pdf-shared';
 import { useEffect } from 'react';
 import { materializeBase } from '../../operations';
-import { selectTool, showNotice, useCore } from '../core/core-store';
+import { selectTool, useCore } from '../core/core-store';
 import { documentContext } from '../core/document';
+import { showFailure } from '../core/toast-store';
 import { textToolBytesFrozen } from './text-tool-store';
 
 /**
@@ -37,7 +38,7 @@ export function useTextToolBytes(
       } catch (error) {
         if (cancelled) return;
         textToolBytesFrozen(null);
-        showNotice(failureLine(error, t));
+        showFailure(error, t);
         selectTool('select');
       }
     })();

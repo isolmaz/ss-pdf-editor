@@ -24,12 +24,12 @@ import {
   setBusy,
 } from '../core/core-store';
 import { adoptHandle, dropHandle, handleFor } from '../core/handles';
+import { clearToasts, initialToastState, toastStore } from '../core/toast-store';
 import { initialOpenState, lockTab, openStore } from '../open/open-store';
 import { viewerChanged } from '../save/save-store';
 import {
   type ActionHost,
   type PressHost,
-  requestCancel,
   runPageAction,
   stepHistory,
   stepHistoryNow,
@@ -74,6 +74,9 @@ const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 async function settle(): Promise<void> {
   for (let turn = 0; turn < 5; turn += 1) await tick();
 }
+
+/** The message on screen. */
+const said = () => toastStore.get().toast?.text ?? null;
 
 let session: SessionStore;
 let tabId: string;
@@ -146,6 +149,8 @@ function giveHistory(): void {
 
 beforeEach(() => {
   coreStore.set(initialCoreState());
+  clearToasts();
+  toastStore.set(initialToastState());
   openStore.set(initialOpenState());
   session = new SessionStore();
   ({ id: tabId, handle } = openTab());
@@ -185,9 +190,7 @@ describe('runPageAction', () => {
     expect(operation?.signal.aborted).toBe(false);
     expect(operation?.onProgress).toBe(host.setProgress);
     expect(handleFor(tabId)).toBe(next);
-    expect(coreStore.get().notice).toBe(
-      t('op.result.applied', { label: t('pages.rotate.done', { count: 1 }) }),
-    );
+    expect(said()).toBe(t('pages.rotate.done', { count: 1 }));
     expect(host.setProgress).toHaveBeenLastCalledWith(null);
     expect(operationRunning()).toBe(false);
   });
@@ -205,9 +208,41 @@ describe('runPageAction', () => {
     await vi.waitFor(() => expect(isBusy()).toBe(false));
 
     expect(pageAction.mock.calls.map((call) => call[1])).toEqual([[0, 1], [2]]);
-    expect(coreStore.get().notice).toBe(
-      t('op.result.applied', { label: t('pages.rotate.done', { count: 1 }) }),
-    );
+    expect(said()).toBe(t('pages.rotate.done', { count: 1 }));
+  });
+
+  it('offers to undo the step it made, in the document it made it in', async () => {
+    const running = deferred<Operations.AppliedPageAction | null>();
+    pageAction.mockReturnValue(running.promise);
+
+    runPageAction(actionHost(), { kind: 'move', toIndex: 0 });
+    session.setOverlays(tabId, { marks: ['a'] } as unknown as JsonValue, 'ann.engineEdit');
+    openTab('other.pdf');
+    running.resolve({ handle: fakeHandle(), lost: [] });
+    await vi.waitFor(() => expect(isBusy()).toBe(false));
+
+    const entries = session.getSnapshot().tabs.find((tab) => tab.id === tabId)?.journal.entries ?? [];
+    expect(entries).toHaveLength(1);
+    expect(toastStore.get().toast).toMatchObject({
+      kind: 'change',
+      step: { tabId, entryId: entries[0]?.id },
+    });
+  });
+
+  it('clears the selection once its pages are deleted, and keeps it for every other action', async () => {
+    pageAction.mockImplementation(async () => ({ handle: fakeHandle(), lost: [] }));
+    const act = async (kind: 'rotate' | 'delete') => {
+      runPageAction(
+        actionHost({ selectedPages: { current: [0, 1] } }),
+        kind === 'delete' ? { kind } : { kind, direction: 'left' },
+      );
+      await vi.waitFor(() => expect(isBusy()).toBe(false));
+      viewerChanged({ document: handleFor(tabId) } as unknown as ViewerApi);
+      return openStore.get().selectedPages;
+    };
+    openStore.set({ selectedPages: [0, 1] });
+    expect(await act('rotate')).toEqual([0, 1]);
+    expect(await act('delete')).toEqual([]);
   });
 
   it('says so when the action changed nothing, and keeps the handle', async () => {
@@ -217,7 +252,7 @@ describe('runPageAction', () => {
     runPageAction(host, { kind: 'delete' });
     await vi.waitFor(() => expect(isBusy()).toBe(false));
 
-    expect(coreStore.get().notice).toBe(t('op.result.noChangePages'));
+    expect(said()).toBe(t('op.result.noChangePages'));
     expect(handleFor(tabId)).toBe(handle);
   });
 
@@ -230,21 +265,31 @@ describe('runPageAction', () => {
     runPageAction(actionHost(), { kind: 'delete' });
     await vi.waitFor(() => expect(isBusy()).toBe(false));
 
-    const done = t('op.result.applied', { label: t('pages.delete.done', { count: 1 }) });
-    expect(coreStore.get().notice).toBe(`${done} ${t('op.note.compose.catalog')}`);
+    const done = t('pages.delete.done', { count: 1 });
+    expect(said()).toBe(`${done} ${t('op.note.compose.catalog')}`);
   });
 
   it('reports a tool error in the tool’s own words and releases the document', async () => {
-    const error = new ToolError('aborted', { engine: 'model' });
+    const error = new ToolError('no-text', { engine: 'model' });
     pageAction.mockRejectedValue(error);
     const host = actionHost();
 
     runPageAction(host, { kind: 'delete' });
     await vi.waitFor(() => expect(isBusy()).toBe(false));
 
-    expect(coreStore.get().notice).toBe(`${t(error.messageKey)} ${t(error.hintKey)}`);
+    expect(said()).toBe(`${t(error.messageKey)} ${t(error.hintKey)}`);
     expect(operationRunning()).toBe(false);
     expect(host.setProgress).toHaveBeenLastCalledWith(null);
+  });
+
+  it('says nothing more about an action the user stopped, and releases the document', async () => {
+    pageAction.mockRejectedValue(new ToolError('aborted', { engine: 'model' }));
+
+    runPageAction(actionHost(), { kind: 'delete' });
+    await vi.waitFor(() => expect(isBusy()).toBe(false));
+
+    expect(said()).toBeNull();
+    expect(operationRunning()).toBe(false);
   });
 
   it('reports anything else as an internal error', async () => {
@@ -255,7 +300,7 @@ describe('runPageAction', () => {
     runPageAction(host, { kind: 'delete' });
     await vi.waitFor(() => expect(isBusy()).toBe(false));
 
-    expect(coreStore.get().notice).toBe(`${t(internal.messageKey)} ${t(internal.hintKey)}`);
+    expect(said()).toBe(`${t(internal.messageKey)} ${t(internal.hintKey)}`);
   });
 
   it('leaves the document to a newer operation that took it while this one ran', async () => {
@@ -267,7 +312,7 @@ describe('runPageAction', () => {
     const newer = new AbortController();
     coreStore.set({ operation: newer });
     running.resolve(null);
-    await vi.waitFor(() => expect(coreStore.get().notice).toBe(t('op.result.noChangePages')));
+    await vi.waitFor(() => expect(said()).toBe(t('op.result.noChangePages')));
 
     expect(coreStore.get().operation).toBe(newer);
     expect(isBusy()).toBe(true);
@@ -281,7 +326,7 @@ describe('runPageAction', () => {
 
     runPageAction(host, { kind: 'delete' });
 
-    expect(coreStore.get().notice).toBe(t('locked.banner'));
+    expect(said()).toBe(t('locked.banner'));
     expect(host.setProgress).not.toHaveBeenCalled();
     expect(pageAction).not.toHaveBeenCalled();
   });
@@ -296,7 +341,7 @@ describe('runPageAction', () => {
     adoptHandle(tabId, handle);
 
     for (const host of [closed, noHandle]) {
-      expect(coreStore.get().notice).not.toBe(t('op.busy'));
+      expect(said()).not.toBe(t('op.busy'));
       expect(host.setProgress).not.toHaveBeenCalled();
     }
     expect(pageAction).not.toHaveBeenCalled();
@@ -308,7 +353,7 @@ describe('runPageAction', () => {
 
     runPageAction(host, { kind: 'delete' });
 
-    expect(coreStore.get().notice).toBe(t('op.busy'));
+    expect(said()).toBe(t('op.busy'));
     expect(pageAction).not.toHaveBeenCalled();
   });
 
@@ -318,27 +363,9 @@ describe('runPageAction', () => {
 
     runPageAction(host, { kind: 'delete' });
 
-    expect(coreStore.get().notice).toBe(t('op.busy'));
+    expect(said()).toBe(t('op.busy'));
     expect(pageAction).not.toHaveBeenCalled();
     expect(operationRunning()).toBe(false);
-  });
-});
-
-describe('requestCancel', () => {
-  it('aborts what holds the document and says the request was heard', () => {
-    const controller = new AbortController();
-
-    coreStore.set({ operation: controller });
-    requestCancel({ t });
-
-    expect(controller.signal.aborted).toBe(true);
-    expect(coreStore.get().notice).toBe(t('op.cancelRequested'));
-  });
-
-  it('still says it when nothing was running', () => {
-    requestCancel({ t });
-
-    expect(coreStore.get().notice).toBe(t('op.cancelRequested'));
   });
 });
 
@@ -357,7 +384,7 @@ describe('stepHistory', () => {
     expect(direction).toBe('undo');
     expect(operation?.signal.aborted).toBe(false);
     expect(handleFor(tabId)).toBe(handle);
-    expect(coreStore.get().notice).toBe(t('op.undo.done', { label: t('pages.rotate.done', { count: 1 }) }));
+    expect(said()).toBe(t('op.undo.done', { label: t('pages.rotate.done', { count: 1 }) }));
     expect(isBusy()).toBe(false);
     expect(operationRunning()).toBe(false);
   });
@@ -379,7 +406,7 @@ describe('stepHistory', () => {
     expect(handleFor(tabId)).toBe(restored);
     const update = host.mocks.setCurrentPage.mock.calls[0]?.[0] as (page: number) => number;
     expect([update(0), update(1), update(5)]).toEqual([0, 1, 1]);
-    expect(coreStore.get().notice).toBe(t('op.undo.done', { label: t('pages.rotate.done', { count: 1 }) }));
+    expect(said()).toBe(t('op.undo.done', { label: t('pages.rotate.done', { count: 1 }) }));
   });
 
   it('forgets the carried values when the restored step has none', async () => {
@@ -428,7 +455,7 @@ describe('stepHistory', () => {
     await stepHistory(pressHost(session), 'undo');
 
     expect(historyStep).toHaveBeenCalledOnce();
-    expect(coreStore.get().notice).toBe(t('op.undo.unavailable'));
+    expect(said()).toBe(t('op.undo.unavailable'));
     expect(isBusy()).toBe(false);
   });
 
@@ -441,7 +468,7 @@ describe('stepHistory', () => {
 
       await stepHistory(pressHost(session), direction);
 
-      expect(coreStore.get().notice).toBeNull();
+      expect(said()).toBeNull();
       expect(historyStep).not.toHaveBeenCalled();
       expect(isBusy()).toBe(false);
       expect(operationRunning()).toBe(false);
@@ -456,17 +483,17 @@ describe('stepHistory', () => {
     answer.resolve(null);
     await run;
 
-    expect(coreStore.get().notice).toBeNull();
+    expect(said()).toBeNull();
   });
 
   it('reports a failure in the tool’s words, and releases the document', async () => {
-    const error = new ToolError('aborted', { engine: 'model' });
+    const error = new ToolError('no-text', { engine: 'model' });
     historyStep.mockRejectedValue(error);
     const host = pressHost(session);
 
     await stepHistory(host, 'undo');
 
-    expect(coreStore.get().notice).toBe(`${t(error.messageKey)} ${t(error.hintKey)}`);
+    expect(said()).toBe(`${t(error.messageKey)} ${t(error.hintKey)}`);
     expect(isBusy()).toBe(false);
     expect(operationRunning()).toBe(false);
   });
@@ -478,7 +505,7 @@ describe('stepHistory', () => {
     openTab('other.pdf');
     left.reject(new Error('gone'));
     await leaving;
-    expect(coreStore.get().notice).toBeNull();
+    expect(said()).toBeNull();
 
     session.setActive(tabId);
     const cancelled = deferred<never>();
@@ -488,7 +515,7 @@ describe('stepHistory', () => {
     cancelOperation();
     cancelled.reject(new ToolError('aborted', { engine: 'model' }));
     await cancelling;
-    expect(coreStore.get().notice).toBeNull();
+    expect(said()).toBeNull();
   });
 
   it('leaves the document to a newer operation that took it while the step ran', async () => {
@@ -510,12 +537,12 @@ describe('stepHistory', () => {
     dropHandle(tabId);
     await stepHistory(pressHost(session), 'undo');
     adoptHandle(tabId, handle);
-    expect(coreStore.get().notice).toBeNull();
+    expect(said()).toBeNull();
     const held = pressHost(session, { cancel: { current: new AbortController() } });
     await stepHistory(held, 'undo');
 
     expect(historyStep).not.toHaveBeenCalled();
-    expect(coreStore.get().notice).toBe(t('op.busy'));
+    expect(said()).toBe(t('op.busy'));
   });
 
   it('refuses out loud while the document is busy', async () => {
@@ -524,7 +551,7 @@ describe('stepHistory', () => {
 
     await stepHistory(host, 'undo');
 
-    expect(coreStore.get().notice).toBe(t('op.busy'));
+    expect(said()).toBe(t('op.busy'));
     expect(historyStep).not.toHaveBeenCalled();
   });
 });
@@ -541,8 +568,8 @@ describe('stepHistoryNow', () => {
     expect(stepHistoryNow(pressHost(session), 'undo')).toBe(false);
     adoptHandle(tabId, handle);
 
-    expect(coreStore.get().notice).not.toBe(t('op.busy'));
-    expect(coreStore.get().notice).toBeNull();
+    expect(said()).not.toBe(t('op.busy'));
+    expect(said()).toBeNull();
   });
 
   it('declines and refuses while an operation is running', () => {
@@ -550,7 +577,7 @@ describe('stepHistoryNow', () => {
     const host = pressHost(session);
 
     expect(stepHistoryNow(host, 'undo')).toBe(false);
-    expect(coreStore.get().notice).toBe(t('op.busy'));
+    expect(said()).toBe(t('op.busy'));
     expect(host.checkpointEngineValues).not.toHaveBeenCalled();
   });
 
@@ -572,7 +599,7 @@ describe('stepHistoryNow', () => {
 
     expect(order).toEqual(['checkpoint', 'step']);
     expect(host.sweepOrphanAnnotations).not.toHaveBeenCalled();
-    expect(coreStore.get().notice).toBe(t('op.undo.done', { label: t('pages.rotate.done', { count: 1 }) }));
+    expect(said()).toBe(t('op.undo.done', { label: t('pages.rotate.done', { count: 1 }) }));
   });
 
   it('sweeps the orphans the engine’s pending gesture left, before it steps', async () => {
@@ -611,7 +638,7 @@ describe('stepHistoryNow', () => {
     stepHistoryNow(host, 'undo');
     setBusy(true);
     sweep.resolve();
-    await vi.waitFor(() => expect(coreStore.get().notice).toBe(t('op.busy')));
+    await vi.waitFor(() => expect(said()).toBe(t('op.busy')));
     setBusy(false);
     await settle();
 
@@ -628,7 +655,7 @@ describe('stepHistoryNow', () => {
     sweep.resolve();
     await settle();
 
-    expect(coreStore.get().notice).toBe(t('op.busy'));
+    expect(said()).toBe(t('op.busy'));
     expect(historyStep).not.toHaveBeenCalled();
   });
 
@@ -685,7 +712,7 @@ describe('stepHistoryNow', () => {
     setBusy(true);
     expect(stepHistoryNow(host, 'redo')).toBe(true);
     setBusy(false);
-    expect(coreStore.get().notice).not.toBe(t('op.busy'));
+    expect(said()).not.toBe(t('op.busy'));
     first.resolve(true);
     await settle();
 
@@ -693,13 +720,13 @@ describe('stepHistoryNow', () => {
   });
 
   it('reports a failure of the engine checkpoint in the tool’s words', async () => {
-    const error = new ToolError('aborted', { engine: 'model' });
+    const error = new ToolError('no-text', { engine: 'model' });
     const host = pressHost(session, { checkpoint: () => Promise.reject(error) });
 
     stepHistoryNow(host, 'undo');
     await settle();
 
-    expect(coreStore.get().notice).toBe(`${t(error.messageKey)} ${t(error.hintKey)}`);
+    expect(said()).toBe(`${t(error.messageKey)} ${t(error.hintKey)}`);
     expect(historyStep).not.toHaveBeenCalled();
   });
 
@@ -713,11 +740,12 @@ describe('stepHistoryNow', () => {
     checkpoint.reject(new Error('gone'));
     await settle();
 
-    expect(coreStore.get().notice).toBeNull();
+    expect(said()).toBeNull();
   });
 });
 
 describe('usePageActions', () => {
+  type HookHost = Parameters<typeof usePageActions>[0];
   function bound() {
     const host = pressHost(session);
     const actions = actionHost();
@@ -726,8 +754,8 @@ describe('usePageActions', () => {
       selectedPages: actions.selectedPages,
       currentPage: { current: 1 },
       setProgress: actions.setProgress,
-    } as PressHost & ActionHost;
-    const rendered = renderHook((props: PressHost & ActionHost) => usePageActions(props), {
+    } as HookHost;
+    const rendered = renderHook((props: HookHost) => usePageActions(props), {
       initialProps: input,
     });
     return { host, actions, input, rendered };

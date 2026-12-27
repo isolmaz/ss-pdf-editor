@@ -17,6 +17,8 @@ import {
 } from '../annotations/annotations-store';
 import { coreStore, initialCoreState } from '../core/core-store';
 import { adoptHandle, dropHandle, handleFor } from '../core/handles';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts, showResult } from '../core/toast-store';
 import { initialOpenState, openStore, showStartScreen } from '../open/open-store';
 import { persistDraft } from './draft-persist';
 import { persistedKeysFor, persistenceStore, resetPersistence } from './persistence-store';
@@ -59,7 +61,7 @@ async function recover(translator: { readonly current: Translator } = { current:
 }
 
 function notice(): string | null {
-  return coreStore.get().notice;
+  return toastText();
 }
 
 function stored(draft: Draft, bytes: Uint8Array = source): void {
@@ -69,6 +71,7 @@ function stored(draft: Draft, bytes: Uint8Array = source): void {
 
 beforeEach(() => {
   coreStore.set(initialCoreState());
+  clearToasts();
   annotationsStore.set(initialAnnotationsState());
   openStore.set(initialOpenState());
   resetPersistence();
@@ -475,7 +478,7 @@ describe('useDraftRecovery — a window that closed a moment ago', () => {
     stored(manifest('mine', { updatedAt: 1 }));
     render(<Recovery translator={{ current: en }} />);
     await act(() => vi.waitFor(() => expect(notice()).toBe(en('draft.restored', { count: 1 }))));
-    coreStore.set({ notice: 'Saved.' });
+    showResult('Saved.');
     await act(async () => resolve(true));
     await act(() => vi.waitFor(() => expect(outside.pruneRecentHandles).toHaveBeenCalled()));
     expect(store.getSnapshot().tabs.map((tab) => tab.id)).toEqual(['mine']);

@@ -8,7 +8,7 @@
 import { failureLine, type Translator } from 'pdf-shared';
 import { type ReactNode, Suspense } from 'react';
 import { ErrorBoundary } from '../../recovery';
-import { showNotice } from '../core/core-store';
+import { showFailure } from '../core/toast-store';
 
 export interface SurfaceBoundaryProps {
   readonly t: Translator;
@@ -39,7 +39,7 @@ export function PanelBoundary({ t, children }: SurfaceBoundaryProps) {
  */
 export function LayerBoundary({ t, children }: SurfaceBoundaryProps) {
   return (
-    <ErrorBoundary fallback={() => null} onCatch={(error) => showNotice(failureLine(error, t))}>
+    <ErrorBoundary fallback={() => null} onCatch={(error) => showFailure(error, t)}>
       {children}
     </ErrorBoundary>
   );
@@ -60,7 +60,7 @@ export function DialogBoundary({ t, onClose, children }: DialogBoundaryProps) {
       fallback={() => null}
       onCatch={(error) => {
         onClose();
-        showNotice(failureLine(error, t));
+        showFailure(error, t);
       }}
     >
       <Suspense fallback={null}>{children}</Suspense>

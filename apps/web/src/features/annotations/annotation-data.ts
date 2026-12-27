@@ -9,10 +9,9 @@
 import type { AnnotationDataResult } from 'pdf-core/ops/annotation-data';
 import type { AnnotationMark } from 'pdf-core/ops/annotations';
 import { workingPageCount } from 'pdf-model';
-import { failureLine } from 'pdf-shared';
 import { downloadFiles, pendingOverlays } from '../../operations';
-import { showNotice } from '../core/core-store';
 import { handleFor } from '../core/handles';
+import { showChange, showFailure, showProblem, showResult } from '../core/toast-store';
 import { writeAnnotations } from './annotation-marks';
 import { knownExistingAnnotations } from './annotations-store';
 import type { AnnotationHost } from './host';
@@ -36,7 +35,7 @@ export async function exportAnnotationData(host: DataHost, format: AnnotationDat
   try {
     await writeReview(host, format);
   } catch (error) {
-    showNotice(failureLine(error, host.t));
+    showFailure(error, host.t);
   }
 }
 
@@ -65,7 +64,7 @@ async function writeReview(host: DataHost, format: AnnotationDataFormat): Promis
       fileName: tab.name,
     });
     if (exported.count === 0) {
-      showNotice(t('ann.data.empty'));
+      showResult(t('ann.data.empty'));
       return;
     }
     bytes = exported.bytes;
@@ -88,7 +87,7 @@ async function writeReview(host: DataHost, format: AnnotationDataFormat): Promis
         : {}),
     });
     if (exported.count === 0) {
-      showNotice(t('ann.data.empty'));
+      showResult(t('ann.data.empty'));
       return;
     }
     bytes = exported.bytes;
@@ -98,7 +97,7 @@ async function writeReview(host: DataHost, format: AnnotationDataFormat): Promis
         : `${t('ann.data.exported', { count: exported.count, name })} ${t('ann.data.fdfSkipped', { count: exported.skipped })}`;
   } else {
     if (marks.length === 0) {
-      showNotice(t('ann.data.empty'));
+      showResult(t('ann.data.empty'));
       return;
     }
     const data = await import('pdf-core/ops/annotation-data');
@@ -106,7 +105,7 @@ async function writeReview(host: DataHost, format: AnnotationDataFormat): Promis
     message = t('ann.data.exported', { count: marks.length, name });
   }
   downloadFiles([{ name, bytes, mime: MEDIA_TYPES[format] }]);
-  showNotice(message);
+  showResult(message);
 }
 
 /** How far apart, in points, two tools may write the same corner of one comment. */
@@ -180,7 +179,7 @@ export async function importAnnotationData(host: DataHost, file: File): Promise<
     const marks = onPages.space === 'app' ? onPages.marks : await withoutKnown(onPages.marks);
     const parsed = { ...onPages, marks };
     if (session.active?.id !== target?.id) {
-      showNotice(t('ann.data.otherDocument'));
+      showProblem(t('ann.data.otherDocument'));
       return;
     }
     const alreadyThere = onPages.marks.length - marks.length;
@@ -222,15 +221,15 @@ export async function importAnnotationData(host: DataHost, file: File): Promise<
       (sum, mark) => sum + (mark.replies?.length ?? 0) + (mark.review === undefined ? 0 : 1),
       0,
     );
-    showNotice(
-      [
-        t('ann.data.imported', { count: result.marks.length }),
-        ...(answers === 0 ? [] : [t('ann.data.repliesImported', { count: answers })]),
-        ...(alreadyThere === 0 ? [] : [t('ann.data.alreadyThere', { count: alreadyThere })]),
-        ...(result.skipped === 0 ? [] : [t('ann.data.importSkipped', { count: result.skipped })]),
-      ].join(' '),
-    );
+    const text = [
+      t('ann.data.imported', { count: result.marks.length }),
+      ...(answers === 0 ? [] : [t('ann.data.repliesImported', { count: answers })]),
+      ...(alreadyThere === 0 ? [] : [t('ann.data.alreadyThere', { count: alreadyThere })]),
+      ...(result.skipped === 0 ? [] : [t('ann.data.importSkipped', { count: result.skipped })]),
+    ].join(' ');
+    if (result.marks.length > 0) showChange(text, session);
+    else showResult(text);
   } catch (error) {
-    showNotice(failureLine(error, t, 'data-file-invalid'));
+    showFailure(error, t, 'data-file-invalid');
   }
 }

@@ -9,8 +9,8 @@
  * the store, and renders the editor in the same commit that finds it there.
  */
 
-import { failureLine, type Translator } from 'pdf-shared';
-import { showNotice } from '../core/core-store';
+import type { Translator } from 'pdf-shared';
+import { showFailure } from '../core/toast-store';
 import { createStore, useStore } from '../store';
 import type * as EditorModule from './editor';
 
@@ -57,7 +57,7 @@ export function loadEditor(): Promise<EditorSurfaces> {
  */
 export function requestEditor(t: Translator): void {
   loadEditor().catch((error: unknown) => {
-    showNotice(failureLine(error, t));
+    showFailure(error, t);
   });
 }
 

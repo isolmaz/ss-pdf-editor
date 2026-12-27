@@ -17,10 +17,10 @@ import type { MessageKey } from 'pdf-shared';
 import { applyLayerWrite } from '../../lazy-ops';
 import { applyProducedBytes, materializeBase } from '../../operations';
 import { type SaveStepDescription, withStepWarnings } from '../../save-plan';
-import { showNotice } from '../core/core-store';
 import { documentContext } from '../core/document';
 import { runGatedOperation } from '../core/gated-operation';
 import { handleFor, swapHandle } from '../core/handles';
+import { showChange, showResult } from '../core/toast-store';
 import type { WriterHost } from './host';
 
 /**
@@ -39,7 +39,7 @@ export async function applyWriterOutcome(
   const { t } = host;
   if (outcome.report.incremental) {
     const unchanged = outcome.report.notes.find((entry) => entry.kind !== 'preserved');
-    showNotice(unchanged === undefined ? t(labelKey) : t(unchanged.key, unchanged.params ?? {}));
+    showResult(unchanged === undefined ? t(labelKey) : t(unchanged.key, unchanged.params ?? {}));
     return;
   }
   const next = await applyProducedBytes(
@@ -55,7 +55,7 @@ export async function applyWriterOutcome(
   const spoken = outcome.report.notes
     .filter((entry) => entry.kind !== 'preserved')
     .map((entry) => t(entry.key, entry.params ?? {}));
-  showNotice(spoken.length === 0 ? t(labelKey) : spoken.join(' '));
+  showChange(spoken.length === 0 ? t(labelKey) : spoken.join(' '), host.session, tab.id);
 }
 
 /**

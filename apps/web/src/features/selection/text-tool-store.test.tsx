@@ -1,59 +1,85 @@
 // @vitest-environment happy-dom
-/** The text tool's state: the block the user picked and the bytes its model is read from. */
+/** The text tool's state: the open paragraph, why one cannot be opened, and the bytes they are read from. */
 
-import { act, cleanup, renderHook } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { SessionStore } from 'pdf-model';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { openEdit, paragraph } from './text-edit-fixtures';
 import {
-  clearTextEdit,
+  draftChanged,
   initialTextToolState,
-  type TextEditSelection,
-  textBlockPicked,
+  isChanged,
+  paragraphClosed,
+  paragraphOpened,
+  paragraphRefused,
+  type TextEdit,
   textToolBytesFrozen,
   textToolStore,
-  useTextTool,
 } from './text-tool-store';
 
-const picked = {
-  pageIndex: 2,
-  block: { id: 'b1' },
-  model: { id: 'page' },
-  fonts: { catalog: {}, metrics: {} },
-  // What the layer also hands over: the store keeps only what the dialog's run context carries.
-  editable: true,
-} as unknown as TextEditSelection;
+const tab = new SessionStore().openDocument({
+  name: 'a.pdf',
+  bytes: new Uint8Array([1]),
+  sha256: 'h',
+  pageCount: 1,
+});
+const state = () => textToolStore.get();
 
 beforeEach(() => textToolStore.set(initialTextToolState()));
-afterEach(cleanup);
 
 describe('the text tool state', () => {
-  it('starts with no block picked and no bytes frozen', () => {
-    expect(textToolStore.get()).toEqual({ edit: null, bytes: null });
+  it('opens a paragraph as the file has it, which is no change yet', () => {
+    paragraphOpened(openEdit(tab));
+    expect(state().edit?.draft).toEqual({
+      text: 'Old words',
+      align: 'left',
+      fontSize: 12,
+      leading: 14,
+      font: 'auto',
+      color: '#000000',
+      hyphenate: false,
+    });
+    expect(isChanged(state().edit as TextEdit)).toBe(false);
   });
 
-  it('keeps the picked block with the four things the dialog edits, and drops it when spent', () => {
-    textBlockPicked(picked);
-    expect(textToolStore.get().edit).toEqual({
-      pageIndex: 2,
-      block: picked.block,
-      model: picked.model,
-      fonts: picked.fonts,
-    });
-    clearTextEdit();
-    expect(textToolStore.get().edit).toBeNull();
+  it.each([
+    { text: 'New words' },
+    { align: 'right' },
+    { fontSize: 12.5 },
+    { leading: 15 },
+    { font: 'noto-sans' },
+    { color: '#cc0000' },
+    { hyphenate: true },
+  ] as const)('is changed by %o, and by nothing once that is taken back', (change) => {
+    const edit = openEdit(tab);
+    paragraphOpened(edit);
+    draftChanged(change);
+    expect(state().edit).toEqual({ ...edit, draft: { ...edit.draft, ...change } });
+    expect(isChanged(state().edit as TextEdit)).toBe(true);
+    draftChanged(edit.draft);
+    expect(isChanged(state().edit as TextEdit)).toBe(false);
+  });
+
+  it('is not changed by blank space around the text', () => {
+    expect(isChanged(openEdit(tab, ` ${paragraph.block.text}\n`))).toBe(false);
+  });
+
+  it('has a paragraph open or the reason it cannot be, never both, and forgets both when it is left', () => {
+    paragraphOpened(openEdit(tab));
+    paragraphRefused('textedit.reason.rotated');
+    expect(state()).toMatchObject({ edit: null, refusal: 'textedit.reason.rotated' });
+    paragraphOpened(openEdit(tab));
+    expect(state().refusal).toBeNull();
+    paragraphClosed();
+    expect(state()).toMatchObject({ edit: null, refusal: null });
+    draftChanged({ text: 'nobody asked' });
+    expect(state().edit).toBeNull();
   });
 
   it('holds the frozen bytes until they are let go', () => {
     const bytes = new Uint8Array([1]);
     textToolBytesFrozen(bytes);
-    expect(textToolStore.get().bytes).toBe(bytes);
+    expect(state().bytes).toBe(bytes);
     textToolBytesFrozen(null);
-    expect(textToolStore.get().bytes).toBeNull();
-  });
-
-  it('re-renders a reader of the picked block', () => {
-    const view = renderHook(() => useTextTool((state) => state.edit));
-    expect(view.result.current).toBeNull();
-    act(() => textBlockPicked(picked));
-    expect(view.result.current?.pageIndex).toBe(2);
+    expect(state().bytes).toBeNull();
   });
 });

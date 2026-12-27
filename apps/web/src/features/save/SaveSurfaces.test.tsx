@@ -12,6 +12,7 @@ import { SessionStore, type SessionTab } from 'pdf-model';
 import { createTranslator } from 'pdf-shared';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { coreStore, initialCoreState } from '../core/core-store';
+import { clearToasts, showProblem } from '../core/toast-store';
 import { signaturePrompt } from '../facts/signature-prompt';
 import { CloseDocumentHost, SaveConflictHost } from './SaveSurfaces';
 import type { SaveOptions } from './save-actions';
@@ -83,6 +84,7 @@ function host() {
 }
 
 beforeEach(() => {
+  clearToasts();
   coreStore.set(initialCoreState());
   saveStore.set(initialSaveState());
   signaturePrompt.set({ warning: null });
@@ -113,8 +115,11 @@ describe('CloseDocumentHost', () => {
     expect(dialog.getAttribute('data-can-save')).toBe('false');
     expect(screen.getByText('busy false notice null')).toBeTruthy();
 
-    act(() => coreStore.set({ busy: true, notice: 'Working' }));
-    expect(screen.getByText('busy true notice Working')).toBeTruthy();
+    act(() => {
+      coreStore.set({ busy: true });
+      showProblem('Not saved');
+    });
+    expect(screen.getByText('busy true notice Not saved')).toBeTruthy();
   });
 
   it('offers Save to a document that has a file of its own', async () => {

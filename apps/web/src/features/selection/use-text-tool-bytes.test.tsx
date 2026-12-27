@@ -11,6 +11,8 @@ import { createTranslator, ToolError } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Operations from '../../operations';
 import { coreStore, initialCoreState, selectTool } from '../core/core-store';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import { initialTextToolState, textToolStore } from './text-tool-store';
 import { useTextToolBytes } from './use-text-tool-bytes';
 
@@ -42,6 +44,7 @@ const mount = (initial: { tab?: SessionTab | null; handle?: PdfDocumentHandle | 
 beforeEach(() => {
   vi.resetAllMocks();
   coreStore.set(initialCoreState());
+  clearToasts();
   textToolStore.set(initialTextToolState());
 });
 afterEach(cleanup);
@@ -99,7 +102,7 @@ describe('useTextToolBytes', () => {
     act(() => selectTool('text'));
     const failure = new ToolError('corrupt-document', { engine: 'model' });
     await vi.waitFor(() => expect(coreStore.get().canvasTool).toBe('select'));
-    expect(coreStore.get().notice).toBe(`${t(failure.messageKey)} ${t(failure.hintKey)}`);
+    expect(toastText()).toBe(`${t(failure.messageKey)} ${t(failure.hintKey)}`);
     expect(frozen()).toBeNull();
   });
 
@@ -108,9 +111,7 @@ describe('useTextToolBytes', () => {
     mount();
     act(() => selectTool('text'));
     const internal = new ToolError('internal', { engine: 'model' });
-    await vi.waitFor(() =>
-      expect(coreStore.get().notice).toBe(`${t(internal.messageKey)} ${t(internal.hintKey)}`),
-    );
+    await vi.waitFor(() => expect(toastText()).toBe(`${t(internal.messageKey)} ${t(internal.hintKey)}`));
     expect(coreStore.get().canvasTool).toBe('select');
   });
 
@@ -121,6 +122,6 @@ describe('useTextToolBytes', () => {
     act(() => selectTool('text'));
     act(() => selectTool('select'));
     await act(async () => fail(new Error('late')));
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastText()).toBeNull();
   });
 });

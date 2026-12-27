@@ -9,14 +9,17 @@ import type { OperationOutcome } from 'pdf-core';
 import { createTranslator } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pendingOverlays } from '../../operations';
-import { coreStore, setBusy } from '../core/core-store';
+import { setBusy } from '../core/core-store';
 import { dropHandle } from '../core/handles';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import { type MarksWorld, marksWorld, redactionTarget, setEditable, t } from './marks-fixtures';
 import { useMarkActions, useWriterActions } from './use-mark-actions';
 
 let world: MarksWorld;
 
 beforeEach(() => {
+  clearToasts();
   world = marksWorld();
 });
 afterEach(() => {
@@ -46,14 +49,14 @@ describe('useWriterActions', () => {
       'panel.layers',
       new AbortController().signal,
     );
-    expect(coreStore.get().notice).toBe(t('panel.layers'));
+    expect(toastText()).toBe(t('panel.layers'));
   });
 
   it('refuses a layer write while the document is held', async () => {
     const { result } = renderHook(() => useWriterActions(world.host));
     setBusy(true);
     await result.current.writeLayers({ order: ['a'] });
-    expect(coreStore.get().notice).toBe(t('op.busy'));
+    expect(toastText()).toBe(t('op.busy'));
   });
 
   it('is rebuilt only when the translator or another dependency changes', () => {
@@ -86,7 +89,7 @@ describe('useMarkActions', () => {
     const { result } = renderHook(() => useMarkActions(world.host));
     const write = vi.fn();
     expect(result.current.writeFileAnnotation({ key: 'sig.placed' }, write, 'done')).toBe(false);
-    expect(coreStore.get().notice).toBe(t('open.progress'));
+    expect(toastText()).toBe(t('open.progress'));
     expect(write).not.toHaveBeenCalled();
   });
 

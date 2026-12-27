@@ -18,10 +18,10 @@ import {
   type SessionTab,
   sourceKeyFor,
 } from 'pdf-model';
-import { failureLine, type Translator } from 'pdf-shared';
+import type { Translator } from 'pdf-shared';
 import { loadRecentDocuments, removeRecentDocument } from '../../recent';
 import { deleteRecentHandle } from '../../recent-handles';
-import { showNotice } from '../core/core-store';
+import { showFailure, showProblem, showResult } from '../core/toast-store';
 import {
   copiesPurged,
   disownDraft,
@@ -222,7 +222,7 @@ export async function purgeActiveDocument(session: SessionStore, t: Translator):
   if (tab === null) return;
   const { channel } = persistenceStore.get();
   if (channel === null) {
-    showNotice(t('vault.purgeNoChannel'));
+    showProblem(t('vault.purgeNoChannel'));
     return;
   }
   try {
@@ -236,14 +236,14 @@ export async function purgeActiveDocument(session: SessionStore, t: Translator):
         announceOpenKeys(session);
         return outcome;
       });
-      if (removal === null) showNotice(t('vault.incomplete'));
-      else if (removal.copy !== 'gone') showNotice(copyNotice(removal, t));
-      else if (removal.closedDrafts === 0) showNotice(t('vault.purged', { count: removal.deleted }));
+      if (removal === null) showProblem(t('vault.incomplete'));
+      else if (removal.copy !== 'gone') showProblem(copyNotice(removal, t));
+      else if (removal.closedDrafts === 0) showResult(t('vault.purged', { count: removal.deleted }));
       else
-        showNotice(t('vault.purgedClosedDrafts', { count: removal.deleted, drafts: removal.closedDrafts }));
+        showResult(t('vault.purgedClosedDrafts', { count: removal.deleted, drafts: removal.closedDrafts }));
     });
   } catch (error) {
-    showNotice(failureLine(error, t, 'write-failed'));
+    showFailure(error, t, 'write-failed');
   }
 }
 

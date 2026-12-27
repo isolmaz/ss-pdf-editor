@@ -50,6 +50,9 @@ export const resizeImageStamp: Lazy<typeof import('pdf-core/ops/image-stamp').re
 export const convertToPdf: Lazy<typeof import('pdf-core/ops/convert').convertToPdf> = async (...args) =>
   (await import('pdf-core/ops/convert')).convertToPdf(...args);
 
+export const repairDocument: Lazy<typeof import('pdf-core/ops/repair').repairDocument> = async (...args) =>
+  (await import('pdf-core/ops/repair')).repairDocument(...args);
+
 export const imagesToPdf: Lazy<typeof import('pdf-core/ops/images').imagesToPdf> = async (...args) =>
   (await import('pdf-core/ops/images')).imagesToPdf(...args);
 

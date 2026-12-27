@@ -7,14 +7,14 @@
  */
 
 import { workingBytesKey } from 'pdf-model';
-import { failureLine } from 'pdf-shared';
 import { markTargetKey } from 'pdf-ui/tools';
 import { appendWarning, warningLine } from '../../notices';
 import { applyProducedBytes, materializeBase } from '../../operations';
 import { type SaveStepDescription, stepWarnings } from '../../save-plan';
-import { beginOperation, endOperation, setBusy, showNotice } from '../core/core-store';
+import { beginOperation, endOperation, setBusy } from '../core/core-store';
 import { documentContext, refuseEdit } from '../core/document';
 import { handleFor, swapHandle } from '../core/handles';
+import { showChange, showFailure, showProblem } from '../core/toast-store';
 import { selectAfterWrite } from '../selection/selection-store';
 import type { MarksHost, WriteFileAnnotation } from './host';
 import { editableOverlays } from './overlays';
@@ -39,7 +39,7 @@ export function writeFileAnnotation(
       const fresh = session.active;
       if (controller.signal.aborted) return;
       if (fresh?.id !== tab.id || workingBytesKey(fresh) !== workingBytesKey(tab)) {
-        showNotice(t('op.runDropped'));
+        showProblem(t('op.runDropped'));
         return;
       }
       const before = editableOverlays(fresh);
@@ -65,10 +65,10 @@ export function writeFileAnnotation(
       if (outcome.annotationId !== undefined && selectOnPage !== undefined) {
         selectAfterWrite(markTargetKey('existing', outcome.annotationId, selectOnPage));
       }
-      showNotice(appendWarning(done, warningLine(stepWarnings(executedSteps), t)));
+      showChange(appendWarning(done, warningLine(stepWarnings(executedSteps), t)), session, tab.id);
     } catch (error) {
       if (controller.signal.aborted) return;
-      showNotice(failureLine(error, t));
+      showFailure(error, t);
     } finally {
       if (endOperation(controller)) setBusy(false);
     }

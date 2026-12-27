@@ -43,9 +43,10 @@ describe('the dialogs store', () => {
       batchOpen: false,
       dialogSpec: null,
       dialogInput: null,
-      dialogRunning: false,
+      dialogRun: null,
       startSpec: null,
       reportView: null,
+      applied: null,
       shortcutsOpen: false,
       shortcutsTrigger: null,
     });

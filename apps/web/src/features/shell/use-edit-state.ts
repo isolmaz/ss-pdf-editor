@@ -65,7 +65,7 @@ export function useEditState(session: SessionStore, tier: DeviceTier): EditState
   const activeHandle = useDocumentHandle(activeTab?.id ?? null);
   const lockedTabs = useOpen((state) => state.lockedTabs);
   const showHomeScreen = useOpen((state) => state.showHomeScreen);
-  const busy = useCore((state) => state.busy);
+  const busy = useCore((state) => state.busy || state.formRunning);
   const viewerShowsHandle = useSave(
     (state) => activeHandle !== null && state.viewer?.document === activeHandle,
   );

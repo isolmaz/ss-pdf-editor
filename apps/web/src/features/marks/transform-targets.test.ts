@@ -13,6 +13,8 @@ import { pendingOverlays } from '../../operations';
 import { existingAnnotationsRead } from '../annotations/annotations-store';
 import { cancelOperation, coreStore, isBusy, operationRunning, setBusy } from '../core/core-store';
 import { dropHandle, handleFor } from '../core/handles';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import {
   deferred,
   existingTarget,
@@ -47,12 +49,13 @@ const move = { dx: 5, dy: 0, rotation: 0 } as const;
 const produced = { name: 'produced' };
 const base = new Uint8Array([4, 5]);
 const written = { bytes: new Uint8Array([8]), report: { pageCount: 2, engine: 'mupdf', steps: ['moved'] } };
-const notice = () => coreStore.get().notice;
+const notice = toastText;
 const rects = (tab: SessionTab | null) => pendingOverlays(tab).redactions.map((item) => item.mark.rect[0]);
 
 let world: MarksWorld;
 
 beforeEach(() => {
+  clearToasts();
   vi.resetAllMocks();
   mocks.hasEngineEdits.mockReturnValue(false);
   mocks.applyProducedBytes.mockResolvedValue(produced);
@@ -90,7 +93,7 @@ describe('what is refused without a word', () => {
     setEditable(world, false);
     expect(transformTargets(world.host, keys, move)).toBe(false);
     expect(rects(world.session.active)).toEqual([10, 10]);
-    expect(coreStore.get().notice).not.toBe(t('op.busy'));
+    expect(toastText()).not.toBe(t('op.busy'));
   });
 
   it('does nothing for an edit that moves nothing, or keys that name no mark', () => {

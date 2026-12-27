@@ -11,7 +11,8 @@ import { useEffect, useRef } from 'react';
 import { pendingOverlays } from '../../operations';
 import { useAnnotationMarks } from '../annotations/annotation-marks';
 import { usePublishExistingAnnotations } from '../annotations/use-annotation-actions';
-import { coreStore, showNotice, useCore } from '../core/core-store';
+import { useCore } from '../core/core-store';
+import { addToToast } from '../core/toast-store';
 import { useStoredTrust } from '../facts/trust-store';
 import { useDocumentFacts } from '../facts/use-document-facts';
 import { useExistingAnnotations, useForms } from '../forms/forms-store';
@@ -42,7 +43,7 @@ export function documentTitle(tab: SessionTab | null, t: Translator): string {
 /**
  * Say once per document that its oldest steps cannot be undone, when the memory budget has dropped
  * the first version they need. It waits for the operation that caused it to end and joins the
- * sentence that operation left on the notice line, with its button. A step of a kind this build does
+ * sentence that operation left in the toast, with its button. A step of a kind this build does
  * not know ends the history as well, but not for want of memory, so nothing is said of it.
  */
 function useHistoryLimitNotice(tab: SessionTab | null, reach: HistoryReach, t: Translator): void {
@@ -53,9 +54,7 @@ function useHistoryLimitNotice(tab: SessionTab | null, reach: HistoryReach, t: T
   useEffect(() => {
     if (limited === null || busy || told.current.has(limited)) return;
     told.current.add(limited);
-    const { notice, noticeAction } = coreStore.get();
-    const text = t('panel.history.limit');
-    showNotice(notice === null ? text : `${notice} ${text}`, noticeAction ?? undefined);
+    addToToast(t('panel.history.limit'));
   }, [limited, busy, t]);
 }
 

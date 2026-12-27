@@ -1,6 +1,6 @@
 import type { MessageKey } from 'pdf-shared';
 import type { MenuGroup } from 'pdf-ui';
-import type { CanvasToolId } from 'pdf-ui/tools';
+import type { CanvasToolId, NudgeDirection } from 'pdf-ui/tools';
 import { useEffect } from 'react';
 
 /**
@@ -8,8 +8,8 @@ import { useEffect } from 'react';
  * tool library and the docks.
  *
  * One place owns the bindings so a second, competing handler cannot appear later.
- * The viewer keeps `Ctrl+F`, `F3` and `Escape` — they
- * belong to the find bar's own focus scope — and this hook covers everything that
+ * `Ctrl+F` and `F3` are the document search's own
+ * (`features/search/DocumentSearch.tsx`); this hook covers everything that
  * acts on the shell: open, save, export, zoom, page navigation.
  *
  * **One table, two readers.** `SHELL_SHORTCUTS` is the binding list: the handler
@@ -36,7 +36,8 @@ import { useEffect } from 'react';
  * of the way — except for the five bindings marked `fromAnywhere`, and `Ctrl+S` is
  * the one that matters most: saving must keep working from anywhere. Undo is
  * deliberately part of the "editing wins" set: `Ctrl+Z` inside a form field must undo
- * the typing, not the document's last operation.
+ * the typing, not the document's last operation. A select, a checkbox or a slider has no typing to
+ * undo: undo and redo run from there (`fromControls`), everything else is the control's.
  *
  * An open dialog wins the same way: the document behind it is not what its keys mean, so only the
  * `fromAnywhere` bindings run until it closes.
@@ -108,6 +109,8 @@ export interface ShellShortcuts {
   readonly findReplace?: () => boolean;
   /** Deletes the common layer's whole selection; `false` when there is nothing to delete. */
   readonly deleteSelection?: () => boolean;
+  /** Moves the selection one step; `false` when there is none or it cannot be moved. */
+  readonly nudgeSelection?: (direction: NudgeDirection) => boolean;
   /** Selects every mark of the common selection; `false` unless the select tool can answer. */
   readonly selectAllMarks?: () => boolean;
 }
@@ -152,8 +155,12 @@ export interface ShellShortcut {
   readonly chords: readonly ShortcutChord[];
   /** The tool a tool shortcut arms; the rail's tooltip reads its key from the row that names its tool. */
   readonly tool?: ShortcutTool;
+  /** A `bare` binding that also answers a key held down. */
+  readonly repeats?: boolean;
   /** Runs while a field owns the focus or a dialog is open; every other binding stands down there. */
   readonly fromAnywhere?: boolean;
+  /** Runs while a control that holds no text has the focus (a select, a checkbox, a slider). */
+  readonly fromControls?: boolean;
   /**
    * Runs the binding. Returning `false` declines the key: the shell neither cancels
    * nor stops it, and the search continues with the next row. Every other return —
@@ -178,6 +185,18 @@ export interface ShellShortcut {
  */
 function toolShortcut(id: string, tool: ShortcutTool, key: string, labelKey: MessageKey): ShellShortcut {
   return { id, group: 'tools', labelKey, chords: [{ key, bare: true }], tool, run: (s) => s.armTool(tool) };
+}
+
+/** An arrow key moves the selected marks; with none selected it scrolls the page as ever. */
+function nudgeShortcut(direction: NudgeDirection, key: string, labelKey: MessageKey): ShellShortcut {
+  return {
+    id: `edit.nudge-${direction}`,
+    group: 'edit',
+    labelKey,
+    chords: [{ key, bare: true }],
+    repeats: true,
+    run: (shortcuts) => shortcuts.nudgeSelection?.(direction) ?? false,
+  };
 }
 
 export const SHELL_SHORTCUTS: readonly ShellShortcut[] = [
@@ -226,6 +245,7 @@ export const SHELL_SHORTCUTS: readonly ShellShortcut[] = [
       { key: 'z', accel: true, shift: true },
       { key: 'y', accel: true },
     ],
+    fromControls: true,
     run: (shortcuts) => shortcuts.redo(),
   },
   {
@@ -233,6 +253,7 @@ export const SHELL_SHORTCUTS: readonly ShellShortcut[] = [
     group: 'edit',
     labelKey: 'shell.undo',
     chords: [{ key: 'z', accel: true }],
+    fromControls: true,
     run: (shortcuts) => shortcuts.undo(),
   },
   {
@@ -246,6 +267,10 @@ export const SHELL_SHORTCUTS: readonly ShellShortcut[] = [
     chords: [{ key: 'Delete' }, { key: 'Backspace' }],
     run: (shortcuts) => shortcuts.deleteSelection?.() ?? false,
   },
+  nudgeShortcut('left', 'ArrowLeft', 'ann.tool.moveLeft'),
+  nudgeShortcut('up', 'ArrowUp', 'ann.tool.moveUp'),
+  nudgeShortcut('down', 'ArrowDown', 'ann.tool.moveDown'),
+  nudgeShortcut('right', 'ArrowRight', 'ann.tool.moveRight'),
   {
     // `Ctrl/Cmd+A` selects the marks the select tool acts on. It answers only in that
     // tool with a document open and something to select: anywhere else — a native
@@ -259,8 +284,8 @@ export const SHELL_SHORTCUTS: readonly ShellShortcut[] = [
     run: (shortcuts) => shortcuts.selectAllMarks?.() ?? false,
   },
   {
-    // `Ctrl+H`, the find-and-replace chord of every word processor; `Ctrl+F` stays the
-    // viewer's find bar.
+    // `Ctrl+H`, the find-and-replace chord of every word processor; `Ctrl+F` is the
+    // document search.
     id: 'edit.find-replace',
     group: 'edit',
     labelKey: 'findReplace.title',
@@ -339,7 +364,7 @@ export const SHELL_SHORTCUTS: readonly ShellShortcut[] = [
   toolShortcut('tools.note', 'note', 'n', 'ann.tool.note'),
   toolShortcut('tools.link', 'link', 'k', 'link.tool'),
   toolShortcut('tools.measure', 'measure', 'm', 'toolbar.measure'),
-  toolShortcut('tools.redact-area', 'redact', 'x', 'toolbar.redact'),
+  toolShortcut('tools.redact-area', 'redact', 'x', 'tool.tools.redact.label'),
 
   // Page navigation
   {
@@ -393,10 +418,14 @@ const KEY_LABELS: Readonly<Record<string, string>> = {
   Backspace: 'Backspace',
   F4: 'F4',
   F9: 'F9',
+  ArrowLeft: '←',
+  ArrowUp: '↑',
+  ArrowDown: '↓',
+  ArrowRight: '→',
 };
 
 /** The name of the key `accel` stands for on this machine; the handler takes either. */
-const ACCEL_LABEL = /Mac|iP(hone|ad|od)/.test(globalThis.navigator?.platform ?? '') ? '⌘' : 'Ctrl';
+export const ACCEL_LABEL = /Mac|iP(hone|ad|od)/.test(globalThis.navigator?.platform ?? '') ? '⌘' : 'Ctrl';
 
 /** `Ctrl+Shift+S` (`⌘+Shift+S` on macOS), `PageDown`, `Ctrl++` — derived from the chord, never written twice. */
 export function chordLabel(chord: ShortcutChord): string {
@@ -467,18 +496,23 @@ export const SHELL_SHORTCUT_GROUPS: readonly ShellShortcutGroup[] = (() => {
  * Whether a dialog owns the key: the focus is inside one, or one is open and the focus is on the
  * page body, where a control leaves it when it is disabled or removed while focused.
  */
-function dialogOwnsKey(target: EventTarget | null): boolean {
+export function dialogOwnsKey(target: EventTarget | null): boolean {
   const inside = target instanceof Element && target.closest('[role="dialog"],[role="alertdialog"]') !== null;
   return (
     inside || document.querySelector('[role="dialog"][data-open],[role="alertdialog"][data-open]') !== null
   );
 }
 
-function isEditing(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  if (target.isContentEditable) return true;
-  const tag = target.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+/** The `input` types that hold no text, so the browser has nothing to undo in them. */
+const TEXTLESS_INPUTS = new Set(['checkbox', 'radio', 'range', 'color', 'button', 'submit', 'reset', 'file']);
+
+/** What the focused field keeps for itself: every key (`text`), or every key but undo (`control`). */
+function fieldKind(target: EventTarget | null): 'text' | 'control' | null {
+  if (!(target instanceof HTMLElement)) return null;
+  if (target.isContentEditable || target.tagName === 'TEXTAREA') return 'text';
+  if (target.tagName === 'SELECT') return 'control';
+  if (!(target instanceof HTMLInputElement)) return null;
+  return TEXTLESS_INPUTS.has(target.type) ? 'control' : 'text';
 }
 
 /**
@@ -522,20 +556,29 @@ export function useShellShortcuts(shortcuts: ShellShortcuts): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const accel = event.ctrlKey || event.metaKey;
-      const standsDown = isEditing(event.target) || dialogOwnsKey(event.target);
+      const field = fieldKind(event.target);
+      const dialog = dialogOwnsKey(event.target);
       const composite = inCompositeWidget(event.target);
+      // A row of tools or choices walks its own buttons with the arrows, and a handle of a mark resizes it.
+      const walksItself =
+        event.target instanceof Element &&
+        event.target.closest('[role="toolbar"],[role="radiogroup"],[data-mark-resize]') !== null;
       const ownsSelection =
         event.target instanceof Element && event.target.closest('[data-owns-select-keys]') !== null;
       for (const binding of SHELL_SHORTCUTS) {
-        if (standsDown && binding.fromAnywhere !== true) continue;
+        if (binding.fromAnywhere !== true) {
+          if (dialog || field === 'text') continue;
+          if (field === 'control' && binding.fromControls !== true) continue;
+        }
         const bare = binding.chords.some((chord) => chord.bare === true);
         if (composite && (binding.group === 'page' || bare)) continue;
+        if (walksItself && binding.repeats === true) continue;
         // A view that selects pages (the page list, the organize grid) answers Ctrl+A and Delete
         // itself: the marks on the pages are not what they mean there.
         if (ownsSelection && (binding.id === 'edit.select-all-marks' || binding.id === 'edit.delete-mark')) {
           continue;
         }
-        if (bare && event.repeat) continue;
+        if (bare && event.repeat && binding.repeats !== true) continue;
         if (!binding.chords.some((chord) => chordMatches(chord, event, accel))) continue;
         /**
          * **One owner per key.** `false` means the shell did not answer: the row is

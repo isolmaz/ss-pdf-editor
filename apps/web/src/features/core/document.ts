@@ -18,8 +18,9 @@ import {
 import type { DocumentContext } from '../../operations';
 import { openStore } from '../open/open-store';
 import { saveStore } from '../save/save-store';
-import { isBusy, operationRunning, refuseBusy, showNotice } from './core-store';
+import { isBusy, operationRunning, refuseBusy } from './core-store';
 import { handleFor } from './handles';
+import { showProblem, showResult } from './toast-store';
 
 let tier: DeviceTier | null = null;
 
@@ -96,7 +97,9 @@ export function readOnlyReason(session: SessionStore, tier: DeviceTier = deviceT
 /** Refuse an edit the active document cannot take now, saying why; `true` when it was refused. */
 export function refuseEdit(session: SessionStore, t: Translator): boolean {
   const reason = readOnlyReason(session);
-  if (reason !== null) showNotice(t(reason));
+  // A document still opening passes by itself; the other reasons do not.
+  if (reason === 'open.progress') showResult(t(reason));
+  else if (reason !== null) showProblem(t(reason));
   else if (isBusy() || operationRunning()) refuseBusy(t);
   else return false;
   return true;

@@ -10,6 +10,8 @@ import type { Translator } from 'pdf-shared';
 import type { OperationDialogSpec } from 'pdf-ui/ui';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { coreStore, initialCoreState, operationRunning } from '../core/core-store';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import { dialogsStore, initialDialogsState } from '../dialogs/dialogs-store';
 import { initialOpenState, lockTab, openStore } from '../open/open-store';
 import {
@@ -45,6 +47,7 @@ function open(name = 'a.pdf'): SessionTab {
 beforeEach(() => {
   vi.clearAllMocks();
   coreStore.set(initialCoreState());
+  clearToasts();
   saveStore.set(initialSaveState());
   dialogsStore.set(initialDialogsState());
   openStore.set(initialOpenState());
@@ -80,7 +83,7 @@ describe('discardDocument', () => {
     const { draftWrites } = await import('../persistence/persistence-store');
     await draftWrites.current;
     expect(forgetTabDraft).toHaveBeenCalledWith(tab.id);
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastText()).toBeNull();
   });
 
   it('forgets the password the closed tab was opened with, and keeps the other tabs’', () => {
@@ -122,7 +125,7 @@ describe('discardDocument', () => {
     discardDocument(host, tab.id);
     expect(destroy).toHaveBeenCalledTimes(1);
     await flush();
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastText()).toBeNull();
 
     const other = open('b.pdf');
     mocks.dropHandle.mockReturnValueOnce({
@@ -132,7 +135,7 @@ describe('discardDocument', () => {
     } as unknown as PdfDocumentHandle);
     discardDocument(host, other.id);
     await flush();
-    expect(coreStore.get().notice).toBe('notice.engineReleaseFailed');
+    expect(toastText()).toBe('notice.engineReleaseFailed');
   });
 
   it('says that a copy may stay when the vault inventory was incomplete', async () => {
@@ -141,7 +144,7 @@ describe('discardDocument', () => {
     discardDocument(host, tab.id);
     const { draftWrites } = await import('../persistence/persistence-store');
     await draftWrites.current;
-    expect(coreStore.get().notice).toBe('vault.copyUnchecked');
+    expect(toastText()).toBe('vault.copyUnchecked');
   });
 
   it('says so when forgetting the draft failed', async () => {
@@ -150,7 +153,7 @@ describe('discardDocument', () => {
     discardDocument(host, tab.id);
     const { draftWrites } = await import('../persistence/persistence-store');
     await draftWrites.current;
-    expect(coreStore.get().notice).toBe('error.write-failed.message');
+    expect(toastText()).toBe('error.write-failed.message');
   });
 });
 
@@ -165,12 +168,15 @@ describe('closeTab', () => {
   it.each([
     ['an operation is running', () => coreStore.set({ busy: true })],
     ['a save holds the controller', () => coreStore.set({ operation: new AbortController() })],
-    ['the operation in the tools panel is running', () => dialogsStore.set({ dialogRunning: true })],
+    [
+      'the operation in the tools panel is running',
+      () => dialogsStore.set({ dialogRun: { progress: null, stopping: false, stop: null } }),
+    ],
   ])('is refused while %s', (_what, arrange) => {
     const tab = open();
     arrange();
     closeTab(host(), tab.id);
-    expect(coreStore.get().notice).toBe('op.busy');
+    expect(toastText()).toBe('op.busy');
     expect(discardTab).not.toHaveBeenCalled();
     expect(saveStore.get().closeRequest).toBeNull();
   });
@@ -180,13 +186,13 @@ describe('closeTab', () => {
     dialogsStore.set({ dialogSpec: { id: 'compress' } as unknown as OperationDialogSpec });
     closeTab(host(), tab.id);
     expect(discardTab).toHaveBeenCalledWith(tab.id);
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastText()).toBeNull();
   });
 
   it('ignores a tab that is gone', () => {
     closeTab(host(), 'gone');
     expect(discardTab).not.toHaveBeenCalled();
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastText()).toBeNull();
   });
 
   it('discards a tab with nothing unsaved at once', () => {
@@ -219,13 +225,11 @@ describe('closeTab', () => {
     expect(session.active?.id).toBe(second.id);
     const button = document.body.appendChild(document.createElement('button'));
     button.focus();
-    coreStore.set({ notice: 'stale' });
 
     closeTab(host(), first.id);
 
     expect(discardTab).not.toHaveBeenCalled();
     expect(session.active?.id).toBe(first.id);
-    expect(coreStore.get().notice).toBeNull();
     expect(saveStore.get()).toMatchObject({ closeRequest: first.id, closeTrigger: button });
   });
 

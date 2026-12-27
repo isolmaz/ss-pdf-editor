@@ -1,9 +1,9 @@
 import { type Draft, type DraftInventory, isRestorable, lacksHistory, sortDrafts } from 'pdf-model';
-import { failureLine, ToolError, type Translator } from 'pdf-shared';
+import { ToolError, type Translator } from 'pdf-shared';
 import { useEffect } from 'react';
 import { loadRecentDocuments } from '../../recent';
 import { pruneRecentHandles } from '../../recent-handles';
-import { showNotice } from '../core/core-store';
+import { showFailure, showProblem, showResult } from '../core/toast-store';
 import { hideStartScreen } from '../open/open-store';
 import { claimWithPatience, type RestoreHost, restoreDraft } from './draft-restore';
 import { sweepVault } from './draft-vault';
@@ -33,11 +33,11 @@ export function useDraftRecovery({ store, translator, openAndFingerprint }: Reco
           ? await storage.readDraftInventory()
           : { drafts: await storage.readDrafts(), unreadable: [] };
       if (inventory.enumerationFailed === true) {
-        if (!disposed) showNotice(translator.current('error.write-failed.message'));
+        if (!disposed) showProblem(translator.current('error.write-failed.message'));
         return;
       }
       if (inventory.unreadable.length > 0 && !disposed) {
-        showNotice(translator.current('draft.corrupt', { count: inventory.unreadable.length }));
+        showProblem(translator.current('draft.corrupt', { count: inventory.unreadable.length }));
       }
       const drafts = sortDrafts(inventory.drafts);
       const isOpen = (id: string): boolean => store.getSnapshot().tabs.some((tab) => tab.id === id);
@@ -71,9 +71,9 @@ export function useDraftRecovery({ store, translator, openAndFingerprint }: Reco
           }
         }
         if (!disposed && failure !== null) {
-          showNotice(failureLine(failure, translator.current));
+          showFailure(failure, translator.current);
         } else if (!disposed && restored > before && inventory.unreadable.length === 0) {
-          showNotice(
+          showResult(
             withoutHistory === 0
               ? translator.current('draft.restored', { count: restored })
               : translator.current('draft.restoredNoHistory', { count: restored, withoutHistory }),
@@ -107,7 +107,7 @@ export function useDraftRecovery({ store, translator, openAndFingerprint }: Reco
     })().catch(() => {
       // The vault could not be read at all (not one draft: those are guarded above): the
       // failure is the user's to know, and never an unhandled rejection with no notice.
-      if (!disposed) showNotice(translator.current('error.write-failed.message'));
+      if (!disposed) showProblem(translator.current('error.write-failed.message'));
     });
     return () => {
       disposed = true;

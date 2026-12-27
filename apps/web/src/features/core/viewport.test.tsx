@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 /**
- * The compact-viewport watcher: a crossing of the breakpoint reaches the core store (closing
- * both docks on narrowing), and the hook stops watching when the shell unmounts.
+ * The compact-viewport watcher: a crossing of the breakpoint reaches the stores (closing the
+ * panels, which cover the page there), and the hook stops watching when the shell unmounts.
  */
 
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { coreStore, showLeftDock, showRightDock } from './core-store';
+import { closeLeftPanel, openLeftPanel, shellStore } from '../shell/shell-store';
+import { coreStore } from './core-store';
 import { useCompactViewport, watchCompactViewport } from './viewport';
 
 /** A media query list the test can flip, with the `change` event a browser fires. */
@@ -30,16 +31,22 @@ afterEach(() => {
 describe('watchCompactViewport', () => {
   it('reports each crossing to the store, and stops when told to', () => {
     const { media, cross } = fakeMedia();
-    showLeftDock();
-    showRightDock();
+    // One list stands for every query: compact is asked for first.
+    vi.spyOn(window, 'matchMedia').mockReturnValue(media);
+    localStorage.clear();
+    openLeftPanel();
     const stop = watchCompactViewport(media);
 
     cross(true);
-    expect(coreStore.get()).toMatchObject({ compactViewport: true, leftDock: false, rightDock: false });
+    expect(coreStore.get().compactViewport).toBe(true);
+    expect(shellStore.get().leftPanel.open).toBe(false);
 
-    showLeftDock();
+    // Open over the page, then beside it again: as it was left before the window narrowed.
+    openLeftPanel();
+    closeLeftPanel();
     cross(false);
-    expect(coreStore.get()).toMatchObject({ compactViewport: false, leftDock: true });
+    expect(coreStore.get().compactViewport).toBe(false);
+    expect(shellStore.get().leftPanel.open).toBe(true);
 
     stop();
     cross(true);
@@ -56,7 +63,7 @@ describe('useCompactViewport', () => {
       return null;
     }
     const { unmount } = render(<Shell />);
-    expect(query).toHaveBeenCalledWith('(max-width: 1023px)');
+    expect(query).toHaveBeenCalledWith('(width < 56.25em)');
 
     cross(true);
     expect(coreStore.get().compactViewport).toBe(true);

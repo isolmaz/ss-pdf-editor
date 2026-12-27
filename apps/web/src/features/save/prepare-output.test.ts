@@ -9,6 +9,8 @@ import { SessionStore, type SessionTab, sha256Hex, workingBytesKey } from 'pdf-m
 import type { Translator } from 'pdf-shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { coreStore, initialCoreState } from '../core/core-store';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import { prepareOutput } from './prepare-output';
 
 const mocks = vi.hoisted(() => ({
@@ -63,6 +65,7 @@ let tab: SessionTab;
 beforeEach(() => {
   vi.clearAllMocks();
   coreStore.set(initialCoreState());
+  clearToasts();
   session = new SessionStore();
   tab = session.openDocument({
     name: 'a.pdf',
@@ -101,27 +104,27 @@ describe('prepareOutput: what stops it', () => {
     mocks.handleFor.mockReturnValue(undefined);
     expect(await prepare()).toBeNull();
     expect(mocks.materializeBase).not.toHaveBeenCalled();
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastText()).toBeNull();
   });
 
   it('says the inspection is loading while the facts are not read yet', async () => {
     mocks.currentFacts.mockReturnValue(null);
     expect(await prepare()).toBeNull();
-    expect(coreStore.get().notice).toBe('inspection.loading');
+    expect(toastText()).toBe('inspection.loading');
     expect(mocks.materializeBase).not.toHaveBeenCalled();
   });
 
   it('says the inspection is loading while the form inventory is not read yet', async () => {
     mocks.currentForms.mockReturnValue(null);
     expect(await prepare()).toBeNull();
-    expect(coreStore.get().notice).toBe('inspection.loading');
+    expect(toastText()).toBe('inspection.loading');
   });
 
   it('says the inspection failed when the facts failed to read', async () => {
     mocks.currentFacts.mockReturnValue(null);
     mocks.currentFactsError.mockReturnValue(new Error('facts'));
     expect(await prepare()).toBeNull();
-    expect(coreStore.get().notice).toBe('inspection.failed');
+    expect(toastText()).toBe('inspection.failed');
   });
 
   it('says the inspection failed when the form inventory failed to read', async () => {
@@ -131,13 +134,13 @@ describe('prepareOutput: what stops it', () => {
       error: new Error('forms'),
     });
     expect(await prepare()).toBeNull();
-    expect(coreStore.get().notice).toBe('inspection.failed');
+    expect(toastText()).toBe('inspection.failed');
   });
 
   it('refuses while redaction marks are staged and unapplied, before materializing anything', async () => {
     mocks.pendingOverlays.mockReturnValue({ redactions: [{ id: 'mark' }] });
     expect(await prepare()).toBeNull();
-    expect(coreStore.get().notice).toBe('error.pending-redactions.message error.pending-redactions.hint');
+    expect(toastText()).toBe('redact.blocked');
     expect(mocks.materializeBase).not.toHaveBeenCalled();
   });
 
@@ -158,7 +161,7 @@ describe('prepareOutput: what stops it', () => {
     });
     expect(await prepare(controller)).toBeNull();
     expect(mocks.confirmSignature).toHaveBeenCalledWith(['sig'], true, t);
-    expect(coreStore.get().notice).toBe('op.cancelled');
+    expect(toastText()).toBeNull();
   });
 
   it('hands over nothing when the run was cancelled while the output was checked', async () => {
@@ -168,7 +171,7 @@ describe('prepareOutput: what stops it', () => {
       return verification;
     });
     expect(await prepare(controller)).toBeNull();
-    expect(coreStore.get().notice).toBe('op.cancelled');
+    expect(toastText()).toBeNull();
   });
 
   it('stops when the document moved on to another version while the user was asked', async () => {
@@ -179,7 +182,7 @@ describe('prepareOutput: what stops it', () => {
     });
     expect(await prepare()).toBeNull();
     expect(mocks.verifyForWrite).not.toHaveBeenCalled();
-    expect(coreStore.get().notice).toBe('save.changedMeanwhile');
+    expect(toastText()).toBe('save.changedMeanwhile');
   });
 });
 

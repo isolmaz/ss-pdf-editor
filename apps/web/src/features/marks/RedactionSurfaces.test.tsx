@@ -1,8 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * The redaction feature's markup as the user meets it: the layer that marks areas only while the
- * redact tool is armed and marking is allowed, and the dock listing the drawn marks with the
- * tool's own controls.
+ * redact tool is armed and marking is allowed, and the panel of the areas that wait to be erased.
  */
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -12,9 +11,10 @@ import type { ViewerApi } from 'pdf-ui/viewer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pendingOverlays } from '../../operations';
 import { coreStore, initialCoreState, selectTool } from '../core/core-store';
-import { existingTarget, redactionMark, redactionTarget, t } from './marks-fixtures';
+import { existingTarget, redactionTarget, t } from './marks-fixtures';
 import { initialMarksState, marksStore } from './marks-store';
-import { RedactionDock, RedactionMarkLayer } from './RedactionSurfaces';
+import { RedactionMarkLayer, RedactionSettings } from './RedactionSurfaces';
+import { writeRedactions } from './redaction';
 
 const viewer = { pointToPage: vi.fn<ViewerApi['pointToPage']>(() => null) } as unknown as ViewerApi;
 
@@ -39,7 +39,7 @@ describe('RedactionMarkLayer', () => {
     expect(view.container.firstChild).not.toBeNull();
   });
 
-  it('marks the dragged area through the page mapping of the viewer and returns to the select tool', () => {
+  it('marks the dragged area through the page mapping of the viewer, and stays armed for the next one', () => {
     HTMLElement.prototype.setPointerCapture = vi.fn();
     HTMLElement.prototype.hasPointerCapture = vi.fn(() => false);
     vi.mocked(viewer.pointToPage).mockImplementation((x, y) => ({ pageIndex: 0, x, y }));
@@ -53,7 +53,7 @@ describe('RedactionMarkLayer', () => {
     const marks = pendingOverlays(session.active).redactions;
     expect(marks).toHaveLength(1);
     expect(marks[0]?.mark).toEqual({ pageIndex: 0, space: 'app-v1', rect: [10, 10, 50, 30] });
-    expect(coreStore.get().canvasTool).toBe('select');
+    expect(coreStore.get().canvasTool).toBe('redact');
   });
 
   it('shows nothing on a document that cannot be marked, even with the tool armed', () => {
@@ -63,65 +63,43 @@ describe('RedactionMarkLayer', () => {
   });
 });
 
-describe('RedactionDock', () => {
-  function mount(over: { marks?: ReturnType<typeof redactionMark>[]; canEdit?: boolean } = {}) {
-    const removeTargets = vi.fn(() => true);
-    const onApply = vi.fn();
-    render(
-      <RedactionDock
-        t={t}
-        marks={over.marks ?? [redactionMark('r1', 0), redactionMark('r2', 2)]}
-        canEdit={over.canEdit ?? true}
-        removeTargets={removeTargets}
-        onApply={onApply}
-      />,
-    );
-    return { removeTargets, onApply };
+describe('RedactionSettings', () => {
+  async function mount(over: { canEdit?: boolean } = {}) {
+    const session = new SessionStore();
+    session.openDocument({ name: 'a.pdf', bytes: new Uint8Array([1]), sha256: 'h', pageCount: 3 });
+    writeRedactions(session, () => [
+      { id: 'r1', mark: { pageIndex: 0, space: 'app-v1', rect: [0, 0, 10, 10] } },
+      { id: 'r2', mark: { pageIndex: 2, space: 'app-v1', rect: [0, 0, 10, 10] } },
+    ]);
+    marksStore.set({ targets: [redactionTarget('r1'), existingTarget('e1'), redactionTarget('r2')] });
+    const actions = { removeTargets: vi.fn(() => true), openDialog: vi.fn() };
+    render(<RedactionSettings t={t} session={session} canEdit={over.canEdit ?? true} actions={actions} />);
+    await screen.findByRole('list', { name: t('redact.count', { count: 2 }) }, { timeout: 20_000 });
+    return actions;
   }
 
-  it('lists each drawn mark with its page and removes one through the one removal intent', async () => {
-    const { removeTargets } = mount();
-    expect(screen.getByText(t('redact.markCount', { count: 2 }))).toBeTruthy();
+  it('removes one area through the one removal intent', async () => {
+    const { removeTargets } = await mount();
     await userEvent.click(
-      screen.getByRole('button', {
-        name: `${t('redact.removeMark')}: ${t('dialog.redactMark.page', { page: 3 })}`,
-      }),
+      screen.getByRole('button', { name: `${t('redact.removeMark')}: ${t('redact.row', { page: 3 })}` }),
     );
     expect(removeTargets).toHaveBeenCalledWith(['redaction:r2']);
   });
 
-  it('clears the redaction marks and only those', async () => {
-    marksStore.set({ targets: [redactionTarget('r1'), existingTarget('e1'), redactionTarget('r2')] });
-    const { removeTargets } = mount();
-    await userEvent.click(screen.getByRole('button', { name: t('redact.clearMarks') }));
+  it('clears the marked areas and no other mark', async () => {
+    const { removeTargets } = await mount();
+    await userEvent.click(screen.getByRole('button', { name: t('redact.clearAll') }));
     expect(removeTargets).toHaveBeenCalledWith(['redaction:r1', 'redaction:r2']);
   });
 
-  it('arms and disarms the redact tool from its toggle', async () => {
-    mount();
-    const toggle = screen.getByRole('button', { name: t('redact.tool.start') });
-    expect(toggle.getAttribute('aria-pressed')).toBe('false');
-    await userEvent.click(toggle);
-    expect(coreStore.get().canvasTool).toBe('redact');
-    const armed = screen.getByRole('button', { name: t('redact.tool.stop') });
-    expect(armed.getAttribute('aria-pressed')).toBe('true');
-    await userEvent.click(armed);
-    expect(coreStore.get().canvasTool).toBe('select');
+  it('erases through the redaction run, with the chosen values', async () => {
+    const { openDialog } = await mount();
+    await userEvent.click(screen.getByRole('button', { name: t('tool.redact.apply') }));
+    expect(openDialog).toHaveBeenCalledExactlyOnceWith('redact', { imageMethod: 'pixels', clean: [] });
   });
 
-  it('opens the redaction dialog from its button', async () => {
-    const { onApply } = mount();
-    await userEvent.click(screen.getByRole('button', { name: t('redact.title') }));
-    expect(onApply).toHaveBeenCalledTimes(1);
-  });
-
-  it('offers no tool and no application on a document that cannot be edited, or with nothing marked', () => {
-    mount({ marks: [], canEdit: false });
-    expect(screen.getByRole('button', { name: t('redact.tool.start') }).hasAttribute('disabled')).toBe(true);
-    expect(screen.getByRole('button', { name: t('redact.title') }).hasAttribute('disabled')).toBe(true);
-    cleanup();
-    mount({ marks: [] });
-    expect(screen.getByRole('button', { name: t('redact.tool.start') }).hasAttribute('disabled')).toBe(false);
-    expect(screen.getByRole('button', { name: t('redact.title') }).hasAttribute('disabled')).toBe(true);
+  it('erases nothing on a document that cannot be edited', async () => {
+    await mount({ canEdit: false });
+    expect(screen.getByRole('button', { name: t('tool.redact.apply') }).hasAttribute('disabled')).toBe(true);
   });
 });

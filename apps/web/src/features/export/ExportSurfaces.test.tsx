@@ -1,55 +1,20 @@
 // @vitest-environment happy-dom
 /**
- * The export dialog and the context menu follow the export store: they are on screen exactly
- * while the store says so, and what the user chooses reaches the shell as the exact calls the
- * shell wires. The export dialog's internals are pdf-ui's own (and tested there); here it is a
- * stand-in that exposes the props the shell wires. The context menu is the real one.
+ * The context menu follows the export store: it is on screen exactly while the store says so, and
+ * what the user chooses reaches the shell as the exact calls the shell wires.
  */
 
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { SessionTab } from 'pdf-model';
 import { createTranslator } from 'pdf-shared';
 import type { ViewerApi } from 'pdf-ui/viewer';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { coreStore, initialCoreState } from '../core/core-store';
-import { ContextMenuHost, ExportDialogHost } from './ExportSurfaces';
-import { exportStore, initialExportState, openContextMenu, openExportDialog } from './export-store';
-
-vi.mock('pdf-ui/dialog', async () => {
-  const { createElement } = await import('react');
-  return {
-    ExportDialog: (props: {
-      open: boolean;
-      fileName: string;
-      fileSize: number;
-      onClose: () => void;
-      onExport: (options: { kind: string }) => void;
-    }) =>
-      createElement(
-        'section',
-        {
-          'aria-label': 'export dialog',
-          'data-open': String(props.open),
-          'data-name': props.fileName,
-          'data-size': String(props.fileSize),
-        },
-        createElement('button', { type: 'button', onClick: props.onClose }, 'close export'),
-        createElement(
-          'button',
-          { type: 'button', onClick: () => props.onExport({ kind: 'text' }) },
-          'export',
-        ),
-      ),
-  };
-});
+import { ContextMenuHost } from './ExportSurfaces';
+import { exportStore, initialExportState, openContextMenu } from './export-store';
 
 const t = createTranslator('en');
 
-// The dialog is a dynamic chunk (mocked here): resolve it once up front so no test races the first import.
-beforeAll(async () => {
-  await import('pdf-ui/dialog');
-}, 120_000);
 beforeEach(() => {
   exportStore.set(initialExportState());
   coreStore.set(initialCoreState());
@@ -57,55 +22,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-});
-
-function tabOf(produced: Uint8Array | null): SessionTab {
-  return {
-    id: 'tab',
-    name: 'report.pdf',
-    source: { master: new Uint8Array(3) },
-    working: { produced: produced === null ? null : { bytes: produced } },
-  } as unknown as SessionTab;
-}
-
-describe('ExportDialogHost', () => {
-  it('shows the dialog exactly while the store says it is open and a document is', async () => {
-    const tab = tabOf(null);
-    const { rerender } = render(<ExportDialogHost t={t} tab={tab} onExport={vi.fn()} />);
-    expect(screen.queryByRole('region', { name: 'export dialog' })).toBeNull();
-
-    act(() => openExportDialog());
-    expect(await screen.findByRole('region', { name: 'export dialog' })).toBeTruthy();
-
-    rerender(<ExportDialogHost t={t} tab={null} onExport={vi.fn()} />);
-    expect(screen.queryByRole('region', { name: 'export dialog' })).toBeNull();
-  });
-
-  it('names the file and sizes it from the opened bytes until a version has been produced', async () => {
-    const view = render(<ExportDialogHost t={t} tab={tabOf(null)} onExport={vi.fn()} />);
-    act(() => openExportDialog());
-    const dialog = await screen.findByRole('region', { name: 'export dialog' });
-    expect(dialog.getAttribute('data-open')).toBe('true');
-    expect(dialog.getAttribute('data-name')).toBe('report.pdf');
-    expect(dialog.getAttribute('data-size')).toBe('3');
-
-    view.rerender(<ExportDialogHost t={t} tab={tabOf(new Uint8Array(11))} onExport={vi.fn()} />);
-    expect(screen.getByRole('region', { name: 'export dialog' }).getAttribute('data-size')).toBe('11');
-  });
-
-  it('closes through the store and passes the choice to the shell', async () => {
-    const user = userEvent.setup();
-    const onExport = vi.fn();
-    render(<ExportDialogHost t={t} tab={tabOf(null)} onExport={onExport} />);
-    act(() => openExportDialog());
-
-    await user.click(await screen.findByRole('button', { name: 'export' }));
-    expect(onExport).toHaveBeenCalledWith({ kind: 'text' });
-
-    await user.click(screen.getByRole('button', { name: 'close export' }));
-    expect(exportStore.get().exportOpen).toBe(false);
-    expect(screen.queryByRole('region', { name: 'export dialog' })).toBeNull();
-  });
 });
 
 describe('ContextMenuHost', () => {
@@ -245,7 +161,7 @@ describe('ContextMenuHost', () => {
     expect(coreStore.get().canvasTool).toBe('redact');
   });
 
-  it('adds a note through the rail route, which also opens the comments dock', async () => {
+  it('arms the note tool to add a note', async () => {
     const user = userEvent.setup();
     host();
     act(() => openContextMenu({ x: 5, y: 6, hasSelection: true, selectedText: 'words' }));
@@ -253,7 +169,6 @@ describe('ContextMenuHost', () => {
     await user.click(screen.getByRole('menuitem', { name: t('context.addNote') }));
 
     expect(coreStore.get().canvasTool).toBe('note');
-    expect(coreStore.get().rightTab).toBe('comments');
   });
 
   it('runs the page actions the menu names', async () => {

@@ -16,7 +16,7 @@ import type { SessionStore } from 'pdf-model';
 import type { MessageKey, Translator } from 'pdf-shared';
 import { removeAppFiles } from '../../drafts';
 import { annotationsStore } from '../annotations/annotations-store';
-import { showNotice } from '../core/core-store';
+import { showProblem, showResult } from '../core/toast-store';
 import { trustStore } from '../facts/trust-store';
 import { copiesPurged, persistedKeysForgotten, persistenceStore, queueVaultWrite } from './persistence-store';
 
@@ -93,7 +93,7 @@ const STORES: readonly { readonly label: MessageKey; readonly empty: () => Promi
 export async function deleteLocalData(session: SessionStore, t: Translator): Promise<void> {
   const others = (await persistenceStore.get().channel?.otherWindowsOpen()) ?? null;
   if (others !== false) {
-    showNotice(t(others === null ? 'vault.allWindowsUnknown' : 'vault.allOtherWindows'));
+    showProblem(t(others === null ? 'vault.allWindowsUnknown' : 'vault.allOtherWindows'));
     return;
   }
   const kept: string[] = [];
@@ -110,7 +110,6 @@ export async function deleteLocalData(session: SessionStore, t: Translator): Pro
       copiesPurged(tab);
     }
   });
-  showNotice(
-    kept.length === 0 ? t('vault.allDeleted') : t('vault.allDeletedPartly', { items: kept.join(', ') }),
-  );
+  if (kept.length === 0) showResult(t('vault.allDeleted'));
+  else showProblem(t('vault.allDeletedPartly', { items: kept.join(', ') }));
 }

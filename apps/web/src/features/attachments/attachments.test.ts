@@ -9,6 +9,8 @@ import { ToolError, type Translator } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cancelOperation, coreStore, initialCoreState, operationRunning } from '../core/core-store';
 import { adoptHandle, dropHandle, handleFor } from '../core/handles';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import { createAttachmentActions, measuredAttachments } from './attachments';
 
 const mocks = vi.hoisted(() => ({
@@ -42,7 +44,7 @@ const handle = { name: 'handle' } as unknown as PdfDocumentHandle;
 const produced = { name: 'produced' } as unknown as PdfDocumentHandle;
 const base = new Uint8Array([1, 2, 3]);
 const report = { engine: 'mupdf', steps: ['step'], incremental: false, notes: [], pageCount: 1 };
-const notice = () => coreStore.get().notice;
+const notice = toastText;
 
 function file(name: string, content: string, type: string): File {
   return new File([content], name, { type });
@@ -63,6 +65,7 @@ function actions() {
 beforeEach(() => {
   vi.clearAllMocks();
   coreStore.set(initialCoreState());
+  clearToasts();
   session = new SessionStore();
   session.openDocument({ name: 'a.pdf', bytes: new Uint8Array([1, 2, 3]), sha256: 'hash', pageCount: 4 });
   tab = session.active as SessionTab;
@@ -288,7 +291,8 @@ describe('removing a file from the properties panel', () => {
     await actions().removeFromDocument('a.txt');
     expect(notice()).toBe('op.busy');
 
-    coreStore.set({ busy: false, notice: null });
+    coreStore.set({ busy: false });
+    clearToasts();
     dropHandle(tab.id);
     await actions().removeFromDocument('a.txt');
     expect(notice()).toBeNull();
@@ -419,7 +423,8 @@ describe('the attachments panel’s write', () => {
     await actions().write({ remove: ['a.txt'] });
     expect(notice()).toBe('op.busy');
 
-    coreStore.set({ busy: false, notice: null });
+    coreStore.set({ busy: false });
+    clearToasts();
     dropHandle(tab.id);
     await actions().write({ remove: ['a.txt'] });
     expect(mocks.materializeBase).not.toHaveBeenCalled();

@@ -20,11 +20,11 @@ import {
   operationRunning,
   refuseBusy,
   setBusy,
-  showNotice,
 } from '../core/core-store';
 import { documentContext } from '../core/document';
 import { runGatedOperation } from '../core/gated-operation';
 import { handleFor, swapHandle } from '../core/handles';
+import { showChange, showFailure, showProblem, showResult } from '../core/toast-store';
 import { closePrintDialog, closeScanDialog } from './results-store';
 
 /** What the shell still holds that the results handlers run on. */
@@ -96,7 +96,7 @@ export function createResultsActions(deps: ResultsDeps): ResultsActions {
         { signal },
       );
       swapHandle(t, tab.id, next);
-      showNotice(t('a11y.applied', { count: outcome.notes.length }));
+      showChange(t('a11y.applied', { count: outcome.notes.length }), deps.session, tab.id);
     });
   }
 
@@ -116,7 +116,7 @@ export function createResultsActions(deps: ResultsDeps): ResultsActions {
       const warning = await deps.openProducedTab(result.name, result.bytes, controller.signal);
       opened = true;
       closeScanDialog();
-      showNotice(appendWarning(t('scan.opened', { count: result.pageCount, name: result.name }), warning));
+      showResult(appendWarning(t('scan.opened', { count: result.pageCount, name: result.name }), warning));
     } catch (error) {
       if (controller.signal.aborted) return undefined;
       return failureLine(error, t);
@@ -154,10 +154,10 @@ export function createResultsActions(deps: ResultsDeps): ResultsActions {
       const warning = await deps.openProducedTab(file.name, file.bytes, controller.signal, sensitive);
       closePrintDialog();
       // The print dialog has no success line of its own: the warning is the only notice.
-      if (warning !== null) showNotice(warning);
+      if (warning !== null) showProblem(warning);
     } catch (error) {
       if (controller.signal.aborted) return;
-      showNotice(failureLine(error, t));
+      showFailure(error, t);
     } finally {
       if (endOperation(controller)) setBusy(false);
     }

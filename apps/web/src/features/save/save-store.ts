@@ -10,6 +10,7 @@
  */
 
 import type { ViewerApi } from 'pdf-ui/viewer';
+import type { WriteVerification } from '../../operations';
 import { createStore, type Equality, useStore } from '../store';
 
 /**
@@ -20,6 +21,14 @@ import { createStore, type Equality, useStore } from '../store';
 export interface SaveConflict {
   readonly tabId: string;
   readonly target: FileSystemFileHandle;
+}
+
+/** A saved or downloaded file: what was checked in it, and its size beside that of the file opened. */
+export interface WrittenFile {
+  readonly name: string;
+  readonly verification: WriteVerification;
+  readonly before: number;
+  readonly after: number;
 }
 
 export interface SaveState {
@@ -52,6 +61,13 @@ export interface SaveState {
    * is asked.
    */
   readonly conflict: SaveConflict | null;
+  /**
+   * The state of each document its last download holds. A download is a copy: the document can stay
+   * unsaved (`dirty`) after it, but its changes have left the editor.
+   */
+  readonly downloaded: ReadonlyMap<string, string>;
+  /** The file written last, for the details of its message. */
+  readonly written: WrittenFile | null;
 }
 
 export const initialSaveState = (): SaveState => ({
@@ -63,6 +79,8 @@ export const initialSaveState = (): SaveState => ({
   closeRequest: null,
   closeTrigger: null,
   conflict: null,
+  downloaded: new Map(),
+  written: null,
 });
 
 export const saveStore = createStore<SaveState>(initialSaveState());
@@ -99,6 +117,15 @@ export function saveLocked(): void {
 /** The save is over, on whichever path it ended. */
 export function saveReleased(): void {
   saveStore.set({ saveLock: false });
+}
+
+export function fileWritten(written: WrittenFile): void {
+  saveStore.set({ written });
+}
+
+/** A download of the document `tabId` in the state `stateId` left the editor. */
+export function documentDownloaded(tabId: string, stateId: string): void {
+  saveStore.set(({ downloaded }) => ({ downloaded: new Map(downloaded).set(tabId, stateId) }));
 }
 
 /** The viewer handed back its API for a document (or `null` as it went away). */

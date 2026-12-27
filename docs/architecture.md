@@ -255,7 +255,6 @@ Drafts and document copies live in the origin's private file system, which all w
 - Marks cannot be edited until the file's own annotations have been read. An unread list is not an empty one.
 - Removing an annotation never touches page content. Form fields are refused, because the form would lose
   them.
-- Simple mode hides commands. It never disables one.
 
 ## Offline use
 

@@ -407,6 +407,9 @@ export function buildMarkTargets(input: MarkTargetInput): readonly MarkTarget[] 
       boxes: paint.boxes,
       ...(paint.paths === undefined ? {} : { paths: paint.paths }),
       ...(mark.thickness === undefined ? {} : { strokeWidth: mark.thickness }),
+      // Its geometry is plain points of this session, so a new box is a new size. A text mark
+      // follows the words it covers and typed text its own wrapping: neither has a box to pull.
+      ...(mark.kind === 'shapes' || mark.kind === 'ink' ? { resizable: 'free' as const } : {}),
       label: input.labelFor('annotation', annotationKindKey(mark.kind)),
     });
   }
@@ -443,7 +446,8 @@ export function buildMarkTargets(input: MarkTargetInput): readonly MarkTarget[] 
        * one family whose geometry needs no projection at all.
        */
       boxes: [orderedBox(item.mark.rect)],
-      label: input.labelFor('redaction', 'redact.title'),
+      resizable: 'free',
+      label: input.labelFor('redaction', 'tool.tools.redact.label'),
     });
   }
 
@@ -500,13 +504,43 @@ export function buildMarkTargets(input: MarkTargetInput): readonly MarkTarget[] 
       // A stamp's `/Rect` is all of its geometry (`resizeImageStamp`); with no box the
       // viewer can place, there is nothing to hang a handle on.
       ...(annotation.subtype === 'Stamp' && top !== null && annotation.rect !== null
-        ? { resizable: true }
+        ? { resizable: 'scaled' as const }
         : {}),
       label: input.labelFor('existing', kindLabel[0], kindLabel[1]),
     });
   }
 
   return targets;
+}
+
+/** `mark` with its painted box made `box`: every point keeps its place in the box. */
+export function resizedMark(mark: AnnotationMark, box: Box): AnnotationMark {
+  const [x0, y0, x1, y1] = annotationBounds(mark);
+  let [to0, to1, to2, to3] = box;
+  if (mark.rotation === 90 || mark.rotation === 270) {
+    // The mark is stored unturned about the same centre, so there its sides are swapped.
+    const [centerX, centerY] = [(to0 + to2) / 2, (to1 + to3) / 2];
+    const [halfWidth, halfHeight] = [(to3 - to1) / 2, (to2 - to0) / 2];
+    [to0, to1, to2, to3] = [
+      centerX - halfWidth,
+      centerY - halfHeight,
+      centerX + halfWidth,
+      centerY + halfHeight,
+    ];
+  }
+  const place = (value: number, low: number, high: number, toLow: number, toHigh: number) =>
+    high === low ? toLow : toLow + ((value - low) / (high - low)) * (toHigh - toLow);
+  const x = (value: number) => place(value, x0, x1, to0, to2);
+  const y = (value: number) => place(value, y0, y1, to1, to3);
+  const moved = (rect: Box): Box => [x(rect[0]), y(rect[1]), x(rect[2]), y(rect[3])];
+  return {
+    ...mark,
+    quads: mark.quads.map(moved),
+    ...(mark.rect === undefined ? {} : { rect: moved(mark.rect) }),
+    ...(mark.strokes === undefined
+      ? {}
+      : { strokes: mark.strokes.map((run) => run.map((value, at) => (at % 2 === 0 ? x(value) : y(value)))) }),
+  };
 }
 
 /**

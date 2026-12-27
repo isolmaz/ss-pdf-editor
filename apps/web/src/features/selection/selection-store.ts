@@ -11,13 +11,17 @@ export interface SelectionState {
   readonly selectedKeys: readonly string[];
   /** A mark just written: selected as soon as the re-read inventory lists it. */
   readonly afterWrite: string | null;
+  /** The link picked with the keyboard, until the control that follows it has the focus. */
+  readonly linkToFocus: string | null;
+  /** The note that was just placed, until the panel has opened the field for its words. */
+  readonly noteToWrite: string | null;
 }
 
 const NONE: readonly string[] = [];
 
 /** The state a fresh page starts in: nothing selected, nothing waiting to be. */
 export function initialSelectionState(): SelectionState {
-  return { selectedKeys: NONE, afterWrite: null };
+  return { selectedKeys: NONE, afterWrite: null, linkToFocus: null, noteToWrite: null };
 }
 
 export const selectionStore = createStore<SelectionState>(initialSelectionState());
@@ -35,6 +39,26 @@ export function selectedMarkKeys(): readonly string[] {
 /** The marks the user (or a command) picked become the whole selection. */
 export function selectMarks(keys: readonly string[]): void {
   selectionStore.set({ selectedKeys: keys });
+}
+
+/** A note was placed: it is the selection, and the panel asks for its words. */
+export function writeNote(id: string, key: string): void {
+  selectionStore.set({ selectedKeys: [key], noteToWrite: id });
+}
+
+/** The field for the words of the note is open. */
+export function noteFieldOpened(): void {
+  selectionStore.set({ noteToWrite: null });
+}
+
+/** The keyboard picked a link: it is the selection, and what follows it takes the focus. */
+export function offerLink(key: string): void {
+  selectionStore.set({ selectedKeys: [key], linkToFocus: key });
+}
+
+/** The control that follows the link has the focus. */
+export function linkFocused(): void {
+  selectionStore.set({ linkToFocus: null });
 }
 
 /** Nothing is selected. */

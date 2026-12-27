@@ -8,6 +8,7 @@ import type { SessionStore } from 'pdf-model';
 import type { Translator } from 'pdf-shared';
 import { lazy, useSyncExternalStore } from 'react';
 import { useCore } from '../core/core-store';
+import { useToast } from '../core/toast-store';
 import { useSignaturePending } from '../facts/signature-prompt';
 import { DialogBoundary } from '../shell/SurfaceBoundaries';
 import { discardAndClose, keepOpen, saveAndClose } from './close-actions';
@@ -54,7 +55,8 @@ export function CloseDocumentHost({
   const closeRequest = useSave((state) => state.closeRequest);
   const conflict = useSave((state) => state.conflict);
   const busy = useCore((state) => state.busy);
-  const notice = useCore((state) => state.notice);
+  // The message is behind this question, so a failure is said in it too.
+  const notice = useToast((state) => (state.toast?.kind === 'problem' ? state.toast.text : null));
   const signaturePending = useSignaturePending();
   const { tabs } = useSyncExternalStore(session.subscribe, session.getSnapshot);
   // The file-changed question comes first: it is what stopped the save this one asked for.

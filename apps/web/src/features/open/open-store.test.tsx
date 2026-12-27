@@ -33,7 +33,9 @@ describe('the open store', () => {
   it('starts on the start screen with nothing opening, asked, locked, ticked or waiting', () => {
     expect(openStore.get()).toEqual({
       showHomeScreen: true,
-      opening: false,
+      opening: null,
+      failures: [],
+      dropping: false,
       passwordPrompt: null,
       waitingPrompts: [],
       promptsAnswered: 0,
@@ -52,10 +54,11 @@ describe('the open store', () => {
   });
 
   it('marks a file as being opened until the open ends', () => {
-    beginOpening();
-    expect(openStore.get().opening).toBe(true);
+    const file = { name: 'a.pdf', repairing: false, cancel: null };
+    beginOpening(file);
+    expect(openStore.get().opening).toBe(file);
     endOpening();
-    expect(openStore.get().opening).toBe(false);
+    expect(openStore.get().opening).toBeNull();
   });
 
   it('keeps the file and handle a password is asked for, and forgets them on dismissal', () => {
@@ -139,7 +142,7 @@ describe('useOpen', () => {
   it('re-renders the component when the field it selected changes', () => {
     render(<Opening />);
     expect(screen.getByText('idle')).toBeTruthy();
-    act(() => beginOpening());
+    act(() => beginOpening({ name: 'a.pdf', repairing: false, cancel: null }));
     expect(screen.getByText('opening')).toBeTruthy();
   });
 });

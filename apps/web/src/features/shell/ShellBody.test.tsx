@@ -1,27 +1,25 @@
 // @vitest-environment happy-dom
 /**
- * The body is the home screen while no editor is shown, and the editor's docks, rail and canvas
- * otherwise, with the dialogs and the status overlay beside either. What the user does on the
+ * The body is the home screen while no editor is shown, and the editor otherwise, with the dialogs and the status overlay beside either. What the user does on the
  * home screen and the status overlay reaches the stores and the shell's actions as the exact
  * calls the shell wires. The panels, the canvas and the dialogs are their own (and tested
  * there); here each is a stand-in that exposes the props the shell wires.
  */
 
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import { SessionStore } from 'pdf-model';
 import { createTranslator } from 'pdf-shared';
-import type { ViewerApi } from 'pdf-ui/viewer';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
-import { coreStore, initialCoreState, setBusy, showNotice } from '../core/core-store';
+import { coreStore, initialCoreState, setBusy } from '../core/core-store';
 import { adoptHandle, dropHandle } from '../core/handles';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts, showResult } from '../core/toast-store';
 import { dialogsStore, initialDialogsState } from '../dialogs/dialogs-store';
-import { exportStore, initialExportState } from '../export/export-store';
-import { fileInput } from '../open/open-actions';
 import { hideStartScreen, initialOpenState, openStore, showStartScreen } from '../open/open-store';
-import { initialResultsState, resultsStore, setProgress } from '../results/results-store';
-import { initialSaveState, saveStore, viewerChanged, viewerRef } from '../save/save-store';
+import { initialResultsState, resultsStore } from '../results/results-store';
+import { initialSaveState, saveStore } from '../save/save-store';
 import { type EditorSurfaces, editorStore, initialEditorState, loadEditor } from './editor-store';
 import { ShellBody, type ShellBodyProps } from './ShellBody';
 import { initialShellState, shellStore } from './shell-store';
@@ -36,13 +34,13 @@ function seen(name: string): Props {
   return props;
 }
 
-vi.mock('../../components/HomeScreen', async () => {
+vi.mock('../../components/StartScreen', async () => {
   const { createElement } = await import('react');
   const button = (label: string, onClick: () => void) =>
     createElement('button', { type: 'button', key: label, onClick }, label);
   return {
-    HomeScreen: (props: Props) => {
-      captured.homeScreen = props;
+    StartScreen: (props: Props) => {
+      captured.startScreen = props;
       const onStart = props.onStart as (action: string) => void;
       return createElement(
         'section',
@@ -50,42 +48,16 @@ vi.mock('../../components/HomeScreen', async () => {
           'aria-label': 'home screen',
           'data-busy': String(props.busy),
           'data-open-ids': [...(props.openIds as ReadonlySet<string>)].join(','),
+          'data-opening': (props.opening as { name: string } | null)?.name ?? 'none',
         },
-        button('pick files', props.onPickFiles as () => void),
-        button('start blank', () => onStart('blank')),
-        button('start images', () => onStart('images')),
-        button('start convert', () => onStart('convert')),
-        button('start merge', () => onStart('merge')),
-        button('start batch', () => onStart('batch')),
-        button('start scan', () => onStart('scan')),
+        button('pick files', props.onChoose as () => void),
+        button('start blank', () => onStart('file.new')),
+        button('start images', () => onStart('file.create-images')),
+        button('start convert', () => onStart('file.convert')),
+        button('start merge', () => onStart('file.merge')),
+        button('start batch', () => onStart('file.batch')),
+        button('start scan', () => onStart('file.scan')),
         button('select recent', () => (props.onSelectRecent as (item: unknown) => void)({ id: 'recent-1' })),
-      );
-    },
-  };
-});
-vi.mock('../../components/ToolRail', async () => {
-  const { createElement } = await import('react');
-  return {
-    ToolRail: (props: Props) =>
-      createElement('nav', { 'aria-label': 'tool rail', 'data-can-edit': String(props.canEdit) }),
-  };
-});
-vi.mock('../../components/ActivityOverlay', async () => {
-  const { createElement } = await import('react');
-  return {
-    ActivityOverlay: (props: Props) => {
-      captured.overlay = props;
-      return createElement(
-        'section',
-        {
-          'aria-label': 'activity overlay',
-          'data-notice': String(props.notice),
-          'data-notice-action': (props.noticeAction as { label: string } | null)?.label ?? 'null',
-          'data-progress': JSON.stringify(props.progress),
-          'data-activity': String(props.activity),
-        },
-        createElement('button', { type: 'button', onClick: props.onDismiss as () => void }, 'dismiss'),
-        createElement('button', { type: 'button', onClick: props.onCancel as () => void }, 'cancel'),
       );
     },
   };
@@ -108,17 +80,6 @@ vi.mock('../dialogs/DialogSurfaces', async () => {
 vi.mock('../results/ResultsSurfaces', async () => {
   const { createElement } = await import('react');
   return {
-    PrintDialogHost: (props: Props) => {
-      captured.printHost = props;
-      return createElement(
-        'button',
-        {
-          type: 'button',
-          onClick: () => void (props.onProduced as (file: unknown) => void)({ name: 'p.pdf' }),
-        },
-        'print produced',
-      );
-    },
     ScanDialogHost: (props: Props) => {
       captured.scanHost = props;
       return createElement(
@@ -132,60 +93,26 @@ vi.mock('../results/ResultsSurfaces', async () => {
     },
   };
 });
-vi.mock('../reading/ReadingLayers', async () => {
+vi.mock('./EditorSurface', async () => {
   const { createElement } = await import('react');
   return {
-    ReadingLayers: (props: Props) => {
-      captured.reading = props;
-      return createElement('div', {
-        'aria-label': 'reading layers',
-        'data-page': String(props.pageNumber),
-        'data-locale': String(props.locale),
-      });
-    },
-  };
-});
-vi.mock('./DocumentDock', async () => {
-  const { createElement } = await import('react');
-  return {
-    DocumentDock: (props: Props) => {
-      captured.documentDock = props;
-      return createElement('aside', { 'aria-label': 'document dock' });
-    },
-  };
-});
-vi.mock('./RightDock', async () => {
-  const { createElement } = await import('react');
-  return {
-    RightDock: (props: Props) => {
-      captured.rightDock = props;
-      return createElement('aside', { 'aria-label': 'right dock' });
-    },
-  };
-});
-vi.mock('./ViewerArea', async () => {
-  const { createElement } = await import('react');
-  return {
-    ViewerArea: (props: Props) => {
-      captured.viewerArea = props;
-      return createElement('div', { 'aria-label': 'viewer area' });
+    EditorSurface: (props: Props) => {
+      captured.editor = props;
+      return createElement('section', { 'aria-label': 'editor' });
     },
   };
 });
 
 const t = createTranslator('en');
 const handle = { id: 'handle' } as unknown as PdfDocumentHandle;
-const currentBytes = vi.fn(async () => new Uint8Array([1]));
 let loadedEditor: EditorSurfaces;
 let session: SessionStore;
 let tabIds: string[];
 let props: {
-  dialogContext: ShellBodyProps['dialogContext'];
-  home: { openStart: Mock; selectRecent: Mock };
-  dock: Record<string, unknown>;
-  viewer: Record<string, unknown>;
-  right: Record<string, unknown>;
-  results: { readForPrint: Mock; printProduced: Mock; scanDocument: Mock };
+  home: { openStart: Mock; openViaPicker: Mock; selectRecent: Mock; repairAndOpen: Mock };
+  onUndo: Mock;
+  editor: Record<string, unknown>;
+  scanDocument: Mock;
   startResult: Mock;
 };
 
@@ -195,12 +122,10 @@ function renderBody() {
       session={session}
       tier="desktop"
       t={t}
-      dialogContext={props.dialogContext}
       home={props.home as unknown as ShellBodyProps['home']}
-      dock={props.dock as unknown as ShellBodyProps['dock']}
-      viewer={props.viewer as unknown as ShellBodyProps['viewer']}
-      right={props.right as unknown as ShellBodyProps['right']}
-      results={props.results as unknown as ShellBodyProps['results']}
+      onUndo={props.onUndo}
+      editor={props.editor as unknown as ShellBodyProps['editor']}
+      scanDocument={props.scanDocument as unknown as ShellBodyProps['scanDocument']}
       startResult={props.startResult}
     />,
   );
@@ -221,28 +146,24 @@ beforeAll(async () => {
 beforeEach(() => {
   editorStore.set({ surfaces: loadedEditor, loading: Promise.resolve(loadedEditor) });
   coreStore.set(initialCoreState());
+  clearToasts();
   saveStore.set(initialSaveState());
   openStore.set(initialOpenState());
   resultsStore.set(initialResultsState());
   dialogsStore.set(initialDialogsState());
-  exportStore.set(initialExportState());
   shellStore.set(initialShellState());
   session = new SessionStore();
   tabIds = [];
   props = {
-    dialogContext: { name: 'ctx' } as never,
     home: {
       openStart: vi.fn(),
+      openViaPicker: vi.fn(async () => undefined),
       selectRecent: vi.fn(),
+      repairAndOpen: vi.fn(async () => undefined),
     },
-    dock: { marker: 'dock' },
-    viewer: { marker: 'viewer' },
-    right: { marker: 'right', currentBytes },
-    results: {
-      readForPrint: vi.fn(async () => new Uint8Array()),
-      printProduced: vi.fn(async () => undefined),
-      scanDocument: vi.fn(async () => undefined),
-    },
+    onUndo: vi.fn(),
+    editor: { bar: { marker: 'bar' }, dock: { marker: 'dock' } },
+    scanDocument: vi.fn(async () => undefined),
     startResult: vi.fn(async () => undefined),
   };
 });
@@ -256,7 +177,7 @@ describe('ShellBody home screen', () => {
     renderBody();
     const home = screen.getByLabelText('home screen');
     expect(home.dataset.busy).toBe('false');
-    expect(screen.queryByLabelText('document dock')).toBeNull();
+    expect(screen.queryByLabelText('editor')).toBeNull();
     expect(screen.queryByLabelText('right dock')).toBeNull();
     expect(screen.queryByLabelText('viewer area')).toBeNull();
   });
@@ -278,15 +199,10 @@ describe('ShellBody home screen', () => {
     expect(screen.getByLabelText('home screen').dataset.busy).toBe('true');
   });
 
-  it('asks for files with the hidden input and opens a recent document through the shell', async () => {
-    const input = document.createElement('input');
-    const click = vi.spyOn(input, 'click');
-    fileInput.current = input;
+  it('asks for files and opens a recent document through the shell', async () => {
     renderBody();
     await userEvent.click(screen.getByRole('button', { name: 'pick files' }));
-    expect(click).toHaveBeenCalledTimes(1);
-    expect(input.multiple).toBe(true);
-    fileInput.current = null;
+    expect(props.home.openViaPicker).toHaveBeenCalledTimes(1);
     await userEvent.click(screen.getByRole('button', { name: 'select recent' }));
     expect(props.home.selectRecent).toHaveBeenCalledWith({ id: 'recent-1' });
   });
@@ -315,83 +231,33 @@ describe('ShellBody home screen', () => {
 });
 
 describe('ShellBody editor', () => {
-  it('shows the docks, the rail, the canvas and the reading layers for the open document', () => {
+  it('shows the editor in the place of the home screen for the open document', () => {
     openTab();
     renderBody();
     expect(screen.queryByLabelText('home screen')).toBeNull();
-    expect(screen.getByLabelText('document dock')).toBeTruthy();
-    expect(screen.getByLabelText('right dock')).toBeTruthy();
-    expect(screen.getByLabelText('viewer area')).toBeTruthy();
-    expect(seen('documentDock').actions).toBe(props.dock);
-    expect(seen('viewerArea').actions).toBe(props.viewer);
-    expect(seen('rightDock').actions).toBe(props.right);
-    expect(seen('rightDock').dialogContext).toBe(props.dialogContext);
-    expect(seen('documentDock').session).toBe(session);
-  });
-
-  it('lets the rail edit only once the viewer shows the document', () => {
-    openTab();
-    renderBody();
-    expect(screen.getByLabelText('tool rail').dataset.canEdit).toBe('false');
-    act(() => viewerChanged({ document: handle } as unknown as ViewerApi));
-    expect(screen.getByLabelText('tool rail').dataset.canEdit).toBe('true');
-  });
-
-  it('gives the reading layers the viewer, its ref, the page and the interface language', () => {
-    openTab();
-    const viewer = { document: handle } as unknown as ViewerApi;
-    act(() => viewerChanged(viewer));
-    act(() => saveStore.set({ currentPage: 7 }));
-    renderBody();
-    expect(screen.getByLabelText('reading layers').dataset.page).toBe('7');
-    expect(screen.getByLabelText('reading layers').dataset.locale).toBe('en');
-    expect(seen('reading').viewer).toBe(viewer);
-    expect(seen('reading').viewerRef).toBe(viewerRef);
-    expect(seen('printHost').viewer).toBe(viewer);
-    // Snapshot shows the working bytes with the unsaved marks written in, the route a Save reads;
-    // Print reads them through the results actions, which note the tab they came from.
-    expect(seen('printHost').read).toBe(props.results.readForPrint);
-    expect(seen('reading').read).toBe(currentBytes);
-  });
-
-  it('hands the print and scan results to the shell', async () => {
-    openTab();
-    renderBody();
-    await userEvent.click(screen.getByRole('button', { name: 'print produced' }));
-    expect(props.results.printProduced).toHaveBeenCalledWith({ name: 'p.pdf' });
-    await userEvent.click(screen.getByRole('button', { name: 'scan produced' }));
-    expect(props.results.scanDocument).toHaveBeenCalledWith({ name: 's.pdf' });
-  });
-
-  it('opens the context menu where the user right-clicks the canvas', () => {
-    openTab();
-    renderBody();
-    const canvas = screen.getByLabelText('viewer area').parentElement as HTMLElement;
-    const allowed = fireEvent.contextMenu(canvas, { clientX: 12, clientY: 34 });
-    expect(allowed).toBe(false);
-    expect(exportStore.get().contextMenu).toMatchObject({ x: 12, y: 34, hasSelection: false });
+    expect(screen.getByLabelText('editor')).toBeTruthy();
+    expect(seen('editor')).toMatchObject({ session, tier: 'desktop', ...props.editor });
   });
 });
 
 describe('ShellBody editor chunk', () => {
-  it('keeps the home screen under the opening overlay until the editor chunk has arrived', () => {
+  it('keeps the start screen, saying what is being opened, until the editor chunk has arrived', () => {
     editorStore.set({ surfaces: null, loading: new Promise(() => undefined) });
     openTab('a.pdf');
     renderBody();
     expect(screen.getByLabelText('home screen')).toBeTruthy();
-    expect(screen.queryByLabelText('document dock')).toBeNull();
-    expect(screen.getByLabelText('activity overlay').dataset.activity).toBe(t('open.progress'));
+    expect(screen.queryByLabelText('editor')).toBeNull();
+    expect(screen.getByLabelText('home screen').dataset.opening).toBe('a.pdf');
     act(() => editorStore.set({ surfaces: loadedEditor }));
     expect(screen.queryByLabelText('home screen')).toBeNull();
-    expect(screen.getByLabelText('document dock')).toBeTruthy();
-    expect(screen.getByLabelText('activity overlay').dataset.activity).toBe('null');
+    expect(screen.getByLabelText('editor')).toBeTruthy();
   });
 
   it('requests the editor chunk as soon as a file is opening, before any tab exists', async () => {
     editorStore.set(initialEditorState());
     renderBody();
     expect(editorStore.get().loading).toBeNull();
-    act(() => openStore.set({ opening: true }));
+    act(() => openStore.set({ opening: { name: 'a.pdf', repairing: false, cancel: null } }));
     expect(editorStore.get().loading).not.toBeNull();
     await act(async () => {
       await editorStore.get().loading;
@@ -417,16 +283,14 @@ describe('ShellBody editor chunk', () => {
       await act(async () => {
         await Promise.resolve();
       });
-      expect(coreStore.get().notice).toBe(
-        `${t('error.asset-offline.message')} ${t('error.asset-offline.hint')}`,
-      );
+      expect(toastText()).toBe(`${t('error.asset-offline.message')} ${t('error.asset-offline.hint')}`);
     } finally {
       Reflect.deleteProperty(navigator, 'onLine');
     }
   });
 });
 
-describe('ShellBody dialogs and status overlay', () => {
+describe('ShellBody dialogs and messages', () => {
   it('mounts the standalone dialog hosts with and without a document', async () => {
     renderBody();
     expect(screen.getByLabelText('batch host')).toBeTruthy();
@@ -445,42 +309,28 @@ describe('ShellBody dialogs and status overlay', () => {
   it('hands the scanned document to the shell from the home screen too', async () => {
     renderBody();
     await userEvent.click(screen.getByRole('button', { name: 'scan produced' }));
-    expect(props.results.scanDocument).toHaveBeenCalledWith({ name: 's.pdf' });
+    expect(props.scanDocument).toHaveBeenCalledWith({ name: 's.pdf' });
   });
 
-  it('shows the notice, and clears it when the user dismisses it', async () => {
+  it('hands the start screen what is being opened, what failed and the repair of a damaged file', () => {
     renderBody();
-    expect(screen.getByLabelText('activity overlay').dataset.notice).toBe('null');
-    act(() => coreStore.set({ notice: 'saved' }));
-    expect(screen.getByLabelText('activity overlay').dataset.notice).toBe('saved');
-    await userEvent.click(screen.getByRole('button', { name: 'dismiss' }));
-    expect(coreStore.get().notice).toBeNull();
+    expect(screen.getByLabelText('home screen').dataset.opening).toBe('none');
+    const damaged = new File(['x'], 'b.pdf');
+    const failures = [{ name: 'b.pdf', reason: 'damaged', damaged }];
+    act(() => openStore.set({ opening: { name: 'a.pdf', repairing: false, cancel: null }, failures }));
+
+    expect(screen.getByLabelText('home screen').dataset.opening).toBe('a.pdf');
+    expect(seen('startScreen').failures).toBe(failures);
+    (seen('startScreen').onRepair as (file: File) => void)(damaged);
+    expect(props.home.repairAndOpen).toHaveBeenCalledExactlyOnceWith(damaged);
   });
 
-  it('hands the overlay the button the notice offers, and none once the notice is replaced', () => {
+  it('shows a message over the start screen and over the editor', () => {
     renderBody();
-    expect(screen.getByLabelText('activity overlay').dataset.noticeAction).toBe('null');
-    act(() => showNotice('applied', { label: 'Details', run: () => undefined }));
-    expect(screen.getByLabelText('activity overlay').dataset.noticeAction).toBe('Details');
-    act(() => showNotice('saved'));
-    expect(screen.getByLabelText('activity overlay').dataset.noticeAction).toBe('null');
-  });
-
-  it('shows the running operation’s progress and cancels it through the shell', async () => {
-    const controller = new AbortController();
-    coreStore.set({ operation: controller });
-    renderBody();
-    act(() => setProgress({ step: 1, total: 3 } as never));
-    expect(screen.getByLabelText('activity overlay').dataset.progress).toBe('{"step":1,"total":3}');
-    await userEvent.click(screen.getByRole('button', { name: 'cancel' }));
-    expect(controller.signal.aborted).toBe(true);
-    expect(coreStore.get().notice).toBe(t('op.cancelRequested'));
-  });
-
-  it('says a file is opening while it is being read', () => {
-    renderBody();
-    expect(screen.getByLabelText('activity overlay').dataset.activity).toBe('null');
-    act(() => openStore.set({ opening: true }));
-    expect(screen.getByLabelText('activity overlay').dataset.activity).toBe(t('open.progress'));
+    act(() => showResult('saved'));
+    expect(screen.getByRole('status').textContent).toContain('saved');
+    act(() => void openTab());
+    expect(screen.getByLabelText('editor')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toContain('saved');
   });
 });

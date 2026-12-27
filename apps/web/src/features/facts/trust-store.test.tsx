@@ -10,7 +10,8 @@ import { revocationListFrom, trustRootFrom } from 'pdf-model';
 import { createTranslator, type Translator } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { storageReasonKey } from '../../notices';
-import { clearNotice, coreStore } from '../core/core-store';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import {
   importRevocationLists,
   importTrustRoots,
@@ -61,7 +62,7 @@ function pendingReads() {
 
 beforeEach(() => {
   trustStore.set(empty);
-  clearNotice();
+  clearToasts();
   files.read.mockReset();
   files.write.mockReset();
   stored.clear();
@@ -118,7 +119,7 @@ describe('stored trust', () => {
 
     render(<Loader />);
 
-    await vi.waitFor(() => expect(coreStore.get().notice).toBe(t('props.sig.storeUnreadable')));
+    await vi.waitFor(() => expect(toastText()).toBe(t('props.sig.storeUnreadable')));
     expect(trustStore.get()).toStrictEqual(empty);
   });
 
@@ -142,7 +143,7 @@ describe('stored trust', () => {
 
     await act(async () => refusal.reject(new DOMException('denied', 'NotAllowedError')));
 
-    expect(coreStore.get().notice).toBe(turkish('props.sig.storeUnreadable'));
+    expect(toastText()).toBe(turkish('props.sig.storeUnreadable'));
   });
 
   it('says nothing about a refused read that lands after the shell unmounted', async () => {
@@ -153,7 +154,7 @@ describe('stored trust', () => {
 
     await act(async () => refusal.reject(new DOMException('denied', 'NotAllowedError')));
 
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastText()).toBeNull();
   });
 });
 
@@ -174,12 +175,12 @@ describe('trust roots', () => {
       version: 1,
       roots: trustStore.get().roots,
     });
-    expect(coreStore.get().notice).toBe(t('props.sig.roots.added', { count: 2 }));
+    expect(toastText()).toBe(t('props.sig.roots.added', { count: 2 }));
   });
 
   it('removes a root by id, stores the file, and says nothing', async () => {
     await importTrustRoots([rootA, rootB], t);
-    clearNotice();
+    clearToasts();
     files.write.mockClear();
 
     await removeTrustRootById(rootA.id, t);
@@ -187,7 +188,7 @@ describe('trust roots', () => {
     expect(trustStore.get().roots).toEqual([rootB]);
     expect(trustStore.get().rootBytes).toEqual([der(64, 2)]);
     expect(files.write).toHaveBeenCalledWith('trust-roots.json', { version: 1, roots: [rootB] });
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastText()).toBeNull();
   });
 });
 
@@ -217,7 +218,7 @@ describe('a browser without a lock manager', () => {
     files.write.mockRejectedValueOnce(new DOMException('full', 'QuotaExceededError'));
     await removeTrustRootById(rootA.id, t);
     expect(trustStore.get().roots).toEqual([rootA, rootB]);
-    expect(coreStore.get().notice).toBe(
+    expect(toastText()).toBe(
       t('props.sig.storeFailed', { reason: t(storageReasonKey(new DOMException('', 'QuotaExceededError'))) }),
     );
     await removeTrustRootById(rootA.id, t);
@@ -232,7 +233,7 @@ describe('a browser without a lock manager', () => {
 
     expect(trustStore.get().roots).toEqual([]);
     expect(files.write).not.toHaveBeenCalled();
-    expect(coreStore.get().notice).toBe(t('props.sig.storeFailed', { reason: t(storageReasonKey(refusal)) }));
+    expect(toastText()).toBe(t('props.sig.storeFailed', { reason: t(storageReasonKey(refusal)) }));
   });
 });
 
@@ -246,19 +247,19 @@ describe('revocation lists', () => {
       version: 1,
       lists: [listA, listB],
     });
-    expect(coreStore.get().notice).toBe(t('props.sig.crls.added', { count: 2 }));
+    expect(toastText()).toBe(t('props.sig.crls.added', { count: 2 }));
   });
 
   it('removes a list by id, stores the file, and says nothing', async () => {
     await importRevocationLists([listA, listB], t);
-    clearNotice();
+    clearToasts();
     files.write.mockClear();
 
     await removeRevocationListById(listB.id, t);
 
     expect(trustStore.get().lists).toEqual([listA]);
     expect(files.write).toHaveBeenCalledWith('revocation-lists.json', { version: 1, lists: [listA] });
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastText()).toBeNull();
   });
 });
 
@@ -272,7 +273,7 @@ describe('a store the browser refuses to write', () => {
     await importTrustRoots([rootA], t);
 
     expect(trustStore.get()).toStrictEqual(empty);
-    expect(coreStore.get().notice).toBe(failed(t('error.quota-exceeded.message')));
+    expect(toastText()).toBe(failed(t('error.quota-exceeded.message')));
   });
 
   it('keeps a root the browser could not remove from the file, so a reload does not bring it back', async () => {
@@ -283,22 +284,23 @@ describe('a store the browser refuses to write', () => {
 
     expect(trustStore.get().roots.map((root) => root.id)).toEqual([rootA.id, rootB.id]);
     expect(trustStore.get().rootBytes).toEqual([der(64, 1), der(64, 2)]);
-    expect(coreStore.get().notice).toBe(failed(t('draft.storageRefused')));
+    expect(toastText()).toBe(failed(t('draft.storageRefused')));
   });
 
   it('adds no list and keeps a list it could not remove', async () => {
     files.write.mockRejectedValueOnce(quota());
     await importRevocationLists([listA], t);
     expect(trustStore.get()).toStrictEqual(empty);
-    expect(coreStore.get().notice).toBe(failed(t('error.quota-exceeded.message')));
+    expect(toastText()).toBe(failed(t('error.quota-exceeded.message')));
 
+    clearToasts();
     await importRevocationLists([listA], t);
     files.write.mockRejectedValueOnce(new DOMException('locked', 'NoModificationAllowedError'));
     await removeRevocationListById(listA.id, t);
 
     expect(trustStore.get().lists).toEqual([listA]);
     expect(trustStore.get().listBytes).toEqual([der(32, 7)]);
-    expect(coreStore.get().notice).toBe(failed(t('draft.storageRefused')));
+    expect(toastText()).toBe(failed(t('draft.storageRefused')));
   });
 
   it('applies a change only when its write has finished', async () => {
@@ -308,13 +310,13 @@ describe('a store the browser refuses to write', () => {
     const landing = importTrustRoots([rootA], t);
     await vi.waitFor(() => expect(files.write).toHaveBeenCalledTimes(1));
     expect(trustStore.get()).toStrictEqual(empty);
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastText()).toBeNull();
 
     write.resolve();
     await landing;
 
     expect(trustStore.get().roots).toEqual([rootA]);
-    expect(coreStore.get().notice).toBe(t('props.sig.roots.added', { count: 1 }));
+    expect(toastText()).toBe(t('props.sig.roots.added', { count: 1 }));
   });
 });
 

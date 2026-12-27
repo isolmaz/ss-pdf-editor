@@ -9,8 +9,10 @@ import type { Translator } from 'pdf-shared';
 import { useCallback, useSyncExternalStore } from 'react';
 import type { MarkedRedaction } from '../../annotation-interaction';
 import { pendingOverlays } from '../../operations';
-import { showNotice } from '../core/core-store';
+import { coreStore } from '../core/core-store';
 import { type OverlayChange, writeOverlay } from '../core/overlays';
+import { showProblem } from '../core/toast-store';
+import { openRightPanel, startCanvasTool } from '../shell/shell-store';
 
 /** Replace the active tab's redaction marks (a new list, or a function of the current one). */
 export function writeRedactions(
@@ -30,6 +32,25 @@ export function useRedactionMarks(session: SessionStore) {
   return { redactionMarks: pendingOverlays(session.active).redactions, setRedactionMarks };
 }
 
+/** Show the marks that wait: their tool with its panel, which over the page has to be asked for. */
+export function reviewRedactions(): void {
+  startCanvasTool('redact');
+  if (coreStore.get().compactViewport) openRightPanel('tools.redact');
+}
+
+/**
+ * Say that marked areas hold an action back, with the way to them. `download` names the count,
+ * because the file the user waits for did not arrive.
+ */
+export function showPendingRedactions(t: Translator, count: number, held: 'download' | 'other'): void {
+  showProblem(
+    held === 'download'
+      ? t('redact.blocked', { count })
+      : `${t('error.pending-redactions.message')} ${t('error.pending-redactions.hint')}`,
+    { label: t('redact.review'), run: reviewRedactions },
+  );
+}
+
 /**
  * Print and Snapshot render the engine document, which carries none of the session's staged
  * redaction marks: the browser's "Save as PDF" or a saved image would deliver the content the
@@ -39,7 +60,8 @@ export function useRedactionMarks(session: SessionStore) {
  * `true` means the action was refused.
  */
 export function refuseUnappliedRedactions(session: SessionStore, t: Translator): boolean {
-  if (pendingOverlays(session.active).redactions.length === 0) return false;
-  showNotice(`${t('error.pending-redactions.message')} ${t('error.pending-redactions.hint')}`);
+  const waiting = pendingOverlays(session.active).redactions.length;
+  if (waiting === 0) return false;
+  showPendingRedactions(t, waiting, 'other');
   return true;
 }

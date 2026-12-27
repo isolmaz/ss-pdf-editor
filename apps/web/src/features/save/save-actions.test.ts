@@ -7,13 +7,10 @@
 import { SessionStore, type SessionTab, sha256Hex } from 'pdf-model';
 import { ToolError, type Translator } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
-import {
-  cancelOperation,
-  clearNotice,
-  coreStore,
-  initialCoreState,
-  operationRunning,
-} from '../core/core-store';
+import { cancelOperation, coreStore, initialCoreState, operationRunning } from '../core/core-store';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts, toastStore } from '../core/toast-store';
+import { shellStore } from '../shell/shell-store';
 import { exportDocument, type SaveHost, saveDocument } from './save-actions';
 import { initialSaveState, isSaveLocked, saveLocked, saveStore } from './save-store';
 
@@ -120,6 +117,7 @@ function prepared(tab: SessionTab) {
 beforeEach(() => {
   vi.clearAllMocks();
   coreStore.set(initialCoreState());
+  clearToasts();
   saveStore.set(initialSaveState());
   session = new SessionStore();
   prepareOutput = vi.fn();
@@ -136,19 +134,19 @@ describe('saveDocument', () => {
     expect(await saveDocument(host, 'gone')).toBe(false);
     expect(await saveDocument(host, undefined)).toBe(false);
     expect(prepareOutput).not.toHaveBeenCalled();
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastText()).toBeNull();
   });
 
   it('is refused while an operation runs, and while another save holds the document', async () => {
     const tab = await open();
     coreStore.set({ busy: true });
     expect(await saveDocument(host, tab.id)).toBe(false);
-    expect(coreStore.get().notice).toBe('op.busy');
-    clearNotice();
+    expect(toastText()).toBe('op.busy');
+    clearToasts();
     coreStore.set({ busy: false });
     saveLocked();
     expect(await saveDocument(host, tab.id)).toBe(false);
-    expect(coreStore.get().notice).toBe('op.busy');
+    expect(toastText()).toBe('op.busy');
     expect(prepareOutput).not.toHaveBeenCalled();
   });
 
@@ -172,7 +170,7 @@ describe('saveDocument', () => {
       verification,
       writtenTo: { fileName: 'report', sha256: 'output-hash' },
     });
-    expect(coreStore.get().notice).toContain('save.done report');
+    expect(toastText()).toBe('download.done report.pdf');
     expect(prepareOutput).toHaveBeenCalledWith(tab.id, expect.any(AbortController), []);
   });
 
@@ -187,7 +185,7 @@ describe('saveDocument', () => {
     prepareOutput.mockResolvedValue({ ...prepared(tab), execution: { ...execution, steps: [step] } });
     vi.stubGlobal('window', {});
     await saveDocument(host, tab.id);
-    expect(coreStore.get().notice).toContain('form.note.glyphsMissing 中');
+    expect(toastText()).toContain('form.note.glyphsMissing 中');
   });
 
   it('downloads under the document name when it already ends in .pdf, even with no window at all', async () => {
@@ -254,7 +252,7 @@ describe('saveDocument', () => {
     expect(isSaveLocked()).toBe(true);
     expect(coreStore.get().operation).toBeInstanceOf(AbortController);
     expect(await saveDocument(host, tab.id)).toBe(false);
-    expect(coreStore.get().notice).toBe('op.busy');
+    expect(toastText()).toBe('op.busy');
     picked.resolve(target.file);
     expect(await first).toBe(true);
     expect(isSaveLocked()).toBe(false);
@@ -284,7 +282,7 @@ describe('saveDocument', () => {
     target.replace([7, 7, 7]);
     expect(await saveDocument(host, tab.id)).toBe(false);
     expect(saveStore.get().conflict).toEqual({ tabId: tab.id, target: target.file });
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastText()).toBeNull();
   });
 
   it('falls back to the source hash when the last output was never written to a file', async () => {
@@ -313,7 +311,7 @@ describe('saveDocument', () => {
 
     // A changed file is a question (the dialog), not a failure line, and it names the file.
     expect(saveStore.get().conflict).toEqual({ tabId: tab.id, target: target.file });
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastText()).toBeNull();
     expect(target.createWritable).not.toHaveBeenCalled();
     expect(session.getSnapshot().tabs[0]?.outputs).toHaveLength(0);
   });
@@ -404,7 +402,7 @@ describe('saveDocument', () => {
 
     expect(session.active?.name).toBe('contract-final.pdf');
     expect(session.active?.outputs[0]?.writtenTo?.fileName).toBe('contract-final.pdf');
-    expect(coreStore.get().notice).toContain('save.done contract-final.pdf');
+    expect(toastText()).toContain('save.done contract-final.pdf');
     expect(mocks.addRecentDocument).toHaveBeenCalledWith(
       expect.objectContaining({ id: tab.id, name: 'contract-final.pdf' }),
     );
@@ -473,7 +471,7 @@ describe('saveDocument', () => {
 
     expect(await saveDocument(host, tab.id)).toBe(false);
 
-    expect(coreStore.get().notice).toContain('error.permission-denied.message');
+    expect(toastText()).toContain('error.permission-denied.message');
     expect(prepareOutput).not.toHaveBeenCalled();
     expect(isSaveLocked()).toBe(false);
   });
@@ -545,13 +543,13 @@ describe('saveDocument', () => {
     });
     expect(await saveDocument(host, tab.id)).toBe(false);
     expect(target.createWritable).not.toHaveBeenCalled();
-    expect(coreStore.get().notice).toContain('error.aborted.message');
+    expect(toastText()).toBeNull();
   });
 
   it.each([
     ['opened for writing', 'createWritable'],
     ['written', 'write'],
-  ])('aborts the write and reports it when the run is cancelled once the file is %s', async (_when, step) => {
+  ])('aborts the write when the run is cancelled once the file is %s', async (_when, step) => {
     const target = fakeFile();
     const tab = await open('a.pdf', target.file);
     prepareOutput.mockResolvedValue(prepared(tab));
@@ -567,7 +565,7 @@ describe('saveDocument', () => {
 
     expect(target.writable.abort).toHaveBeenCalled();
     expect(target.writable.close).not.toHaveBeenCalled();
-    expect(coreStore.get().notice).toContain('error.aborted.message');
+    expect(toastText()).toBeNull();
     expect(session.getSnapshot().tabs[0]?.outputs).toHaveLength(0);
   });
 
@@ -581,7 +579,7 @@ describe('saveDocument', () => {
     expect(await saveDocument(host, tab.id)).toBe(false);
 
     expect(target.writable.abort).toHaveBeenCalled();
-    expect(coreStore.get().notice).toContain('error.internal.message');
+    expect(toastText()).toContain('error.internal.message');
     expect(isSaveLocked()).toBe(false);
     expect(coreStore.get().busy).toBe(false);
   });
@@ -600,8 +598,8 @@ describe('saveDocument', () => {
 
     expect(await saveDocument(host, tab.id)).toBe(false);
 
-    expect(coreStore.get().notice).toContain(message);
-    expect(coreStore.get().notice).not.toContain('error.internal');
+    expect(toastText()).toContain(message);
+    expect(toastText()).not.toContain('error.internal');
   });
 
   it('keeps the controller of a newer operation when it finishes', async () => {
@@ -629,7 +627,7 @@ describe('exportDocument', () => {
     const tab = await open();
     coreStore.set({ busy: true });
     await exportDocument(host, tab.id);
-    expect(coreStore.get().notice).toBe('op.busy');
+    expect(toastText()).toBe('op.busy');
     expect(prepareOutput).not.toHaveBeenCalled();
   });
 
@@ -644,10 +642,13 @@ describe('exportDocument', () => {
     prepareOutput.mockResolvedValue({ ...prepared(tab), execution: { ...execution, steps: [step] } });
     vi.stubGlobal('window', {});
     await exportDocument(host, tab.id);
-    expect(coreStore.get().notice).toContain('form.note.glyphsMissing 中');
+    expect(toastText()).toContain('form.note.glyphsMissing 中');
+    // What the file does not show as it was typed is a difference, not a footnote.
+    expect(toastStore.get().toast?.kind).toBe('problem');
+    expect(toastText()).toContain('download.checkFailed');
   });
 
-  it('downloads the prepared bytes as a new file named after the tab, and explains why it is new', async () => {
+  it('downloads the prepared bytes as a new file named after the tab, with the way to what was checked', async () => {
     const tab = await open('copy.pdf');
     prepareOutput.mockResolvedValue(prepared(tab));
 
@@ -656,7 +657,18 @@ describe('exportDocument', () => {
     expect(mocks.downloadFiles.mock.calls).toEqual([
       [[{ name: 'copy.pdf', bytes: output, mime: 'application/pdf' }]],
     ]);
-    expect(coreStore.get().notice).toContain('export.explained copy.pdf');
+    expect(toastText()).toBe('download.done copy.pdf');
+    const { toast } = toastStore.get();
+    if (toast?.kind !== 'result') throw new Error('no result was shown');
+    expect(toast.actions.map(({ label }) => label)).toEqual(['op.result.details']);
+    toast.actions[0]?.run();
+    expect(shellStore.get().rightPanel.command).toBe('download.details');
+    expect(saveStore.get().written).toEqual({
+      name: 'copy.pdf',
+      verification,
+      before: tab.source.master.byteLength,
+      after: output.byteLength,
+    });
     expect(coreStore.get().busy).toBe(false);
     expect(operationRunning()).toBe(false);
     expect(prepareOutput).toHaveBeenCalledWith(tab.id, expect.any(AbortController));
@@ -714,6 +726,8 @@ describe('exportDocument', () => {
     expect(mocks.downloadFiles).toHaveBeenCalledTimes(1);
     expect(session.getSnapshot().tabs[0]?.outputs).toHaveLength(0);
     expect(session.getSnapshot().tabs[0]?.dirty).toBe(true);
+    // The state the download holds is kept, so the shell stops telling that nothing was downloaded.
+    expect(saveStore.get().downloaded.get(tab.id)).toBe(session.getSnapshot().tabs[0]?.working.stateId);
   });
 
   it('is the save of a document no file holds yet, even where the browser can write files', async () => {
@@ -734,11 +748,11 @@ describe('exportDocument', () => {
     expect(session.getSnapshot().tabs[0]?.dirty).toBe(false);
   });
 
-  it('reports a saved copy when the document has a file of its own, and records nothing', async () => {
+  it('reports a download when the document has a file of its own, and records nothing', async () => {
     const tab = await open('copy.pdf', fakeFile().file);
     prepareOutput.mockResolvedValue(prepared(tab));
     await exportDocument(host, tab.id);
-    expect(coreStore.get().notice).toContain('save.done copy.pdf');
+    expect(toastText()).toBe('download.done copy.pdf');
     expect(session.getSnapshot().tabs[0]?.outputs).toHaveLength(0);
   });
 
@@ -754,7 +768,7 @@ describe('exportDocument', () => {
     const tab = await open();
     prepareOutput.mockRejectedValue(new Error('engine'));
     await exportDocument(host, tab.id);
-    expect(coreStore.get().notice).toContain('error.internal.message');
+    expect(toastText()).toContain('error.internal.message');
     expect(coreStore.get().busy).toBe(false);
   });
 
@@ -764,14 +778,14 @@ describe('exportDocument', () => {
       new ToolError('glyph-missing', { engine: 'mupdf', params: { chars: 'Ω' } }),
     );
     await exportDocument(host, tab.id);
-    expect(coreStore.get().notice).toBe('error.glyph-missing.message Ω error.glyph-missing.hint Ω');
+    expect(toastText()).toBe('error.glyph-missing.message Ω error.glyph-missing.hint Ω');
   });
 
   it('words a refused file access by what it means', async () => {
     const tab = await open();
     prepareOutput.mockRejectedValue(new DOMException('refused', 'NotAllowedError'));
     await exportDocument(host, tab.id);
-    expect(coreStore.get().notice).toContain('error.permission-denied.message');
+    expect(toastText()).toContain('error.permission-denied.message');
   });
 
   it('keeps the controller of a newer operation when it finishes', async () => {

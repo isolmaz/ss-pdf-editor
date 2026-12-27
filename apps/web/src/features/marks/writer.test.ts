@@ -9,8 +9,10 @@ import type { OperationNote } from 'pdf-core/ops/types';
 import { ToolError } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Operations from '../../operations';
-import { cancelOperation, coreStore, isBusy, operationRunning, setBusy } from '../core/core-store';
+import { cancelOperation, isBusy, operationRunning, setBusy } from '../core/core-store';
 import { dropHandle, handleFor } from '../core/handles';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import { type MarksWorld, marksWorld, t } from './marks-fixtures';
 import { applyWriterOutcome, writeLayers } from './writer';
 
@@ -29,7 +31,7 @@ vi.mock('../../lazy-ops', () => ({ applyLayerWrite: mocks.applyLayerWrite }));
 
 const produced = { name: 'produced' };
 const base = new Uint8Array([4, 5]);
-const notice = () => coreStore.get().notice;
+const notice = toastText;
 const signal = new AbortController().signal;
 
 function outcome(notes: readonly OperationNote[], incremental = false): OperationOutcome {
@@ -50,6 +52,7 @@ function outcome(notes: readonly OperationNote[], incremental = false): Operatio
 let world: MarksWorld;
 
 beforeEach(() => {
+  clearToasts();
   vi.resetAllMocks();
   mocks.applyProducedBytes.mockResolvedValue(produced);
   mocks.materializeBase.mockResolvedValue(base);
@@ -171,13 +174,13 @@ describe('writeLayers', () => {
     world.session.closeTab(world.tab.id);
     await writeLayers(world.host, request);
     expect(mocks.materializeBase).not.toHaveBeenCalled();
-    expect(coreStore.get().notice).not.toBe(t('op.busy'));
+    expect(toastText()).not.toBe(t('op.busy'));
   });
 
   it('refuses while another operation holds the document', async () => {
     setBusy(true);
     await writeLayers(world.host, request);
-    expect(coreStore.get().notice).toBe(t('op.busy'));
+    expect(toastText()).toBe(t('op.busy'));
     expect(mocks.materializeBase).not.toHaveBeenCalled();
     expect(isBusy()).toBe(true);
   });

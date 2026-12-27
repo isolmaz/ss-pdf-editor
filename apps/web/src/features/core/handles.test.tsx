@@ -21,6 +21,8 @@ import {
   swapHandle,
   useDocumentHandle,
 } from './handles';
+import { toastText } from './toast.fixtures';
+import { clearToasts } from './toast-store';
 
 const made: string[] = [];
 function fakeHandle(name: string, destroy: () => Promise<void> = () => Promise.resolve()) {
@@ -145,7 +147,7 @@ describe('swapping and releasing in the language of the translator', () => {
     handleReleased(old, () => undefined);
     swapHandle(t, id, next);
     expect(handleFor(id)).toBe(next);
-    await vi.waitFor(() => expect(coreStore.get().notice).toBe(t('notice.engineReleaseFailed')));
+    await vi.waitFor(() => expect(toastText()).toBe(t('notice.engineReleaseFailed')));
   });
 
   it('says so when a handle the viewer let go would not shut down', async () => {
@@ -153,8 +155,8 @@ describe('swapping and releasing in the language of the translator', () => {
     const old = fakeHandle('old', () => Promise.reject(new Error('stuck')));
     adoptHandle(id, old);
     swapHandle(t, id, fakeHandle('next'));
-    coreStore.set({ notice: null });
+    clearToasts();
     releaseHandle(t, old);
-    await vi.waitFor(() => expect(coreStore.get().notice).toBe(t('notice.engineReleaseFailed')));
+    await vi.waitFor(() => expect(toastText()).toBe(t('notice.engineReleaseFailed')));
   });
 });

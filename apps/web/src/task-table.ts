@@ -1,7 +1,7 @@
 /**
  * Where every command lives: the six tasks with their tools, and the places of the commands that no
- * task holds. The task row, the tool row, the tool library and the menu bar all read this table, and
- * a command of `commands.ts` is in it exactly once (`task-table.test.ts`).
+ * task holds. The task row, the tool row and the tool library all read this table, and a
+ * command of `commands.ts` is in it exactly once (`task-table.test.ts`).
  *
  * A name is not repeated here: it is the command's own `labelKey`.
  */
@@ -33,6 +33,10 @@ export interface Task {
   readonly id: TaskId;
   readonly labelKey: MessageKey;
   readonly shortLabelKey: MessageKey;
+  /** What the canvas waits for while no tool of the task is active. */
+  readonly hintKey: MessageKey;
+  /** Said under the tools of "More": where to find what people look for here in vain. */
+  readonly noteKey?: MessageKey;
   /** In the order of the tool row, then of "More". */
   readonly tools: readonly TaskTool[];
 }
@@ -55,11 +59,14 @@ function tool<Id extends DescribedId>(
   };
 }
 
+const SELECT_HINT = 'tool.tools.select.hint';
+
 const TASK_TABLE = [
   {
     id: 'edit',
     labelKey: 'mode.edit',
     shortLabelKey: 'mode.edit',
+    hintKey: SELECT_HINT,
     tools: [
       tool('tools.text-edit', 'row', 'page', 'tool.tools.text-edit.hint'),
       tool('tools.freetext', 'row', 'page', 'tool.tools.freetext.hint'),
@@ -74,6 +81,7 @@ const TASK_TABLE = [
     id: 'annotate',
     labelKey: 'task.annotate',
     shortLabelKey: 'task.annotate',
+    hintKey: SELECT_HINT,
     tools: [
       tool('tools.highlight', 'row', 'page', 'tool.tools.highlight.hint'),
       tool('tools.underline', 'row', 'page', 'tool.tools.underline.hint'),
@@ -85,14 +93,15 @@ const TASK_TABLE = [
       tool('tools.squiggly', 'more', 'page', 'tool.tools.squiggly.hint'),
       tool('edit.select-all-marks', 'more', 'action'),
       tool('tools.measure-distance', 'more', 'page', 'tool.tools.measure-distance.hint'),
-      tool('tools.measure-perimeter', 'more', 'page'),
-      tool('tools.measure-area', 'more', 'page'),
+      tool('tools.measure-perimeter', 'more', 'page', 'tool.tools.measure-distance.hint'),
+      tool('tools.measure-area', 'more', 'page', 'tool.tools.measure-distance.hint'),
     ],
   },
   {
     id: 'pages',
     labelKey: 'panel.pages',
     shortLabelKey: 'panel.pages',
+    hintKey: 'task.pages.hint',
     tools: [
       tool('page.insert', 'row', 'panel'),
       tool('page.rotate-left', 'row', 'action'),
@@ -117,6 +126,7 @@ const TASK_TABLE = [
     id: 'fill',
     labelKey: 'tools.group.sign',
     shortLabelKey: 'sign.confirm',
+    hintKey: SELECT_HINT,
     tools: [
       tool('tools.signature-simple', 'row', 'dialog', 'tool.tools.signature-simple.hint'),
       tool('tools.form-fields', 'row', 'panel'),
@@ -134,6 +144,7 @@ const TASK_TABLE = [
     id: 'protect',
     labelKey: 'task.protect',
     shortLabelKey: 'task.protect.short',
+    hintKey: SELECT_HINT,
     tools: [
       tool('tools.redact', 'row', 'page', 'tool.tools.redact.hint'),
       tool('tools.redaction-audit', 'row', 'panel'),
@@ -148,6 +159,8 @@ const TASK_TABLE = [
     id: 'document',
     labelKey: 'task.document',
     shortLabelKey: 'task.document.short',
+    hintKey: SELECT_HINT,
+    noteKey: 'task.document.note',
     tools: [
       tool('tools.ocr', 'row', 'panel'),
       tool('tools.optimize', 'row', 'panel'),
@@ -162,6 +175,11 @@ const TASK_TABLE = [
 
 /** The tasks, in the order of their tabs. */
 export const TASKS: readonly Task[] = TASK_TABLE;
+
+/** The task that holds the command `id`; `undefined` for a command with a place of its own. */
+export function taskOf(id: string): Task | undefined {
+  return TASKS.find((task) => task.tools.some((entry) => entry.id === id));
+}
 
 export type PlaceId =
   | 'start'
@@ -210,7 +228,6 @@ export interface PlacedCommand<Id extends string = string> {
    */
   readonly library: LibraryGroupId | 'typed' | 'self';
   readonly descriptionKey?: MessageKey;
-  readonly hintKey?: MessageKey;
 }
 
 function listed<Id extends DescribedId>(id: Id, place: PlaceId, library: LibraryGroupId): PlacedCommand<Id> {
@@ -244,7 +261,7 @@ const PLACE_TABLE = [
   listed('panel.attachments', 'leftPanel', 'view'),
   listed('panel.signatures', 'leftPanel', 'view'),
   { id: 'page.organize', place: 'pages', library: 'typed' },
-  { id: 'tools.select', place: 'toolRow', library: 'typed', hintKey: 'tool.tools.select.hint' },
+  { id: 'tools.select', place: 'toolRow', library: 'typed' },
   { id: 'tools.hand', place: 'toolRow', library: 'typed' },
   { id: 'edit.undo', place: 'topBar', library: 'typed' },
   { id: 'edit.redo', place: 'topBar', library: 'typed' },

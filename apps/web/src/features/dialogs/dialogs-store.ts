@@ -7,7 +7,8 @@
  */
 
 import type { FieldValue } from 'pdf-ui';
-import type { OperationDialogSpec, OpRunResult } from 'pdf-ui/ui';
+import type { FormRun, OperationDialogSpec, OpRunResult } from 'pdf-ui/ui';
+import { formRunChanged } from '../core/core-store';
 import { createStore, type Equality, useStore } from '../store';
 
 /**
@@ -38,8 +39,8 @@ export interface DialogsState {
    * silent mismatch.
    */
   readonly dialogInput: DialogInput | null;
-  /** The operation in the tools panel is running, or its result is being delivered. */
-  readonly dialogRunning: boolean;
+  /** The run of the operation in the panel, until its result is delivered; it goes on while the panel is closed. */
+  readonly dialogRun: FormRun | null;
   /** The standalone operation shown in its modal (`StartDialog`), or `null`. */
   readonly startSpec: OperationDialogSpec | null;
   /**
@@ -48,6 +49,12 @@ export interface DialogsState {
    * are already in the document, a new tab or a download.
    */
   readonly reportView: { readonly title: string; readonly report: OpRunResult['report'] } | null;
+  /** The report of the operation last applied to a document, kept for its change history. */
+  readonly applied: {
+    readonly tabId: string;
+    readonly title: string;
+    readonly report: OpRunResult['report'];
+  } | null;
   /** The shortcut list is open. Its own state: help is not a document operation. */
   readonly shortcutsOpen: boolean;
   /**
@@ -61,9 +68,10 @@ export const initialDialogsState = (): DialogsState => ({
   batchOpen: false,
   dialogSpec: null,
   dialogInput: null,
-  dialogRunning: false,
+  dialogRun: null,
   startSpec: null,
   reportView: null,
+  applied: null,
   shortcutsOpen: false,
   shortcutsTrigger: null,
 });
@@ -93,9 +101,10 @@ export function dismissOperationDialog(): void {
   dialogsStore.set({ dialogInput: null, dialogSpec: null });
 }
 
-/** The operation in the tools panel started or stopped running. */
-export function dialogRunChanged(running: boolean): void {
-  dialogsStore.set({ dialogRunning: running });
+/** How the run of the operation in the panel stands; `null` when it is over. */
+export function dialogRunChanged(run: FormRun | null): void {
+  formRunChanged(run !== null && run.stop !== null);
+  dialogsStore.set({ dialogRun: run });
 }
 
 export function startDialogOpened(spec: OperationDialogSpec): void {
@@ -108,6 +117,11 @@ export function closeStartDialog(): void {
 
 export function reportOpened(title: string, report: OpRunResult['report']): void {
   dialogsStore.set({ reportView: { title, report } });
+}
+
+/** An operation changed the document `tabId`. */
+export function operationApplied(tabId: string, title: string, report: OpRunResult['report']): void {
+  dialogsStore.set({ applied: { tabId, title, report } });
 }
 
 export function reportClosed(): void {

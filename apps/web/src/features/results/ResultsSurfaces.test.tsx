@@ -13,6 +13,8 @@ import type { ScannedDocument } from 'pdf-ui/scan';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { coreStore, initialCoreState } from '../core/core-store';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import { AccessibilityDock, PdfADock, PrintDialogHost, ScanDialogHost } from './ResultsSurfaces';
 import type { AccessibilityOutcome } from './results-actions';
 import { initialResultsState, openPrintDialog, openScanDialog, resultsStore } from './results-store';
@@ -131,6 +133,7 @@ beforeAll(async () => {
 beforeEach(() => {
   resultsStore.set(initialResultsState());
   coreStore.set(initialCoreState());
+  clearToasts();
 });
 afterEach(cleanup);
 
@@ -155,7 +158,7 @@ describe('PrintDialogHost', () => {
     expect(dialog.getAttribute('data-read')).toBe('true');
 
     await user.click(screen.getByRole('button', { name: 'notify print' }));
-    expect(coreStore.get().notice).toBe('print said');
+    expect(toastText()).toBe('print said');
 
     await user.click(screen.getByRole('button', { name: 'close print' }));
     expect(resultsStore.get().printOpen).toBe(false);
@@ -258,7 +261,7 @@ describe('AccessibilityDock', () => {
 
     expect(onGoToPage).toHaveBeenCalledWith(5);
     expect(read).toHaveBeenCalledOnce();
-    expect(coreStore.get().notice).toBe('a11y said');
+    expect(toastText()).toBe('a11y said');
   });
 });
 
@@ -277,6 +280,6 @@ describe('PdfADock', () => {
 
     expect(onConvert).toHaveBeenCalledOnce();
     expect(read).toHaveBeenCalledOnce();
-    expect(coreStore.get().notice).toBe('pdfa said');
+    expect(toastText()).toBe('pdfa said');
   });
 });

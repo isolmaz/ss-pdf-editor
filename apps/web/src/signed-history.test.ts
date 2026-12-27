@@ -47,7 +47,7 @@ async function signedSession(): Promise<SessionStore> {
     { store, t, tab, handle },
     signed.bytes,
     1,
-    { key: 'sign.title' },
+    { key: 'tool.tools.sign.label' },
     'mupdf',
     signed.steps,
   );

@@ -7,15 +7,9 @@ import type { SessionStore } from 'pdf-model';
 import type { Translator } from 'pdf-shared';
 import { hasEngineEdits } from '../../operations';
 import { releaseEngineValues } from '../annotations/annotations-store';
-import {
-  cancelOperation,
-  clearNotice,
-  isBusy,
-  operationRunning,
-  refuseBusy,
-  showNotice,
-} from '../core/core-store';
+import { cancelOperation, isBusy, operationRunning, refuseBusy } from '../core/core-store';
 import { dropHandle, handleFor } from '../core/handles';
+import { showProblem } from '../core/toast-store';
 import { dialogsStore } from '../dialogs/dialogs-store';
 import { redactedWordsForgotten } from '../marks/redaction-store';
 import { lockedTabForgotten } from '../open/open-store';
@@ -40,7 +34,7 @@ export function discardDocument(host: CloseHost, id: string): void {
     // Closing a tab is not a place where a failure may be swallowed, and it
     // is not a place where one may be thrown at the user either: the document is
     // gone from the session, so the release is reported and the close proceeds.
-    void abandoned.destroy().catch(() => showNotice(translator.current('notice.engineReleaseFailed')));
+    void abandoned.destroy().catch(() => showProblem(translator.current('notice.engineReleaseFailed')));
   }
   session.closeTab(id);
   releaseEngineValues(id);
@@ -54,9 +48,9 @@ export function discardDocument(host: CloseHost, id: string): void {
       // drafts” — the exact input that makes a shared source blob look unreferenced.
       // With an incomplete inventory only the draft goes, and the notice says a copy may stay.
       const removed = await forgetTabDraft(id);
-      if (removed === null) showNotice(translator.current('vault.copyUnchecked'));
+      if (removed === null) showProblem(translator.current('vault.copyUnchecked'));
     })
-    .catch(() => showNotice(translator.current('error.write-failed.message')));
+    .catch(() => showProblem(translator.current('error.write-failed.message')));
 }
 
 /**
@@ -71,7 +65,7 @@ export function closeTab(
   id: string,
 ): void {
   const { session, t, discardTab } = host;
-  if (isBusy() || operationRunning() || dialogsStore.get().dialogRunning) {
+  if (isBusy() || operationRunning() || dialogsStore.get().dialogRun !== null) {
     refuseBusy(t);
     return;
   }
@@ -81,7 +75,6 @@ export function closeTab(
   if (tab.dirty || (handle !== undefined && hasEngineEdits(handle))) {
     const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     session.setActive(id);
-    clearNotice();
     closeRequested(id, trigger);
     return;
   }

@@ -9,6 +9,8 @@ import { SessionStore } from 'pdf-model';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { pendingOverlays } from '../../operations';
 import { coreStore, initialCoreState } from '../core/core-store';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import { redactionMark, t } from './marks-fixtures';
 import { refuseUnappliedRedactions, useRedactionMarks, writeRedactions } from './redaction';
 
@@ -18,7 +20,10 @@ function openSession(): SessionStore {
   return session;
 }
 
-beforeEach(() => coreStore.set(initialCoreState()));
+beforeEach(() => {
+  coreStore.set(initialCoreState());
+  clearToasts();
+});
 afterEach(cleanup);
 
 describe('writeRedactions', () => {
@@ -64,14 +69,14 @@ describe('useRedactionMarks', () => {
 describe('refuseUnappliedRedactions', () => {
   it('lets the action through when no mark is waiting', () => {
     expect(refuseUnappliedRedactions(openSession(), t)).toBe(false);
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastText()).toBeNull();
   });
 
   it('refuses with the same notice as Save while a mark is unapplied', () => {
     const session = openSession();
     writeRedactions(session, [redactionMark('a')]);
     expect(refuseUnappliedRedactions(session, t)).toBe(true);
-    expect(coreStore.get().notice).toBe(
+    expect(toastText()).toBe(
       `${t('error.pending-redactions.message')} ${t('error.pending-redactions.hint')}`,
     );
   });

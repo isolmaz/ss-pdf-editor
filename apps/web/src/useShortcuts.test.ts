@@ -28,6 +28,10 @@ const ACTION_OF: Readonly<Record<string, string>> = {
   'edit.delete-mark': 'deleteSelection',
   'edit.select-all-marks': 'selectAllMarks',
   'edit.find-replace': 'findReplace',
+  'edit.nudge-left': 'nudge:left',
+  'edit.nudge-up': 'nudge:up',
+  'edit.nudge-down': 'nudge:down',
+  'edit.nudge-right': 'nudge:right',
   'view.zoom-in': 'zoomIn',
   'view.zoom-out': 'zoomOut',
   'view.zoom-reset': 'zoomReset',
@@ -90,6 +94,10 @@ function recorder(answers: { optional?: boolean } = {}) {
           findReplace: make('findReplace', true) as () => boolean,
           deleteSelection: make('deleteSelection', true) as () => boolean,
           selectAllMarks: make('selectAllMarks', true) as () => boolean,
+          nudgeSelection: (direction) => {
+            calls.push(`nudge:${direction}`);
+            return true;
+          },
         }
       : {}),
   };
@@ -131,8 +139,8 @@ describe('SHELL_SHORTCUTS', () => {
     }
   });
 
-  it('declines Delete, select-all and find-replace when the shell has no handler for them', () => {
-    for (const id of ['edit.delete-mark', 'edit.select-all-marks', 'edit.find-replace']) {
+  it('declines Delete, select-all, find-replace and the arrows when the shell has no handler for them', () => {
+    for (const id of ['edit.delete-mark', 'edit.select-all-marks', 'edit.find-replace', 'edit.nudge-up']) {
       const { shortcuts, calls } = recorder();
       const row = SHELL_SHORTCUTS.find((candidate) => candidate.id === id);
       expect(row?.run(shortcuts), id).toBe(false);
@@ -199,7 +207,7 @@ describe('printed chords', () => {
     expect(chordLabel({ key: '=', alias: '+', accel: true })).toBe('Ctrl++');
     expect(chordLabel({ key: 'PageDown' })).toBe('PageDown');
     expect(chordLabel({ key: 'F4' })).toBe('F4');
-    expect(chordLabel({ key: 'ArrowLeft' })).toBe('ARROWLEFT');
+    expect(chordLabel({ key: 'ArrowLeft' })).toBe('←');
   });
 
   it('lists every chord of a binding, separated by a slash', () => {

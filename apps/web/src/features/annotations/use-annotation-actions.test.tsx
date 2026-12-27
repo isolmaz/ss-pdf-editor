@@ -14,6 +14,8 @@ import type { ViewerApi } from 'pdf-ui/viewer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { coreStore, initialCoreState } from '../core/core-store';
 import { adoptHandle, dropHandle } from '../core/handles';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import { annotationsStore, initialAnnotationsState, knownExistingAnnotations } from './annotations-store';
 import type { AnnotationHost } from './host';
 import {
@@ -50,6 +52,7 @@ function hostWith(overrides: Partial<AnnotationHost> = {}): AnnotationHost {
 beforeEach(() => {
   vi.clearAllMocks();
   coreStore.set(initialCoreState());
+  clearToasts();
   annotationsStore.set(initialAnnotationsState());
   session = new SessionStore();
   session.openDocument({ name: 'a.pdf', bytes: new Uint8Array([1]), sha256: 'hash', pageCount: 2 });
@@ -89,9 +92,9 @@ describe('useAnnotationActions', () => {
     expect(result.current.takeEngineAnnotations()).toEqual([]);
     expect(result.current.settleNativeEditors()).toBe(false);
     await result.current.exportAnnotationData('json');
-    expect(coreStore.get().notice).toBe(t('ann.data.empty'));
+    expect(toastText()).toBe(t('ann.data.empty'));
     await result.current.importAnnotationData(new File(['nope'], 'x'));
-    expect(coreStore.get().notice).not.toBe(t('ann.data.empty'));
+    expect(toastText()).not.toBe(t('ann.data.empty'));
     await result.current.sweepOrphanAnnotations();
     expect(mocks.materializeBase).toHaveBeenCalledTimes(1);
   });

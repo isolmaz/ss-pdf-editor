@@ -44,14 +44,12 @@ vi.mock('./features/shell/ShellHeader', () => ({
     return null;
   },
 }));
-vi.mock('./features/shell/ToolStripHost', () => ({ ToolStripHost: () => null }));
 vi.mock('./features/shell/ShellBody', () => ({
   ShellBody: (props: Props) => {
     seen.body = props;
     return null;
   },
 }));
-vi.mock('./features/shell/ShellStatusBar', () => ({ ShellStatusBar: () => null }));
 vi.mock('./features/shell/ShellOverlays', () => ({
   LibraryHost: () => null,
   SettingsHost: () => null,
@@ -68,7 +66,6 @@ vi.mock('./features/open/use-open-actions', () => ({ useOpenActions: () => open 
 vi.mock('./features/dialogs/DialogSurfaces', () => ({ ShortcutsDialogHost: () => null }));
 vi.mock('./features/export/ExportSurfaces', () => ({
   ContextMenuHost: () => null,
-  ExportDialogHost: () => null,
 }));
 vi.mock('./features/facts/SignatureWarningPrompt', () => ({ SignatureWarningPrompt: () => null }));
 vi.mock('./features/forms/FormsSurface', () => ({ XfaFormDialogHost: () => null }));
@@ -123,7 +120,7 @@ describe('the shell', () => {
 
     const body = propsOf('body');
     expect(body.session).toBe(store);
-    expect(body.dialogContext).toBeNull();
+    expect((body.editor as Props).dialogContext).toBeNull();
     expect((body.t as Translator)('op.close')).toBe(createTranslator('en')('op.close'));
     expect(propsOf('header').session).toBe(store);
   });

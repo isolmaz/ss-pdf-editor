@@ -37,7 +37,7 @@ describe('useMarkTargets', () => {
     );
     expect(result.current.map((target) => [target.key, target.family, target.label])).toEqual([
       ['annotation:a1', 'annotation', t(annotationKindKey('note'))],
-      ['redaction:r1', 'redaction', t('redact.title')],
+      ['redaction:r1', 'redaction', t('tool.tools.redact.label')],
     ]);
     expect(currentMarkTargets()).toBe(result.current);
   });

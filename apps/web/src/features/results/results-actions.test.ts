@@ -11,6 +11,8 @@ import type { ScannedDocument } from 'pdf-ui/scan';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cancelOperation, coreStore, initialCoreState, operationRunning, setBusy } from '../core/core-store';
 import { adoptHandle, dropHandle, handleFor } from '../core/handles';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import { createResultsActions } from './results-actions';
 import { initialResultsState, openPrintDialog, openScanDialog, resultsStore } from './results-store';
 
@@ -22,7 +24,7 @@ const t = ((key: string, params?: Record<string, unknown>) =>
 
 const handle = { name: 'handle' } as unknown as PdfDocumentHandle;
 const produced = { name: 'produced' } as unknown as PdfDocumentHandle;
-const notice = () => coreStore.get().notice;
+const notice = toastText;
 const busy = () => coreStore.get().busy;
 
 let session: SessionStore;
@@ -67,6 +69,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.useRealTimers();
   coreStore.set(initialCoreState());
+  clearToasts();
   resultsStore.set(initialResultsState());
   session = new SessionStore();
   session.openDocument({ name: 'a.pdf', bytes: new Uint8Array([1, 2, 3]), sha256: 'hash', pageCount: 4 });
@@ -308,14 +311,14 @@ describe('printProduced', () => {
   it('refuses with the busy notice while another operation holds the gate', async () => {
     setBusy(true);
     await actions().printProduced(printed);
-    expect(coreStore.get().notice).toBe(t('op.busy'));
+    expect(toastText()).toBe(t('op.busy'));
     expect(openProducedTab).not.toHaveBeenCalled();
   });
 
   it('refuses with the busy notice while a run owns the abort controller', async () => {
     coreStore.set({ operation: new AbortController() });
     await actions().printProduced(printed);
-    expect(coreStore.get().notice).toBe(t('op.busy'));
+    expect(toastText()).toBe(t('op.busy'));
     expect(openProducedTab).not.toHaveBeenCalled();
   });
 
@@ -324,7 +327,7 @@ describe('printProduced', () => {
     openPrintDialog();
     await actions().printProduced(printed);
     expect(openProducedTab).not.toHaveBeenCalled();
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastText()).toBeNull();
     expect(resultsStore.get().printOpen).toBe(true);
     expect(busy()).toBe(false);
   });

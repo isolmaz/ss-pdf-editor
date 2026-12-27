@@ -5,14 +5,14 @@
 
 import { readAnnotations } from 'pdf-core/ops/annotations';
 import { type EngineValuesDraft, type JsonValue, type SessionStore, workingBytesKey } from 'pdf-model';
-import { failureLine, failureWords, type Translator } from 'pdf-shared';
+import { failureWords, type Translator } from 'pdf-shared';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import { engineValuesNotices, noticeLine } from '../../notices';
 import { pendingOverlays } from '../../operations';
 import { heldEngineValues, releaseEngineValues } from '../annotations/annotations-store';
-import { showNotice, showNoticeIfEmpty } from '../core/core-store';
 import { readOnlyReason } from '../core/document';
 import { handleFor, handleInUse } from '../core/handles';
+import { showFailure, showProblem, showResultIfQuiet } from '../core/toast-store';
 import { existingInventoryRead, existingInventoryUnknown } from '../forms/forms-store';
 import { currentViewer, viewerChanged, zoomChanged } from './save-store';
 
@@ -61,7 +61,7 @@ export function viewerReady(host: ViewerHost, api: ViewerApi | null): void {
       // A failed read is unknown, not an empty document. Keep saved-mark edits
       // unavailable rather than normalizing against an invented empty inventory.
       existingInventoryUnknown();
-      showNotice(failureWords(error, t).message);
+      showProblem(failureWords(error, t).message);
     });
   // A draft that carried engine-side edits applies them as soon as its document is
   // the one on screen; the tab stays dirty until a real save writes them.
@@ -84,13 +84,13 @@ export function viewerReady(host: ViewerHost, api: ViewerApi | null): void {
       );
       // A successful byte edit restores the carried form state as part of its
       // redraw. Keep that operation's result; incomplete restoration still wins.
-      if (applied < pending.entries.length || pending.dropped > 0) showNotice(restoration);
-      else showNoticeIfEmpty(restoration);
+      if (applied < pending.entries.length || pending.dropped > 0) showProblem(restoration);
+      else showResultIfQuiet(restoration);
     })
     .catch((error) => {
       if (currentViewer() !== api) return;
       // The delta stays staged: it is the only copy of edits the document cannot see.
-      showNotice(failureLine(error, t, 'write-failed'));
+      showFailure(error, t, 'write-failed');
     });
 }
 
@@ -155,6 +155,6 @@ export function markActiveDirty(host: ViewerHost): void {
   if (readOnlyReason(session) !== null) return;
   takeEngineAnnotations(api);
   void checkpointEngineValues(session).catch((error) => {
-    showNotice(failureWords(error, t).message);
+    showProblem(failureWords(error, t).message);
   });
 }

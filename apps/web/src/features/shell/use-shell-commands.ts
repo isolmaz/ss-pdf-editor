@@ -6,22 +6,15 @@
  * one of those changes.
  */
 
-import type { SessionStore } from 'pdf-model';
+import { type SessionStore, workingPageCount } from 'pdf-model';
 import type { DeviceTier } from 'pdf-shared';
 import type { Command } from 'pdf-ui';
+import { usePresentation } from 'pdf-ui/tools';
 import { useTheme } from 'pdf-ui/ui';
 import { useCallback, useEffect, useMemo } from 'react';
 import { buildCommands, STANDALONE_COMMAND_IDS } from '../../commands';
-import {
-  openLeftPanel,
-  openOrganize,
-  openRightPanel,
-  selectTool,
-  showNotice,
-  toggleLeftDock,
-  toggleRightDock,
-  useCore,
-} from '../core/core-store';
+import { selectTool, useCore } from '../core/core-store';
+import { showProblem } from '../core/toast-store';
 import { openBatchDialog } from '../dialogs/dialogs-store';
 import { useCurrentFacts } from '../facts/facts-store';
 import { currentForms, useForms } from '../forms/forms-store';
@@ -39,22 +32,35 @@ import { toggleMagnifier, toggleReading, useReading } from '../reading/reading-s
 import { saveModeFor } from '../save/save-mode';
 import { currentViewer, saveStore, useSave } from '../save/save-store';
 import { useSelection } from '../selection/selection-store';
+import { toggleRightPanel, useRightPanelOpen } from './right-panel';
 import type { ShellActions } from './shell-actions';
-import { openLibrary, openSettings, renameTab } from './shell-store';
+import {
+  leavePages,
+  openLeftPanel,
+  openLibrary,
+  openRightPanel,
+  openSettings,
+  renameTab,
+  setTask,
+  shellStore,
+  toggleLeftPanel,
+  useShell,
+} from './shell-store';
+import { startTool } from './start-tool';
 import { useEditState } from './use-edit-state';
 
-/** Enter fullscreen, or leave it when the window already is. */
-export async function toggleFullscreen(): Promise<void> {
-  if (document.fullscreenElement === null) await document.documentElement.requestFullscreen();
-  else await document.exitFullscreen();
+/** Do something that shows on the pages: the organiser, which covers them, is left first. */
+function onPages(run: () => void): void {
+  if (shellStore.get().task === 'pages') leavePages();
+  run();
 }
 
 export interface ShellCommands {
   readonly commands: readonly Command[];
   /**
-   * Runs a tool chosen in the library. One that needs no document (blank document, merge, batch,
-   * settings) runs at once; with a document open the tool runs on it; with none, the file is asked
-   * for first and the tool waits for its tab.
+   * Runs a tool chosen in the library or the tool row. One that needs no document (blank document,
+   * merge, batch, settings) runs at once; with a document open the tool runs on it; with none, the
+   * file is asked for first and the tool waits for its tab.
    */
   readonly runTool: (commandId: string) => void;
 }
@@ -69,13 +75,18 @@ export function useShellCommands(
     session,
     tier,
   );
-  const viewerReady = useSave((state) => state.viewer !== null);
+  const viewer = useSave((state) => state.viewer);
+  const viewerReady = viewer !== null;
+  const { toggle: togglePresentation } = usePresentation(viewer);
   const selectedPages = useOpen((state) => state.selectedPages);
   const magnifier = useReading((state) => state.magnifierOn);
   const reading = useReading((state) => state.reading);
-  const leftDock = useCore((state) => state.leftDock);
-  const rightDock = useCore((state) => state.rightDock);
+  const leftDock = useShell((state) => state.leftPanel.open && state.task !== 'pages');
+  const rightPanel = useRightPanelOpen();
   const canvasTool = useCore((state) => state.canvasTool);
+  const stamp = useCore((state) =>
+    state.canvasTool === 'stamp' ? (state.pendingStamp?.role ?? null) : null,
+  );
   const busy = useCore((state) => state.busy);
   const selectedMarkCount = useSelection((state) => state.selectedKeys.length);
   const measureMode = useMeasureMode();
@@ -131,11 +142,12 @@ export function useShellCommands(
         canSave: canPrepareWrite && saveModeFor(activeTab?.source.handle !== undefined) !== 'none',
         canExport: canPrepareWrite,
         selectedPages,
+        pageCount: activeTab === null ? 0 : workingPageCount(activeTab),
         zoom: () => saveStore.get().zoom,
         magnifier,
         reading,
         leftDock,
-        rightDock,
+        rightPanel,
         openFile: () => void openViaPicker(),
         save: () => void saveActive(),
         exportDocument: () => void exportActive(),
@@ -146,7 +158,7 @@ export function useShellCommands(
         measure: armMeasure,
         measureMode,
         detectFormFields: startFormDetect,
-        showRightTab: openRightPanel,
+        openPanel: openRightPanel,
         undo: () => stepHistoryNow('undo'),
         redo: () => stepHistoryNow('redo'),
         rename: () => renameTab(activeTab?.id ?? null),
@@ -159,24 +171,24 @@ export function useShellCommands(
         openSettings,
         pageAction: runPageAction,
         setZoom: (value) => currentViewer()?.setZoom(value),
-        setSpread: (spread) => currentViewer()?.setSpreadMode(spread),
-        toggleFullscreen: () => void toggleFullscreen(),
-        toggleReading,
-        toggleMagnifier,
-        openSnapshot: openSnapshotMenu,
-        toggleLeftDock,
-        toggleRightDock,
+        setSpread: (spread) => onPages(() => currentViewer()?.setSpreadMode(spread)),
+        toggleFullscreen: () => onPages(togglePresentation),
+        toggleReading: () => onPages(toggleReading),
+        toggleMagnifier: () => onPages(toggleMagnifier),
+        openSnapshot: () => onPages(openSnapshotMenu),
+        toggleLeftDock: toggleLeftPanel,
+        toggleRightPanel,
         selectAllPages: () => selectAllPages(pageCount),
         clearSelection: clearPageSelection,
         openLibrary,
         openLeftTab: openLeftPanel,
-        openOrganize,
+        openOrganize: () => setTask('pages'),
         activeTool: canvasTool,
         armTool: selectTool,
+        stamp,
         selectedMarkCount,
         deleteMarkSelection: () => void deleteMarkSelection(),
         selectAllMarks: () => void selectAllMarks(),
-        showRedactionAudit: () => openRightPanel('redaction-audit'),
         theme,
         setTheme,
         sensitiveSession: activeTab?.sensitive ?? false,
@@ -199,7 +211,8 @@ export function useShellCommands(
       magnifier,
       reading,
       leftDock,
-      rightDock,
+      rightPanel,
+      togglePresentation,
       openViaPicker,
       saveActive,
       exportActive,
@@ -217,6 +230,7 @@ export function useShellCommands(
       openSnapshotMenu,
       pageCount,
       canvasTool,
+      stamp,
       selectedMarkCount,
       deleteMarkSelection,
       selectAllMarks,
@@ -240,7 +254,7 @@ export function useShellCommands(
       if (activeTab !== null && activeHandle !== null) {
         if (command.disabled === true) return;
         hideStartScreen();
-        command.run();
+        startTool(command);
         return;
       }
       awaitHomeCommand(commandId);
@@ -259,9 +273,9 @@ export function useShellCommands(
     if (command?.disabledReason === 'cmd.reason.notReady') return;
     dropHomeCommand();
     if (command === undefined) return;
-    if (command.disabled !== true) command.run();
+    if (command.disabled !== true) startTool(command);
     else if (command.disabledReason !== undefined) {
-      showNotice(t('library.unavailable', { reason: t(command.disabledReason) }));
+      showProblem(t('library.unavailable', { reason: t(command.disabledReason) }));
     }
   }, [viewerReady, activeHandle, busy, commands, t]);
 

@@ -11,6 +11,8 @@ import type { OperationDialogSpec, OpRunResult } from 'pdf-ui/ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SHELL_SHORTCUT_GROUPS } from '../../useShortcuts';
 import { coreStore, initialCoreState } from '../core/core-store';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import { BatchDialogHost, ReportDialogHost, ShortcutsDialogHost, StartDialogHost } from './DialogSurfaces';
 import {
   dialogsStore,
@@ -84,6 +86,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   dialogsStore.set(initialDialogsState());
   coreStore.set(initialCoreState());
+  clearToasts();
 });
 afterEach(cleanup);
 
@@ -134,7 +137,7 @@ describe('BatchDialogHost', () => {
     expect(mocks.downloadFiles).toHaveBeenCalledWith([{ name: 'a.pdf' }]);
 
     await user.click(screen.getByRole('button', { name: 'Notify batch' }));
-    expect(coreStore.get().notice).toBe('batch said');
+    expect(toastText()).toBe('batch said');
 
     await user.click(screen.getByRole('button', { name: 'Close batch' }));
     expect(screen.queryByRole('dialog')).toBeNull();

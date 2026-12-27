@@ -11,7 +11,7 @@ import type { OperationRunContext, OpRunResult } from 'pdf-ui/ui';
 import { lazy, useMemo } from 'react';
 import { downloadFiles } from '../../operations';
 import { SHELL_SHORTCUT_GROUPS } from '../../useShortcuts';
-import { showNotice } from '../core/core-store';
+import { showResult } from '../core/toast-store';
 import { DialogBoundary } from '../shell/SurfaceBoundaries';
 import { closeBatchDialog, closeStartDialog, reportClosed, useDialogs } from './dialogs-store';
 
@@ -90,7 +90,7 @@ export function BatchDialogHost({ t }: { readonly t: Translator }) {
         open={batchOpen}
         onClose={closeBatchDialog}
         onDownload={downloadFiles}
-        onNotice={showNotice}
+        onNotice={showResult}
       />
     </DialogBoundary>
   );

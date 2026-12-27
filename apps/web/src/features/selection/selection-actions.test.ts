@@ -8,9 +8,12 @@ import { createTranslator } from 'pdf-shared';
 import { markTargetKey } from 'pdf-ui/tools';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { annotationsStore, initialAnnotationsState } from '../annotations/annotations-store';
-import { clearNotice, coreStore, initialCoreState, isBusy, selectTool, setBusy } from '../core/core-store';
+import { coreStore, initialCoreState, isBusy, selectTool, setBusy } from '../core/core-store';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import { annotationMark, existingTarget, fileAnnotation, redactionTarget } from '../marks/marks-fixtures';
 import { initialMarksState, marksStore } from '../marks/marks-store';
+import { initialShellState, shellStore } from '../shell/shell-store';
 import { deleteMarkSelection, openNote, type SelectionHost, selectAllMarks } from './selection-actions';
 import { initialSelectionState, selectedMarkKeys, selectionStore, selectMarks } from './selection-store';
 
@@ -35,6 +38,8 @@ function hostFor(session: SessionStore, overrides: Partial<SelectionHost> = {}) 
 
 beforeEach(() => {
   coreStore.set(initialCoreState());
+  clearToasts();
+  shellStore.set(initialShellState());
   annotationsStore.set(initialAnnotationsState());
   marksStore.set(initialMarksState());
   selectionStore.set(initialSelectionState());
@@ -45,7 +50,7 @@ describe('deleteMarkSelection', () => {
     const host = hostFor(openSession());
     expect(deleteMarkSelection(host)).toBe(false);
     expect(host.removeTargets).not.toHaveBeenCalled();
-    expect(coreStore.get().notice).not.toBe(t('op.busy'));
+    expect(toastText()).not.toBe(t('op.busy'));
   });
 
   it('removes the whole selection in one call and returns what the removal answered', () => {
@@ -62,13 +67,13 @@ describe('deleteMarkSelection', () => {
     selectMarks(['a']);
     setBusy(true);
     expect(deleteMarkSelection(host)).toBe(false);
-    expect(coreStore.get().notice).toBe(t('op.busy'));
-    clearNotice();
+    expect(toastText()).toBe(t('op.busy'));
+    clearToasts();
     setBusy(false);
     coreStore.set({ operation: new AbortController() });
     const held = hostFor(openSession());
     expect(deleteMarkSelection(held)).toBe(false);
-    expect(coreStore.get().notice).toBe(t('op.busy'));
+    expect(toastText()).toBe(t('op.busy'));
     expect(host.removeTargets).not.toHaveBeenCalled();
     expect(held.removeTargets).not.toHaveBeenCalled();
     expect(isBusy()).toBe(false);
@@ -80,7 +85,7 @@ describe('deleteMarkSelection', () => {
     setBusy(true);
     annotationsStore.set({ sweep: new Promise<void>(() => undefined) });
     expect(deleteMarkSelection(host)).toBe(true);
-    expect(coreStore.get().notice).not.toBe(t('op.busy'));
+    expect(toastText()).not.toBe(t('op.busy'));
     expect(host.removeTargets).toHaveBeenCalledWith(['a']);
   });
 
@@ -129,14 +134,13 @@ describe('selectAllMarks', () => {
 });
 
 describe('openNote', () => {
-  it('returns to select, selects just that note, and shows the comments dock', () => {
+  it('returns to select, selects just that note, and shows the comments panel', () => {
     selectTool('note');
     selectMarks(['old']);
     const note = { ...annotationMark('n1'), pageIndex: 3 };
     openNote(note);
     expect(coreStore.get().canvasTool).toBe('select');
     expect(selectedMarkKeys()).toEqual([markTargetKey('annotation', 'n1', 3)]);
-    expect(coreStore.get().rightDock).toBe(true);
-    expect(coreStore.get().rightTab).toBe('comments');
+    expect(shellStore.get().rightPanel.command).toBe('panel.comments');
   });
 });

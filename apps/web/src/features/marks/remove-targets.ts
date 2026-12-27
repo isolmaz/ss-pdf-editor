@@ -18,7 +18,6 @@
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import { type ExistingAnnotation, readAnnotations } from 'pdf-core/ops/annotations';
 import { type JsonValue, workingBytesKey } from 'pdf-model';
-import { failureLine } from 'pdf-shared';
 import { markTargetKey } from 'pdf-ui/tools';
 import {
   isEmptyRemoval,
@@ -38,10 +37,10 @@ import {
   operationRunning,
   refuseBusy,
   setBusy,
-  showNotice,
 } from '../core/core-store';
 import { documentContext, readOnlyReason } from '../core/document';
 import { handleFor, swapHandle } from '../core/handles';
+import { showChange, showFailure, showProblem } from '../core/toast-store';
 import type { MarksHost } from './host';
 import { currentMarkTargets } from './marks-store';
 import { editableOverlays } from './overlays';
@@ -85,7 +84,7 @@ export function removeTargets(host: MarksHost, keys: readonly string[]): boolean
   if (tab === null || handle === null) return false;
   const blocked = readOnlyReason(session);
   if (blocked !== null) {
-    showNotice(t(blocked));
+    showProblem(t(blocked));
     return false;
   }
   /**
@@ -112,7 +111,7 @@ export function removeTargets(host: MarksHost, keys: readonly string[]): boolean
       pruneOverlays(editableOverlays(tab), request) as unknown as JsonValue,
       'ann.remove',
     );
-    showNotice(t('ann.removed', { count }));
+    showChange(t('ann.removed', { count }), session, tab.id);
     return true;
   }
 
@@ -130,7 +129,7 @@ export function removeTargets(host: MarksHost, keys: readonly string[]): boolean
       const start = session.active;
       const shown = handleFor(tab.id);
       if (start?.id !== tab.id || shown === undefined) {
-        showNotice(t('op.runDropped'));
+        showProblem(t('op.runDropped'));
         return;
       }
       await host.checkpointEngineValues();
@@ -145,7 +144,7 @@ export function removeTargets(host: MarksHost, keys: readonly string[]): boolean
         session.active?.id !== tab.id ||
         workingBytesKey(fresh) !== workingBytesKey(start)
       ) {
-        showNotice(t('op.runDropped'));
+        showProblem(t('op.runDropped'));
         return;
       }
       const swept = workingBytesKey(start) !== workingBytesKey(tab);
@@ -156,7 +155,7 @@ export function removeTargets(host: MarksHost, keys: readonly string[]): boolean
           pruneOverlays(editableOverlays(fresh), plan) as unknown as JsonValue,
           'ann.remove',
         );
-        showNotice(t('ann.removed', { count }));
+        showChange(t('ann.removed', { count }), session, tab.id);
         return;
       }
       const executedSteps: SaveStepDescription[] = [];
@@ -172,7 +171,7 @@ export function removeTargets(host: MarksHost, keys: readonly string[]): boolean
         session.active?.id !== tab.id ||
         session.getSnapshot().tabs.find((item) => item.id === tab.id)?.working.id !== fresh.working.id
       ) {
-        showNotice(t('op.runDropped'));
+        showProblem(t('op.runDropped'));
         return;
       }
       const next = await applyProducedBytes(
@@ -186,10 +185,14 @@ export function removeTargets(host: MarksHost, keys: readonly string[]): boolean
         outcome.overlays,
       );
       swapHandle(t, fresh.id, next);
-      showNotice(appendWarning(t('ann.removed', { count }), warningLine(stepWarnings(executedSteps), t)));
+      showChange(
+        appendWarning(t('ann.removed', { count }), warningLine(stepWarnings(executedSteps), t)),
+        session,
+        tab.id,
+      );
     } catch (error) {
       if (controller?.signal.aborted === true) return;
-      showNotice(failureLine(error, t));
+      showFailure(error, t);
     } finally {
       if (controller !== undefined && endOperation(controller)) setBusy(false);
     }

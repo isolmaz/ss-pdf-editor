@@ -5,16 +5,9 @@
  * a notice rather than an unhandled rejection.
  */
 
-import { failureLine, type Translator } from 'pdf-shared';
-import {
-  beginOperation,
-  endOperation,
-  isBusy,
-  operationRunning,
-  refuseBusy,
-  setBusy,
-  showNotice,
-} from './core-store';
+import type { Translator } from 'pdf-shared';
+import { beginOperation, endOperation, isBusy, operationRunning, refuseBusy, setBusy } from './core-store';
+import { showFailure } from './toast-store';
 
 /**
  * Run `work` holding the busy gate with a Cancel the user can press. `work` receives the signal
@@ -36,7 +29,7 @@ export async function runGatedOperation(
   try {
     await work(controller.signal);
   } catch (error) {
-    if (!controller.signal.aborted) showNotice(failureLine(error, t));
+    if (!controller.signal.aborted) showFailure(error, t);
   } finally {
     if (endOperation(controller)) setBusy(false);
   }

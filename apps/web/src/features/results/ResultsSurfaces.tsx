@@ -9,7 +9,7 @@ import type { Translator } from 'pdf-shared';
 import type { ScannedDocument } from 'pdf-ui/scan';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import { lazy, Suspense } from 'react';
-import { showNotice } from '../core/core-store';
+import { showResult } from '../core/toast-store';
 import { DialogBoundary } from '../shell/SurfaceBoundaries';
 import type { AccessibilityOutcome, PrintedFile } from './results-actions';
 import { closePrintDialog, closeScanDialog, useResults } from './results-store';
@@ -71,7 +71,7 @@ export function PrintDialogHost({ t, viewer, read, onProduced }: PrintDialogHost
         read={read}
         open={printOpen}
         onClose={closePrintDialog}
-        onNotice={showNotice}
+        onNotice={showResult}
         onProduced={(file) => void onProduced(file)}
       />
     </DialogBoundary>
@@ -138,7 +138,7 @@ export function AccessibilityDock({
         onWritten={apply}
         onTagged={apply}
         onAltWritten={apply}
-        onNotice={showNotice}
+        onNotice={showResult}
       />
     </Suspense>
   );
@@ -156,7 +156,7 @@ export interface PdfADockProps {
 export function PdfADock({ t, read, onConvert }: PdfADockProps) {
   return (
     <Suspense fallback={<PanelFallback label={t('panel.pdfa')} />}>
-      <PdfAPanel t={t} read={read} onConvert={onConvert} onNotice={showNotice} />
+      <PdfAPanel t={t} read={read} onConvert={onConvert} onNotice={showResult} />
     </Suspense>
   );
 }

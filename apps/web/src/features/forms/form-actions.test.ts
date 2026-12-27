@@ -10,16 +10,12 @@ import type { FieldCandidate, FormDetection } from 'pdf-core/ops/form-detect';
 import { SessionStore, type SessionTab } from 'pdf-model';
 import { createTranslator, ToolError } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  cancelOperation,
-  clearNotice,
-  coreStore,
-  initialCoreState,
-  operationRunning,
-  setBusy,
-} from '../core/core-store';
+import { cancelOperation, coreStore, initialCoreState, operationRunning, setBusy } from '../core/core-store';
 import { adoptHandle, dropHandle, handleFor } from '../core/handles';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import type { WriteFileAnnotation } from '../marks/host';
+import { initialShellState, openRightPanel, shellStore } from '../shell/shell-store';
 import {
   applyFormDetect,
   type FormsHost,
@@ -115,6 +111,8 @@ function candidate(id: string): FieldCandidate {
 
 beforeEach(() => {
   coreStore.set(initialCoreState());
+  clearToasts();
+  shellStore.set(initialShellState());
   formsStore.set(initialFormsState());
   vi.clearAllMocks();
   store = new SessionStore();
@@ -129,11 +127,10 @@ afterEach(() => {
 });
 
 describe('openXfaForm', () => {
-  it('opens the dialog on the bytes of a dynamic XFA form, with the notice cleared and the document free again', async () => {
+  it('opens the dialog on the bytes of a dynamic XFA form, holding the document only while it reads', async () => {
     pdfCore.inspectXfa.mockResolvedValue({ kind: 'dynamic' });
-    coreStore.set({ notice: 'old' });
     const opening = openXfaForm(host);
-    expect(coreStore.get()).toMatchObject({ notice: null, busy: true });
+    expect(coreStore.get()).toMatchObject({ busy: true });
     await opening;
     expect(pdfCore.materializeBase).toHaveBeenCalledWith({ store, t, tab, handle });
     expect(pdfCore.inspectXfa).toHaveBeenCalledWith(base);
@@ -153,39 +150,35 @@ describe('openXfaForm', () => {
   it('refuses while an operation holds the document, or a cancellable one runs', async () => {
     setBusy(true);
     await openXfaForm(host);
-    expect(coreStore.get().notice).toBe(t('op.busy'));
-    clearNotice();
+    expect(toastText()).toBe(t('op.busy'));
+    clearToasts();
     setBusy(false);
     coreStore.set({ operation: new AbortController() });
     await openXfaForm(host);
-    expect(coreStore.get().notice).toBe(t('op.busy'));
+    expect(toastText()).toBe(t('op.busy'));
     expect(pdfCore.materializeBase).not.toHaveBeenCalled();
   });
 
   it('says there is no XFA to fill', async () => {
     pdfCore.inspectXfa.mockResolvedValue(null);
     await openXfaForm(host);
-    expect(coreStore.get()).toMatchObject({
-      notice: failure(new ToolError('no-xfa', { engine: 'mupdf' })),
-      busy: false,
-    });
+    expect(toastText()).toBe(failure(new ToolError('no-xfa', { engine: 'mupdf' })));
+    expect(coreStore.get().busy).toBe(false);
     expect(formsStore.get().xfaForm).toBeNull();
   });
 
   it('says a static XFA cannot be filled here', async () => {
     pdfCore.inspectXfa.mockResolvedValue({ kind: 'static' });
     await openXfaForm(host);
-    expect(coreStore.get().notice).toBe(failure(new ToolError('xfa-static', { engine: 'mupdf' })));
+    expect(toastText()).toBe(failure(new ToolError('xfa-static', { engine: 'mupdf' })));
     expect(formsStore.get().xfaForm).toBeNull();
   });
 
   it('words any other failure as an internal one and frees the document', async () => {
     pdfCore.materializeBase.mockRejectedValue(new Error('boom'));
     await openXfaForm(host);
-    expect(coreStore.get()).toMatchObject({
-      notice: failure(new ToolError('internal', { engine: 'model' })),
-      busy: false,
-    });
+    expect(toastText()).toBe(failure(new ToolError('internal', { engine: 'model' })));
+    expect(coreStore.get().busy).toBe(false);
   });
 
   it('keeps the dialog shut when the version changed, the tab changed or the tab closed while the bytes were read', async () => {
@@ -233,7 +226,7 @@ describe('saveXfaForm', () => {
     );
     expect(handleFor(tab.id)).toBe(produced);
     expect(formsStore.get().xfaForm).toBeNull();
-    expect(coreStore.get().notice).toBe(t('xfa.fill.saved', { count: 3 }));
+    expect(toastText()).toBe(t('xfa.fill.saved', { count: 3 }));
   });
 
   it('writes nothing when no form is open or its tab lost its handle', async () => {
@@ -273,10 +266,8 @@ describe('fillField', () => {
       { signal },
     );
     expect(handleFor(tab.id)).toBe(produced);
-    expect(coreStore.get()).toMatchObject({
-      notice: t('op.result.applied', { label: t('panel.forms') }),
-      busy: false,
-    });
+    expect(toastText()).toBe(t('op.result.applied', { label: t('panel.forms') }));
+    expect(coreStore.get().busy).toBe(false);
     expect(operationRunning()).toBe(false);
   });
 
@@ -297,7 +288,7 @@ describe('fillField', () => {
       report: { ...filled.report, notes: [{ kind: 'preserved', key: 'form.note.structure' }, note] },
     });
     await fillField('Name', 'ع', host);
-    expect(coreStore.get().notice).toBe(
+    expect(toastText()).toBe(
       [
         t('op.result.applied', { label: t('panel.forms') }),
         t('form.note.glyphsMissing', { chars: '中' }),
@@ -326,7 +317,8 @@ describe('fillField', () => {
 
     expect(signal?.aborted).toBe(true);
     expect(pdfCore.applyProducedBytes).not.toHaveBeenCalled();
-    expect(coreStore.get()).toMatchObject({ notice: null, busy: false });
+    expect(toastText()).toBeNull();
+    expect(coreStore.get().busy).toBe(false);
     expect(operationRunning()).toBe(false);
   });
 
@@ -358,7 +350,7 @@ describe('fillField', () => {
   it('refuses while an operation holds the document', async () => {
     setBusy(true);
     await fillField('Name', 'x', host);
-    expect(coreStore.get().notice).toBe(t('op.busy'));
+    expect(toastText()).toBe(t('op.busy'));
     expect(pdfCore.materializeBase).not.toHaveBeenCalled();
   });
 
@@ -366,29 +358,30 @@ describe('fillField', () => {
     const error = new ToolError('write-failed', { engine: 'mupdf' });
     pdfCore.fillFormFields.mockRejectedValue(error);
     await fillField('Name', 'x', host);
-    expect(coreStore.get()).toMatchObject({ notice: failure(error), busy: false });
+    expect(toastText()).toBe(failure(error));
+    expect(coreStore.get().busy).toBe(false);
     expect(handleFor(tab.id)).toBe(handle);
   });
 });
 
 describe('startFormDetect', () => {
-  it('opens the forms tab, scans the working bytes and shows the candidates for review', async () => {
+  it('opens the form fields panel, scans the working bytes and shows the candidates for review', async () => {
     const found = { candidates: [candidate('c1')] } as unknown as FormDetection;
     pdfCore.detectFormFields.mockResolvedValue(found);
-    coreStore.set({ rightDock: false, rightTab: 'history' });
+    openRightPanel('panel.history');
     const scanning = startFormDetect(host);
-    expect(coreStore.get()).toMatchObject({ rightDock: true, rightTab: 'forms' });
+    expect(shellStore.get().rightPanel.command).toBe('tools.form-detect');
     expect(formsStore.get().formDetect).toMatchObject({ phase: 'scanning', version: tab.working.id });
     await scanning;
     expect(pdfCore.detectFormFields).toHaveBeenCalledWith(base, { signal: expect.any(AbortSignal) });
     expect(formsStore.get().formDetect).toMatchObject({ phase: 'review', detection: found });
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastText()).toBeNull();
   });
 
   it('says so when the detector finds nothing', async () => {
     pdfCore.detectFormFields.mockResolvedValue({ candidates: [] });
     await startFormDetect(host);
-    expect(coreStore.get().notice).toBe(t('formDetect.panel.none'));
+    expect(toastText()).toBe(t('formDetect.panel.none'));
   });
 
   it('shows no review for a version that landed while the detector read the old one', async () => {
@@ -407,7 +400,7 @@ describe('startFormDetect', () => {
     pdfCore.detectFormFields.mockRejectedValue(error);
     await startFormDetect(host);
     expect(formsStore.get().formDetect).toBeNull();
-    expect(coreStore.get().notice).toBe(failure(error));
+    expect(toastText()).toBe(failure(error));
   });
 
   it('does nothing without a document or an engine handle', async () => {
@@ -422,8 +415,8 @@ describe('startFormDetect', () => {
   it('refuses while an operation holds the document, without opening the panel', async () => {
     setBusy(true);
     await startFormDetect(host);
-    expect(coreStore.get().notice).toBe(t('op.busy'));
-    expect(coreStore.get().rightTab).toBe('history');
+    expect(toastText()).toBe(t('op.busy'));
+    expect(shellStore.get().rightPanel.command).toBeNull();
     expect(formsStore.get().formDetect).toBeNull();
   });
 });
@@ -439,13 +432,13 @@ describe('applyFormDetect', () => {
     } as unknown as FormDetection);
   }
 
-  it('creates the candidates the user kept as one journaled write, then shows the forms tab', async () => {
+  it('creates the candidates the user kept as one journaled write, then shows the form panel', async () => {
     review('c1', 'c2', 'c3');
     candidateRemoved('c2');
-    coreStore.set({ rightTab: 'history' });
+    openRightPanel('panel.history');
     apply();
 
-    expect(coreStore.get().rightTab).toBe('forms');
+    expect(shellStore.get().rightPanel.command).toBe('tools.form-detect');
     expect(write).toHaveBeenCalledWith(
       { key: 'formDetect.note.created', params: { count: 2 } },
       expect.any(Function),
@@ -477,6 +470,6 @@ describe('applyFormDetect', () => {
     });
     apply();
     expect(write).not.toHaveBeenCalled();
-    expect(coreStore.get().rightTab).toBe('history');
+    expect(shellStore.get().rightPanel.command).toBeNull();
   });
 });

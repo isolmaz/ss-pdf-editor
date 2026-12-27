@@ -4,10 +4,9 @@ import type { PdfImageInfo } from 'pdf-core/ops/image-edit';
 import type { LinkTargetRect } from 'pdf-core/ops/link-edit';
 import type { SessionStore } from 'pdf-model';
 import { createTranslator } from 'pdf-shared';
-import type { StampPlacement } from 'pdf-ui/tools';
+import type { MarkRect, StampPlacement } from 'pdf-ui/tools';
 import { type OperationRunContext, useLocale } from 'pdf-ui/ui';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { InterfaceMode } from './commands';
 import { UpdateBanner } from './components/UpdateBanner';
 import { useAnnotationMarks } from './features/annotations/annotation-marks';
 import {
@@ -18,16 +17,16 @@ import {
 import { useAnnotationActions, useSettleNativeEditors } from './features/annotations/use-annotation-actions';
 import { createAttachmentActions } from './features/attachments/attachments';
 import { useCommentReview } from './features/comments/review';
-import { cancelOperationSaying, setInterfaceMode, useCore } from './features/core/core-store';
+import { useCore } from './features/core/core-store';
 import { deviceTier } from './features/core/document';
 import { releaseHandle } from './features/core/handles';
 import { useCompactViewport } from './features/core/viewport';
 import { ShortcutsDialogHost } from './features/dialogs/DialogSurfaces';
 import { createDialogOpeners, createDialogRuns } from './features/dialogs/dialog-actions';
-import { dismissOperationDialog, useDialogs } from './features/dialogs/dialogs-store';
+import { useDialogs } from './features/dialogs/dialogs-store';
 import { useStaleDialogDismissal } from './features/dialogs/use-dialog-dismissal';
-import { ContextMenuHost, ExportDialogHost } from './features/export/ExportSurfaces';
-import { createCurrentBytes, createExportChoice } from './features/export/export-actions';
+import { ContextMenuHost } from './features/export/ExportSurfaces';
+import { createCurrentBytes } from './features/export/export-actions';
 import { SignatureWarningPrompt } from './features/facts/SignatureWarningPrompt';
 import { XfaFormDialogHost } from './features/forms/FormsSurface';
 import {
@@ -37,15 +36,16 @@ import {
   saveXfaForm as saveXfaFormFor,
   startFormDetect as startFormDetectFor,
 } from './features/forms/form-actions';
-import { currentMarkTargets } from './features/marks/marks-store';
 import {
   refuseUnappliedRedactions as refuseUnappliedRedactionsFor,
   useRedactionMarks,
 } from './features/marks/redaction';
+import { resizeTarget } from './features/marks/resize-target';
 import { useMarkActions, useWriterActions } from './features/marks/use-mark-actions';
 import { OpenFileInput, PasswordPromptHost } from './features/open/OpenSurfaces';
 import { openAndFingerprint } from './features/open/open-actions';
 import { selectedPagesNow, useOpen } from './features/open/open-store';
+import { useFileDrop } from './features/open/use-file-drop';
 import { useOpenActions } from './features/open/use-open-actions';
 import { usePageActions } from './features/pages/page-actions';
 import { persistDraft } from './features/persistence/draft-persist';
@@ -63,14 +63,14 @@ import { CloseDocumentHost, SaveConflictHost } from './features/save/SaveSurface
 import { type SaveOptions, saveDocument } from './features/save/save-actions';
 import { setCurrentPage, useSave, viewerRef } from './features/save/save-store';
 import { useSaveActions } from './features/save/use-save-actions';
-import { clearTextEdit, useTextTool } from './features/selection/text-tool-store';
+import { afterTextEdit, settleTextEdit } from './features/selection/text-edit-actions';
+import { textToolStore } from './features/selection/text-tool-store';
 import { useSelectionActions } from './features/selection/use-selection';
 import { ShellBody } from './features/shell/ShellBody';
 import { ShellHeader } from './features/shell/ShellHeader';
 import { LibraryHost, SettingsHost } from './features/shell/ShellOverlays';
-import { ShellStatusBar } from './features/shell/ShellStatusBar';
 import type { ShellActions } from './features/shell/shell-actions';
-import { ToolStripHost } from './features/shell/ToolStripHost';
+import { followDocumentTask } from './features/shell/shell-store';
 import { DocumentEffects } from './features/shell/use-document-effects';
 import { useEditState } from './features/shell/use-edit-state';
 import { useShellBindings } from './features/shell/use-shell-bindings';
@@ -80,7 +80,6 @@ import {
   openSignature as openSignatureFor,
   pickImage as pickImageFor,
   placeStamp as stampPlace,
-  resizeStamp as stampResize,
 } from './features/stamps/stamp-actions';
 import type { SaveStepDescription } from './save-plan';
 
@@ -104,6 +103,7 @@ export function App({ store }: AppProps) {
   const tier = deviceTier();
   const session = useSyncExternalStore(store.subscribe, store.getSnapshot);
   useCompactViewport();
+  useEffect(() => followDocumentTask(store), [store]);
   /**
    * The translator, reachable from effect bodies **without** becoming one of their
    * dependencies: a recovery that took `t` in its dep list would run again when the interface
@@ -113,7 +113,7 @@ export function App({ store }: AppProps) {
   useEffect(() => {
     tRef.current = t;
   }, [t]);
-  const { activeTab, canEdit } = useEditState(store, tier);
+  const { activeTab, canEdit, isHome } = useEditState(store, tier);
   const currentPage = useSave((state) => state.currentPage);
   const currentPageRef = useRef(currentPage);
   useEffect(() => {
@@ -124,8 +124,6 @@ export function App({ store }: AppProps) {
   const lockedTabs = useOpen((state) => state.lockedTabs);
   const selectedPages = useOpen((state) => state.selectedPages);
   const dialogInput = useDialogs((state) => state.dialogInput);
-  /** The block the text tool picked, which travels to the dialog in the run context (`features/selection/`). */
-  const textEdit = useTextTool((state) => state.edit);
   /**
    * The rectangle the link tool dragged and the image objects read when the image dialog opened:
    * the dialog's `run` must operate on what the user pointed at, not on one re-measured later.
@@ -136,29 +134,17 @@ export function App({ store }: AppProps) {
   const { setAnnotations } = useAnnotationMarks(store);
   const annotationAuthor = useAnnotationAuthor();
 
-  /** Switch the interface mode; a dialog the simple mode hides must not stay open behind the filter. */
-  const changeMode = useCallback(
-    (next: InterfaceMode) => {
-      setInterfaceMode(next);
-      if (next === 'simple') {
-        cancelOperationSaying(t('op.cancelled'));
-        dismissOperationDialog();
-      }
-    },
-    [t],
-  );
-
   /** Print and Snapshot are refused while a redaction mark is unapplied (`features/marks/redaction.ts`). */
   const refuseUnappliedRedactions = useCallback(
     (): boolean => refuseUnappliedRedactionsFor(store, t),
     [store, t],
   );
   const openPrint = useCallback(() => {
-    if (!refuseUnappliedRedactions()) openPrintDialog();
-  }, [refuseUnappliedRedactions]);
+    if (!refuseUnappliedRedactions()) afterTextEdit({ session: store, t }, openPrintDialog);
+  }, [refuseUnappliedRedactions, store, t]);
   const openSnapshotMenu = useCallback(() => {
-    if (!refuseUnappliedRedactions()) openSnapshot();
-  }, [refuseUnappliedRedactions]);
+    if (!refuseUnappliedRedactions()) afterTextEdit({ session: store, t }, openSnapshot);
+  }, [refuseUnappliedRedactions, store, t]);
 
   /** The persistence callbacks: the work is in `features/persistence`, and these bind it to the shell's session and device tier. */
   const forgetTabDraft = useCallback((tabId: string) => forgetDraft(store, tabId), [store]);
@@ -195,12 +181,16 @@ export function App({ store }: AppProps) {
   );
   const startFormDetect = useCallback(() => startFormDetectFor(formsHost), [formsHost]);
 
-  const { openFile, openProducedTab, openFilesFromSurface, openViaPicker, selectRecent } = useOpenActions({
-    session: store,
-    t,
-    tier,
-    setCurrentPage,
-  });
+  const {
+    openFile,
+    openProducedTab,
+    openFilesFromSurface,
+    openViaPicker,
+    passwordGivenUp,
+    repairAndOpen,
+    selectRecent,
+  } = useOpenActions({ session: store, t, tier, setCurrentPage });
+  const fileDrop = useFileDrop(openFilesFromSurface);
 
   /** The annotation handlers: the review as a file, the engine's editor takeover, native editors and the orphan sweep. */
   const annotationActions = useAnnotationActions({ session: store, t, viewer: viewerRef });
@@ -213,7 +203,8 @@ export function App({ store }: AppProps) {
     [store, t],
   );
   const saveActive = useCallback(
-    (tabId?: string, options?: SaveOptions): Promise<boolean> =>
+    async (tabId?: string, options?: SaveOptions): Promise<boolean> =>
+      (await settleTextEdit({ session: store, t })) &&
       saveDocument({ session: store, t, prepareOutput }, tabId ?? store.active?.id, options),
     [prepareOutput, store, t],
   );
@@ -222,17 +213,30 @@ export function App({ store }: AppProps) {
     [store, forgetTabDraft],
   );
   /** Closing, exporting and the viewer's reports (`features/save/`). */
-  const { closeTab, exportActive, checkpointEngineValues, markActiveDirty, handleViewerReady } =
-    useSaveActions({ session: store, t, prepareOutput, discardTab, takeEngineAnnotations });
+  const {
+    closeTab: closeDocument,
+    exportActive: exportDocument,
+    checkpointEngineValues,
+    markActiveDirty,
+    handleViewerReady,
+  } = useSaveActions({ session: store, t, prepareOutput, discardTab, takeEngineAnnotations });
+  const closeTab = useCallback(
+    (id: string) => afterTextEdit({ session: store, t }, () => closeDocument(id)),
+    [closeDocument, store, t],
+  );
+  const exportActive = useCallback(
+    async (tabId?: string) => {
+      if (await settleTextEdit({ session: store, t })) await exportDocument(tabId);
+    },
+    [exportDocument, store, t],
+  );
 
-  const { openStart, openDialog, showShortcuts, closeShortcuts } = useMemo(
-    () => createDialogOpeners({ session: store, t, setImages }),
-    [store, t],
-  );
-  const exportChoice = useMemo(
-    () => createExportChoice({ exportActive, openDialog }),
-    [exportActive, openDialog],
-  );
+  const { openStart, openDialog, showShortcuts, closeShortcuts } = useMemo(() => {
+    const openers = createDialogOpeners({ session: store, t, setImages });
+    const openAfterTextEdit: typeof openers.openDialog = (...asked) =>
+      afterTextEdit({ session: store, t }, () => openers.openDialog(...asked));
+    return { ...openers, openDialog: openAfterTextEdit };
+  }, [store, t]);
 
   /**
    * The frozen input a dialog runs against. `signal` and `onProgress` are absent by
@@ -249,16 +253,12 @@ export function App({ store }: AppProps) {
       selectedPages,
       t,
       ...(redactionMarks.length === 0 ? {} : { redactions: redactionMarks.map((item) => item.mark) }),
-      ...(textEdit === null ? {} : { textEdit }),
       ...(linkRegion === null ? {} : { link: linkRegion }),
       ...(images === null ? {} : { images }),
     };
-  }, [dialogInput, currentPage, images, linkRegion, selectedPages, redactionMarks, t, textEdit]);
-  const dropFrozenSelections = useCallback(() => {
-    clearTextEdit();
-    setImages(null);
-  }, []);
-  useStaleDialogDismissal(session, dropFrozenSelections);
+  }, [dialogInput, currentPage, images, linkRegion, selectedPages, redactionMarks, t]);
+  const dropImages = useCallback(() => setImages(null), []);
+  useStaleDialogDismissal(session, dropImages);
 
   /**
    * What a produced file *means* is decided here and nowhere else: `replace` ends in a journaled
@@ -314,11 +314,10 @@ export function App({ store }: AppProps) {
       stampPlace(placement, { writeFileAnnotation, author: annotationAuthor, t }),
     [annotationAuthor, t, writeFileAnnotation],
   );
-  /** A corner handle's drop: the stamp's `/Rect` becomes the new box, nothing else changes. */
-  const resizeStamp = useCallback(
-    (key: string, rect: readonly [number, number, number, number]) =>
-      stampResize(key, rect, { targets: currentMarkTargets(), writeFileAnnotation, t }),
-    [t, writeFileAnnotation],
+  /** A corner handle's drop (`features/marks/resize-target.ts`). */
+  const resizeMark = useCallback(
+    (key: string, rect: MarkRect) => resizeTarget({ session: store, t, writeFileAnnotation }, key, rect),
+    [store, t, writeFileAnnotation],
   );
   const openSignature = useCallback(() => openSignatureFor({ session: store, t }), [store, t]);
   const pickImage = useCallback(() => pickImageFor({ session: store, t }), [store, t]);
@@ -333,7 +332,7 @@ export function App({ store }: AppProps) {
   });
 
   /** Page actions and undo/redo (`features/pages/page-actions.ts`). */
-  const { runPageAction, stepHistoryNow } = usePageActions({
+  const { runPageAction: runPage, stepHistoryNow: stepNow } = usePageActions({
     session: store,
     t,
     selectedPages: selectedPagesNow,
@@ -346,6 +345,18 @@ export function App({ store }: AppProps) {
     sweepOrphanAnnotations,
     checkpointEngineValues,
   });
+  const runPageAction = useCallback<ShellActions['runPageAction']>(
+    (action) => afterTextEdit({ session: store, t }, () => runPage(action)),
+    [runPage, store, t],
+  );
+  const stepHistoryNow = useCallback<ShellActions['stepHistoryNow']>(
+    (direction) => {
+      if (textToolStore.get().edit === null) return stepNow(direction);
+      afterTextEdit({ session: store, t }, () => void stepNow(direction));
+      return true;
+    },
+    [stepNow, store, t],
+  );
 
   const actions: ShellActions = {
     t,
@@ -364,6 +375,7 @@ export function App({ store }: AppProps) {
     openSignature,
     pickImage,
     deleteMarkSelection,
+    transformTargets,
     selectAllMarks,
     toggleSensitiveSession,
     purgeActiveDocument,
@@ -371,91 +383,64 @@ export function App({ store }: AppProps) {
     checkOffline,
     prepareOfflinePackages,
     unlockActiveCopy,
-    changeMode,
   };
   const { commands, runTool } = useShellCommands(store, tier, actions);
   useShellBindings({ session: store, actions });
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: the shell is a file drop target; the keyboard-equivalent path is the Open button (Ctrl+O).
-    <div
-      className="flex h-dvh flex-col bg-kumo-canvas text-kumo-default"
-      onDragOver={(event) => event.preventDefault()}
-      onDrop={(event) => {
-        event.preventDefault();
-        // Chromium hands a dropped file's handle too, which is what lets it be saved in place
-        // and reopened from the recent list. It must be asked for inside the event.
-        const pending = Array.from(event.dataTransfer.items)
-          .filter((item) => item.kind === 'file')
-          .map((item) => item.getAsFileSystemHandle?.().catch(() => null) ?? Promise.resolve(null));
-        const files = Array.from(event.dataTransfer.files);
-        void Promise.all(pending).then((found) =>
-          openFilesFromSurface(
-            files,
-            found.map((item) =>
-              typeof FileSystemFileHandle !== 'undefined' && item instanceof FileSystemFileHandle
-                ? item
-                : null,
-            ),
-          ),
-        );
-      }}
-    >
+    <div className="flex h-dvh flex-col bg-kumo-canvas pb-(--keyboard-inset) text-kumo-default" {...fileDrop}>
       <DocumentEffects session={store} tier={tier} t={t} />
-      <UpdateBanner t={t} />
-      <ShellHeader
-        session={store}
-        tier={tier}
-        t={t}
-        commands={commands}
-        actions={{ openViaPicker, saveActive, exportActive, closeTab, openDialog }}
-      />
-      <ToolStripHost
-        session={store}
-        tier={tier}
-        t={t}
-        actions={{ openDialog, openXfaForm, unlockActiveCopy, removeTargets, transformTargets }}
-      />
+      {isHome ? <UpdateBanner t={t} /> : null}
+      <ShellHeader session={store} tier={tier} t={t} />
       <ShellBody
         session={store}
         tier={tier}
         t={t}
-        dialogContext={dialogContext}
-        home={{ openStart, selectRecent }}
-        dock={{ runPageAction, openDialog, writeLayers, attachments: attachmentActions }}
-        viewer={{
-          openDialog,
-          transformTargets,
-          onReady: handleViewerReady,
-          onDocumentReleased: handleDocumentReleased,
-          onModifiedChange: markActiveDirty,
-          onPlaceStamp: placeStamp,
-          onResizeStamp: resizeStamp,
-          onLinkRegion: setLinkRegion,
-        }}
-        right={{
-          openDialog,
-          runPageAction,
-          stepHistoryNow,
-          startFormDetect,
-          dialogResult,
-          removeTargets,
-          annotationData: annotationActions,
-          commentReview,
-          attachments: attachmentActions,
+        home={{ openStart, openViaPicker, selectRecent, repairAndOpen }}
+        onUndo={() => stepHistoryNow('undo')}
+        editor={{
+          commands,
+          runTool,
+          dialogContext,
+          bar: { openViaPicker, saveActive, closeTab, openDialog },
+          notices: { openDialog, openXfaForm, unlockActiveCopy },
+          dock: { runPageAction, openDialog, writeLayers, attachments: attachmentActions },
+          viewer: {
+            openDialog,
+            transformTargets,
+            onReady: handleViewerReady,
+            onDocumentReleased: handleDocumentReleased,
+            onModifiedChange: markActiveDirty,
+            onPlaceStamp: placeStamp,
+            onResizeMark: resizeMark,
+            onLinkRegion: setLinkRegion,
+          },
+          right: {
+            openDialog,
+            stepHistoryNow,
+            startFormDetect,
+            dialogResult,
+            removeTargets,
+            transformTargets,
+            annotationData: annotationActions,
+            commentReview,
+            attachments: attachmentActions,
+            results: resultsActions,
+            currentBytes,
+            applyFormDetect,
+            fillField,
+          },
+          strip: { openDialog, removeTargets },
           results: resultsActions,
-          currentBytes,
-          applyFormDetect,
-          fillField,
         }}
-        results={resultsActions}
+        scanDocument={resultsActions.scanDocument}
         startResult={startResult}
       />
-      <ShellStatusBar session={store} tier={tier} t={t} actions={{ runPageAction }} />
       <SettingsHost session={store} tier={tier} t={t} actions={actions} />
       <PasswordPromptHost
         t={t}
         onSubmit={(file, handle, password) => void openFile(file, handle, password)}
+        onGivenUp={passwordGivenUp}
       />
       <ShortcutsDialogHost t={t} onClose={closeShortcuts} />
       <LibraryHost session={store} tier={tier} t={t} commands={commands} runTool={runTool} />
@@ -468,7 +453,7 @@ export function App({ store }: AppProps) {
       />
       <SaveConflictHost t={t} session={store} discardTab={discardTab} saveActive={saveActive} />
       <XfaFormDialogHost t={t} onSave={saveXfaForm} />
-      <SignatureDialogHost t={t} canRemember={activeTab?.sensitive !== true} />
+      <SignatureDialogHost t={t} canRemember={activeTab?.sensitive !== true} openDialog={openDialog} />
       <ImagePickerInput t={t} />
       <SignatureWarningPrompt t={t} />
       <ContextMenuHost
@@ -478,7 +463,6 @@ export function App({ store }: AppProps) {
         setRedactionMarks={setRedactionMarks}
         onPageAction={runPageAction}
       />
-      <ExportDialogHost t={t} tab={activeTab} onExport={exportChoice} />
       <OpenFileInput onFiles={(files) => void openFilesFromSurface(files)} />
     </div>
   );

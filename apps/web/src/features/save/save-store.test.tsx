@@ -42,6 +42,8 @@ describe('the save store', () => {
       closeRequest: null,
       closeTrigger: null,
       conflict: null,
+      downloaded: new Map(),
+      written: null,
     });
   });
 

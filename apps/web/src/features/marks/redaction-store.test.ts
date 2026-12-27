@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   erasedWordsOf,
   initialRedactionState,
+  markedWordsRead,
   redactedWordsForgotten,
   redactedWordsRead,
   redactionStore,
@@ -42,5 +43,16 @@ describe('the erased words', () => {
     const before = redactionStore.get();
     redactedWordsForgotten('never');
     expect(redactionStore.get()).toBe(before);
+  });
+});
+
+describe('the words under the marks that wait', () => {
+  it('are kept by mark, a mark over no words has none, and closing the tab forgets them', () => {
+    markedWordsRead('a', 'm1', 'alpha');
+    markedWordsRead('a', 'm2', '');
+    markedWordsRead('b', 'm3', 'delta');
+    expect([...(redactionStore.get().marked.get('a') ?? [])]).toEqual([['m1', 'alpha']]);
+    redactedWordsForgotten('a');
+    expect([...redactionStore.get().marked.keys()]).toEqual(['b']);
   });
 });

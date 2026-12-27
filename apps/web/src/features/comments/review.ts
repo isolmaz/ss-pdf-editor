@@ -12,8 +12,8 @@ import type { Translator } from 'pdf-shared';
 import type { ReviewTarget } from 'pdf-ui/panels';
 import { markTargetKey } from 'pdf-ui/tools';
 import { useMemo } from 'react';
-import { showNotice } from '../core/core-store';
 import type { OverlayChange } from '../core/overlays';
+import { showResult } from '../core/toast-store';
 import type { WriteFileAnnotation } from '../marks/host';
 
 /** What the handlers need from the shell. */
@@ -57,7 +57,7 @@ export function answerComment(host: ReviewHost, target: ReviewTarget, answer: Re
     );
     const id = host.session.active?.id;
     if (id !== undefined) host.session.setDirty(id, true);
-    showNotice(
+    showResult(
       answer.kind === 'reply'
         ? t('ann.reply.pendingDone')
         : author.trim() === ''

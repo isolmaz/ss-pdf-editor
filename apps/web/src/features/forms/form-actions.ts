@@ -8,25 +8,18 @@
 import type { OperationOutcome } from 'pdf-core';
 import { fieldValueText } from 'pdf-core/ops/form-value';
 import { type SessionStore, workingPageCount } from 'pdf-model';
-import { failureLine, ToolError, type Translator } from 'pdf-shared';
+import { ToolError, type Translator } from 'pdf-shared';
 import { fillFormFields, inspectXfa } from '../../lazy-ops';
 import { appendWarning, warningLine } from '../../notices';
 import { applyProducedBytes, materializeBase } from '../../operations';
 import { type SaveStepDescription, withStepWarnings } from '../../save-plan';
-import {
-  clearNotice,
-  isBusy,
-  openRightPanel,
-  operationRunning,
-  refuseBusy,
-  selectRightTab,
-  setBusy,
-  showNotice,
-} from '../core/core-store';
+import { isBusy, operationRunning, refuseBusy, setBusy } from '../core/core-store';
 import { documentContext } from '../core/document';
 import { runGatedOperation } from '../core/gated-operation';
 import { handleFor, swapHandle } from '../core/handles';
+import { showChange, showFailure, showResult } from '../core/toast-store';
 import type { WriteFileAnnotation } from '../marks/host';
+import { openRightPanel } from '../shell/shell-store';
 import {
   currentDetect,
   currentForms,
@@ -58,7 +51,6 @@ export async function openXfaForm(host: FormsHost): Promise<void> {
     refuseBusy(t);
     return;
   }
-  clearNotice();
   setBusy(true);
   try {
     const bytes = await materializeBase(documentContext(store, t, tab, handle));
@@ -69,7 +61,7 @@ export async function openXfaForm(host: FormsHost): Promise<void> {
       xfaFormOpened({ tab, bytes });
     }
   } catch (error) {
-    showNotice(failureLine(error, t));
+    showFailure(error, t);
   } finally {
     setBusy(false);
   }
@@ -93,7 +85,7 @@ export async function saveXfaForm(
   );
   swapHandle(host.t, form.tab.id, next);
   xfaFormClosed();
-  showNotice(host.t('xfa.fill.saved', { count: outcome.changed }));
+  showChange(host.t('xfa.fill.saved', { count: outcome.changed }), host.store, form.tab.id);
 }
 
 /**
@@ -129,7 +121,11 @@ export async function fillField(name: string, value: string | boolean, host: For
     );
     swapHandle(t, tab.id, next);
     const warnings = outcome.report.notes.filter((entry) => entry.kind === 'warning');
-    showNotice(appendWarning(t('op.result.applied', { label: t('panel.forms') }), warningLine(warnings, t)));
+    showChange(
+      appendWarning(t('op.result.applied', { label: t('panel.forms') }), warningLine(warnings, t)),
+      store,
+      tab.id,
+    );
   });
 }
 
@@ -148,7 +144,7 @@ export async function startFormDetect(host: FormsHost): Promise<void> {
     return;
   }
   const version = tab.working.id;
-  openRightPanel('forms');
+  openRightPanel('tools.form-detect');
   detectStarted(tab.id, version);
   try {
     const base = await materializeBase(documentContext(store, t, tab, handle));
@@ -156,10 +152,10 @@ export async function startFormDetect(host: FormsHost): Promise<void> {
     const { detectFormFields } = await import('pdf-core/ops/form-detect');
     const detection = await detectFormFields(base, { signal: new AbortController().signal });
     detectFinished(tab.id, version, detection);
-    if (detection.candidates.length === 0) showNotice(t('formDetect.panel.none'));
+    if (detection.candidates.length === 0) showResult(t('formDetect.panel.none'));
   } catch (error) {
     detectCancelled();
-    showNotice(failureLine(error, t));
+    showFailure(error, t);
   }
 }
 
@@ -175,7 +171,7 @@ export function applyFormDetect(
   if (review?.detection == null || review.phase !== 'review') return;
   const kept = review.detection.candidates.filter((candidate) => !review.removed.has(candidate.id));
   if (kept.length === 0) return;
-  selectRightTab('forms');
+  openRightPanel('tools.form-detect');
   host.writeFileAnnotation(
     { key: 'formDetect.note.created', params: { count: kept.length } },
     async (base, signal) => {

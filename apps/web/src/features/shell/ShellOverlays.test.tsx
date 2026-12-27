@@ -8,13 +8,14 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import { SessionStore } from 'pdf-model';
-import { createTranslator } from 'pdf-shared';
+import { createTranslator, LIMITS } from 'pdf-shared';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { annotationsStore, initialAnnotationsState } from '../annotations/annotations-store';
 import { coreStore, initialCoreState } from '../core/core-store';
 import { adoptHandle } from '../core/handles';
 import { hideStartScreen, initialOpenState, openStore } from '../open/open-store';
 import { initialSaveState, saveStore } from '../save/save-store';
+import { findStore, initialFindState } from '../search/find-store';
 import type { LibrarySurfaceProps } from './LibrarySurface';
 import { LibraryHost, SettingsHost, type SettingsHostProps } from './ShellOverlays';
 import { initialShellState, openLibrary, openSettings, shellStore } from './shell-store';
@@ -42,30 +43,30 @@ vi.mock('pdf-ui/dialog', async () => {
   const { createElement } = await import('react');
   return {
     SettingsDialog: (props: {
-      mode: string;
       author: string;
       onAuthorChange: (author: string) => void;
       sensitive: boolean | null;
       onClose: () => void;
-      onModeChange: (mode: string) => void;
       onToggleSensitive: () => void;
       onPurgeDocument: () => void;
       onDeleteLocalData: () => void;
       onPrepareOffline: (extra?: string) => void;
       onCheckOffline: () => void;
       onShowShortcuts: () => void;
+      memory?: { budgetBytes: number };
+      tier: string;
     }) =>
       createElement(
         'section',
         {
           'aria-label': 'settings',
-          'data-mode': props.mode,
           'data-author': props.author,
           'data-sensitive': String(props.sensitive),
+          'data-budget': String(props.memory?.budgetBytes),
+          'data-tier': props.tier,
         },
         createElement('button', { type: 'button', onClick: () => props.onAuthorChange('Ada') }, 'author'),
         createElement('button', { type: 'button', onClick: props.onClose }, 'close settings'),
-        createElement('button', { type: 'button', onClick: () => props.onModeChange('advanced') }, 'mode'),
         createElement('button', { type: 'button', onClick: props.onToggleSensitive }, 'sensitive'),
         createElement('button', { type: 'button', onClick: props.onPurgeDocument }, 'purge'),
         createElement('button', { type: 'button', onClick: props.onDeleteLocalData }, 'delete all'),
@@ -101,6 +102,7 @@ beforeEach(() => {
   shellStore.set(initialShellState());
   openStore.set(initialOpenState());
   saveStore.set(initialSaveState());
+  findStore.set(initialFindState());
   session = new SessionStore();
 });
 
@@ -141,10 +143,11 @@ describe('LibraryHost', () => {
     const asked: string[] = [];
     saveStore.set({
       ...initialSaveState(),
-      viewer: { find: (word: string) => asked.push(word), openFind: () => asked.push('open') } as never,
+      viewer: { find: (word: string) => asked.push(word) } as never,
     });
     mount();
-    act(() => openLibrary());
+    screen.getByRole('button', { name: 'thumbnail' }).focus();
+    await user.keyboard('k');
     await screen.findByLabelText('library');
     expect(screen.queryByRole('button', { name: 'find' })).toBeNull();
 
@@ -157,7 +160,8 @@ describe('LibraryHost', () => {
     adoptHandle(tab.id, handle);
     act(() => hideStartScreen());
     await user.click(await screen.findByRole('button', { name: 'find' }));
-    expect(asked).toEqual(['quarterly', 'open']);
+    expect(asked).toEqual(['quarterly']);
+    expect(findStore.get()).toMatchObject({ open: true, query: 'quarterly', focusRequests: 1 });
     expect(shellStore.get().libraryOpen).toBe(false);
   });
 });
@@ -165,7 +169,6 @@ describe('LibraryHost', () => {
 describe('SettingsHost', () => {
   function actions(): SettingsSpies {
     return {
-      changeMode: vi.fn(),
       toggleSensitiveSession: vi.fn(),
       purgeActiveDocument: vi.fn(async () => undefined),
       deleteLocalData: vi.fn(async () => undefined),
@@ -184,13 +187,11 @@ describe('SettingsHost', () => {
     expect(screen.queryByLabelText('settings')).toBeNull();
   });
 
-  it('shows the mode and no sensitive flag with no document, and closes on request', async () => {
+  it('shows no sensitive flag with no document, and closes on request', async () => {
     const user = userEvent.setup();
-    coreStore.set({ mode: 'simple' });
     mount(actions());
     act(() => openSettings());
     const dialog = await screen.findByLabelText('settings');
-    expect(dialog.getAttribute('data-mode')).toBe('simple');
     expect(dialog.getAttribute('data-sensitive')).toBe('null');
     await user.click(screen.getByRole('button', { name: 'close settings' }));
     expect(shellStore.get().settingsOpen).toBe(false);
@@ -223,14 +224,20 @@ describe('SettingsHost', () => {
     expect((await screen.findByLabelText('settings')).getAttribute('data-sensitive')).toBe('true');
   });
 
+  it('measures the memory while it is open, against the limits of this device', async () => {
+    mount(actions());
+    act(() => openSettings());
+    const dialog = await screen.findByLabelText('settings');
+    expect(dialog.getAttribute('data-budget')).toBe(String(LIMITS.desktop.renderCacheBytes));
+    expect(dialog.getAttribute('data-tier')).toBe('desktop');
+  });
+
   it('hands each control to the shell action it names', async () => {
     const user = userEvent.setup();
     const given = actions();
     mount(given);
     act(() => openSettings());
     await screen.findByLabelText('settings');
-    await user.click(screen.getByRole('button', { name: 'mode' }));
-    expect(given.changeMode).toHaveBeenCalledWith('advanced');
     await user.click(screen.getByRole('button', { name: 'sensitive' }));
     expect(given.toggleSensitiveSession).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole('button', { name: 'purge' }));

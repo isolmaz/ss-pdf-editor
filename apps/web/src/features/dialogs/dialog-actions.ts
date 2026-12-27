@@ -1,6 +1,6 @@
 /**
  * Opening and running the operation dialogs: freeze the working bytes, load the capability's
- * spec, host it in the tools panel, and carry its result to the place the spec says
+ * spec, host it in the right panel, and carry its result to the place the spec says
  * (download, a new tab, or the working document); plus the standalone operations that start a
  * document, the shortcut list and the protected-file unlock.
  *
@@ -11,7 +11,7 @@
 
 import type { PdfImageInfo } from 'pdf-core/ops/image-edit';
 import { copyForEngine, type SessionStore, workingPageCount } from 'pdf-model';
-import { failureLine, ToolError, type Translator } from 'pdf-shared';
+import type { Translator } from 'pdf-shared';
 import type { FieldValue } from 'pdf-ui';
 import {
   dialogById,
@@ -33,24 +33,26 @@ import {
 import { heldByPendingRedactions, type SaveStepDescription, stepWarnings } from '../../save-plan';
 import {
   beginOperation,
-  clearNotice,
   endOperation,
   isBusy,
-  openRightPanel,
   operationRunning,
   refuseBusy,
   selectTool,
   setBusy,
-  showNotice,
 } from '../core/core-store';
 import { documentContext } from '../core/document';
 import { handleFor, swapHandle } from '../core/handles';
+import { showChange, showFailure, showProblem, showResult } from '../core/toast-store';
+import { showPendingRedactions } from '../marks/redaction';
 import { redactedWordsRead } from '../marks/redaction-store';
 import { openScanDialog, setProgress } from '../results/results-store';
+import { panelOfDialog } from '../shell/right-panel';
+import { openRightPanel } from '../shell/shell-store';
 import {
   closeStartDialog,
   dialogsStore,
   dismissOperationDialog,
+  operationApplied,
   operationDialogOpened,
   reportOpened,
   shortcutsClosed,
@@ -79,12 +81,11 @@ export function createDialogOpeners(deps: DialogOpenerDeps) {
       refuseBusy(t);
       return;
     }
-    clearNotice();
     void dialogById(id).then(
       (spec) => {
         if (spec !== undefined) startDialogOpened(spec);
       },
-      (error: unknown) => showNotice(failureLine(error, t)),
+      (error: unknown) => showFailure(error, t),
     );
   }
 
@@ -97,11 +98,10 @@ export function createDialogOpeners(deps: DialogOpenerDeps) {
   function openDialog(
     id: string,
     presets?: Readonly<Record<string, FieldValue>>,
-    adapt: (spec: OperationDialogSpec) => OperationDialogSpec = (spec) => spec,
+    adapt?: (spec: OperationDialogSpec) => OperationDialogSpec,
   ): void {
     // The camera scanner is a modal of its own, not an operation dialog.
     if (id === 'scan-camera') {
-      clearNotice();
       openScanDialog();
       return;
     }
@@ -110,12 +110,18 @@ export function createDialogOpeners(deps: DialogOpenerDeps) {
       openStart(id);
       return;
     }
+    // Its form is at work out of sight: bring the panel back.
+    const open = dialogsStore.get();
+    const panelId = panelOfDialog(id, adapt !== undefined);
+    if (open.dialogRun !== null && open.dialogSpec?.id === id && panelId !== undefined) {
+      openRightPanel(panelId);
+      return;
+    }
     // The tab and its handle are read at call time, like every other entry
     // point: a control one render old must not freeze the previous handle.
     const tab = deps.session.active;
     const handle = tab === null ? null : (handleFor(tab.id) ?? null);
     if (tab === null || handle === null) return;
-    clearNotice();
     if (isBusy() || operationRunning()) {
       refuseBusy(t);
       return;
@@ -133,7 +139,7 @@ export function createDialogOpeners(deps: DialogOpenerDeps) {
       const current = deps.session.active;
       if (controller.signal.aborted) return true;
       if (current?.id === tab.id && current.working.id === tab.working.id) return false;
-      showNotice(t('op.runDropped'));
+      showProblem(t('op.runDropped'));
       return true;
     };
     void (async () => {
@@ -150,9 +156,11 @@ export function createDialogOpeners(deps: DialogOpenerDeps) {
         // first-paint bundle.
         const own = await dialogById(id);
         if (own === undefined || stale()) return;
-        const spec = adapt(own);
-        if (heldByPendingRedactions(spec) && pendingOverlays(tab).redactions.length > 0) {
-          throw new ToolError('pending-redactions', { engine: 'model' });
+        const spec = adapt === undefined ? own : adapt(own);
+        const waiting = pendingOverlays(tab).redactions.length;
+        if (heldByPendingRedactions(spec) && waiting > 0) {
+          showPendingRedactions(t, waiting, 'other');
+          return;
         }
         // The image dialog's target list is document data, so it is read here, from
         // the same frozen bytes the run receives (`pdf-core/ops/image-edit.ts`).
@@ -162,6 +170,9 @@ export function createDialogOpeners(deps: DialogOpenerDeps) {
             : null;
         if (stale()) return;
         deps.setImages(listing);
+        // Beside the document it will change. Modals are kept for the decisions that block (password,
+        // close, signature warning, print).
+        if (panelId !== undefined) openRightPanel(panelId);
         operationDialogOpened(
           {
             tabId: tab.id,
@@ -173,17 +184,12 @@ export function createDialogOpeners(deps: DialogOpenerDeps) {
           },
           spec,
         );
-        // **Every operation opens in the tools panel**, beside the document it will
-        // change, whichever right-dock tab is showing: one capability in one place, with
-        // one set of buttons. Modals are kept for the decisions that block (password,
-        // close, signature warning, export choice, print).
-        openRightPanel('tools');
         // The run's own report knows only its input, not how the typed values got into it.
         const warning = warningLine(stepWarnings(executed), t);
-        if (warning !== null) showNotice(warning);
+        if (warning !== null) showProblem(warning);
       } catch (error) {
         if (controller.signal.aborted) return;
-        showNotice(failureLine(error, t));
+        showFailure(error, t);
       } finally {
         if (endOperation(controller)) setBusy(false);
       }
@@ -267,9 +273,9 @@ export function createDialogRuns(deps: DialogRunDeps) {
    * (`resultNeedsReview`) was not, and this is where the report stays reachable.
    */
   const deliveredNotice = (text: string, title: string, report: OpRunResult['report']): void =>
-    showNotice(text, { label: t('op.result.details'), run: () => reportOpened(title, report) });
+    showResult(text, { label: t('op.result.details'), run: () => reportOpened(title, report) });
 
-  /** The result of the operation open in the tools panel. */
+  /** The result of the operation open in the right panel. */
   async function dialogResult(result: OpRunResult): Promise<void> {
     const { dialogInput: input, dialogSpec: spec } = dialogsStore.get();
     if (input === null || spec === null) return;
@@ -287,13 +293,13 @@ export function createDialogRuns(deps: DialogRunDeps) {
       tab.working.id !== input.workingId ||
       deps.session.active?.id !== input.tabId
     ) {
-      showNotice(t('op.runDropped'));
+      showProblem(t('op.runDropped'));
       dismissOperationDialog();
       return;
     }
     const first = result.files[0];
     if (first === undefined) {
-      showNotice(emptyNotice(result));
+      showResult(emptyNotice(result));
       dismissOperationDialog();
       return;
     }
@@ -363,18 +369,19 @@ export function createDialogRuns(deps: DialogRunDeps) {
           .then((terms) => redactedWordsRead(tab.id, terms))
           .catch(() => undefined);
       }
-      deliveredNotice(
+      operationApplied(tab.id, t(spec.titleKey), result.report);
+      showChange(
         result.noticeKey === undefined
           ? t('op.result.applied', { label: t(spec.titleKey) })
-          : `${t(result.noticeKey, result.noticeParams ?? {})} ${t('op.result.undoHint')}`,
-        t(spec.titleKey),
-        result.report,
+          : t(result.noticeKey, result.noticeParams ?? {}),
+        deps.session,
+        tab.id,
       );
       dismissOperationDialog();
       return;
     } catch (error) {
       if (controller.signal.aborted) return;
-      showNotice(failureLine(error, t));
+      showFailure(error, t);
     } finally {
       if (endOperation(controller)) setBusy(false);
     }
@@ -389,7 +396,7 @@ export function createDialogRuns(deps: DialogRunDeps) {
     if (spec === null) return;
     const first = result.files[0];
     if (first === undefined) {
-      showNotice(emptyNotice(result));
+      showResult(emptyNotice(result));
       closeStartDialog();
       return;
     }
@@ -415,7 +422,7 @@ export function createDialogRuns(deps: DialogRunDeps) {
       );
     } catch (error) {
       if (controller.signal.aborted) return;
-      showNotice(failureLine(error, t));
+      showFailure(error, t);
     } finally {
       if (endOperation(controller)) setBusy(false);
     }
@@ -450,9 +457,9 @@ export function createDialogRuns(deps: DialogRunDeps) {
         .filter((entry) => entry.kind === 'lost')
         .map((entry) => t(entry.key, entry.params ?? {}))
         .join(' ');
-      showNotice(appendWarning(appendWarning(t('locked.done'), lost === '' ? null : lost), warning));
+      showResult(appendWarning(appendWarning(t('locked.done'), lost === '' ? null : lost), warning));
     } catch (error) {
-      showNotice(failureLine(error, t));
+      showFailure(error, t);
     } finally {
       endOperation(controller);
       setProgress(null);

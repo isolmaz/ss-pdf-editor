@@ -20,7 +20,7 @@ import {
   noticeLine,
   storageReasonKey,
   storedCopyWarning,
-  verificationNotices,
+  verificationGroups,
 } from './notices';
 import type { DocumentFact, FactCheck, WriteVerification } from './operations';
 
@@ -57,47 +57,47 @@ describe('engineValuesNotices', () => {
   });
 });
 
-describe('verificationNotices', () => {
+describe('verificationGroups', () => {
   const verified: FactCheck = { fact: 'pageOrder', verdict: 'verified' };
   const degraded: FactCheck = { fact: 'textContent', verdict: 'degraded', reason: 'budget' };
   const unsupported: FactCheck = { fact: 'signatures', verdict: 'unsupported', reason: 'trust-policy' };
 
-  it('names the verified facts, and does not bury a clean save under its declared list', () => {
-    const notices = verificationNotices(verification([verified, unsupported]));
-    expect(notices.map((notice) => notice.key)).toEqual(['verify.verified', 'verify.unsupported']);
-    expect(notices[0]?.facts).toEqual([{ key: 'verify.fact.pageOrder' }]);
-    expect(notices[1]?.facts).toEqual([
+  it('names what was compared and what could not be, with the reason', () => {
+    const groups = verificationGroups(verification([verified, unsupported]));
+    expect(groups.map((group) => group.key)).toEqual(['verify.verified', 'verify.unsupported']);
+    expect(groups[0]?.facts).toEqual([{ key: 'verify.fact.pageOrder' }]);
+    expect(groups[1]?.facts).toEqual([
       { key: 'verify.fact.signatures', reason: 'verify.reason.trust-policy' },
     ]);
   });
 
-  it('leaves the declared sentence out when the operation declared nothing', () => {
-    const notices = verificationNotices(verification([verified, degraded]));
-    expect(notices.map((notice) => notice.key)).toEqual(['verify.verified', 'verify.degraded']);
+  it('leaves the declared group out when the operation declared nothing', () => {
+    const groups = verificationGroups(verification([verified, degraded]));
+    expect(groups.map((group) => group.key)).toEqual(['verify.verified', 'verify.degraded']);
   });
 
-  it('carries the reason of a shortcut and the declared changes once something is not clean', () => {
-    const notices = verificationNotices(verification([verified, degraded], ['textContent']));
-    expect(notices.map((notice) => notice.key)).toEqual([
+  it('carries the reason of a shortcut and the changes the operation declared', () => {
+    const groups = verificationGroups(verification([verified, degraded], ['textContent']));
+    expect(groups.map((group) => group.key)).toEqual([
       'verify.verified',
       'verify.degraded',
       'verify.declared',
     ]);
-    expect(notices[1]?.facts).toEqual([{ key: 'verify.fact.textContent', reason: 'verify.reason.budget' }]);
-    expect(notices[2]?.facts).toEqual([{ key: 'verify.fact.textContent' }]);
+    expect(groups[1]?.facts).toEqual([{ key: 'verify.fact.textContent', reason: 'verify.reason.budget' }]);
+    expect(groups[2]?.facts).toEqual([{ key: 'verify.fact.textContent' }]);
   });
 });
 
-describe('verificationNotices parameters', () => {
-  it('hands a fact check’s own numbers to the sentence that names its reason', () => {
+describe('verificationGroups parameters', () => {
+  it('keeps a fact check’s own numbers with its reason', () => {
     const changed: FactCheck = {
       fact: 'rotation',
       verdict: 'degraded',
       reason: 'changed',
       params: { page: 2 },
     };
-    const notices = verificationNotices(verification([changed], ['rotation']));
-    expect(notices[0]?.facts).toEqual([
+    const groups = verificationGroups(verification([changed], ['rotation']));
+    expect(groups[0]?.facts).toEqual([
       { key: 'verify.fact.rotation', reason: 'verify.reason.changed', reasonParams: { page: 2 } },
     ]);
   });
@@ -116,58 +116,16 @@ describe('auditNotice', () => {
   });
 });
 
-describe('renderNotice', () => {
-  it('translates the fact names and their reasons into the sentence it renders', () => {
-    // A stub dictionary: the test asserts which keys were asked for and in what order,
-    // which is the whole contract between a descriptor and the notice line.
-    const asked: { readonly key: string; readonly params?: Readonly<Record<string, string | number>> }[] = [];
+describe('noticeLine', () => {
+  it('puts the sentences in order, each with its own numbers', () => {
     const t: Translator = Object.assign(
-      (key: Parameters<Translator>[0], params?: Readonly<Record<string, string | number>>) => {
-        asked.push(params === undefined ? { key } : { key, params });
-        return key;
-      },
+      (key: Parameters<Translator>[0], params?: Readonly<Record<string, string | number>>) =>
+        key + JSON.stringify(params ?? {}),
       { locale: 'en' as const },
     );
-    const rendered = noticeLine(
-      [
-        {
-          key: 'verify.degraded',
-          facts: [
-            { key: 'verify.fact.textContent', reason: 'verify.reason.sampled', reasonParams: { count: 3 } },
-          ],
-        },
-      ],
-      t,
+    expect(noticeLine([{ key: 'draft.engineValues', params: { count: 3 } }, { key: 'op.busy' }], t)).toBe(
+      'draft.engineValues{"count":3} op.busy{}',
     );
-    expect(asked).toEqual([
-      { key: 'verify.fact.textContent' },
-      { key: 'verify.reason.sampled', params: { count: 3 } },
-      { key: 'verify.degraded', params: { facts: 'verify.fact.textContent (verify.reason.sampled)' } },
-    ]);
-    expect(rendered).toBe('verify.degraded');
-  });
-
-  it('interpolates a descriptor’s own numbers, next to the facts it names', () => {
-    const asked: { readonly key: string; readonly params?: Readonly<Record<string, string | number>> }[] = [];
-    const t: Translator = Object.assign(
-      (key: Parameters<Translator>[0], params?: Readonly<Record<string, string | number>>) => {
-        asked.push(params === undefined ? { key } : { key, params });
-        return key + JSON.stringify(params ?? {});
-      },
-      { locale: 'en' as const },
-    );
-    expect(noticeLine([{ key: 'draft.engineValues', params: { count: 3 } }], t)).toBe(
-      'draft.engineValues{"count":3}',
-    );
-    asked.length = 0;
-    noticeLine(
-      [{ key: 'verify.degraded', params: { count: 2 }, facts: [{ key: 'verify.fact.rotation' }] }],
-      t,
-    );
-    expect(asked.at(-1)).toEqual({
-      key: 'verify.degraded',
-      params: { count: 2, facts: 'verify.fact.rotation{}' },
-    });
   });
 });
 

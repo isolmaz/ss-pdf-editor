@@ -11,28 +11,15 @@
  */
 
 import { nextZoomStop, type Translator } from 'pdf-shared';
-import type { Command, DocumentPanelTab } from 'pdf-ui';
+import type { Command } from 'pdf-ui';
+import type { LeftPanelView } from 'pdf-ui/left-panel';
 import type { CanvasToolId } from 'pdf-ui/tools';
+import type { RightPanelId } from './features/shell/shell-store';
 import type { PageAction } from './operations';
-import { PLACED_COMMANDS, TASKS } from './task-table';
 import { shortcutHint } from './useShortcuts';
 
 /** The public repository that holds this build's source (AGPL-3.0 §13). */
 export const SOURCE_URL = 'https://github.com/isolmaz/ss-pdf-editor';
-
-/**
- * Which surface the user is working in.
- *
- * **Simple** is the default: the capabilities the reference readers put in their free
- * tier — read, annotate, fill, sign, edit, organise pages, print. **Advanced** is
- * everything the application can do, and is one toggle away.
- *
- * The split is a *discovery* filter, not a permission system. A capability that is hidden
- * from the menus is still in the tool library and on its keyboard shortcut, and no
- * feature is removed from the build. That is deliberate: a mode that silently disables
- * something would turn a preference into a bug report.
- */
-export type InterfaceMode = 'simple' | 'advanced';
 
 export interface CommandHost {
   readonly t: Translator;
@@ -55,12 +42,14 @@ export interface CommandHost {
   /** Save verification has finished inspecting the current document version. */
   readonly canExport: boolean;
   readonly selectedPages: readonly number[];
+  /** How many pages the document in front has, 0 without one. */
+  readonly pageCount: number;
   /** The zoom now, asked when a command runs: the list is not rebuilt for every zoom step. */
   readonly zoom: () => number;
   readonly magnifier: boolean;
   readonly reading: boolean;
   readonly leftDock: boolean;
-  readonly rightDock: boolean;
+  readonly rightPanel: boolean;
   readonly openFile: () => void;
   readonly save: () => void;
   readonly exportDocument: () => void;
@@ -74,12 +63,12 @@ export interface CommandHost {
   readonly openXfaForm?: () => void;
   /**
    * The keyboard shortcut list. Help is not a document operation — it answers with no
-   * tab open and in either mode, and there are no bytes to freeze — so it is its own
+   * tab open, and there are no bytes to freeze — so it is its own
    * host callback rather than a dialog id in the operation registry
    * (`useShortcuts.ts` owns the bindings it lists).
    */
   readonly showShortcuts: () => void;
-  /** The settings dialog: language, theme, interface mode, privacy, offline. */
+  /** The settings dialog: language, theme, privacy, offline. */
   readonly openSettings: () => void;
   /**
    * The batch dialog is not an `OperationDialogSpec`: it works on a **queue of files**, not
@@ -97,12 +86,12 @@ export interface CommandHost {
   readonly measure: (mode: 'distance' | 'perimeter' | 'area') => void;
   /** Which measure mode is armed, for the menu's check mark. */
   readonly measureMode: 'distance' | 'perimeter' | 'area' | null;
-  /** Open a right-dock tab; the comparison and the accessibility check live there. */
-  readonly showRightTab: (tab: string) => void;
-  /** Open the forms tab and read the page for fields to add (Prepare form). */
+  /** Open the panel of a command beside the page. */
+  readonly openPanel: (command: RightPanelId) => void;
+  /** Open the panel of the found fields and read the page for fields to add (Prepare form). */
   readonly detectFormFields?: () => void;
-  /** Open the left dock on one of its views (the layer write lives behind a tab). */
-  readonly openLeftTab: (tab: DocumentPanelTab) => void;
+  /** Open the left panel on one of its views. */
+  readonly openLeftTab: (view: LeftPanelView) => void;
   /** Show the organize grid: every page as a large thumbnail, for putting them in order. */
   readonly openOrganize: () => void;
   readonly pageAction: (action: PageAction) => void;
@@ -113,7 +102,7 @@ export interface CommandHost {
   readonly toggleMagnifier: () => void;
   readonly openSnapshot: () => void;
   readonly toggleLeftDock: () => void;
-  readonly toggleRightDock: () => void;
+  readonly toggleRightPanel: () => void;
   readonly selectAllPages: () => void;
   readonly clearSelection: () => void;
   readonly openLibrary: () => void;
@@ -126,14 +115,14 @@ export interface CommandHost {
    */
   readonly activeTool: CanvasToolId;
   readonly armTool: (tool: CanvasToolId) => void;
+  /** What the armed stamp tool places with the next click; `null` when it is not armed. */
+  readonly stamp: 'signature' | 'initials' | 'image' | null;
   /** How many marks the common selection holds, for the delete/select-all commands. */
   readonly selectedMarkCount: number;
   /** Removes the whole common selection (one journal step, every mark family). */
   readonly deleteMarkSelection: () => void;
   /** Selects every mark the select tool can act on. */
   readonly selectAllMarks: () => void;
-  /** The redaction audit panel is a dock tab, not a dialog. */
-  readonly showRedactionAudit: () => void;
   /** Theme preference and setter for settings commands. */
   readonly theme: 'light' | 'dark' | 'system';
   readonly setTheme: (theme: 'light' | 'dark' | 'system') => void;
@@ -160,142 +149,6 @@ export interface CommandHost {
  */
 
 /**
- * The commands the simple mode offers.
- *
- * Derived from what the reference readers ship for free — Adobe Acrobat Reader's
- * annotate/fill/sign set, ONLYOFFICE's default tab, and the common verb list every
- * commercial reader advertises (*edit, annotate, sign, fill, merge, split, print*) — so
- * "simple" means *the features people actually reach for*, not an arbitrary subset.
- *
- * Everything not listed here is advanced: redaction, encryption, permissions, OCR, batch
- * runs, measurement, accessibility audit, document comparison, layers, attachments, page
- * boxes and labels, watermarks, Bates numbering, compression, image/text export, outline
- * editing, image editing, vault and offline tooling.
- */
-const SIMPLE_MODE_COMMANDS: ReadonlySet<string> = new Set([
-  // File: the verbs every reader has.
-  'file.new',
-  'file.open',
-  'file.merge',
-  'file.convert',
-  'file.create-images',
-  'file.scan',
-  'file.repair',
-  'file.save',
-  'file.export',
-  'file.print',
-  'file.add',
-  'file.close',
-  // Edit: undo/redo and selection are table stakes.
-  'edit.undo',
-  'edit.redo',
-  'edit.select-all-pages',
-  'edit.clear-selection',
-  // Mark selection and its editing controls are available in the simple mode.
-  'edit.select-all-marks',
-  'edit.delete-mark',
-  'edit.rename',
-  // View: reading is the point of the application.
-  'view.zoom-in',
-  'view.zoom-out',
-  'view.zoom-reset',
-  'view.fit-width',
-  'view.fit-page',
-  'view.single',
-  'view.book',
-  'view.fullscreen',
-  'view.reading',
-  'view.left-dock',
-  'view.right-dock',
-  // Page: rotate, duplicate, delete and extract cover organising a document.
-  'page.organize',
-  'page.rotate-left',
-  'page.rotate-right',
-  'page.duplicate',
-  'page.delete',
-  'page.extract',
-  'page.reverse',
-  'page.remove-blank',
-  'page.split-two-up',
-  // Tools: the annotation, form and signature set the free tier of every reader carries.
-  'tools.select',
-  'tools.hand',
-  'tools.highlight',
-  'tools.underline',
-  'tools.strikeout',
-  'tools.text-edit',
-  'edit.find-replace',
-  'tools.note',
-  'tools.shapes',
-  'tools.ink',
-  'tools.sign',
-  'tools.signature-simple',
-  'tools.image-add',
-  'tools.form-fields',
-  'tools.form-detect',
-  'tools.link',
-  // PDF to Word and Excel is the conversion every reader advertises on its first screen.
-  'tools.export-office',
-  // Help: the tool library and the shortcut list are how the rest is discovered.
-  'help.palette',
-  'help.shortcuts',
-  // Offered in every mode: AGPL-3.0 §13 gives every user of the app its source.
-  'help.source',
-  // Settings hold the language and the way back to the advanced mode: never hidden.
-  'settings.open',
-]);
-
-/**
- * The tools-rail groups the simple mode keeps.
- *
- * The rail groups are coarser than the command list, so they are named here rather than
- * derived from it: `security` holds redaction, encryption and permission removal, and
- * `stamp` holds Bates numbering and watermarks. Both are advanced-only in the reference
- * readers, while `pages`, `export` and `sign` are free-tier capabilities that must not
- * disappear behind the filter.
- */
-export const SIMPLE_MODE_RAIL_GROUPS: readonly string[] = ['pages', 'export', 'sign'];
-
-/**
- * The dock tabs the simple mode keeps.
- *
- * `attachments`, `layers` and `signatures` are readers for advanced structure. The
- * signatures tab lists signature *fields*; signing itself is a tool and stays available.
- */
-export const SIMPLE_MODE_DOCK_TABS: readonly DocumentPanelTab[] = ['pages', 'outline', 'search'];
-
-/**
- * The right-dock tabs the simple mode keeps.
- *
- * Redaction and its audit, comparison, the accessibility check and PDF/A are the tools
- * `SIMPLE_MODE_COMMANDS` leaves out; their tabs would be the way back in to exactly those.
- */
-export const SIMPLE_MODE_RIGHT_TABS: readonly string[] = [
-  'tools',
-  'history',
-  'comments',
-  'forms',
-  'properties',
-];
-
-/**
- * The tool-rail buttons the simple mode keeps (`markup` is the shared text-markup button).
- * Measurement and redaction are advanced, so their buttons leave the rail; the shortcuts and
- * the menu items that arm them are unaffected.
- */
-export const SIMPLE_MODE_RAIL_TOOLS: readonly string[] = [
-  'select',
-  'hand',
-  'text',
-  'freetext',
-  'markup',
-  'ink',
-  'shapes',
-  'note',
-  'link',
-];
-
-/**
  * Commands that do not act on the open document: the start screen runs them straight away and
  * stays, where any other one asks for a file first or goes back to the open document.
  */
@@ -319,69 +172,13 @@ export const STANDALONE_COMMAND_IDS: ReadonlySet<string> = new Set([
   'help.source',
 ]);
 
-/** Whether a command is offered in the given mode. */
-export function isCommandVisible(command: Command, mode: InterfaceMode): boolean {
-  return mode === 'advanced' || SIMPLE_MODE_COMMANDS.has(command.id);
-}
-
-/** The commands a surface should render for the given mode. */
-export function visibleCommands(commands: readonly Command[], mode: InterfaceMode): readonly Command[] {
-  return commands.filter((command) => isCommandVisible(command, mode));
-}
-
-/**
- * The commands that have a button of their own in the editor's header, by the id of the menu
- * entry they duplicate: their menu has nothing more to offer unless it holds other entries.
- */
-const HEADER_BUTTON_COMMANDS: ReadonlySet<string> = new Set(['settings.open']);
-
-/**
- * The commands the menu bar renders in the given mode. A menu whose only entry is a command the
- * header already has a button for (Settings, in the simple mode) is not drawn at all; the command
- * stays in the tool library.
- */
-export function menuCommands(commands: readonly Command[], mode: InterfaceMode): readonly Command[] {
-  const shown = visibleCommands(commands, mode);
-  return shown.filter(
-    (command) =>
-      !HEADER_BUTTON_COMMANDS.has(command.id) ||
-      shown.some((other) => other.group === command.group && other !== command),
-  );
-}
-
-/**
- * Where the menu bar draws each command, one section per place, tool row and "More": first what the
- * library lists beside the tasks, then the tasks, then the rest.
- */
-const MENU_ORDER: ReadonlyMap<string, { readonly section: string; readonly position: number }> = (() => {
-  const placed = PLACED_COMMANDS.map(({ id, place, library }) => ({ id, section: place as string, library }));
-  const entries = [
-    ...placed.filter(({ library }) => library !== 'typed'),
-    ...TASKS.flatMap((task) => task.tools.map(({ id, level }) => ({ id, section: `${task.id}/${level}` }))),
-    ...placed.filter(({ library }) => library === 'typed'),
-  ];
-  const sections = [...new Set(entries.map(({ section }) => section))];
-  return new Map(
-    entries
-      .sort((a, b) => sections.indexOf(a.section) - sections.indexOf(b.section))
-      .map(({ id, section }, position) => [id, { section, position }]),
-  );
-})();
-
-/** Every command in menu order, each carrying its section; a command missing from the table is a test failure. */
-function laidOut(commands: readonly Command[]): readonly Command[] {
-  const placed = (command: Command) => MENU_ORDER.get(command.id) as { section: string; position: number };
-  return commands
-    .map((command) => ({ ...command, section: placed(command).section }))
-    .sort((a, b) => placed(a).position - placed(b).position);
-}
-
 export function buildCommands(host: CommandHost): readonly Command[] {
   const noDocument = !host.hasDocument;
   const noEdit = !host.canEdit;
   const noSelection = host.selectedPages.length === 0 || noEdit;
   // What a disabled entry says about itself: a document is needed first, then the right to edit it.
   const documentReason = noDocument ? 'cmd.reason.noDocument' : undefined;
+  const everyPage = Math.max(host.selectedPages.length, 1) >= host.pageCount;
   const editReason = documentReason ?? (noEdit ? 'cmd.reason.cannotEdit' : undefined);
   const writeReason = documentReason ?? (host.canExport ? 'cmd.reason.noSaveInPlace' : 'cmd.reason.notReady');
   const xfaReason = host.hasXfa ? undefined : 'error.no-xfa.message';
@@ -761,10 +558,10 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       labelKey: 'tool.view.right-dock.label',
       group: 'view',
       shortcut: shortcutHint('view.right-dock'),
-      checked: host.rightDock,
+      checked: host.rightPanel,
       disabled: noDocument,
       disabledReason: documentReason,
-      run: host.toggleRightDock,
+      run: host.toggleRightPanel,
     },
   ];
 
@@ -809,8 +606,8 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       labelKey: 'ann.remove',
       group: 'page',
       danger: true,
-      disabled: noEdit,
-      disabledReason: editReason,
+      disabled: noEdit || everyPage,
+      disabledReason: editReason ?? (everyPage ? 'cmd.reason.everyPage' : undefined),
       run: action({ kind: 'delete' }),
     },
     {
@@ -958,8 +755,9 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       danger: true,
       disabled: noEdit,
       disabledReason: editReason,
+      checked: host.activeTool === 'redact',
       keywords: ['redaction', 'black out', 'sansur', 'gizle'],
-      run: dialog('redact'),
+      run: tool('redact'),
     },
     {
       id: 'tools.security',
@@ -1040,7 +838,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       disabled: noDocument,
       disabledReason: documentReason,
       keywords: ['pdf/a', 'pdfa', 'check', 'denetim', 'validate', 'dogrula', 'verapdf'],
-      run: () => host.showRightTab('pdfa'),
+      run: () => host.openPanel('tools.pdfa-check'),
     },
     {
       id: 'tools.outline-edit',
@@ -1215,7 +1013,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       disabled: noDocument,
       disabledReason: documentReason,
       keywords: ['compare', 'karsilastir', 'diff', 'fark'],
-      run: () => host.showRightTab('compare'),
+      run: () => host.openPanel('tools.compare'),
     },
     {
       id: 'tools.accessibility',
@@ -1224,7 +1022,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       disabled: noDocument,
       disabledReason: documentReason,
       keywords: ['accessibility', 'erisilebilirlik', 'tagged', 'etiket', 'alt'],
-      run: () => host.showRightTab('accessibility'),
+      run: () => host.openPanel('tools.accessibility'),
     },
     {
       id: 'tools.sign',
@@ -1244,7 +1042,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'tools',
       disabled: noEdit,
       disabledReason: editReason,
-      checked: host.activeTool === 'stamp',
+      checked: host.stamp !== null && host.stamp !== 'image',
       keywords: ['signature', 'imza', 'paraf', 'initials', 'ciz', 'draw', 'e-imza'],
       run: host.openSignature,
     },
@@ -1254,6 +1052,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'tools',
       disabled: noEdit,
       disabledReason: editReason,
+      checked: host.stamp === 'image',
       keywords: ['image', 'picture', 'logo', 'gorsel', 'resim', 'fotograf', 'ekle'],
       run: host.addImage,
     },
@@ -1276,7 +1075,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       group: 'tools',
       disabled: noEdit,
       disabledReason: editReason,
-      run: dialog('form-fields'),
+      run: () => host.openPanel('tools.form-fields'),
     },
     {
       id: 'tools.form-create',
@@ -1346,7 +1145,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       disabled: noDocument,
       disabledReason: documentReason,
       keywords: ['comment', 'reply', 'xfdf', 'fdf', 'json', 'yorum', 'yanit', 'isaret'],
-      run: () => host.showRightTab('comments'),
+      run: () => host.openPanel('panel.comments'),
     },
     {
       id: 'tools.redaction-audit',
@@ -1355,7 +1154,7 @@ export function buildCommands(host: CommandHost): readonly Command[] {
       disabled: noDocument,
       disabledReason: documentReason,
       keywords: ['audit'],
-      run: host.showRedactionAudit,
+      run: () => host.openPanel('tools.redaction-audit'),
     },
   );
 
@@ -1466,5 +1265,5 @@ export function buildCommands(host: CommandHost): readonly Command[] {
     },
   ];
 
-  return laidOut([...file, ...edit, ...view, ...page, ...tools, ...settings, ...help]);
+  return [...file, ...edit, ...view, ...page, ...tools, ...settings, ...help];
 }
