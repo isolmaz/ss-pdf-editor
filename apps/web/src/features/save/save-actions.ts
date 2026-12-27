@@ -10,23 +10,25 @@
 
 import { type SessionStore, type SessionTab, sha256Hex, workingPageCount } from 'pdf-model';
 import { failureLine, ToolError, type Translator, toToolError } from 'pdf-shared';
-import { noticeLine, verificationNotices } from '../../notices';
+import { noticeLine } from '../../notices';
 import { downloadFiles } from '../../operations';
 import { addRecentDocument } from '../../recent';
 import { ensureWriteAccess, putRecentHandle } from '../../recent-handles';
 import { type SaveStepDescription, stepWarnings } from '../../save-plan';
-import {
-  beginOperation,
-  clearNotice,
-  endOperation,
-  isBusy,
-  refuseBusy,
-  setBusy,
-  showNotice,
-} from '../core/core-store';
+import { beginOperation, endOperation, refuseBusy } from '../core/core-store';
+import { clearToasts, showProblem, showResult } from '../core/toast-store';
+import { openStore } from '../open/open-store';
 import { keepsCopies, queueDraftWrite } from '../persistence/persistence-store';
+import { openRightPanel } from '../shell/shell-store';
 import type { PreparedOutput } from './prepare-output';
-import { conflictFound, isSaveLocked, saveLocked, saveReleased } from './save-store';
+import {
+  conflictFound,
+  documentDownloaded,
+  fileWritten,
+  isSaveLocked,
+  saveLocked,
+  saveReleased,
+} from './save-store';
 
 /** What the shell still holds that Save and Export run on. */
 export interface SaveHost {
@@ -63,12 +65,12 @@ export const pdfName = (name: string): string => (name.toLowerCase().endsWith('.
 const hasSavePicker = (): boolean => typeof window !== 'undefined' && 'showSaveFilePicker' in window;
 
 /**
- * The notice a failed write leaves: the failure's message and what to do about it. The browser's
+ * Says why a write failed and what to do about it. The browser's
  * file errors are told apart by what the user can do: a refused permission is asked for again,
  * a file that is gone, locked or has no room is written elsewhere (Save as, or Export).
  */
-function saveFailureLine(error: unknown, t: Translator): string {
-  return failureLine(error instanceof DOMException ? fileFailure(error) : error, t);
+function reportSaveFailure(error: unknown, t: Translator): void {
+  showProblem(failureLine(error instanceof DOMException ? fileFailure(error) : error, t));
 }
 
 function fileFailure(error: DOMException): ToolError {
@@ -142,6 +144,29 @@ function recordOutput(session: SessionStore, prepared: PreparedOutput, fileName:
 }
 
 /**
+ * Says that a file was written, with the way to what was checked in it. What could not be compared is
+ * told there and is no warning; only something the file does not show as it was typed is a problem.
+ */
+function reportWritten(
+  t: Translator,
+  how: 'save' | 'download',
+  opened: SessionTab,
+  name: string,
+  prepared: PreparedOutput,
+): void {
+  fileWritten({
+    name,
+    verification: prepared.verification,
+    before: opened.source.master.byteLength,
+    after: prepared.bytes.byteLength,
+  });
+  const details = { label: t('op.result.details'), run: () => openRightPanel('download.details') };
+  const reason = noticeLine(stepWarnings(prepared.execution.steps), t);
+  if (reason === '') showResult(t(`${how}.done`, { name }), details);
+  else showProblem(t(`${how}.checkFailed`, { name, reason }), details);
+}
+
+/**
  * Save `tabId` (default: the active tab): in place when the document has a file, through the
  * file picker when the browser offers one, as a download otherwise. Resolves whether the
  * version was written.
@@ -159,11 +184,10 @@ export async function saveDocument(
   const { session, t, prepareOutput } = host;
   const tab = session.getSnapshot().tabs.find((item) => item.id === tabId) ?? null;
   if (tab === null) return false;
-  if (isSaveLocked() || isBusy()) {
-    refuseBusy(t);
+  if (openStore.get().lockedTabs.has(tab.id)) {
+    showProblem(t('cmd.reason.locked'));
     return false;
   }
-
   /**
    * Ownership is taken **before** anything can await. `showSaveFilePicker` is a
    * promise the user can leave open for minutes, and a second Save (a shortcut, a
@@ -172,10 +196,13 @@ export async function saveDocument(
    * other already replaced. The `finally` below releases it on every path,
    * including cancellation.
    */
-  const controller = beginOperation();
+  const controller = isSaveLocked() ? null : beginOperation();
+  if (controller === null) {
+    refuseBusy(t);
+    return false;
+  }
   saveLocked();
-  clearNotice();
-  setBusy(true);
+  clearToasts();
   try {
     let target = options.saveAs === true ? undefined : (options.overwrite ?? tab.source.handle);
     // A handle read back from IndexedDB (a restored draft, a reopened recent entry) has
@@ -215,7 +242,7 @@ export async function saveDocument(
     const prepared = await prepareOutput(tab.id, controller, executedSteps);
     if (prepared === null) return false;
 
-    const { tab: preparedTab, bytes, verification } = prepared;
+    const { tab: preparedTab, bytes } = prepared;
     let { name } = preparedTab;
 
     if (destination !== undefined) {
@@ -271,24 +298,16 @@ export async function saveDocument(
         sha256: prepared.outputHash,
       });
     });
-    showNotice(
-      noticeLine(
-        [
-          { key: 'save.done', params: { name } },
-          ...verificationNotices(verification),
-          ...stepWarnings(prepared.execution.steps),
-        ],
-        t,
-      ),
-    );
+    if (destination === undefined) reportWritten(t, 'download', tab, pdfName(tab.name), prepared);
+    else reportWritten(t, 'save', tab, name, prepared);
     return true;
   } catch (error) {
-    showNotice(saveFailureLine(error, t));
+    // Whoever stopped the save has said so.
+    if (!controller.signal.aborted) reportSaveFailure(error, t);
     return false;
   } finally {
     endOperation(controller);
     saveReleased();
-    setBusy(false);
   }
 }
 
@@ -303,18 +322,23 @@ export async function exportDocument(host: SaveHost, tabId: string | undefined):
   // the version the user is looking at, not the one the rendering control saw.
   const tab = session.getSnapshot().tabs.find((item) => item.id === tabId) ?? null;
   if (tab === null) return;
-  if (isBusy()) {
-    refuseBusy(t);
+  if (openStore.get().lockedTabs.has(tab.id)) {
+    showProblem(t('cmd.reason.locked'));
     return;
   }
   const controller = beginOperation();
+  if (controller === null) {
+    refuseBusy(t);
+    return;
+  }
   saveLocked();
-  setBusy(true);
+  clearToasts();
   try {
     const prepared = await prepareOutput(tab.id, controller);
     if (prepared === null) return;
 
     downloadFiles([{ name: pdfName(tab.name), bytes: prepared.bytes, mime: 'application/pdf' }]);
+    documentDownloaded(tab.id, prepared.tab.working.stateId);
     // Where a download is the only way to keep work — no file to write over, no picker to ask
     // for one — Export is the user's Save, and Save's download is recorded as saved: left
     // unrecorded, a document that was exported stays "unsaved" and closing it warns of a loss.
@@ -324,29 +348,11 @@ export async function exportDocument(host: SaveHost, tabId: string | undefined):
     if (tab.source.handle === undefined && (!hasSavePicker() || tab.savedState === null)) {
       recordOutput(session, prepared, tab.name);
     }
-    // The browser-matrix contract: without an in-place handle the user
-    // must know why this writes a *new* file instead of saving the one they opened.
-    // The verification table travels with it either way: an export is a
-    // write, and what the checks established belongs on the same line as the news
-    // that it happened.
-    showNotice(
-      noticeLine(
-        [
-          {
-            key: tab.source.handle === undefined ? 'export.explained' : 'save.done',
-            params: { name: tab.name },
-          },
-          ...verificationNotices(prepared.verification),
-          ...stepWarnings(prepared.execution.steps),
-        ],
-        t,
-      ),
-    );
+    reportWritten(t, 'download', tab, pdfName(tab.name), prepared);
   } catch (error) {
-    showNotice(saveFailureLine(error, t));
+    if (!controller.signal.aborted) reportSaveFailure(error, t);
   } finally {
     endOperation(controller);
     saveReleased();
-    setBusy(false);
   }
 }

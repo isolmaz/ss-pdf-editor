@@ -13,18 +13,10 @@ import { failureLine, type Translator } from 'pdf-shared';
 import type { ScannedDocument } from 'pdf-ui/scan';
 import { appendWarning } from '../../notices';
 import { applyProducedBytes } from '../../operations';
-import {
-  beginOperation,
-  endOperation,
-  isBusy,
-  operationRunning,
-  refuseBusy,
-  setBusy,
-  showNotice,
-} from '../core/core-store';
-import { documentContext } from '../core/document';
-import { runGatedOperation } from '../core/gated-operation';
-import { handleFor, swapHandle } from '../core/handles';
+import { beginOperation, endOperation, refuseBusy } from '../core/core-store';
+import { swapHandle } from '../core/handles';
+import { showChange, showFailure, showProblem, showResult } from '../core/toast-store';
+import { type DocumentWrite, writeDocument } from '../core/write-document';
 import { closePrintDialog, closeScanDialog } from './results-store';
 
 /** What the shell still holds that the results handlers run on. */
@@ -62,9 +54,10 @@ export interface PrintedFile {
   readonly bytes: Uint8Array;
 }
 
-/** What the results hosts hand to the dock and dialogs that produce a result. */
+/** What the results hosts hand to the panels and dialogs that produce a result. */
 export interface ResultsActions {
-  readonly applyAccessibility: (outcome: AccessibilityOutcome) => Promise<void>;
+  /** Resolves with whether the bytes, made from version `workingId`, became the document's version. */
+  readonly applyAccessibility: (outcome: AccessibilityOutcome, workingId: string) => Promise<boolean>;
   readonly scanDocument: (result: ScannedDocument) => Promise<string | undefined>;
   /** The print dialog's reader: the working bytes of the tab in front, noting which tab that was. */
   readonly readForPrint: (operation: OperationContext) => Promise<Uint8Array>;
@@ -78,16 +71,15 @@ export function createResultsActions(deps: ResultsDeps): ResultsActions {
    * The accessibility writers' results arrive as bytes plus notes; they land in the session
    * exactly like every other produced file (journal entry → save), so the panel never
    * writes a file of its own. It is an operation like the others: refused while one holds the
-   * document, cancellable, and a failure is a notice — the dock calls it without awaiting, so
+   * document, cancellable, and a failure is a notice — the panel calls it without awaiting, so
    * nothing here may reject.
    */
-  async function applyAccessibility(outcome: AccessibilityOutcome): Promise<void> {
-    const tab = deps.session.active;
-    const handle = tab === null ? null : (handleFor(tab.id) ?? null);
-    if (tab === null || handle === null) return;
-    await runGatedOperation(t, async (signal) => {
+  async function applyAccessibility(outcome: AccessibilityOutcome, workingId: string): Promise<boolean> {
+    const tabId = deps.session.active?.id;
+    if (tabId === undefined) return false;
+    const write = async ({ tab, context, signal }: DocumentWrite): Promise<void> => {
       const next = await applyProducedBytes(
-        documentContext(deps.session, t, tab, handle),
+        context,
         outcome.bytes,
         workingPageCount(tab),
         { key: 'a11y.applied', params: { count: outcome.notes.length } },
@@ -96,8 +88,9 @@ export function createResultsActions(deps: ResultsDeps): ResultsActions {
         { signal },
       );
       swapHandle(t, tab.id, next);
-      showNotice(t('a11y.applied', { count: outcome.notes.length }));
-    });
+      showChange(t('a11y.applied', { count: outcome.notes.length }), deps.session, tab.id);
+    };
+    return writeDocument(deps, write, { tabId, workingId });
   }
 
   /**
@@ -108,20 +101,19 @@ export function createResultsActions(deps: ResultsDeps): ResultsActions {
   async function scanDocument(result: ScannedDocument): Promise<string | undefined> {
     // The scanner is a modal: a notice set here would sit behind it, so a refusal or a
     // failure is returned to the dialog, which shows it where the user is looking.
-    if (isBusy() || operationRunning()) return t('op.busy');
     const controller = beginOperation();
-    setBusy(true);
+    if (controller === null) return t('op.busy');
     let opened = false;
     try {
       const warning = await deps.openProducedTab(result.name, result.bytes, controller.signal);
       opened = true;
       closeScanDialog();
-      showNotice(appendWarning(t('scan.opened', { count: result.pageCount, name: result.name }), warning));
+      showResult(appendWarning(t('scan.opened', { count: result.pageCount, name: result.name }), warning));
     } catch (error) {
       if (controller.signal.aborted) return undefined;
       return failureLine(error, t);
     } finally {
-      if (endOperation(controller)) setBusy(false);
+      endOperation(controller);
     }
     // After the gate is released: `openDialog` refuses while an operation is running.
     if (opened && result.offerOcr) window.setTimeout(() => deps.openDialog('ocr'), 0);
@@ -142,24 +134,23 @@ export function createResultsActions(deps: ResultsDeps): ResultsActions {
    * place a user can read, save or print it from, as sensitive as the tab it was read from.
    */
   async function printProduced(file: PrintedFile): Promise<void> {
-    if (isBusy() || operationRunning()) {
-      refuseBusy(t);
-      return;
-    }
     if (deps.refuseUnappliedRedactions()) return;
     const sensitive = printSourceSensitive;
     const controller = beginOperation();
-    setBusy(true);
+    if (controller === null) {
+      refuseBusy(t);
+      return;
+    }
     try {
       const warning = await deps.openProducedTab(file.name, file.bytes, controller.signal, sensitive);
       closePrintDialog();
       // The print dialog has no success line of its own: the warning is the only notice.
-      if (warning !== null) showNotice(warning);
+      if (warning !== null) showProblem(warning);
     } catch (error) {
       if (controller.signal.aborted) return;
-      showNotice(failureLine(error, t));
+      showFailure(error, t);
     } finally {
-      if (endOperation(controller)) setBusy(false);
+      endOperation(controller);
     }
   }
 

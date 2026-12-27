@@ -10,6 +10,7 @@
 
 import { readFileSync } from 'node:fs';
 import type * as RealAssets from 'pdf-core/assets';
+import { OPEN_FAMILIES } from 'pdf-core/ops/ocr-font-catalog';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { engineVersions } from '../../../tools/fetch-engines.mjs';
 import type { WorkerReadiness } from './offline';
@@ -18,6 +19,7 @@ import {
   incompleteCapabilities,
   OFFLINE_CAPABILITIES,
   OPTIONAL_CAPABILITIES,
+  PREPARED_CAPABILITIES,
   prepareOffline,
   requestOfflineReadiness,
 } from './offline';
@@ -26,7 +28,8 @@ import packages from './offline-packages.json';
 describe('the capability groups', () => {
   it("counts the editor's own code and MuPDF as needed for editing, and every other package as optional", () => {
     expect(EDITING_CAPABILITIES).toEqual(['core', 'app', 'pdfjs', 'mupdf', 'fonts']);
-    expect([...EDITING_CAPABILITIES, ...OPTIONAL_CAPABILITIES].sort()).toEqual(
+    expect(PREPARED_CAPABILITIES).toEqual([...EDITING_CAPABILITIES, 'convert']);
+    expect([...PREPARED_CAPABILITIES, ...OPTIONAL_CAPABILITIES].sort()).toEqual(
       Object.keys(OFFLINE_CAPABILITIES).sort(),
     );
   });
@@ -95,6 +98,33 @@ describe('the shipped path list matches the pinned assets', () => {
   it("leaves the editor's own chunks to the build, which is the only place their hashed names exist", () => {
     // `tools/assemble-dist.mjs` refuses a non-empty list and writes the real one into the manifest.
     expect(OFFLINE_CAPABILITIES.app).toEqual([]);
+    expect(OFFLINE_CAPABILITIES.convert).toEqual([]);
+  });
+
+  it('names every pinned file, or here is why a prepared device can do without it', () => {
+    const faces = new Set(OPEN_FAMILIES.flatMap((family) => Object.values(family.files)));
+    const without: readonly (readonly [string, (path: string) => boolean])[] = [
+      ['a licence text', (path) => /\/LICENSE[^/]*$/.test(path)],
+      ['the adapter names the other build of the worker', (path) => path.endsWith('/pdf.worker.min.mjs')],
+      [
+        'for a browser without WebAssembly, where MuPDF cannot run',
+        (path) => path.endsWith('_nowasm_fallback.js'),
+      ],
+      ["runs a document's scripts, which the editor never does", (path) => path.includes('/quickjs-eval.')],
+      ['the core carries it inline', (path) => path.endsWith('/tesseract-core-simd-lstm.wasm')],
+      [
+        'a language or quality that downloads on first use',
+        (path) => /\/lang\/(?!fast\/(tur|eng)\.)/.test(path),
+      ],
+      ['a face the Word export tries for a scan, and does without', (path) => faces.has(path)],
+    ];
+    const listed = new Set(Object.values(packages.capabilities).flat() as string[]);
+    const unlisted = Object.values(pins.engines)
+      .flatMap((engine) => engine.files.map((file) => `/${file.path}`))
+      .filter((path) => !listed.has(path));
+    expect(unlisted.filter((path) => !without.some(([, holds]) => holds(path)))).toEqual([]);
+    // A reason that explains nothing any more would hide the next file it happens to fit.
+    expect(without.filter(([, holds]) => !unlisted.some(holds)).map(([reason]) => reason)).toEqual([]);
   });
 
   it('lists every pinned file the OCR and MuPDF capabilities need', () => {
@@ -123,6 +153,10 @@ describe('the shipped path list matches the pinned assets', () => {
       `${assets.PDFJS_ASSETS.standardFonts}FoxitSerif.pfb`,
       `${assets.PDFJS_ASSETS.wasm}openjpeg.wasm`,
       `${assets.PDFJS_ASSETS.wasm}qcms_bg.wasm`,
+      // A scan's JBIG2 pages, and the two fonts pdf.js never takes from the system.
+      `${assets.PDFJS_ASSETS.wasm}jbig2.wasm`,
+      `${assets.PDFJS_ASSETS.standardFonts}FoxitSymbol.pfb`,
+      `${assets.PDFJS_ASSETS.standardFonts}FoxitDingbats.pfb`,
       assets.MUPDF_ASSETS.js,
       // The wasm engine resolves its neighbours next to the module it was imported from.
       new URL('mupdf-wasm.js', `https://editor.test${assets.MUPDF_ASSETS.js}`).pathname,
@@ -302,6 +336,11 @@ describe('the page ↔ worker exchange', () => {
     stubWorker(() => ({ type: 'PREPARE_FAILED' }));
     const result = await prepareOffline(['fonts']);
     expect(result).toEqual({ version: null, prepared: 0, failed: [...OFFLINE_CAPABILITIES.fonts] });
+  });
+
+  it('tells a preparation that was stopped from one that failed', async () => {
+    stubWorker(() => ({ type: 'PREPARE_STOPPED' }));
+    expect(await prepareOffline(['fonts'])).toBe('stopped');
   });
 
   it('never reports a failed preparation as empty, even when only build-listed capabilities were asked for', async () => {

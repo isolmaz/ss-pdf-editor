@@ -91,7 +91,6 @@ function markOf(id: string, kind: AnnotationKind, overrides: Partial<AnnotationM
 
 function show(overrides: Partial<AnnotationLayerProps> = {}) {
   const onCreate = vi.fn();
-  const onDone = vi.fn();
   const onRegion = vi.fn();
   const props: AnnotationLayerProps = {
     t,
@@ -101,7 +100,6 @@ function show(overrides: Partial<AnnotationLayerProps> = {}) {
     layout: 0,
     marks: [],
     onCreate,
-    onDone,
     onRegion,
     color: '#ff0000',
     opacity: 0.5,
@@ -112,7 +110,7 @@ function show(overrides: Partial<AnnotationLayerProps> = {}) {
   const view = render(<AnnotationLayer {...props} />, { container: host });
   const rerender = (next: Partial<AnnotationLayerProps>) =>
     view.rerender(<AnnotationLayer {...props} {...next} />);
-  return { onCreate, onDone, onRegion, view, props, rerender, content: view.container };
+  return { onCreate, onRegion, view, props, rerender, content: view.container };
 }
 
 type Client = { clientX: number; clientY: number };
@@ -540,7 +538,7 @@ describe('what the layer draws for held marks', () => {
 describe('text marks', () => {
   it('marks the words already selected the moment the tool is armed', () => {
     const removeAllRanges = selectText([rectOf(100, 100, 300, 120), rectOf(100, 100, 200, 120, 1)]);
-    const { onCreate, onDone, rerender } = show();
+    const { onCreate, rerender } = show();
     rerender({ tool: 'underline' });
     expect(onCreate).toHaveBeenCalledTimes(2);
     expect(onCreate).toHaveBeenNthCalledWith(1, {
@@ -556,7 +554,6 @@ describe('text marks', () => {
       thickness: 3,
     });
     expect(onCreate.mock.calls[1]?.[0]).toMatchObject({ pageIndex: 1, quads: [[100, 100, 200, 120]] });
-    expect(onDone).toHaveBeenCalledTimes(2);
     expect(removeAllRanges).toHaveBeenCalledTimes(1);
   });
 
@@ -570,7 +567,7 @@ describe('text marks', () => {
   });
 
   it('marks the selection when a press and release land on the page, once per page', async () => {
-    const { onCreate, onDone } = show({ tool: 'squiggly' });
+    const { onCreate } = show({ tool: 'squiggly' });
     await press(at(100, 100));
     const removeAllRanges = selectText([rectOf(100, 100, 300, 120), rectOf(100, 100, 200, 120, 1)]);
     await release(at(300, 120));
@@ -578,7 +575,6 @@ describe('text marks', () => {
       ['squiggly', 0, [[100, 100, 300, 120]]],
       ['squiggly', 1, [[100, 100, 200, 120]]],
     ]);
-    expect(onDone).toHaveBeenCalledTimes(2);
     expect(removeAllRanges).toHaveBeenCalledTimes(1);
   });
 
@@ -708,7 +704,7 @@ describe('a finger that drags', () => {
 describe('the marker (highlight)', () => {
   it("marks the browser's selection when the press produced one, and cancels the link click it began on", async () => {
     const { link, opened } = linkOnPage();
-    const { onCreate, onDone } = show({ tool: 'highlight' });
+    const { onCreate } = show({ tool: 'highlight' });
     await press(at(100, 100));
     const removeAllRanges = selectText([rectOf(100, 100, 300, 120)]);
     await release(at(300, 120));
@@ -720,7 +716,6 @@ describe('the marker (highlight)', () => {
     expect(onCreate.mock.calls[0]?.[0].strokes).toBeUndefined();
     expect(removeAllRanges).toHaveBeenCalled();
     // The marker stays armed for the next stroke.
-    expect(onDone).not.toHaveBeenCalled();
     expect(opened).not.toHaveBeenCalled();
     expect(fireEvent.click(link)).toBe(true);
     expect(opened).toHaveBeenCalledTimes(1);
@@ -855,7 +850,7 @@ describe('pointer ownership', () => {
 
 describe('ink', () => {
   it('draws the live stroke and writes one flat run with its bounding box, leaving the pen armed', async () => {
-    const { onCreate, onDone, content } = show({ tool: 'ink' });
+    const { onCreate, content } = show({ tool: 'ink' });
     await press(at(100, 100));
     await moveTo(at(300, 100));
     await moveTo(at(300, 300));
@@ -882,7 +877,6 @@ describe('ink', () => {
       thickness: 3,
       strokes: [[100, 100, 300, 100, 300, 300]],
     });
-    expect(onDone).not.toHaveBeenCalled();
     expect(content.querySelector('polyline')).toBeNull();
   });
 
@@ -1014,8 +1008,8 @@ describe('shapes and the link tool', () => {
     [undefined, { shape: 'square' }],
     ['circle', { shape: 'circle' }],
     ['line', { shape: 'line', rect: [300, 200, 100, 100], strokes: [[300, 200, 100, 100]] }],
-  ])('draws a %s from a drag and disarms the tool', async (shape, extra) => {
-    const { onCreate, onDone } = show({ tool: 'shapes', ...(shape === undefined ? {} : { shape }) });
+  ])('draws a %s from a drag', async (shape, extra) => {
+    const { onCreate } = show({ tool: 'shapes', ...(shape === undefined ? {} : { shape }) });
     await drag(at(300, 200), at(100, 100));
     expect(onCreate).toHaveBeenCalledWith({
       id: expect.any(String),
@@ -1030,13 +1024,6 @@ describe('shapes and the link tool', () => {
       thickness: 3,
       ...extra,
     });
-    expect(onDone).toHaveBeenCalledTimes(1);
-  });
-
-  it('draws a shape without a done callback', async () => {
-    const { onCreate } = show({ tool: 'shapes', onDone: undefined });
-    await drag(at(100, 100), at(300, 300));
-    expect(onCreate).toHaveBeenCalledTimes(1);
   });
 
   it("draws nothing when a text tool is dragged: the browser's selection is the gesture", async () => {
@@ -1064,12 +1051,11 @@ describe('shapes and the link tool', () => {
     ['shapes', 'line'],
     ['link', undefined],
   ])('draws with the %s tool (%s) from a click on each of two corners', async (tool, shape) => {
-    const { onCreate, onRegion, onDone, content } = show({
+    const { onCreate, onRegion, content } = show({
       tool,
       ...(shape === undefined ? {} : { shape }),
     });
     await click(at(100, 100));
-    expect(onDone).not.toHaveBeenCalled();
     // Between the clicks the box follows the pointer.
     await moveTo(at(300, 200));
     expect(content.querySelector(PREVIEW)).not.toBeNull();
@@ -1080,7 +1066,6 @@ describe('shapes and the link tool', () => {
       expect(onCreate).toHaveBeenCalledTimes(1);
       expect(onCreate.mock.calls[0]?.[0]).toMatchObject({ shape, quads: [[100, 100, 400, 250]] });
     }
-    expect(onDone).toHaveBeenCalledTimes(1);
     expect(content.querySelector(PREVIEW)).toBeNull();
   });
 
@@ -1193,6 +1178,52 @@ describe('shapes and the link tool', () => {
     expect(onCreate).not.toHaveBeenCalled();
   });
 
+  it('selects the mark a click is on instead of placing a first corner', async () => {
+    const onPick = vi.fn(() => true);
+    const { onCreate, content } = show({ tool: 'shapes', onPick });
+    await click(at(100, 100));
+    expect(onPick).toHaveBeenCalledExactlyOnceWith(at(100, 100).clientX, at(100, 100).clientY);
+    await moveTo(at(300, 200));
+    expect(content.querySelector(PREVIEW)).toBeNull();
+    await click(at(300, 200));
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+
+  it('leaves no corner waiting when the click after it selects a mark on another page', async () => {
+    const onPick = vi.fn(() => false);
+    const { onCreate } = show({ tool: 'shapes', onPick });
+    await click(at(100, 100));
+    onPick.mockReturnValueOnce(true);
+    await click(at(200, 200, 1));
+    await click(at(300, 200));
+    expect(onPick).toHaveBeenCalledTimes(3);
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+
+  it('draws with a drag that starts on a mark, and closes a waiting box on one', async () => {
+    const onPick = vi.fn(() => true);
+    const { onCreate } = show({ tool: 'shapes', onPick });
+    await drag(at(100, 100), at(300, 200));
+    expect(onCreate).toHaveBeenCalledTimes(1);
+    expect(onPick).not.toHaveBeenCalled();
+
+    onPick.mockReturnValueOnce(false);
+    await click(at(100, 100));
+    await click(at(300, 200));
+    expect(onCreate).toHaveBeenCalledTimes(2);
+    expect(onPick).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens no text box on a mark the press selects', async () => {
+    const onPick = vi.fn(() => true);
+    show({ tool: 'freetext', onPick });
+    await click(at(100, 100));
+    expect(screen.queryByRole('textbox')).toBeNull();
+    onPick.mockReturnValue(false);
+    await click(at(300, 200));
+    expect(screen.getByRole('textbox')).toBeTruthy();
+  });
+
   it('drops the first corner on Escape', async () => {
     const { onCreate, content } = show({ tool: 'shapes' });
     await click(at(100, 100));
@@ -1205,13 +1236,12 @@ describe('shapes and the link tool', () => {
 
   it('hands over no link area for a page that left the screen during the drag', async () => {
     const { viewer, state } = switchable();
-    const { onRegion, onDone } = show({ tool: 'link', viewer });
+    const { onRegion } = show({ tool: 'link', viewer });
     await press(at(100, 100));
     await moveTo(at(300, 200));
     state.hidden = true;
     await release(at(300, 200));
     expect(onRegion).not.toHaveBeenCalled();
-    expect(onDone).not.toHaveBeenCalled();
   });
 
   it('draws nothing from a drag under three points on either side', async () => {
@@ -1224,23 +1254,37 @@ describe('shapes and the link tool', () => {
   });
 
   it("hands the link tool's rectangle to the shell instead of creating a mark", async () => {
-    const { onCreate, onRegion, onDone } = show({ tool: 'link' });
+    const { onCreate, onRegion } = show({ tool: 'link' });
     await drag(at(300, 200), at(100, 100));
     expect(onRegion).toHaveBeenCalledWith({ pageIndex: 0, rect: [100, 100, 300, 200] });
-    expect(onDone).toHaveBeenCalledTimes(1);
     expect(onCreate).not.toHaveBeenCalled();
   });
 
   it('lets the link tool run without handlers', async () => {
-    const { onCreate } = show({ tool: 'link', onRegion: undefined, onDone: undefined });
+    const { onCreate } = show({ tool: 'link', onRegion: undefined });
     await drag(at(100, 100), at(300, 200));
     expect(onCreate).not.toHaveBeenCalled();
   });
 });
 
+describe('a press that belongs to a selected mark', () => {
+  it.each<[AnnotationTool]>([['shapes'], ['freetext'], ['ink']])(
+    'starts nothing with the %s tool; a press beside the mark does',
+    async (tool) => {
+      const onStart = vi.fn();
+      const { content } = show({ tool, onStart, isTaken: (x) => x === at(100, 100).clientX });
+      await user().pointer({ keys: '[MouseLeft>]', target: content, coords: at(100, 100) });
+      expect(onStart).not.toHaveBeenCalled();
+      expect(screen.queryByRole('textbox')).toBeNull();
+      await user().pointer({ keys: '[MouseLeft>]', target: content, coords: at(300, 300) });
+      expect(onStart).toHaveBeenCalledTimes(1);
+    },
+  );
+});
+
 describe('notes', () => {
-  it('places a note centred on the click, disarms the tool and cancels the press', async () => {
-    const { onCreate, onDone } = show({ tool: 'note' });
+  it('places a note centred on the click and cancels the press', async () => {
+    const { onCreate } = show({ tool: 'note' });
     expect(fireEvent.pointerDown(page, { ...at(300, 300), button: 0, pointerId: 1 })).toBe(false);
     expect(onCreate).toHaveBeenCalledWith({
       id: expect.any(String),
@@ -1255,7 +1299,6 @@ describe('notes', () => {
       thickness: 3,
       rect: [288, 288, 312, 312],
     });
-    expect(onDone).toHaveBeenCalledTimes(1);
   });
 
   it('keeps a note inside the page at every edge', async () => {
@@ -1280,9 +1323,9 @@ describe('notes', () => {
     expect(onCreate.mock.calls[0]?.[0].rect).toEqual([300, 300, 324, 324]);
   });
 
-  it('places a note without a done callback, and cancels the link click it began on', async () => {
+  it('cancels the click of the link a note is placed on', async () => {
     const { link, opened } = linkOnPage();
-    const { onCreate } = show({ tool: 'note', onDone: undefined });
+    const { onCreate } = show({ tool: 'note' });
     await click(at(300, 300));
     expect(onCreate).toHaveBeenCalledTimes(1);
     expect(opened).not.toHaveBeenCalled();
@@ -1319,6 +1362,13 @@ describe('clicks that belong to a link', () => {
   it('swallows the click that placed the first corner over a link', async () => {
     const { opened } = linkOnPage();
     show({ tool: 'shapes' });
+    await click(at(100, 100));
+    expect(opened).not.toHaveBeenCalled();
+  });
+
+  it('swallows the click that selected a mark over a link while text is added', async () => {
+    const { opened } = linkOnPage();
+    show({ tool: 'freetext', onPick: () => true });
     await click(at(100, 100));
     expect(opened).not.toHaveBeenCalled();
   });
@@ -1497,8 +1547,8 @@ describe('typed text', () => {
     expect(editor().style.width).toBe('110px');
   });
 
-  it('commits what was typed when the field loses focus, and disarms the tool', async () => {
-    const { onCreate, onDone } = show({ tool: 'freetext', fontSize: 12, textColor: '#0000ff' });
+  it('commits what was typed when the field loses focus', async () => {
+    const { onCreate } = show({ tool: 'freetext', fontSize: 12, textColor: '#0000ff' });
     await click(at(100, 100));
     await user().keyboard('Hello  ');
     await user().tab();
@@ -1517,7 +1567,6 @@ describe('typed text', () => {
       fontSize: 12,
       rect: [100, 100, 320, 119],
     });
-    expect(onDone).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 
@@ -1558,29 +1607,34 @@ describe('typed text', () => {
     expect(onCreate.mock.calls[1]?.[0].contents).toBe('three');
   });
 
-  it('discards the box on Escape, without a mark, and says it is done', async () => {
-    const { onCreate, onDone } = show({ tool: 'freetext' });
+  it('discards the box on Escape, without a mark', async () => {
+    const { onCreate } = show({ tool: 'freetext' });
     await click(at(100, 100));
     await user().keyboard('typed{Escape}');
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(onCreate).not.toHaveBeenCalled();
-    expect(onDone).toHaveBeenCalledTimes(1);
   });
 
-  it('discards the box on Escape when no done callback was given', async () => {
-    show({ tool: 'freetext', onDone: undefined });
+  it.each([
+    ['Ctrl+Enter', '{Control>}{Enter}{/Control}', 1],
+    ['Escape', '{Escape}', 0],
+  ])('leaves the focus on the pages after %s', async (_name, keys, created) => {
+    host.setAttribute('data-page-scroller', '');
+    host.tabIndex = 0;
+    const { onCreate } = show({ tool: 'freetext' });
     await click(at(100, 100));
-    await user().keyboard('{Escape}');
+    await user().keyboard(`typed${keys}`);
     expect(screen.queryByRole('textbox')).toBeNull();
+    expect(onCreate).toHaveBeenCalledTimes(created);
+    expect(document.activeElement).toBe(host);
   });
 
   it('creates no mark from an empty or blank box', async () => {
-    const { onCreate, onDone } = show({ tool: 'freetext' });
+    const { onCreate } = show({ tool: 'freetext' });
     await click(at(100, 100));
     await user().keyboard('  {Enter}  ');
     await user().tab();
     expect(onCreate).not.toHaveBeenCalled();
-    expect(onDone).not.toHaveBeenCalled();
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 
@@ -1680,7 +1734,7 @@ describe('placing a mark with Enter', () => {
   });
 
   it('places a note, a shape, a line and a link area there', async () => {
-    const { onCreate, onRegion, onDone, rerender } = show({ tool: 'note', currentPage: 1 });
+    const { onCreate, onRegion, rerender } = show({ tool: 'note', currentPage: 1 });
     await user().keyboard('{Enter}');
     rerender({ tool: 'shapes', shape: 'square', currentPage: 1 });
     await user().keyboard('{Enter}');
@@ -1697,7 +1751,6 @@ describe('placing a mark with Enter', () => {
       ['shapes', 1, [228, 400, 372, 400]],
     ]);
     expect(onRegion).toHaveBeenCalledExactlyOnceWith({ pageIndex: 1, rect: [228, 364, 372, 436] });
-    expect(onDone).toHaveBeenCalledTimes(4);
   });
 
   it('shrinks a box to the part of the page that shows', async () => {
@@ -1723,10 +1776,9 @@ describe('placing a mark with Enter', () => {
   it.each<[AnnotationTool]>([['ink'], ['highlight'], ['underline']])(
     'does nothing for the %s tool, which needs a stroke or a selection',
     async (tool) => {
-      const { onCreate, onDone } = show({ tool });
+      const { onCreate } = show({ tool });
       await user().keyboard('{Enter}');
       expect(onCreate).not.toHaveBeenCalled();
-      expect(onDone).not.toHaveBeenCalled();
     },
   );
 
@@ -1824,7 +1876,10 @@ describe('typed text the font cannot write', () => {
   }
 
   it('stays in its box, which names the characters and has the caret, until it is corrected', async () => {
-    const { onCreate, onDone } = await type('10 → 20 ✓');
+    // Pages that can take the focus do not take it from refused text.
+    host.setAttribute('data-page-scroller', '');
+    host.tabIndex = 0;
+    const { onCreate } = await type('10 → 20 ✓');
     await user().keyboard('{Control>}{Enter}{/Control}');
     expect(onCreate).not.toHaveBeenCalled();
     expect(editor().value).toBe('10 → 20 ✓');
@@ -1840,7 +1895,6 @@ describe('typed text the font cannot write', () => {
     expect(editor().getAttribute('aria-invalid')).toBeNull();
     await user().keyboard('{Control>}{Enter}{/Control}');
     expect(onCreate.mock.calls[0]?.[0].contents).toBe('10 to 20');
-    expect(onDone).toHaveBeenCalledTimes(1);
   });
 
   it('takes the caret back when the page is pressed after the focus went elsewhere', async () => {

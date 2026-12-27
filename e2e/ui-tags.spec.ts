@@ -8,7 +8,7 @@
 
 import { notice } from './app-helpers';
 import { expect, test } from './test';
-import { exportBytes, openPdf } from './ui-helpers';
+import { exportBytes, openPdf, rightPanel } from './ui-helpers';
 import {
   bigFixture,
   draftCount,
@@ -37,7 +37,7 @@ test('the tree opens on the page in view, widens to the whole document and follo
 }) => {
   await openPdf(page, 'tagged.pdf', await taggedFixture());
   await openTagsView(page);
-  const scope = page.getByLabel('Show');
+  const scope = page.getByLabel('Show', { exact: true });
   await expect(scope).toHaveValue('page');
   await expect(scope.locator('option[value="page"]')).toHaveText('Page 1');
   // The page's own elements only: the Sect that holds page two's paragraph is not listed.
@@ -140,7 +140,9 @@ test('Up, Down, Indent and Outdent collect into a draft that Apply writes, and U
   const outdent = page.getByTestId('tags-outdent');
   const apply = page.locator('[data-tags-apply]');
   await expect(apply).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+  await expect(
+    rightPanel(page, 'Accessibility').getByRole('button', { name: 'Undo', exact: true }),
+  ).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Discard', exact: true })).toBeDisabled();
   await expect(page.getByText('No changes yet.')).toBeVisible();
   // Nothing selected: no toolbar button is live.
@@ -172,7 +174,7 @@ test('Up, Down, Indent and Outdent collect into a draft that Apply writes, and U
   // Down from there puts it back; Undo removes that step and the paragraph is above again.
   await down.click();
   await expect(page.getByText('2 change(s) not yet applied.')).toBeVisible();
-  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await rightPanel(page, 'Accessibility').getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(page.getByText('1 change(s) not yet applied.')).toBeVisible();
   expect(await draftCount(page)).toBe(1);
 
@@ -205,6 +207,53 @@ test('Up, Down, Indent and Outdent collect into a draft that Apply writes, and U
   await expect(page.getByText('No changes yet.')).toBeVisible();
   const produced = await readTags(await exportBytes(page, 'moved.pdf'));
   expect(signature(produced.root)).toBe(`Document(Sect(P(#2),P(#1),${SECT_B}),H1(#0),${TAIL})`);
+});
+
+test('Undo and Redo, by key and by button, step through the draft and only then through the document', async ({
+  page,
+}) => {
+  await openPdf(page, 'tagged.pdf', await taggedFixture());
+  await openTagsView(page);
+  const paragraphs = page.locator('[data-tag-role="P"]');
+  // The document's own step: its second paragraph is first.
+  await rowOf(page, 'P', 'Second paragraph').click();
+  await page.getByTestId('tags-up').click();
+  await page.locator('[data-tags-apply]').click();
+  await expect(notice(page, /Accessibility tagging applied to document/)).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText('No changes yet.')).toBeVisible();
+  await expect(paragraphs.nth(0)).toContainText('Second paragraph');
+  const bar = page.getByRole('banner');
+  const undo = bar.getByRole('button', { name: 'Undo', exact: true });
+  const redo = bar.getByRole('button', { name: 'Redo', exact: true });
+  await expect(redo).toHaveAttribute('aria-disabled', 'true');
+
+  await paragraphs.nth(0).click();
+  await paragraphs.nth(1).click({ modifiers: ['Control'] });
+  await page.getByRole('button', { name: 'Make list', exact: true }).click();
+  const list = page.locator('[data-tag-role="L"]');
+  await expect(list).toHaveCount(1);
+
+  // The key takes the list back and leaves the step of the document alone.
+  await page.keyboard.press('Control+z');
+  await expect(list).toHaveCount(0);
+  await expect(page.getByText('No changes yet.')).toBeVisible();
+  await expect(paragraphs.nth(0)).toContainText('Second paragraph');
+  await page.keyboard.press('Control+y');
+  await expect(list).toHaveCount(1);
+
+  // So does the button, which is on for the draft's steps and off where the draft has none.
+  await expect(redo).toHaveAttribute('aria-disabled', 'true');
+  await undo.click();
+  await expect(list).toHaveCount(0);
+  await expect(paragraphs.nth(0)).toContainText('Second paragraph');
+  await redo.click();
+  await expect(list).toHaveCount(1);
+  await undo.click();
+  await expect(list).toHaveCount(0);
+
+  // With no edit left the step is the document's.
+  await undo.click();
+  await expect(paragraphs.nth(0)).toContainText('First paragraph', { timeout: 60_000 });
 });
 
 test('dragging a row drops it before, into or after another, and the produced file has that order', async ({
@@ -471,7 +520,7 @@ test('a page whose content cannot be rewritten fails the Apply with a reason and
   await expect(apply).toBeEnabled();
 
   // Taking the artifact back and retyping the heading instead needs no content rewrite.
-  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await rightPanel(page, 'Accessibility').getByRole('button', { name: 'Undo', exact: true }).click();
   await rowOf(page, 'H1').click();
   await page.locator('[data-tags-role-select]').selectOption('H3');
   await apply.click();
@@ -524,7 +573,7 @@ test('a big tree starts folded below its second level and is cut at 800 rows; th
   const more = page.getByText(/more rows are hidden\. Narrow the view to one page\./);
   // On the page in view, the branch of the page-two figure (a Sect and its Div) is not listed: 820 rows, cut at 800.
   await expect(more).toHaveText('20 more rows are hidden. Narrow the view to one page.');
-  await page.getByLabel('Show').selectOption('all');
+  await page.getByLabel('Show', { exact: true }).selectOption('all');
   await expect(more).toHaveText('22 more rows are hidden. Narrow the view to one page.');
   await expect(treeRows(page)).toHaveCount(800);
 
@@ -546,7 +595,7 @@ test('a big tree starts folded below its second level and is cut at 800 rows; th
   await expect(figure).toHaveAttribute('aria-selected', 'true');
   // Its folded parents were opened on the way, the whole document is shown and the viewer is on its page.
   await expect(page.locator('[data-tag-role="Div"]').nth(1)).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.getByLabel('Show')).toHaveValue('all');
+  await expect(page.getByLabel('Show', { exact: true })).toHaveValue('all');
   await expect(page.getByRole('textbox', { name: 'Page number' })).toHaveValue('2');
   await expect(page.locator('[data-order-box][data-order-page="1"]')).toHaveCount(1);
 });

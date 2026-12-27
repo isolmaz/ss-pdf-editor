@@ -107,7 +107,7 @@ export interface FreeTextOutcome extends OperationOutcome {
   readonly written: readonly string[];
 }
 
-/** The size a mark is drawn at, clamped to the range the strip offers. */
+/** The size a mark is drawn at, clamped to the range the settings offer. */
 export function freeTextSize(mark: AnnotationMark): number {
   const size = mark.fontSize ?? FREETEXT_DEFAULT_SIZE;
   return Math.min(Math.max(size, FREETEXT_MIN_SIZE), FREETEXT_MAX_SIZE);

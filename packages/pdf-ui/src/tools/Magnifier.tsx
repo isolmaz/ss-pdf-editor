@@ -182,7 +182,7 @@ export function Magnifier({ viewer, active, t, zoom, onZoomChange }: MagnifierPr
     const onPointerMove = (event: PointerEvent) => {
       const image = pageImageAt(event.clientX, event.clientY);
       if (image === null) {
-        // Off the pages — the surround, the dock, a page that has not rendered
+        // Off the pages — the surround, a panel, a page that has not rendered
         // yet: nothing to magnify. Leaving the pages also arms the lens again
         // after an `Escape`.
         const wasShowing = pointerRef.current !== null;
@@ -218,7 +218,9 @@ export function Magnifier({ viewer, active, t, zoom, onZoomChange }: MagnifierPr
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+      // Without a lens there is nothing to put away, and the next page the pointer enters shows it.
+      if (event.key !== 'Escape' || pointerRef.current === null) return;
+      event.preventDefault();
       pointerRef.current = null;
       hiddenRef.current = true;
       hide();
@@ -245,10 +247,10 @@ export function Magnifier({ viewer, active, t, zoom, onZoomChange }: MagnifierPr
     <>
       <canvas
         ref={lensRef}
-        className="pdf-tools-lens pdf-overlay-shadow border border-kumo-line bg-kumo-base"
+        className="pdf-tools-lens shadow-pdf-overlay border border-kumo-line bg-kumo-base"
         style={{ width: LENS_SIZE, height: LENS_SIZE, visibility: 'hidden' }}
       />
-      <div className="pdf-tools-magnifier pdf-floating-shadow flex items-center gap-2 rounded-md border border-kumo-line bg-kumo-base px-2 py-1">
+      <div className="pdf-tools-magnifier shadow-pdf-overlay flex items-center gap-2 rounded-md border border-kumo-line bg-kumo-base px-2 py-1">
         <label className="flex items-center gap-2">
           <span className="text-xs text-kumo-subtle">{t('tools.magnifier')}</span>
           <input

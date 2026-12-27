@@ -1,9 +1,9 @@
 import type { SessionSnapshot, SessionStore } from 'pdf-model';
-import { failureLine, ToolError, type Translator } from 'pdf-shared';
+import { ToolError, type Translator } from 'pdf-shared';
 import { useEffect, useRef } from 'react';
 import { storedCopyWarning } from '../../notices';
 import { createVaultChannel } from '../../vault-channel';
-import { showNotice, showNoticeOnce } from '../core/core-store';
+import { problemStands, showFailure, showProblem } from '../core/toast-store';
 import { announceOpenKeys, syncDraftClaims } from './draft-vault';
 import { persistOpenTabs } from './flush-drafts';
 import { queueVaultWrite, vaultChannelClosed, vaultChannelOpened } from './persistence-store';
@@ -25,7 +25,7 @@ export interface AutosaveHost {
  * Immutable byte snapshots are stored once; each draft update writes only model data. The writes
  * run under the cross-window vault lock (`queueVaultWrite`), so a sweep in another window never
  * lists a snapshot blob this save has written and its manifest has not named yet. A failure
- * is worded on the notice line and never repeated over a notice that already says it: it recurs
+ * is said in a message, and not again while that one stands: it recurs
  * on every change while the browser's storage stays full.
  */
 export function useDraftAutosave({ session, store, persist, translator }: AutosaveHost): void {
@@ -35,12 +35,13 @@ export function useDraftAutosave({ session, store, persist, translator }: Autosa
       void queueVaultWrite(() => persistOpenTabs(store, persist)).catch((error) => {
         const translate = translator.current;
         if (error instanceof ToolError) {
-          showNotice(failureLine(error, translate));
+          showFailure(error, translate);
           return;
         }
         // The browser's storage refused the draft: the same sentence an open that could
         // not store its recovery copy shows.
-        showNoticeOnce(storedCopyWarning(error, translate));
+        const warning = storedCopyWarning(error, translate);
+        if (!problemStands(warning)) showProblem(warning);
       });
     }, AUTOSAVE_DELAY_MS);
     return () => clearTimeout(timer);

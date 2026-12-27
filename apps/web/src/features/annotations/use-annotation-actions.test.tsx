@@ -14,11 +14,14 @@ import type { ViewerApi } from 'pdf-ui/viewer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { coreStore, initialCoreState } from '../core/core-store';
 import { adoptHandle, dropHandle } from '../core/handles';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import { annotationsStore, initialAnnotationsState, knownExistingAnnotations } from './annotations-store';
 import type { AnnotationHost } from './host';
 import {
   type AnnotationActions,
   useAnnotationActions,
+  useAnnotationData,
   usePublishExistingAnnotations,
   useSettleNativeEditors,
 } from './use-annotation-actions';
@@ -50,6 +53,7 @@ function hostWith(overrides: Partial<AnnotationHost> = {}): AnnotationHost {
 beforeEach(() => {
   vi.clearAllMocks();
   coreStore.set(initialCoreState());
+  clearToasts();
   annotationsStore.set(initialAnnotationsState());
   session = new SessionStore();
   session.openDocument({ name: 'a.pdf', bytes: new Uint8Array([1]), sha256: 'hash', pageCount: 2 });
@@ -88,12 +92,26 @@ describe('useAnnotationActions', () => {
     const { result } = renderHook(() => useAnnotationActions(hostWith()));
     expect(result.current.takeEngineAnnotations()).toEqual([]);
     expect(result.current.settleNativeEditors()).toBe(false);
-    await result.current.exportAnnotationData('json');
-    expect(coreStore.get().notice).toBe(t('ann.data.empty'));
-    await result.current.importAnnotationData(new File(['nope'], 'x'));
-    expect(coreStore.get().notice).not.toBe(t('ann.data.empty'));
     await result.current.sweepOrphanAnnotations();
     expect(mocks.materializeBase).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useAnnotationData', () => {
+  it('exports and imports with the host it was built with, and keeps its handlers until that changes', async () => {
+    const base = { ...hostWith(), writeFileAnnotation: vi.fn(() => true) };
+    const { result, rerender } = renderHook((host: typeof base) => useAnnotationData(host), {
+      initialProps: base,
+    });
+    const first = result.current;
+    await first.exportAnnotationData('json');
+    expect(toastText()).toBe(t('ann.data.empty'));
+    await first.importAnnotationData(new File(['nope'], 'x'));
+    expect(toastText()).not.toBe(t('ann.data.empty'));
+    rerender({ ...base });
+    expect(result.current).toBe(first);
+    rerender({ ...base, writeFileAnnotation: vi.fn(() => true) });
+    expect(result.current).not.toBe(first);
   });
 });
 

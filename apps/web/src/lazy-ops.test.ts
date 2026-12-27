@@ -12,6 +12,7 @@ import {
   fillFormFields,
   imagesToPdf,
   readDocumentText,
+  repairDocument,
   resizeImageStamp,
 } from './lazy-ops';
 
@@ -115,6 +116,23 @@ describe('readDocumentText through lazy-ops', () => {
       .join('\n');
     expect(page?.pageIndex).toBe(0);
     expect(text).toContain('Çalışma notları');
+  });
+});
+
+describe('repairDocument through lazy-ops', () => {
+  it('writes a file that opens from one cut off before its cross-reference table', async () => {
+    const source = Buffer.from(await blankPage());
+    const cut = new Uint8Array(source.subarray(0, source.lastIndexOf('xref\n0')));
+    const out = await repairDocument(cut, run);
+    expect(out.repaired).toBe(true);
+    const doc = openPdf(await loadMupdf(), out.bytes);
+    try {
+      expect(doc.countPages()).toBe(1);
+      expect(doc.loadPage(0).getBounds()).toEqual([0, 0, 200, 300]);
+      expect(doc.wasRepaired()).toBe(false);
+    } finally {
+      doc.destroy();
+    }
   });
 });
 

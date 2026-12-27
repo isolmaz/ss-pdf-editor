@@ -26,8 +26,8 @@ test.describe.configure({ timeout: 180_000 });
 
 test('excel export of pages without a table names one sheet per page', async ({ page }) => {
   await openPdf(page, 'notes.pdf', labelledPdf('Notes', 2));
-  await runCommand(page, 'Export to Word');
-  const form = page.getByRole('region', { name: 'Export to Word, Excel or CSV' });
+  await runCommand(page, 'Word, Excel or CSV');
+  const form = page.getByRole('region', { name: 'Word, Excel or CSV' });
   await expect(form).toBeVisible({ timeout: 30_000 });
   await form.getByRole('radio', { name: /Excel \(XLSX\)/ }).check();
   const download = page.waitForEvent('download', { timeout: 60_000 });

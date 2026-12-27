@@ -112,19 +112,19 @@ describe('useOperationRun', () => {
     expect(result.current.status).toBe('running');
   });
 
-  it('answers a cancel at once and publishes nothing the engine settles with afterwards', async () => {
+  it('answers a cancel at once, confirms it when the engine lets go and publishes nothing it settles with', async () => {
     const job = pending();
     const { result } = renderHook(() => useOperationRun());
     act(() => result.current.run(job.spec, {}, context));
 
     act(() => result.current.cancel());
-    expect(result.current.status).toBe('cancelled');
+    expect(result.current.status).toBe('stopping');
 
     act(() => job.context().onProgress({ phase: 'render', labelKey: 'op.running', done: 2, total: 3 }));
     expect(result.current.progress).toBeNull();
-    expect(result.current.status).toBe('cancelled');
+    expect(result.current.status).toBe('stopping');
 
-    await act(async () => job.resolve(produced));
+    await settled(() => job.resolve(produced));
     expect(result.current.status).toBe('cancelled');
     expect(result.current.result).toBeNull();
   });

@@ -38,7 +38,7 @@ const MAX_SHEETS = 1000;
 /** N-up, booklet and poster over one operation. */
 export const imposeDialog: OperationDialogSpec = {
   id: 'impose',
-  titleKey: 'impose.title',
+  titleKey: 'tool.tools.impose.label',
   introKey: 'impose.intro',
   confirmKey: 'op.apply',
   resultKind: 'replace',

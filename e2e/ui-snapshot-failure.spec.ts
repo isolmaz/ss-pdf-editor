@@ -10,7 +10,7 @@ import { menuItem, openPdf } from './ui-helpers';
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 120_000 });
 
-test('a snapshot the encoder cannot produce is reported in the notice line and the panel closes', async ({
+test('a snapshot the encoder cannot produce is reported in a message and the panel closes', async ({
   page,
 }) => {
   await openPdf(page);

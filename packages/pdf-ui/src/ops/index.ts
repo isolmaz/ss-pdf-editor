@@ -1,7 +1,7 @@
 /**
  * The operation dialog registry.
  *
- * Every capability the file/page/tools menus can run is described by exactly one
+ * Every operation the tool rows, the menus and the library can run is described by exactly one
  * `OperationDialogSpec`, and each spec is loaded **when its dialog opens** rather
  * than with the shell. The specs are not small — field tables, page-scope
  * handling, per-mode previews — and none of them is needed to paint the editor,
@@ -45,7 +45,6 @@ const LOADERS: Record<string, () => Promise<OperationDialogSpec>> = {
   'replace-pages': async () => (await import('./pageedit')).replacePagesDialog,
   'remove-blank-pages': async () => (await import('./tidy')).removeBlankPagesDialog,
   'split-two-up': async () => (await import('./tidy')).splitTwoUpDialog,
-  'text-edit': async () => (await import('./TextEditSurface')).textEditDialog,
   'outline-edit': async () => (await import('./outline-edit')).outlineEditDialog,
   'link-add': async () => (await import('./link-add')).linkAddDialog,
   'image-edit': async () => (await import('./image-edit')).imageEditDialog,
@@ -77,7 +76,7 @@ export function isStandaloneDialog(id: string): boolean {
   return STANDALONE.has(id);
 }
 
-/** Dialog ids the menus and the palette can open, for tests and documentation. */
+/** Dialog ids the menus and the tool library can open, for tests and documentation. */
 export const DIALOG_IDS: readonly string[] = Object.keys(LOADERS);
 
 export function hasDialog(id: string): boolean {

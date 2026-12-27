@@ -1,15 +1,17 @@
 /**
  * The surfaces that carry a produced result — the print dialog, the camera scanner and the
- * accessibility and PDF/A dock panels — wired to the results store and the notice line. Each
+ * accessibility and PDF/A panels — wired to the results store and the messages. Each
  * loads on demand: they are reached by a gesture, so none belongs in the first paint.
  */
 
 import type { OperationContext } from 'pdf-core/ops/types';
 import type { Translator } from 'pdf-shared';
+import type { TypedProps } from 'pdf-ui/panels';
 import type { ScannedDocument } from 'pdf-ui/scan';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import { lazy, Suspense } from 'react';
-import { showNotice } from '../core/core-store';
+import { panelStepsChanged } from '../core/panel-steps';
+import { showResult } from '../core/toast-store';
 import { DialogBoundary } from '../shell/SurfaceBoundaries';
 import type { AccessibilityOutcome, PrintedFile } from './results-actions';
 import { closePrintDialog, closeScanDialog, useResults } from './results-store';
@@ -31,7 +33,7 @@ const ScanDialog = lazy(async () => {
   const module = await import('pdf-ui/scan');
   return { default: module.ScanDialog };
 });
-/** The accessibility and PDF/A panels read the working bytes, so they ride the dock panels' own boundary. */
+/** The accessibility and PDF/A panels read the working bytes, so they share the boundary of the panels that do. */
 const AccessibilityPanel = lazy(async () => {
   const module = await import('pdf-ui/panels');
   return { default: module.AccessibilityPanel };
@@ -41,7 +43,7 @@ const PdfAPanel = lazy(async () => {
   return { default: module.PdfAPanel };
 });
 
-/** The text a dock panel shows while its chunk loads. */
+/** The text a panel shows while its chunk loads. */
 function PanelFallback({ label }: { readonly label: string }) {
   return (
     <p aria-busy="true" className="p-2 text-xs text-kumo-subtle">
@@ -71,7 +73,7 @@ export function PrintDialogHost({ t, viewer, read, onProduced }: PrintDialogHost
         read={read}
         open={printOpen}
         onClose={closePrintDialog}
-        onNotice={showNotice}
+        onNotice={showResult}
         onProduced={(file) => void onProduced(file)}
       />
     </DialogBoundary>
@@ -95,8 +97,10 @@ export function ScanDialogHost({ t, onDocument }: ScanDialogHostProps) {
   );
 }
 
-export interface AccessibilityDockProps {
+export interface AccessibilityDockProps extends TypedProps {
   readonly t: Translator;
+  /** Names the version of the document `read` gives. */
+  readonly version: string;
   /** The working bytes, read when a button is pressed. */
   readonly read: (context: OperationContext) => Promise<Uint8Array>;
   /**
@@ -112,10 +116,10 @@ export interface AccessibilityDockProps {
    * operation of its own (busy gate, Cancel, failures as notices) and never rejects, which is
    * what lets the panel's callbacks fire it without awaiting.
    */
-  readonly onWritten: (outcome: AccessibilityOutcome) => Promise<void>;
+  readonly onWritten: (outcome: AccessibilityOutcome) => Promise<boolean>;
 }
 
-/** The right dock's accessibility tab. */
+/** Accessibility in the right panel. */
 export function AccessibilityDock({
   t,
   read,
@@ -124,8 +128,10 @@ export function AccessibilityDock({
   canEdit,
   onGoToPage,
   onWritten,
+  version,
+  typed,
+  onTyped,
 }: AccessibilityDockProps) {
-  const apply = (outcome: AccessibilityOutcome) => void onWritten(outcome);
   return (
     <Suspense fallback={<PanelFallback label={t('panel.accessibility')} />}>
       <AccessibilityPanel
@@ -135,16 +141,20 @@ export function AccessibilityDock({
         currentPage={currentPage}
         canEdit={canEdit}
         onGoToPage={onGoToPage}
-        onWritten={apply}
-        onTagged={apply}
-        onAltWritten={apply}
-        onNotice={showNotice}
+        onWritten={onWritten}
+        onTagged={(outcome) => void onWritten(outcome)}
+        onAltWritten={onWritten}
+        onSteps={panelStepsChanged}
+        version={version}
+        typed={typed}
+        onTyped={onTyped}
+        onNotice={showResult}
       />
     </Suspense>
   );
 }
 
-export interface PdfADockProps {
+export interface PdfADockProps extends TypedProps {
   readonly t: Translator;
   /** The working bytes, read when a button is pressed. */
   readonly read: (context: OperationContext) => Promise<Uint8Array>;
@@ -152,11 +162,18 @@ export interface PdfADockProps {
   readonly onConvert: () => void;
 }
 
-/** The right dock's PDF/A tab. */
-export function PdfADock({ t, read, onConvert }: PdfADockProps) {
+/** The PDF/A check in the right panel. */
+export function PdfADock({ t, read, onConvert, typed, onTyped }: PdfADockProps) {
   return (
     <Suspense fallback={<PanelFallback label={t('panel.pdfa')} />}>
-      <PdfAPanel t={t} read={read} onConvert={onConvert} onNotice={showNotice} />
+      <PdfAPanel
+        t={t}
+        read={read}
+        onConvert={onConvert}
+        onNotice={showResult}
+        typed={typed}
+        onTyped={onTyped}
+      />
     </Suspense>
   );
 }

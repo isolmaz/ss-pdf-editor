@@ -8,7 +8,7 @@
 import type { Page } from 'playwright/test';
 import { expect, test } from './test';
 import { readProducedEntry, readProducedPdf } from './tool-fixture';
-import { encodePng, exportBytes, menuItem, openPdf, sheetPhotoPng } from './ui-helpers';
+import { chooseTool, encodePng, exportBytes, openPdf, runCommand, sheetPhotoPng } from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 120_000 });
@@ -16,7 +16,7 @@ test.describe.configure({ timeout: 120_000 });
 const dialogOf = (page: Page) => page.getByRole('dialog', { name: 'Scan with camera' });
 
 async function openScan(page: Page) {
-  await menuItem(page, 'File', 'Scan with camera');
+  await runCommand(page, 'Scan with camera');
   const dialog = dialogOf(page);
   await expect(dialog).toBeVisible();
   return dialog;
@@ -241,7 +241,7 @@ test.describe('without a camera permission', () => {
     page,
   }) => {
     await openPdf(page);
-    await menuItem(page, 'Page', 'Insert pages');
+    await chooseTool(page, 'Pages', 'Insert pages');
     const form = page.getByRole('region', { name: 'Insert pages' });
     await expect(form).toBeVisible();
     await form.getByRole('radio', { name: 'Scan with camera', exact: true }).check();

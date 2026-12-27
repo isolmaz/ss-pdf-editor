@@ -1,5 +1,4 @@
 export const imposePart = {
-  'impose.title': 'Page layout (N-up / booklet)',
   'impose.intro':
     'Pages are arranged onto new sheets; vector content is preserved. Links, annotations, form fields and bookmarks are not carried onto the new sheets.',
   'impose.mode': 'Layout mode',

@@ -49,7 +49,7 @@ const MAX_SPLIT_PARTS = 200;
  */
 export const extractPagesDialog: OperationDialogSpec = {
   id: 'extract-pages',
-  titleKey: 'pages.extract.title',
+  titleKey: 'tool.page.extract.label',
   introKey: 'pages.extract.intro',
   confirmKey: 'op.result.newTab',
   resultKind: 'new-tab',

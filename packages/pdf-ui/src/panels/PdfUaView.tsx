@@ -32,6 +32,7 @@ import { failureWords, type ToolError, toToolError } from 'pdf-shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button';
 import { PanelLoading, PanelMessage } from './PanelParts';
+import { type Taken, type TypedProps, useTyped, whenTaken } from './typed';
 import { useAbortableRuns } from './useAbortableRuns';
 
 const key = (value: string): MessageKey => value as MessageKey;
@@ -42,7 +43,7 @@ export interface WrittenOutcome {
   readonly steps: readonly string[];
 }
 
-export interface PdfUaViewProps {
+export interface PdfUaViewProps extends TypedProps {
   readonly t: Translator;
   readonly read: (context: OperationContext) => Promise<Uint8Array>;
   /** The interface language, offered as the default for the document language. Never guessed. */
@@ -52,7 +53,7 @@ export interface PdfUaViewProps {
   readonly onGoToPage?: (pageIndex: number) => void;
   /** Open a structure element in the tags view. */
   readonly onOpenElement?: (key: string, pageIndex: number | null) => void;
-  readonly onWritten?: (outcome: WrittenOutcome) => void;
+  readonly onWritten?: (outcome: WrittenOutcome) => Taken;
   readonly onNotice?: (message: string) => void;
 }
 
@@ -106,13 +107,15 @@ export function PdfUaView({
   onOpenElement,
   onWritten,
   onNotice,
+  typed,
+  onTyped,
 }: PdfUaViewProps) {
   const [report, setReport] = useState<PdfUaReport | null>(null);
   const [busy, setBusy] = useState(true);
   const [failure, setFailure] = useState<ToolError | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
-  const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
+  const [drafts, setDraft] = useTyped({ typed, onTyped });
   const runs = useAbortableRuns();
   const handlers = useRef({ onNotice, t });
   handlers.current = { onNotice, t };
@@ -145,7 +148,7 @@ export function PdfUaView({
   }, [check]);
 
   const fix = useCallback(
-    async (fixes: readonly UaFix[]) => {
+    async (fixes: readonly UaFix[], typedId?: string) => {
       const controller = runs.begin();
       setBusy(true);
       setFailure(null);
@@ -153,7 +156,12 @@ export function PdfUaView({
         const context: OperationContext = { signal: controller.signal };
         const outcome = await fixPdfUa(await read(context), fixes, context);
         if (controller.signal.aborted) return;
-        onWritten?.({ bytes: outcome.bytes, notes: outcome.report.notes, steps: outcome.report.steps });
+        whenTaken(
+          onWritten?.({ bytes: outcome.bytes, notes: outcome.report.notes, steps: outcome.report.steps }),
+          () => {
+            if (typedId !== undefined) setDraft(typedId, undefined);
+          },
+        );
       } catch (error) {
         if (controller.signal.aborted) return;
         const mapped = toToolError(error, 'ui');
@@ -163,7 +171,7 @@ export function PdfUaView({
         if (!runs.end(controller)) setBusy(false);
       }
     },
-    [onWritten, read, runs],
+    [onWritten, read, runs, setDraft],
   );
 
   const toggle = (id: string) =>
@@ -175,7 +183,6 @@ export function PdfUaView({
     });
 
   const draft = (id: string, fallback: string): string => drafts[id] ?? fallback;
-  const setDraft = (id: string, value: string) => setDrafts((current) => ({ ...current, [id]: value }));
 
   const visible = (rule: UaRule): boolean =>
     filter === 'all'
@@ -191,11 +198,11 @@ export function PdfUaView({
       ...(rule.params ?? {}),
       ...(instance.params ?? {}),
     };
-    const inlineId = `${rule.id}:${String(instance.objectNumber ?? instance.fieldName ?? index)}`;
+    const inlineId = `ua:${rule.id}:${String(instance.objectNumber ?? instance.fieldName ?? index)}:${String(instance.pageIndex)}`;
     return (
       <li key={`${inlineId}-${String(index)}`} className="flex flex-col gap-1 py-1">
         <div className="flex items-baseline gap-1.5">
-          <span className="min-w-0 flex-1 break-words text-[11px] text-kumo-default">
+          <span className="min-w-0 flex-1 break-words text-xs text-kumo-default">
             {t(
               // A rule that could not be checked says why in one shared sentence per reason,
               // whatever the rule: the reasons are the same for all of them.
@@ -209,7 +216,7 @@ export function PdfUaView({
             <button
               type="button"
               onClick={() => onGoToPage?.(instance.pageIndex as number)}
-              className="shrink-0 rounded-sm border border-kumo-line px-1 text-[10px] text-kumo-default tabular-nums hover:bg-kumo-recessed"
+              className="shrink-0 rounded-sm border border-kumo-line px-1 text-xs text-kumo-default tabular-nums hover:bg-kumo-recessed"
             >
               {t(key('ua.page'), { page: instance.pageIndex + 1 })}
             </button>
@@ -227,7 +234,7 @@ export function PdfUaView({
           )}
         </div>
         {instance.where === undefined ? null : (
-          <span className="text-[10px] text-kumo-subtle tabular-nums">{instance.where}</span>
+          <span className="text-xs text-kumo-subtle tabular-nums">{instance.where}</span>
         )}
         {rule.fix === 'link-contents' && instance.objectNumber !== undefined ? (
           <InlineFix
@@ -237,13 +244,16 @@ export function PdfUaView({
             disabled={busy || !canEdit}
             onChange={(value) => setDraft(inlineId, value)}
             onSave={() =>
-              void fix([
-                {
-                  kind: 'link-contents',
-                  objectNumber: instance.objectNumber as number,
-                  text: draft(inlineId, ''),
-                },
-              ])
+              void fix(
+                [
+                  {
+                    kind: 'link-contents',
+                    objectNumber: instance.objectNumber as number,
+                    text: draft(inlineId, ''),
+                  },
+                ],
+                inlineId,
+              )
             }
           />
         ) : null}
@@ -255,9 +265,10 @@ export function PdfUaView({
             disabled={busy || !canEdit}
             onChange={(value) => setDraft(inlineId, value)}
             onSave={() =>
-              void fix([
-                { kind: 'field-tooltip', name: instance.fieldName as string, text: draft(inlineId, '') },
-              ])
+              void fix(
+                [{ kind: 'field-tooltip', name: instance.fieldName as string, text: draft(inlineId, '') }],
+                inlineId,
+              )
             }
           />
         ) : null}
@@ -273,7 +284,7 @@ export function PdfUaView({
     const disabled = busy || !canEdit;
     switch (rule.fix) {
       case 'title': {
-        const id = 'title';
+        const id = 'ua:title';
         return (
           <InlineFix
             t={t}
@@ -281,13 +292,13 @@ export function PdfUaView({
             value={draft(id, current.title ?? '')}
             disabled={disabled}
             onChange={(value) => setDraft(id, value)}
-            onSave={() => void fix([{ kind: 'title', title: draft(id, current.title ?? '') }])}
+            onSave={() => void fix([{ kind: 'title', title: draft(id, current.title ?? '') }], id)}
             saveLabel={t(key('ua.fix.title.save'))}
           />
         );
       }
       case 'lang': {
-        const id = 'lang';
+        const id = 'ua:lang';
         const fallback = current.lang ?? language;
         return (
           <div className="flex flex-col gap-1">
@@ -297,10 +308,10 @@ export function PdfUaView({
               value={draft(id, fallback)}
               disabled={disabled}
               onChange={(value) => setDraft(id, value)}
-              onSave={() => void fix([{ kind: 'lang', lang: draft(id, fallback) }])}
+              onSave={() => void fix([{ kind: 'lang', lang: draft(id, fallback) }], id)}
               saveLabel={t(key('ua.fix.lang.save'))}
             />
-            <p className="text-[10px] text-kumo-subtle">{t(key('ua.fix.lang.hint'))}</p>
+            <p className="text-xs text-kumo-subtle">{t(key('ua.fix.lang.hint'))}</p>
           </div>
         );
       }
@@ -320,7 +331,7 @@ export function PdfUaView({
               </Button>
             </div>
             {kind === 'artifact-paths' || kind === 'tag-annots' ? (
-              <p className="text-[10px] text-kumo-subtle">{t(key(`ua.fix.${kind}.hint`))}</p>
+              <p className="text-xs text-kumo-subtle">{t(key(`ua.fix.${kind}.hint`))}</p>
             ) : null}
           </div>
         );
@@ -338,7 +349,7 @@ export function PdfUaView({
                 {t(key('ua.fix.mark-pdfua'))}
               </Button>
             </div>
-            <p className="text-[10px] text-kumo-subtle">
+            <p className="text-xs text-kumo-subtle">
               {t(key(allowed ? 'ua.fix.mark-pdfua.ready' : 'ua.fix.mark-pdfua.blocked'))}
             </p>
           </div>
@@ -350,7 +361,7 @@ export function PdfUaView({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-1 border-b border-kumo-line px-2 py-1.5">
-        <label className="flex min-w-0 flex-1 items-center gap-1 text-[11px] text-kumo-subtle">
+        <label className="flex min-w-0 flex-1 items-center gap-1 text-xs text-kumo-subtle">
           <span className="sr-only">{t(key('ua.filter.label'))}</span>
           <select
             value={filter}
@@ -374,22 +385,22 @@ export function PdfUaView({
         {busy && report === null ? <PanelLoading /> : null}
         {report === null ? null : (
           <>
-            <p className="px-1.5 pb-1 text-[11px] text-kumo-default" aria-live="polite" data-ua-summary="">
+            <p className="px-1.5 pb-1 text-xs text-kumo-default" aria-live="polite" data-ua-summary="">
               {t(key('ua.summary'), { ...report.summary })}
             </p>
-            <p className="px-1.5 pb-1 text-[11px] text-kumo-subtle">
+            <p className="px-1.5 pb-1 text-xs text-kumo-subtle">
               {report.declaredPart === null
                 ? t(key('ua.declared.no'))
                 : t(key('ua.declared.yes'), { part: report.declaredPart })}
             </p>
-            <p className="px-1.5 pb-1.5 text-[10px] text-kumo-subtle">{t(key('ua.disclaimer'))}</p>
+            <p className="px-1.5 pb-1.5 text-xs text-kumo-subtle">{t(key('ua.disclaimer'))}</p>
 
             {GROUP_ORDER.map((group) => {
               const rules = report.rules.filter((rule) => rule.group === group && visible(rule));
               if (rules.length === 0) return null;
               return (
                 <section key={group} className="pb-1">
-                  <h4 className="px-1.5 pb-0.5 text-[11px] font-semibold text-kumo-strong">
+                  <h4 className="px-1.5 pb-0.5 text-xs font-semibold text-kumo-strong">
                     {t(ruleKey.group(group))}
                   </h4>
                   <ul className="flex flex-col">
@@ -421,14 +432,14 @@ export function PdfUaView({
                             <span className="min-w-0 flex-1 text-xs break-words text-kumo-default">
                               {t(ruleKey.name(rule.id))}
                             </span>
-                            <span className={`shrink-0 text-[11px] font-semibold ${tone.tone}`}>
+                            <span className={`shrink-0 text-xs font-semibold ${tone.tone}`}>
                               <span aria-hidden="true">{tone.mark} </span>
                               {t(key(`ua.state.${rule.state}`))}
                               {rule.count > 0 && rule.state === 'fail' ? ` (${String(rule.count)})` : ''}
                             </span>
                           </button>
                           {expanded ? (
-                            <div className="flex flex-col gap-1.5 px-5 pb-2 text-[11px]">
+                            <div className="flex flex-col gap-1.5 px-5 pb-2 text-xs">
                               <p className="text-kumo-subtle">{t(ruleKey.why(rule.id))}</p>
                               {rule.state === 'pass' && OK_DETAIL.has(rule.id) ? (
                                 <p className="text-kumo-default">
@@ -456,7 +467,7 @@ export function PdfUaView({
                                 </p>
                               ) : null}
                               {fixControls(rule, report)}
-                              <p className="text-[10px] text-kumo-subtle">
+                              <p className="text-xs text-kumo-subtle">
                                 {t(key('ua.reference'), { matterhorn: rule.matterhorn, iso: rule.iso })}
                               </p>
                             </div>

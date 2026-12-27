@@ -15,6 +15,7 @@ import type { PdfACheckReport, PdfARuleResult } from 'pdf-core/ops/pdfa-check';
 import { createTranslator } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PdfAPanel, type PdfAPanelProps } from './PdfAPanel';
+import { keptWords } from './typed.fixtures';
 
 const { checkPdfA } = vi.hoisted(() => ({ checkPdfA: vi.fn() }));
 vi.mock('pdf-core/ops/pdfa-check', async (importOriginal) => ({
@@ -76,7 +77,7 @@ describe('PdfAPanel before a check', () => {
     expect(onConvert).toHaveBeenCalledOnce();
   });
 
-  it('works without a notice line', async () => {
+  it('works without a listener for messages', async () => {
     checkPdfA.mockResolvedValue(reportOf({}));
     const { user } = show({ onNotice: undefined });
     await check(user);
@@ -171,7 +172,7 @@ describe('PdfAPanel failures', () => {
     expect(screen.queryByText(t('error.internal.message'))).toBeNull();
   });
 
-  it('survives a failure without a notice line', async () => {
+  it('survives a failure without a listener for messages', async () => {
     checkPdfA.mockRejectedValueOnce(new Error('boom'));
     const { user } = show({ onNotice: undefined });
     await check(user);
@@ -376,4 +377,14 @@ describe('PdfAPanel rule groups', () => {
     ).toBeTruthy();
     expect(screen.getAllByText(/^ISO 19005-/)).toHaveLength(1);
   });
+});
+
+it('PdfAPanel opens again with the level that was chosen', async () => {
+  const kept = keptWords();
+  const level = () => screen.getByRole('combobox', { name: t('pdfa.panel.target') }) as HTMLSelectElement;
+  const first = show(kept.props());
+  await first.user.selectOptions(level(), '3');
+  first.unmount();
+  show(kept.props());
+  expect(level().value).toBe('3');
 });

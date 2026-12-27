@@ -2,8 +2,8 @@
  * The operations that start a document rather than change one.
  *
  * Each of these is `standalone` (`dialogs/types.ts`): it runs with no document open, its
- * context carries no bytes, and its one result opens in a new tab. The home screen and the
- * File menu offer them whether or not a document is open, because none of them reads the
+ * context carries no bytes, and its one result opens in a new tab. The start screen and the
+ * tool library offer them whether or not a document is open, because none of them reads the
  * open one.
  */
 

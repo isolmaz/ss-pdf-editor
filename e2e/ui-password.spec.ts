@@ -1,7 +1,17 @@
 import type { Locator, Page } from 'playwright/test';
+import {
+  documentButton,
+  installPickers,
+  notice,
+  runTool,
+  settled,
+  showStartScreen,
+  stageFile,
+} from './app-helpers';
 import { expect, test } from './test';
-import { encryptedToolFixturePdf, PAGE_ONE_LINES } from './tool-fixture';
-import { CANVAS, pdfFile } from './ui-helpers';
+import { encryptedPdf, encryptedToolFixturePdf, PAGE_ONE_LINES } from './tool-fixture';
+import { formFixturePdf } from './ui-form-panel-helpers';
+import { CANVAS, chooseTool, pdfFile } from './ui-helpers';
 
 /**
  * Opening a password-protected PDF: the shell asks for the open password in a dialog,
@@ -68,6 +78,57 @@ test('pressing Enter in the field submits the password', async ({ page }) => {
   await page.keyboard.press('Enter');
   await expect(page.locator(CANVAS).first()).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('dialog', { name: /Password required/ })).toHaveCount(0);
+});
+
+test('the properties of a document opened with its password list its fonts', async ({ page }) => {
+  await offerLockedFile(page);
+  await submit(page, PASSWORD);
+  await expect(page.locator(CANVAS).first()).toBeVisible({ timeout: 30_000 });
+  await chooseTool(page, 'Document tools', 'Document properties');
+  const panel = page.getByRole('region', { name: 'Document information' });
+  const fonts = panel.getByRole('list', { name: 'Fonts' }).getByRole('listitem');
+  await expect(fonts).toHaveCount(1);
+  await expect(fonts).toContainText('Helvetica');
+  await expect(fonts).toContainText('2 page(s)');
+  await expect(panel.getByText('The fonts of this document could not be read')).toHaveCount(0);
+});
+
+const LOCKED = 'Create an unlocked copy to edit or download it.';
+
+test('a download picked before the file was says why a protected one cannot have it, and leaves the next file alone', async ({
+  page,
+}) => {
+  const downloads: string[] = [];
+  page.on('download', (download) => downloads.push(download.suggestedFilename()));
+  await installPickers(page);
+  await page.goto('/editor/');
+  await expect(page.getByRole('button', { name: 'All tools' })).toBeVisible();
+  await stageFile(page, 'open', NAME, await encryptedPdf(formFixturePdf(), PASSWORD));
+  await runTool(page, 'Download as PDF');
+  await submit(page, PASSWORD);
+  await expect(page.locator(CANVAS).first()).toBeVisible({ timeout: 30_000 });
+  await expect(notice(page, LOCKED)).toBeVisible();
+
+  await showStartScreen(page);
+  await page
+    .locator('input[type="file"][accept*="application/pdf"]')
+    .first()
+    .setInputFiles(pdfFile('next.pdf', formFixturePdf()));
+  await expect(documentButton(page, 'next.pdf')).toBeVisible({ timeout: 30_000 });
+  await settled(page);
+  expect(downloads).toEqual([]);
+});
+
+test('Ctrl+S on a protected document says why nothing is saved and asks for no file', async ({ page }) => {
+  await installPickers(page);
+  await offerLockedFile(page);
+  await submit(page, PASSWORD);
+  await expect(page.locator(CANVAS).first()).toBeVisible({ timeout: 30_000 });
+  await stageFile(page, 'save', 'target.pdf', new Uint8Array([1]));
+  await page.keyboard.press('Control+s');
+  await expect(notice(page, LOCKED)).toBeVisible({ timeout: 30_000 });
+  // The destination the picker would have given is still in the queue.
+  expect(await page.evaluate(() => Reflect.get(window, '__picks').save.length)).toBe(1);
 });
 
 test('Cancel closes the dialog and opens nothing', async ({ page }) => {

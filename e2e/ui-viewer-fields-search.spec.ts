@@ -9,7 +9,7 @@ import { pdfFile } from './app-helpers';
 import { expect, test } from './test';
 import { encryptedPdf } from './tool-fixture';
 import { assemble } from './ui-form-panel-helpers';
-import { openDockTab, openPdf } from './ui-helpers';
+import { openHistory, openPdf } from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 180_000 });
@@ -43,13 +43,13 @@ test('a form with a selected radio button opens unedited, and a typed value undo
 }) => {
   await openPdf(page, 'form.pdf', radioForm());
   await expect(page.locator('.annotationLayer input[type="radio"]').nth(1)).toBeChecked();
-  await page.getByRole('tab', { name: 'History' }).click();
+  await openHistory(page);
   const steps = page.getByRole('list', { name: 'History' }).getByRole('listitem');
   await expect(steps).toHaveCount(0);
 
   await city(page).fill('Izmir');
   await expect(steps).toHaveCount(1);
-  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await page.getByRole('banner').getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(city(page)).toHaveValue('');
   // The document is drawn again after an undo; what that writes into the engine is not an edit.
   await page.waitForTimeout(1000);
@@ -72,8 +72,10 @@ test('the fields of a protected document have their names and take no input', as
 
 test('a click on a later result of a page marks that match, not the first one', async ({ page }) => {
   await openPdf(page);
-  await openDockTab(page, 'Results');
-  await page.getByRole('textbox', { name: 'Find in document' }).first().fill('line');
+  const search = page.getByRole('search');
+  await search.getByRole('textbox', { name: 'Find in document' }).fill('line');
+  await search.getByRole('button', { name: /^\d+ \/ \d+$/ }).click();
+  await page.getByRole('menuitem', { name: 'List all', exact: true }).click();
   const results = page.getByRole('list', { name: 'Results' }).getByRole('listitem');
   await expect(results).toHaveCount(5);
   await results.nth(2).getByRole('button').click();

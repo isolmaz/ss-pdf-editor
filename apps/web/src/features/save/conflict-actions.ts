@@ -14,6 +14,7 @@ export interface ConflictAnswerHost {
   readonly session: SessionStore;
   readonly discardTab: (id: string) => void;
   readonly saveActive: (tabId: string, options?: SaveOptions) => Promise<boolean>;
+  readonly remindOfWaiting: (tabId: string) => unknown;
 }
 
 /** "Cancel": the file stays as it is, and so does the document. */
@@ -34,7 +35,7 @@ export async function saveAfterConflict(
   conflictResolved();
   const saveWith = (id: string) => host.saveActive(id, options);
   if (saveStore.get().closeRequest === tabId) {
-    await saveAndClose({ session: host.session, discardTab: host.discardTab, saveActive: saveWith }, tabId);
+    await saveAndClose({ ...host, saveActive: saveWith }, tabId);
   } else {
     await saveWith(tabId);
   }

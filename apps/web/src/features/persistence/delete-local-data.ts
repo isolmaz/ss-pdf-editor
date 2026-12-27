@@ -16,7 +16,8 @@ import type { SessionStore } from 'pdf-model';
 import type { MessageKey, Translator } from 'pdf-shared';
 import { removeAppFiles } from '../../drafts';
 import { annotationsStore } from '../annotations/annotations-store';
-import { coreStore, selectTool, showNotice } from '../core/core-store';
+import { coreStore, selectTool } from '../core/core-store';
+import { showProblem, showResult } from '../core/toast-store';
 import { trustStore } from '../facts/trust-store';
 import { stampsStore } from '../stamps/stamps-store';
 import { copiesPurged, persistedKeysForgotten, persistenceStore, queueVaultWrite } from './persistence-store';
@@ -72,7 +73,35 @@ async function deleteSettings(): Promise<void> {
   window.dispatchEvent(new StorageEvent('storage', { key: null }));
 }
 
+/** How long a worker may take to end its copies; one of an older release does not know the request. */
+const STOP_WAIT_MS = 3000;
+
+/** Ends what a worker may be storing, at its install, by itself or for Prepare: it would write on into the deleted cache. */
+async function stopOfflineCopies(): Promise<void> {
+  const registration = await navigator.serviceWorker?.getRegistration('/editor/');
+  const workers = [registration?.active, registration?.waiting, registration?.installing].filter(
+    (worker) => worker != null,
+  );
+  await Promise.all(
+    workers.map(
+      (worker) =>
+        new Promise<void>((resolve) => {
+          const { port1, port2 } = new MessageChannel();
+          const end = () => {
+            clearTimeout(timer);
+            port1.close();
+            resolve();
+          };
+          const timer = setTimeout(end, STOP_WAIT_MS);
+          port1.onmessage = end;
+          worker.postMessage({ type: 'STOP_COPIES' }, [port2]);
+        }),
+    ),
+  );
+}
+
 async function deleteOfflineFiles(): Promise<void> {
+  await stopOfflineCopies();
   for (const name of await caches.keys()) {
     if (name.startsWith('pdf-editor-static-')) await caches.delete(name);
   }
@@ -97,7 +126,7 @@ const STORES: readonly { readonly label: MessageKey; readonly empty: () => Promi
 export async function deleteLocalData(session: SessionStore, t: Translator): Promise<void> {
   const others = (await persistenceStore.get().channel?.otherWindowsOpen()) ?? null;
   if (others !== false) {
-    showNotice(t(others === null ? 'vault.allWindowsUnknown' : 'vault.allOtherWindows'));
+    showProblem(t(others === null ? 'vault.allWindowsUnknown' : 'vault.allOtherWindows'));
     return;
   }
   const kept: string[] = [];
@@ -114,7 +143,6 @@ export async function deleteLocalData(session: SessionStore, t: Translator): Pro
       copiesPurged(tab);
     }
   });
-  showNotice(
-    kept.length === 0 ? t('vault.allDeleted') : t('vault.allDeletedPartly', { items: kept.join(', ') }),
-  );
+  if (kept.length === 0) showResult(t('vault.allDeleted'));
+  else showProblem(t('vault.allDeletedPartly', { items: kept.join(', ') }));
 }

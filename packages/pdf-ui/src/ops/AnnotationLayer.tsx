@@ -98,6 +98,7 @@ import type { LinkTargetRect } from 'pdf-core/ops/link-edit';
 import { appToDisplayPoint } from 'pdf-core/ops/measure';
 import type { MessageKey, Translator } from 'pdf-shared';
 import { type Ref, useCallback, useEffect, useId, useImperativeHandle, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { ViewerApi } from '../viewer/PdfViewerPane';
 import { selectTextUnderLinks } from './link-text-drag';
 import {
@@ -191,8 +192,12 @@ export interface AnnotationLayerProps {
   /** Marks not yet written to the file — the overlay half. */
   readonly marks: readonly AnnotationMark[];
   readonly onCreate: (mark: AnnotationMark) => void;
-  /** Armed tool done (a one-shot mark), so the shell can disarm it. */
-  readonly onDone?: () => void;
+  /** A press on the page starts another mark. */
+  readonly onStart?: () => void;
+  /** Whether the press at this point of the window belongs to a mark that is selected: nothing is drawn. */
+  readonly isTaken?: (clientX: number, clientY: number) => boolean;
+  /** A click of the shape or text tool, not a drag: whether it selected a mark there, so that nothing is started. */
+  readonly onPick?: (clientX: number, clientY: number) => boolean;
   /**
    * A dragged rectangle for a tool that is not a mark — only the link tool. The rect
    * is converted to the space `ops/link-edit.ts` documents (`LinkTargetRect`): points
@@ -204,7 +209,7 @@ export interface AnnotationLayerProps {
   readonly opacity: number;
   readonly thickness: number;
   readonly author: string;
-  /** The shape the shapes tool draws; the property strip picks it. */
+  /** The shape the shapes tool draws; the tool's settings pick it. */
   readonly shape?: 'square' | 'circle' | 'line';
   /** Typed text: its colour and its size in points. */
   readonly textColor?: string;
@@ -224,6 +229,8 @@ interface DragState {
    * area: the box then follows the pointer until the click that places the opposite corner.
    */
   readonly held: boolean;
+  /** The press places the opposite corner of a waiting box. */
+  readonly closing: boolean;
   readonly pageIndex: number;
   /** Where the box starts: the press, or the first corner an earlier click placed. */
   startX: number;
@@ -234,8 +241,6 @@ interface DragState {
   readonly pressClientX: number;
   readonly pressClientY: number;
   moved: boolean;
-  /** The press places the opposite corner of a waiting box. */
-  readonly closing: boolean;
   /** The press landed on a link: drawing over one must not also open it. */
   readonly onLink: boolean;
   currentX: number;
@@ -318,7 +323,9 @@ export function AnnotationLayer({
   layout,
   marks,
   onCreate,
-  onDone,
+  onStart,
+  isTaken,
+  onPick,
   onRegion,
   color,
   opacity,
@@ -374,9 +381,9 @@ export function AnnotationLayer({
   // Parent renders (including scroll/history completion) may replace callbacks,
   // but must not cancel an in-flight stroke. Only tool/geometry changes do that.
   // The page being read changes while the reader scrolls, so it is read the same way.
-  const callbacks = useRef({ onCreate, onDone, onRegion, currentPage, openTextKeeper });
+  const callbacks = useRef({ onCreate, onStart, isTaken, onPick, onRegion, currentPage, openTextKeeper });
   useEffect(() => {
-    callbacks.current = { onCreate, onDone, onRegion, currentPage, openTextKeeper };
+    callbacks.current = { onCreate, onStart, isTaken, onPick, onRegion, currentPage, openTextKeeper };
   });
 
   // Mount lifetime, not armed-session lifetime: see `click` above.
@@ -410,8 +417,6 @@ export function AnnotationLayer({
         thickness,
         ...extra,
       });
-      // Pen and marker remain armed for the next stroke, as the engine's own tools do.
-      if (kind !== 'ink' && kind !== 'highlight') callbacks.current.onDone?.();
     },
     [author, color, opacity, thickness],
   );
@@ -479,7 +484,6 @@ export function AnnotationLayer({
         const second = appToDisplayPoint(frame.geometry, { x: rect[2], y: rect[3] });
         // The rectangle is the whole gesture; what it links to is the shell's dialog.
         callbacks.current.onRegion?.({ pageIndex, rect: [first.u, first.v, second.u, second.v] });
-        callbacks.current.onDone?.();
         return;
       }
       // A line's `rect` is its two ends in the direction it was drawn: the file's `/L`
@@ -500,7 +504,7 @@ export function AnnotationLayer({
       // A link is not protected — a mark has to be drawable over one — but a press
       // that produces a mark consumes the click, so the link does not also open.
       const owner = pageGestureAt(event.clientX, event.clientY);
-      if (!owner.available) return;
+      if (!owner.available || callbacks.current.isTaken?.(event.clientX, event.clientY) === true) return;
       click.reset();
 
       // The text tools must not take the pointer: the browser's own selection is what
@@ -528,6 +532,11 @@ export function AnnotationLayer({
           if (!typing) commitRef.current?.();
           return;
         }
+        if (callbacks.current.onPick?.(event.clientX, event.clientY) === true) {
+          if (owner.onLink) click.suppress();
+          return;
+        }
+        callbacks.current.onStart?.();
         openDraft(point.pageIndex, point);
         if (owner.onLink) click.suppress();
         return;
@@ -552,6 +561,7 @@ export function AnnotationLayer({
       dragRef.current = {
         pointerId: event.pointerId,
         held: true,
+        closing,
         pageIndex: point.pageIndex,
         startX,
         startY,
@@ -560,12 +570,12 @@ export function AnnotationLayer({
         pressClientX: event.clientX,
         pressClientY: event.clientY,
         moved: false,
-        closing,
         onLink: owner.onLink,
         currentX: point.x,
         currentY: point.y,
         points: stroke ? [point.x, point.y] : null,
       };
+      if (!isTextTool(tool)) callbacks.current.onStart?.();
       setLive(stroke ? { pageIndex: point.pageIndex, points: [point.x, point.y] } : null);
       // A stroke draws itself; only the rectangle tools show a rectangle while dragging.
       setPreview(stroke ? null : { pageIndex: point.pageIndex, rect: [startX, startY, point.x, point.y] });
@@ -666,6 +676,8 @@ export function AnnotationLayer({
       // Both a first corner and a finished box are this press's, so a link under it stays shut.
       if (drag.onLink) click.suppress();
       if (!drawn) {
+        // A click on a drawn mark selects it, unless it is the one that closes a waiting box.
+        if (!drag.closing && callbacks.current.onPick?.(event.clientX, event.clientY) === true) return;
         // A click placed the first corner: the box waits for the opposite one.
         dragRef.current = { ...drag, held: false };
         setPreview({
@@ -679,7 +691,10 @@ export function AnnotationLayer({
 
     /** Enter places what the armed tool makes on the page being read; Escape drops a first corner. */
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape' && dragRef.current !== null) resetGesture();
+      if (event.key === 'Escape' && dragRef.current !== null) {
+        event.preventDefault();
+        resetGesture();
+      }
       if (!placesMark(event, layer)) return;
       const place = (
         size: { readonly width: number; readonly height: number },
@@ -775,7 +790,7 @@ export function AnnotationLayer({
 
   /**
    * Text selected **before** a text-markup tool was armed — from the context menu, the
-   * menu bar, the palette or the rail — is marked at once. The tool does not wait for a
+   * tool library or the tool row — is marked at once. The tool does not wait for a
    * new selection: otherwise "select, right-click, Highlight" would arm the tool and mark nothing.
    * Read through refs: this runs on arming only, not on every style change.
    */
@@ -941,7 +956,7 @@ export function AnnotationLayer({
 
       <div
         ref={layerRef}
-        className="pointer-events-none absolute inset-0 z-20 overflow-hidden"
+        className="pointer-events-none absolute inset-0 z-20 overflow-hidden scheme-light"
         // The pen, the marker, shapes and the link region are drags across the page, and the
         // finger that drags must not scroll the document (which cancels the pointer): the
         // viewer's scroll container answers this mark with `touch-action: none`
@@ -1000,15 +1015,18 @@ export function AnnotationLayer({
                     }}
                     onBlur={(event) => commitDraft(shown, event.currentTarget, event.relatedTarget !== null)}
                     onKeyDown={(event) => {
+                      const pages = event.currentTarget.closest<HTMLElement>('[data-page-scroller]');
                       if (event.key === 'Escape') {
                         event.preventDefault();
                         event.stopPropagation();
-                        changeDraft(null);
-                        callbacks.current.onDone?.();
+                        // The box is gone before the focus moves: a blur would commit its text.
+                        flushSync(() => changeDraft(null));
                       } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
                         event.preventDefault();
                         event.currentTarget.blur();
-                      }
+                      } else return;
+                      // The keyboard goes on from the pages, unless refused text took the focus back.
+                      if (document.activeElement === document.body) pages?.focus({ preventScroll: true });
                     }}
                     className="pointer-events-auto absolute resize-none overflow-hidden border border-dashed border-kumo-focus bg-kumo-base/70 outline-none"
                     style={{
@@ -1026,7 +1044,7 @@ export function AnnotationLayer({
                     <p
                       id={refusalId}
                       role="alert"
-                      className="pdf-floating-shadow absolute w-max max-w-72 rounded-sm bg-kumo-base px-2 py-1 text-xs text-kumo-danger"
+                      className="shadow-pdf-overlay absolute w-max max-w-72 rounded-sm bg-kumo-base px-2 py-1 text-xs text-kumo-danger"
                       style={{ left: placed.left, top: placed.top + refused.below * frame.scale + 4 }}
                     >
                       {t('error.glyph-missing.message', { chars: refused.chars })}

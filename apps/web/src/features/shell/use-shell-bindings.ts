@@ -9,12 +9,21 @@ import { nextZoomStop } from 'pdf-shared';
 import { isPresenting } from 'pdf-ui/tools';
 import { useMemo } from 'react';
 import { useShellShortcuts } from '../../useShortcuts';
-import { pressTool, toggleLeftDock, toggleRightDock } from '../core/core-store';
 import { canEdit } from '../core/document';
 import { toggleReading } from '../reading/reading-store';
 import { currentViewer, saveStore } from '../save/save-store';
+import { nudgeSelection } from './nudge';
+import { toggleRightPanel } from './right-panel';
 import type { ShellActions } from './shell-actions';
-import { summonPalette } from './shell-store';
+import {
+  leavePages,
+  openLibrary,
+  pressToolLetter,
+  setTask,
+  shellStore,
+  toggleLeftPanel,
+} from './shell-store';
+import { useEscape } from './use-escape';
 
 /**
  * A page key's action: the viewer goes to the page `target` names, read when the key is pressed.
@@ -47,7 +56,10 @@ export function useShellBindings({ session, actions }: ShellBindingHost): void {
     stepHistoryNow,
     openDialog,
     selectAllMarks,
+    transformTargets,
+    t,
   } = actions;
+  useEscape({ session, t });
   useShellShortcuts(
     useMemo(
       () => ({
@@ -72,22 +84,31 @@ export function useShellBindings({ session, actions }: ShellBindingHost): void {
           }),
         undo: () => stepHistoryNow('undo'),
         redo: () => stepHistoryNow('redo'),
-        palette: summonPalette,
-        toggleLeftDock,
-        toggleRightDock,
+        library: openLibrary,
+        toggleLeftDock: toggleLeftPanel,
+        toggleRightDock: toggleRightPanel,
+        nudgeSelection: (direction) => canEdit(session) && nudgeSelection(direction, transformTargets),
         armTool: (tool) => {
-          // The rail disables the writing tools without an editable document; the letter declines
-          // in the same cases instead of arming a tool that cannot draw.
-          if (session.active === null || (tool !== 'select' && tool !== 'hand' && !canEdit(session))) {
+          // The letter declines where the tool row has no such button, or a disabled one: in the page
+          // organiser, and for a writing tool without an editable document.
+          const reads = tool === 'select' || tool === 'hand';
+          if (session.active === null || (reads ? shellStore.get().task === 'pages' : !canEdit(session))) {
             return false;
           }
-          pressTool(tool);
+          pressToolLetter(tool);
           return true;
         },
-        reading: toggleReading,
-        documentProperties: () => openDialog('properties'),
+        reading: () => {
+          leavePages();
+          toggleReading();
+        },
+        documentProperties: () => {
+          setTask('document');
+          openDialog('properties');
+        },
         findReplace: () => {
           if (!canEdit(session)) return false;
+          setTask('edit');
           openDialog('find-replace');
           return true;
         },
@@ -103,6 +124,7 @@ export function useShellBindings({ session, actions }: ShellBindingHost): void {
         selectAllMarks,
         session,
         stepHistoryNow,
+        transformTargets,
       ],
     ),
   );

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * Settings: deleting everything stored asks first, because it cannot be undone; the large offline
- * tools are fetched only by their own button.
+ * tools are fetched only by their own button; what this device allows is told.
  */
 
 import { cleanup, render, screen } from '@testing-library/react';
@@ -14,15 +14,15 @@ afterEach(cleanup);
 
 const t = createTranslator('en');
 
-function show() {
+const MEMORY = { usedBytes: 50 * 1024 * 1024, budgetBytes: 512 * 1024 * 1024 };
+
+function show(measured = true) {
   const onDeleteLocalData = vi.fn();
   const onPrepareOffline = vi.fn();
   render(
     <SettingsDialog
       t={t}
       onClose={vi.fn()}
-      mode="simple"
-      onModeChange={vi.fn()}
       author=""
       onAuthorChange={vi.fn()}
       sensitive={null}
@@ -32,6 +32,8 @@ function show() {
       onPrepareOffline={onPrepareOffline}
       onCheckOffline={vi.fn()}
       onShowShortcuts={vi.fn()}
+      memory={measured ? MEMORY : undefined}
+      tier="mobile"
     />,
   );
   return { onDeleteLocalData, onPrepareOffline, user: userEvent.setup() };
@@ -71,5 +73,20 @@ describe('Offline use', () => {
     await user.click(screen.getByRole('button', { name: `${prepare}: ${t('settings.offline.pdfa')}` }));
     expect(onPrepareOffline.mock.lastCall).toEqual(['pdfa']);
     expect(onPrepareOffline).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('This device', () => {
+  it('tells the memory in use against its budget, and the profile of the document limits', () => {
+    show();
+    expect(screen.getByText('50.0 MB / 512.0 MB')).toBeTruthy();
+    expect(screen.getByText(t('shell.deviceTier.mobile'))).toBeTruthy();
+    expect(screen.getByText(t('shell.deviceTier.mobileHint'))).toBeTruthy();
+  });
+
+  it('says nothing about the memory before it has been measured', () => {
+    show(false);
+    expect(screen.queryByText(t('shell.status.memory'))).toBeNull();
+    expect(screen.getByText(t('shell.deviceTier.mobile'))).toBeTruthy();
   });
 });

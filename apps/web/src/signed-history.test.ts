@@ -12,6 +12,7 @@ import { generateKey, issueCertificate } from 'pdf-core/signature-trust.fixtures
 import { draftFor, parseDraft, SessionStore, serializeDraft, signedVersionsOf } from 'pdf-model';
 import { createTranslator } from 'pdf-shared';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { writeContext } from './features/core/write.fixtures';
 import { applyProducedBytes } from './operations';
 import { signatureWarning } from './save-plan';
 
@@ -44,10 +45,10 @@ async function signedSession(): Promise<SessionStore> {
   const store = new SessionStore();
   const tab = store.openDocument({ name: 'a.pdf', bytes: source, sha256: 'a', pageCount: 1 });
   const next = await applyProducedBytes(
-    { store, t, tab, handle },
+    writeContext({ store, t, tab, handle }),
     signed.bytes,
     1,
-    { key: 'sign.title' },
+    { key: 'tool.tools.sign.label' },
     'mupdf',
     signed.steps,
   );

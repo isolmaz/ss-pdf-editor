@@ -1,6 +1,6 @@
 /**
  * Driving code of the `shell-*.spec.ts` specs: a save picker the test holds open, and files
- * handed to the home screen's input that are too big to ship through the test protocol.
+ * handed to the start screen's input that are too big to ship through the test protocol.
  */
 
 import { createServer } from 'node:http';
@@ -30,11 +30,11 @@ export async function holdSavePicker(page: Page): Promise<void> {
 }
 
 /**
- * Hand the home screen's file input a zero-filled file of `bytes` bytes, built inside the
+ * Hand the start screen's file input a zero-filled file of `bytes` bytes, built inside the
  * page: the browser's own `File`, never read by the test process.
  */
 export async function offerHugeFile(page: Page, name: string, bytes: number): Promise<void> {
-  // The home screen mounts its file input after the shell boots; on a loaded machine that is
+  // The start screen mounts its file input after the shell boots; on a loaded machine that is
   // after `goto` returns.
   await page.locator('input[type="file"][accept*="application/pdf"]').first().waitFor({ state: 'attached' });
   await page.evaluate(

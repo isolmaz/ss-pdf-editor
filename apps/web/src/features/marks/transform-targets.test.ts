@@ -4,16 +4,22 @@
  * handler makes into the session, the writers and the shell.
  */
 
+import type { AnnotationMark } from 'pdf-core';
 import type * as AnnotationTransform from 'pdf-core/ops/annotation-transform';
 import type { SessionTab } from 'pdf-model';
 import { ToolError } from 'pdf-shared';
+import { markTargetKey } from 'pdf-ui/tools';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Operations from '../../operations';
 import { pendingOverlays } from '../../operations';
 import { existingAnnotationsRead } from '../annotations/annotations-store';
+import { openText } from '../annotations/open-text';
 import { cancelOperation, coreStore, isBusy, operationRunning, setBusy } from '../core/core-store';
 import { dropHandle, handleFor } from '../core/handles';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import {
+  annotationMark,
   deferred,
   existingTarget,
   type MarksWorld,
@@ -22,7 +28,9 @@ import {
   setEditable,
   t,
   tick,
+  writeMarks,
 } from './marks-fixtures';
+import { marksStore } from './marks-store';
 import { transformTargets } from './transform-targets';
 
 const mocks = vi.hoisted(() => ({
@@ -47,12 +55,13 @@ const move = { dx: 5, dy: 0, rotation: 0 } as const;
 const produced = { name: 'produced' };
 const base = new Uint8Array([4, 5]);
 const written = { bytes: new Uint8Array([8]), report: { pageCount: 2, engine: 'mupdf', steps: ['moved'] } };
-const notice = () => coreStore.get().notice;
+const notice = toastText;
 const rects = (tab: SessionTab | null) => pendingOverlays(tab).redactions.map((item) => item.mark.rect[0]);
 
 let world: MarksWorld;
 
 beforeEach(() => {
+  clearToasts();
   vi.resetAllMocks();
   mocks.hasEngineEdits.mockReturnValue(false);
   mocks.applyProducedBytes.mockResolvedValue(produced);
@@ -90,7 +99,7 @@ describe('what is refused without a word', () => {
     setEditable(world, false);
     expect(transformTargets(world.host, keys, move)).toBe(false);
     expect(rects(world.session.active)).toEqual([10, 10]);
-    expect(coreStore.get().notice).not.toBe(t('op.busy'));
+    expect(toastText()).not.toBe(t('op.busy'));
   });
 
   it('does nothing for an edit that moves nothing, or keys that name no mark', () => {
@@ -209,6 +218,51 @@ describe('moving marks the file already carries', () => {
     await vi.waitFor(() => expect(isBusy()).toBe(false));
     expect(mocks.transformPdfAnnotations).not.toHaveBeenCalled();
     expect(notice()).toBe(t('op.runDropped'));
+  });
+
+  describe('together with a drawing that is not in the file yet', () => {
+    const drawing: AnnotationMark = {
+      ...annotationMark('i1'),
+      kind: 'ink',
+      quads: [[0, 0, 10, 10]],
+      strokes: [[0, 0, 10, 10]],
+    };
+    const drawingKey = markTargetKey('annotation', 'i1', 0);
+    beforeEach(() => {
+      writeMarks(world.session, world.tab.id, { annotations: [drawing], measures: [], redactions: [] });
+      const target = { ...existingTarget('i1'), key: drawingKey, family: 'annotation' } as const;
+      marksStore.set({ targets: [target, existingTarget('e1')] });
+    });
+    afterEach(() => {
+      openText.current = null;
+    });
+
+    it('moves both in one step', async () => {
+      transformTargets(world.host, [drawingKey, existingTarget('e1').key], move);
+      await vi.waitFor(() => expect(notice()).toBe(t('ann.transformed', { count: 2 })));
+      const [, , , , , , , after] = mocks.applyProducedBytes.mock.calls[0] ?? [];
+      expect(after.annotations).toEqual([{ ...drawing, quads: [[5, 0, 15, 10]], strokes: [[5, 0, 15, 10]] }]);
+    });
+
+    it('moves neither, and says so, when the text typed beside them was written first', async () => {
+      // Such a write puts the drawing into the file, where it is another mark.
+      const commit = () => {
+        world.session.applyOperation({
+          tabId: world.tab.id,
+          bytes: new Uint8Array([7]),
+          pageCount: 2,
+          labelKey: 'stamp.resize',
+          engine: 'mupdf',
+          steps: [],
+          overlays: null,
+        });
+        return true;
+      };
+      openText.current = { commit } as unknown as typeof openText.current;
+      transformTargets(world.host, [drawingKey, existingTarget('e1').key], move);
+      await vi.waitFor(() => expect(notice()).toBe(t('op.runDropped')));
+      expect(mocks.transformPdfAnnotations).not.toHaveBeenCalled();
+    });
   });
 
   it('writes nothing, and says so, when the bytes changed during the checkpoint', async () => {

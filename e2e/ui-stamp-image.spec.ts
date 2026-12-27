@@ -1,5 +1,5 @@
 /**
- * An image added to the page (Tools → Add image): what the browser makes of the file it
+ * An image added to the page (Edit → Add image): what the browser makes of the file it
  * is given decides what is embedded. An upright JPEG keeps its own bytes, a JPEG its EXIF tag
  * turns is re-encoded upright, a picture with transparency stays a PNG with its alpha, an
  * opaque PNG becomes a JPEG, an oversized picture is brought down to 3000 px on its long
@@ -11,7 +11,7 @@ import type { Page } from 'playwright/test';
 import { notice } from './app-helpers';
 import { expect, test } from './test';
 import { readProducedPdf } from './tool-fixture';
-import { exportBytes, menuItem, openPdf, pageFrame, toClient } from './ui-helpers';
+import { chooseTool, exportBytes, openPdf, pageFrame, toClient } from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 180_000 });
@@ -70,13 +70,14 @@ function withOrientation(jpeg: Buffer, orientation: number): Buffer {
 }
 
 async function addImage(page: Page, name: string, mimeType: string, buffer: Buffer): Promise<void> {
-  await menuItem(page, 'Tools', 'Add image');
-  // The picker is the shell's hidden input; the file chooser is what the menu opened.
+  await chooseTool(page, 'Edit', 'Add image');
+  // The picker is the shell's hidden input; the file chooser is what the tool opened.
   await page.locator('input[type="file"][accept*="image/png"]').setInputFiles({ name, mimeType, buffer });
 }
 
 /** Move over the page, see the ghost, click: the placement of the armed picture. */
 async function placeAt(page: Page, x: number, y: number): Promise<void> {
+  await expect(page.locator('[data-stamp-placement]')).toBeAttached();
   const frame = await pageFrame(page);
   const point = toClient(frame, x, y);
   await page.mouse.move(point.x, point.y, { steps: 4 });

@@ -17,7 +17,6 @@ import type { OperationProgress, OperationReport, OutputFile, RedactRect } from 
 import type { PdfImageInfo } from 'pdf-core/ops/image-edit';
 import type { LinkTargetRect } from 'pdf-core/ops/link-edit';
 import type { MessageKey, ToolErrorCode, Translator } from 'pdf-shared';
-import type { FontCatalog, FontMetrics, TextBlock, TextPage } from 'pdf-text-engine';
 
 export type FieldValue = string | number | boolean | readonly string[] | readonly File[];
 
@@ -132,7 +131,11 @@ export type FieldSpec =
        */
       readonly kind: 'scan';
     } & FieldBase)
-  | ({ readonly kind: 'readOnlyText'; readonly valueKey: MessageKey } & FieldBase);
+  | ({
+      readonly kind: 'readOnlyText';
+      readonly valueKey: MessageKey;
+      readonly hintKey?: undefined;
+    } & FieldBase);
 
 export type DialogParams = Readonly<Record<string, FieldValue>>;
 
@@ -140,8 +143,7 @@ export type DialogParams = Readonly<Record<string, FieldValue>>;
  * What a dialog hands `run`: the frozen input it already holds, without `signal` and
  * `onProgress` — the run hook creates both, and a caller that could pass its own
  * signal could cancel work it does not own. Defined here rather than beside the hook
- * so a spec can seed its fields from it without importing the hook (`text-edit` shows
- * the block the user pointed at).
+ * so a spec can seed its fields from it without importing the hook.
  */
 export type OperationRunContext = Omit<OpRunContext, 'signal' | 'onProgress'>;
 
@@ -174,33 +176,19 @@ export interface OpRunContext {
    */
   readonly link?: LinkTargetRect;
   /**
-   * The text block the text tool handed over: the block the
-   * user clicked, the page model it came from, and the font catalogue + metric tables
-   * the plan needs. It travels here for the same reason the redaction marks do — the
-   * model the user pointed at must be the model that gets edited, and re-reading the
-   * document inside `run` would edit whatever the bytes say at that moment instead.
-   */
-  /**
    * The images of the open document (`pdf-core/ops/image-edit.ts`), read by the shell
-   * when the image dialog is opened. Same reason as `textEdit`: the list the user picks
-   * from must be the list of the bytes the run will edit.
+   * when the image dialog is opened: the list the user picks from must be the list of the
+   * bytes the run will edit.
    */
   readonly images?: readonly PdfImageInfo[];
-  readonly textEdit?: {
-    readonly pageIndex: number;
-    readonly block: TextBlock;
-    readonly model: TextPage;
-    readonly fonts: {
-      readonly catalog: FontCatalog;
-      readonly metrics: Readonly<Record<string, FontMetrics>>;
-    };
-  };
 }
 
 export interface OpRunResult {
   /** Produced files. `files[0]` is the new document unless `resultKind` is `download`. */
   readonly files: readonly OutputFile[];
   readonly report: OperationReport;
+  /** Why the document already is what the run would make it. Such a result has no file and offers nothing to apply. */
+  readonly unchanged?: MessageKey;
   readonly noticeKey?: MessageKey;
   readonly noticeParams?: Readonly<Record<string, string | number>>;
   /**
@@ -236,7 +224,7 @@ export interface OperationDialogSpec {
   /**
    * The operation starts a document instead of changing one: it runs with no document open,
    * its context carries no bytes, and its result opens in a new tab. The shell hosts it in a
-   * modal over the home screen or the editor (`StartDialog`), never in the tools panel of a
+   * modal over the start screen or the editor (`StartDialog`), never in the right panel of a
    * tab it does not belong to.
    */
   readonly standalone?: boolean;

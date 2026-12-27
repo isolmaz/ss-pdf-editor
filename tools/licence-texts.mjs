@@ -33,7 +33,6 @@ export const LICENCE_SOURCES = [
   { component: '@bentopdf/gs-wasm', file: 'LICENSE' },
   { component: 'tesseract.js', file: 'LICENSE.md' },
   { component: 'tesseract.js-core', file: 'LICENSE' },
-  { component: '@fontsource/space-grotesk', file: 'LICENSE' },
   { component: '@fontsource/dm-sans', file: 'LICENSE' },
   { component: '@fontsource/dancing-script', file: 'LICENSE' },
   { component: '@fontsource/great-vibes', file: 'LICENSE' },

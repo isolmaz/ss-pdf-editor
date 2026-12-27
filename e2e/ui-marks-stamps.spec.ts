@@ -1,12 +1,12 @@
 /**
  * A placed picture is a mark in the file (`/Stamp`) that the selection layer owns: it is
  * selected with the pointer, scaled from its four corner handles or with the arrow keys on a
- * focused handle, moved by a drag or the strip's nudge, deleted with the key, and every
+ * focused handle, moved by a drag or the panel's nudge, deleted with the key, and every
  * step is undone and redone. The exported file is read back after each one.
  */
 
 import { expect, test } from './test';
-import { openPdf, rail } from './ui-helpers';
+import { openPdf, toolButton } from './ui-helpers';
 import { clickAt, expectNear, framed } from './ui-layers-helpers';
 import { dragFrom, exported, placePicture, rectOf } from './ui-marks-helpers';
 
@@ -92,13 +92,14 @@ test('the arrow keys on a focused handle grow and shrink the picture by a twenti
   await expect(page.locator('[data-mark-selection="existing"]')).toHaveCount(1);
 });
 
-test('a drag on the picture moves it, the strip nudges it, Delete removes it and undo brings it back; Ctrl-click adds a second picture', async ({
+test('a drag on the picture moves it, the panel nudges it, Delete removes it and undo brings it back; Ctrl-click adds a second picture', async ({
   page,
 }) => {
   await openPdf(page);
   await framed(page);
   await placePicture(page, 400, 200, 300, 400);
-  await placePicture(page, 160, 160, 120, 250);
+  // Clear of the message of the first placement, which lies over the bottom of the page.
+  await placePicture(page, 160, 160, 120, 600);
 
   // The second placement selected only the second picture.
   await expect(page.locator('[data-mark-selection="existing"]')).toHaveCount(1);
@@ -108,7 +109,7 @@ test('a drag on the picture moves it, the strip nudges it, Delete removes it and
   await page.keyboard.up('Control');
   await expect(page.locator('[data-mark-selection="existing"]')).toHaveCount(2);
   await expect(page.locator('[data-mark-resize]')).toHaveCount(0);
-  await expect(page.getByRole('status', { name: 'Selection' })).toHaveText('2 mark(s) selected');
+  await expect(page.getByRole('heading', { name: '2 marks selected' })).toBeVisible();
 
   // A plain press on a mark that is already selected keeps the whole selection: the drag
   // that follows carries all of it.
@@ -143,7 +144,7 @@ test('a drag on the picture moves it, the strip nudges it, Delete removes it and
   expectNear(first?.[2], 400);
   expectNear(first?.[3], 495);
 
-  // The strip's nudge is five points up.
+  // The panel's nudge is five points up.
   await page.getByRole('button', { name: 'Move up (5 pt)', exact: true }).click();
   await expect
     .poll(async () => {
@@ -162,5 +163,5 @@ test('a drag on the picture moves it, the strip nudges it, Delete removes it and
   await expect.poll(async () => (await exported(page, 'restored.pdf', 'Stamp')).length).toBe(2);
   await page.keyboard.press('Control+Shift+z');
   await expect.poll(async () => (await exported(page, 'again.pdf', 'Stamp')).length).toBe(1);
-  await expect(rail(page, 'Selection tool')).toBeVisible();
+  await expect(toolButton(page, 'Select')).toBeVisible();
 });

@@ -1,5 +1,5 @@
 /**
- * The comments view of the left dock: the marks of the session and the annotations the file
+ * The comments panel beside the page: the marks of the session and the annotations the file
  * already holds as one list, the filter, selection, editing, replies and review statuses of
  * both kinds, and the review as a file of its own (JSON, FDF, XFDF in and out). Writes to the
  * file are read back from the exported bytes or from the file opened again.
@@ -10,7 +10,7 @@ import type { Locator, Page } from 'playwright/test';
 import { notice } from './app-helpers';
 import { expect, test } from './test';
 import { readProducedPdf, SAVED_MARKS } from './tool-fixture';
-import { clickPage, exportBytes, openDockTab, openPdf, rail } from './ui-helpers';
+import { chooseTool, clickPage, exportBytes, menuItem, openComments, openPdf, openTask } from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 180_000 });
@@ -21,12 +21,13 @@ const status = (row: Locator): Locator => row.getByLabel('Review status');
 
 /** Put a note on an empty spot of the page and give it a comment. */
 async function addNote(page: Page, comment: string, at: readonly [number, number] = [300, 400]) {
-  await rail(page, 'Add note').click();
+  await chooseTool(page, 'Annotate', 'Add note');
   await clickPage(page, at[0], at[1]);
   const row = rows(page).filter({ hasText: 'unsaved' }).filter({ hasText: 'No comment' }).first();
   await expect(row).toBeVisible();
-  await row.getByRole('button', { name: 'Edit comment' }).click();
-  const body = page.getByLabel('Comment text').first();
+  // A new note is waiting for its words.
+  const body = row.getByLabel('Comment text');
+  await expect(body).toBeFocused();
   await body.fill(comment);
   await body.blur();
   const done = rows(page).filter({ hasText: comment });
@@ -47,7 +48,7 @@ test('the file’s own annotations are listed beside the session’s, can be fil
   page,
 }) => {
   await openPdf(page);
-  await openDockTab(page, 'Comments');
+  await openComments(page);
   await expect(rows(page)).toHaveCount(5);
   await expect(rows(page).filter({ hasText: 'in file' })).toHaveCount(5);
   await expect(page.getByText('5 comment(s) displayed; 0 pending save.')).toBeAttached();
@@ -88,21 +89,22 @@ test('a session note is edited, answered, given a status, deleted and cleared; t
   page,
 }) => {
   await openPdf(page);
-  await openDockTab(page, 'Comments');
+  await openComments(page);
   const row = await addNote(page, 'Check this figure');
   await expect(row).toContainText('unsaved');
   await expect(page.getByText('6 comment(s) displayed; 1 pending save.')).toBeAttached();
 
   // A new note is selected; a click on its row lets go, and another selects it again.
+  const selection = page.locator('[data-mark-selection]');
   const pick = row.getByRole('button').first();
   await expect(pick).toHaveAttribute('aria-current', 'true');
-  await expect(page.getByText('1 mark(s) selected')).toBeVisible();
+  await expect(selection).toHaveCount(1);
   await pick.click();
   await expect(pick).not.toHaveAttribute('aria-current', 'true');
-  await expect(page.getByText('1 mark(s) selected')).toBeHidden();
+  await expect(selection).toHaveCount(0);
   await pick.click();
   await expect(pick).toHaveAttribute('aria-current', 'true');
-  await expect(page.getByText('1 mark(s) selected')).toBeVisible();
+  await expect(selection).toHaveCount(1);
 
   // Cancelling an edit leaves the text; the field closes.
   await row.getByRole('button', { name: 'Edit comment' }).click();
@@ -159,9 +161,43 @@ test('a session note is edited, answered, given a status, deleted and cleared; t
   await expect(page.getByRole('button', { name: 'Clear all' })).toBeDisabled();
 });
 
+test('a reply being written is there again after another task, another document and a new version', async ({
+  page,
+}) => {
+  await openPdf(page, 'first.pdf');
+  await openComments(page);
+  const row = rows(page).filter({ hasText: SAVED_MARKS.highlight.contents });
+  const reply = page.getByLabel('Your reply');
+  await row.getByRole('button', { name: 'Reply', exact: true }).click();
+  await reply.fill('Half a sentence');
+
+  await openTask(page, 'Pages');
+  await expect(reply).toHaveCount(0);
+  await openComments(page);
+  await expect(reply).toHaveValue('Half a sentence');
+
+  await openPdf(page, 'other.pdf', undefined, { navigate: false });
+  await openComments(page);
+  await expect(rows(page)).toHaveCount(5);
+  await expect(reply).toHaveCount(0);
+  await menuItem(page, 'Document', 'first.pdf');
+  await openComments(page);
+  await expect(reply).toHaveValue('Half a sentence');
+
+  // A status written into the file makes a new version of it.
+  await status(row).selectOption('Completed');
+  await expect(status(row)).toHaveValue('Completed', { timeout: 60_000 });
+  await expect(reply).toHaveValue('Half a sentence');
+  await row.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(row.getByRole('list', { name: '1 replies' })).toContainText('Half a sentence', {
+    timeout: 60_000,
+  });
+  await expect(reply).toHaveCount(0);
+});
+
 test('a reply and a status on a comment the file holds are written into the file', async ({ page }) => {
   await openPdf(page);
-  await openDockTab(page, 'Comments');
+  await openComments(page);
   const row = rows(page).filter({ hasText: SAVED_MARKS.highlight.contents });
   await expect(row).toContainText('in file');
   await row.getByRole('button', { name: 'Reply', exact: true }).click();
@@ -183,8 +219,8 @@ test('a reply and a status on a comment the file holds are written into the file
   expect(replies).toHaveLength(1);
 
   // The reviewed file, opened again, shows the thread as the file spells it.
-  await openPdf(page, 'reviewed.pdf', produced, { navigate: false, advanced: false });
-  await openDockTab(page, 'Comments');
+  await openPdf(page, 'reviewed.pdf', produced, { navigate: false });
+  await openComments(page);
   const again = rows(page).filter({ hasText: SAVED_MARKS.highlight.contents });
   await expect(again.getByRole('list', { name: '1 replies' })).toContainText('Seen and agreed');
   await expect(status(again)).toHaveValue('Completed');
@@ -201,7 +237,7 @@ test('the review leaves as JSON and FDF, and a JSON file brings it back; a damag
   page,
 }) => {
   await openPdf(page, 'review.pdf');
-  await openDockTab(page, 'Comments');
+  await openComments(page);
   await addNote(page, 'Figure two is wrong');
 
   const json = await download(
@@ -218,8 +254,8 @@ test('the review leaves as JSON and FDF, and a JSON file brings it back; a damag
   expect(fdf.text).toContain('Figure two is wrong');
 
   // A fresh copy knows nothing of it until the JSON is imported.
-  await openPdf(page, 'copy.pdf', undefined, { navigate: false, advanced: false });
-  await openDockTab(page, 'Comments');
+  await openPdf(page, 'copy.pdf', undefined, { navigate: false });
+  await openComments(page);
   await expect(page.getByText('Figure two is wrong')).toHaveCount(0);
   const input = page.locator('input[type="file"][accept*=".xfdf"]');
   await input.setInputFiles(json.path);

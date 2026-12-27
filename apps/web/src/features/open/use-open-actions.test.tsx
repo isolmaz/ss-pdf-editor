@@ -4,7 +4,7 @@
 import { renderHook } from '@testing-library/react';
 import { SessionStore } from 'pdf-model';
 import { createTranslator } from 'pdf-shared';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { OpenDeps } from './open-actions';
 import { useOpenActions } from './use-open-actions';
 
@@ -12,7 +12,6 @@ const deps = (): OpenDeps => ({
   session: new SessionStore(),
   t: createTranslator('en'),
   tier: 'desktop',
-  setCurrentPage: vi.fn(),
 });
 
 describe('useOpenActions', () => {
@@ -25,6 +24,8 @@ describe('useOpenActions', () => {
       'openFromSurface',
       'openProducedTab',
       'openViaPicker',
+      'passwordGivenUp',
+      'repairAndOpen',
       'selectRecent',
     ]);
   });

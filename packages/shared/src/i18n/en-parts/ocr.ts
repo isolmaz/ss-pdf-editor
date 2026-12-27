@@ -1,6 +1,6 @@
 export const ocrPart = {
   'ocr.title': 'Text recognition (OCR)',
-  'ocr.intro': 'Adds a searchable, invisible text layer over scanned pages.',
+  'ocr.intro': 'Text on scanned pages becomes selectable and searchable. The look does not change.',
   'ocr.languages': 'Languages',
   'ocr.languagesHint':
     'Settings can download Turkish and English for offline use; other languages download when first used. Several languages slow recognition.',
@@ -42,6 +42,6 @@ export const ocrPart = {
   'ocr.textPresent.skip': 'Skip pages with text',
   'ocr.textPresent.overwrite': 'Read again (adds a layer)',
   'ocr.skipped': '{count} page(s) already contained text; untouched.',
-  'ocr.running': 'Recognizing page {page}/{total}',
+  'ocr.running': 'Reading page {page}',
   'ocr.done': 'Text layer added to {count} page(s).',
 } as const;

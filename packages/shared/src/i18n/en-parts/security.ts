@@ -1,5 +1,4 @@
 export const securityPart = {
-  'security.title': 'Protect with password',
   'security.intro':
     'The document is encrypted with AES-256 and cannot be opened without the password. Passwords cannot be recovered; keep it safe. Permissions are verified first.',
   'security.oldPassword': 'Current password',

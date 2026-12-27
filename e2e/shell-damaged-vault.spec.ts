@@ -1,5 +1,15 @@
 import type { Page } from 'playwright/test';
-import { CANVAS, notice, openApp, palette, readDraftManifests, rotateCurrentPage } from './app-helpers';
+import {
+  CANVAS,
+  dismissNotice,
+  documentButton,
+  notice,
+  openApp,
+  readDraftManifests,
+  rotateCurrentPage,
+  runTool,
+  startScreen,
+} from './app-helpers';
 import { expect, test } from './test';
 import { labelledPdf } from './tool-fixture';
 
@@ -78,7 +88,7 @@ test('a draft whose stored document is gone is reported as damaged and does not 
   context,
   page,
 }) => {
-  await openApp(page, 'vanished.pdf', labelledPdf('Vanished', 1), { advanced: false });
+  await openApp(page, 'vanished.pdf', labelledPdf('Vanished', 1));
   await rotateCurrentPage(page);
   const vault = await stored(page);
   // The first window is closed before its blobs are removed: an open window would store its
@@ -94,8 +104,8 @@ test('a draft whose stored document is gone is reported as damaged and does not 
   await expect(
     notice(other, 'The document looks damaged. Try opening the file in another reader.'),
   ).toBeVisible({ timeout: 30_000 });
-  await expect(other.getByRole('button', { name: /^vanished\.pdf/ })).toHaveCount(0);
-  await expect(other.getByRole('tab', { name: 'Start', exact: true })).toBeVisible();
+  await expect(documentButton(other, 'vanished.pdf')).toHaveCount(0);
+  await expect(startScreen(other)).toBeVisible();
 });
 
 test('an unreadable manifest is counted, the readable draft still returns, and a purge then deletes nothing', async ({
@@ -113,8 +123,10 @@ test('an unreadable manifest is counted, the readable draft still returns, and a
   // The draft that came back is the document on screen: no start screen to click through.
   await expect(page.locator(CANVAS).first()).toBeVisible();
 
+  await dismissNotice(page, '1 draft file(s) corrupted and could not be read.');
+
   // A reference graph with an unreadable member is incomplete: the purge refuses to guess.
-  await palette(page, 'Delete stored copies of this document');
+  await runTool(page, 'Delete stored copies');
   await expect(
     notice(page, 'The list of stored copies could not be read completely, so nothing was deleted.'),
   ).toBeVisible({

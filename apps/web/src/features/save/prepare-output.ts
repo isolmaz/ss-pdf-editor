@@ -17,14 +17,15 @@ import {
   type SaveExecutionPlan,
   type SaveStepDescription,
 } from '../../save-plan';
-import { showNotice } from '../core/core-store';
 import { documentContext } from '../core/document';
 import { handleFor } from '../core/handles';
+import { showProblem, showResult } from '../core/toast-store';
 import { currentFacts, currentFactsError } from '../facts/facts-store';
 import { confirmSignature } from '../facts/signature-prompt';
 import { trustStore } from '../facts/trust-store';
 import { currentForms } from '../forms/forms-store';
 import { editableOverlays } from '../marks/overlays';
+import { showPendingRedactions } from '../marks/redaction';
 
 /** What the shell still holds that preparing an output runs on. */
 export interface PrepareHost {
@@ -63,9 +64,8 @@ export async function prepareOutput(
   const forms = currentForms(tab);
   const formFields = forms?.fields;
   if (currentFacts(tab) === null || formFields === undefined) {
-    showNotice(
-      t(currentFactsError(tab) !== null || forms?.error ? 'inspection.failed' : 'inspection.loading'),
-    );
+    if (currentFactsError(tab) !== null || forms?.error) showProblem(t('inspection.failed'));
+    else showResult(t('inspection.loading'));
     return null;
   }
 
@@ -77,7 +77,7 @@ export async function prepareOutput(
    * not automatic redaction; the user applies or clears the marks.
    */
   if (pendingOverlays(tab).redactions.length > 0) {
-    showNotice(`${t('error.pending-redactions.message')} ${t('error.pending-redactions.hint')}`);
+    showPendingRedactions(host, tab, 'download');
     return null;
   }
 
@@ -86,7 +86,7 @@ export async function prepareOutput(
     const cancelled = controller.signal.aborted;
     const now = session.getSnapshot().tabs.find((item) => item.id === tab.id);
     if (!cancelled && now?.working.id === tab.working.id) return false;
-    showNotice(t(cancelled ? 'op.cancelled' : 'save.changedMeanwhile'));
+    if (!cancelled) showProblem(t('save.changedMeanwhile'));
     return true;
   };
 

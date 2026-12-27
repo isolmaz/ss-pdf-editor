@@ -8,19 +8,14 @@ import type { Translator } from 'pdf-shared';
 import { hasEngineEdits } from '../../operations';
 import { releaseEngineValues } from '../annotations/annotations-store';
 import { keepOpenText, openTextOf } from '../annotations/open-text-boxes';
-import {
-  cancelOperation,
-  clearNotice,
-  isBusy,
-  operationRunning,
-  refuseBusy,
-  showNotice,
-} from '../core/core-store';
+import { cancelOperation, isBusy, operationRunning, refuseBusy } from '../core/core-store';
 import { dropHandle, handleFor } from '../core/handles';
+import { showProblem } from '../core/toast-store';
 import { dialogsStore } from '../dialogs/dialogs-store';
 import { redactedWordsForgotten } from '../marks/redaction-store';
 import { lockedTabForgotten } from '../open/open-store';
 import { draftWrites } from '../persistence/persistence-store';
+import { holdsTypedText } from '../selection/text-tool-store';
 import { closeDismissed, closeRequested, saveStore } from './save-store';
 
 /** What the shell still holds that closing a tab runs on. */
@@ -41,7 +36,7 @@ export function discardDocument(host: CloseHost, id: string): void {
     // Closing a tab is not a place where a failure may be swallowed, and it
     // is not a place where one may be thrown at the user either: the document is
     // gone from the session, so the release is reported and the close proceeds.
-    void abandoned.destroy().catch(() => showNotice(translator.current('notice.engineReleaseFailed')));
+    void abandoned.destroy().catch(() => showProblem(translator.current('notice.engineReleaseFailed')));
   }
   session.closeTab(id);
   releaseEngineValues(id);
@@ -56,9 +51,9 @@ export function discardDocument(host: CloseHost, id: string): void {
       // drafts” — the exact input that makes a shared source blob look unreferenced.
       // With an incomplete inventory only the draft goes, and the notice says a copy may stay.
       const removed = await forgetTabDraft(id);
-      if (removed === null) showNotice(translator.current('vault.copyUnchecked'));
+      if (removed === null) showProblem(translator.current('vault.copyUnchecked'));
     })
-    .catch(() => showNotice(translator.current('error.write-failed.message')));
+    .catch(() => showProblem(translator.current('error.write-failed.message')));
 }
 
 /**
@@ -73,17 +68,21 @@ export function closeTab(
   id: string,
 ): void {
   const { session, t, discardTab } = host;
-  if (isBusy() || operationRunning() || dialogsStore.get().dialogRunning) {
+  if (isBusy() || operationRunning() || dialogsStore.get().dialogRun !== null) {
     refuseBusy(t);
     return;
   }
   const tab = session.getSnapshot().tabs.find((item) => item.id === id);
   if (tab === undefined) return;
   const handle = handleFor(id);
-  if (tab.dirty || openTextOf(id) !== null || (handle !== undefined && hasEngineEdits(handle))) {
+  if (
+    tab.dirty ||
+    openTextOf(id) !== null ||
+    holdsTypedText(id) ||
+    (handle !== undefined && hasEngineEdits(handle))
+  ) {
     const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     session.setActive(id);
-    clearNotice();
     closeRequested(id, trigger);
     return;
   }
@@ -106,6 +105,8 @@ export interface CloseAnswerHost {
   readonly session: SessionStore;
   readonly discardTab: (id: string) => void;
   readonly saveActive: (tabId: string) => Promise<boolean>;
+  /** Say again that a document keeps typed text it has no paragraph for. */
+  readonly remindOfWaiting: (tabId: string) => unknown;
 }
 
 /** "Cancel": stop what is running for the question and keep the document open. */
@@ -122,11 +123,16 @@ export function discardAndClose(host: Pick<CloseAnswerHost, 'discardTab'>, id: s
   }
 }
 
-/** "Save and close": close `id` once the save has left it clean. A refused or failed save keeps it open. */
+/**
+ * "Save and close": close `id` once the save has left it clean. A refused or failed save keeps it open, and
+ * so does typed text that is in no file, which is said.
+ */
 export async function saveAndClose(host: CloseAnswerHost, id: string): Promise<void> {
   const saved = await host.saveActive(id);
   const tab = host.session.getSnapshot().tabs.find((item) => item.id === id);
-  if (saved && tab !== undefined && !tab.dirty) {
+  if (!saved || tab === undefined) return;
+  if (holdsTypedText(id)) host.remindOfWaiting(id);
+  else if (!tab.dirty) {
     host.discardTab(id);
     cancelClose();
   }

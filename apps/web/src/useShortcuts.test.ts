@@ -13,7 +13,6 @@ import {
   type ShellShortcuts,
   shortcutHint,
   shortcutLabel,
-  toolShortcutHint,
   withShortcut,
 } from './useShortcuts';
 
@@ -28,6 +27,10 @@ const ACTION_OF: Readonly<Record<string, string>> = {
   'edit.delete-mark': 'deleteSelection',
   'edit.select-all-marks': 'selectAllMarks',
   'edit.find-replace': 'findReplace',
+  'edit.nudge-left': 'nudge:left',
+  'edit.nudge-up': 'nudge:up',
+  'edit.nudge-down': 'nudge:down',
+  'edit.nudge-right': 'nudge:right',
   'view.zoom-in': 'zoomIn',
   'view.zoom-out': 'zoomOut',
   'view.zoom-reset': 'zoomReset',
@@ -51,7 +54,7 @@ const ACTION_OF: Readonly<Record<string, string>> = {
   'page.previous': 'previousPage',
   'page.first': 'firstPage',
   'page.last': 'lastPage',
-  'help.palette': 'palette',
+  'help.palette': 'library',
 };
 
 /** Every action records its own name; `answers` decides what the optional ones return. */
@@ -76,7 +79,7 @@ function recorder(answers: { optional?: boolean } = {}) {
     lastPage: make('lastPage'),
     undo: make('undo'),
     redo: make('redo'),
-    palette: make('palette'),
+    library: make('library'),
     toggleLeftDock: make('toggleLeftDock'),
     toggleRightDock: make('toggleRightDock'),
     armTool: (tool) => {
@@ -90,6 +93,10 @@ function recorder(answers: { optional?: boolean } = {}) {
           findReplace: make('findReplace', true) as () => boolean,
           deleteSelection: make('deleteSelection', true) as () => boolean,
           selectAllMarks: make('selectAllMarks', true) as () => boolean,
+          nudgeSelection: (direction) => {
+            calls.push(`nudge:${direction}`);
+            return true;
+          },
         }
       : {}),
   };
@@ -131,8 +138,8 @@ describe('SHELL_SHORTCUTS', () => {
     }
   });
 
-  it('declines Delete, select-all and find-replace when the shell has no handler for them', () => {
-    for (const id of ['edit.delete-mark', 'edit.select-all-marks', 'edit.find-replace']) {
+  it('declines Delete, select-all, find-replace and the arrows when the shell has no handler for them', () => {
+    for (const id of ['edit.delete-mark', 'edit.select-all-marks', 'edit.find-replace', 'edit.nudge-up']) {
       const { shortcuts, calls } = recorder();
       const row = SHELL_SHORTCUTS.find((candidate) => candidate.id === id);
       expect(row?.run(shortcuts), id).toBe(false);
@@ -147,7 +154,7 @@ describe('SHELL_SHORTCUTS', () => {
     expect(order.indexOf('view.right-dock')).toBeLessThan(order.indexOf('view.left-dock'));
   });
 
-  it('puts the tools dock on Shift+F4 and leaves F5 unbound, so the browser reloads', () => {
+  it('puts the right panel on Shift+F4 and leaves F5 unbound, so the browser reloads', () => {
     expect(shortcutHint('view.right-dock')).toBe('Shift+F4');
     expect(shortcutHint('view.left-dock')).toBe('F4');
     const keys = SHELL_SHORTCUTS.flatMap((row) => row.chords.map((chord) => chord.key));
@@ -179,13 +186,6 @@ describe('SHELL_SHORTCUTS', () => {
     expect(groups[0]?.rows.map((row) => row.id)).toContain('tools.properties');
   });
 
-  it('prints a tool letter for the rail tooltip, and nothing for a tool without one', () => {
-    expect(toolShortcutHint('ink')).toBe('D');
-    expect(toolShortcutHint('markup')).toBe('U');
-    expect(toolShortcutHint('stamp')).toBeUndefined();
-    expect(shortcutHint('tools.select')).toBe('V');
-  });
-
   it('puts the shortcut after the name in a tooltip, and leaves a name without one alone', () => {
     expect(withShortcut('Freehand draw', 'D')).toBe('Freehand draw (D)');
     expect(withShortcut('Stamp', undefined)).toBe('Stamp');
@@ -199,7 +199,7 @@ describe('printed chords', () => {
     expect(chordLabel({ key: '=', alias: '+', accel: true })).toBe('Ctrl++');
     expect(chordLabel({ key: 'PageDown' })).toBe('PageDown');
     expect(chordLabel({ key: 'F4' })).toBe('F4');
-    expect(chordLabel({ key: 'ArrowLeft' })).toBe('ARROWLEFT');
+    expect(chordLabel({ key: 'ArrowLeft' })).toBe('←');
   });
 
   it('lists every chord of a binding, separated by a slash', () => {
@@ -255,5 +255,23 @@ describe('composite widgets', () => {
     expect(inCompositeWidget(new FakeElement(['button']) as unknown as EventTarget)).toBe(false);
     expect(inCompositeWidget(null)).toBe(false);
     expect(inCompositeWidget({} as EventTarget)).toBe(false);
+  });
+});
+
+describe('the name of the command key', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+  it.each([
+    ['MacIntel', '⌘+S'],
+    ['iPad', '⌘+S'],
+    ['Win32', 'Ctrl+S'],
+    ['Linux x86_64', 'Ctrl+S'],
+  ])('on %s is the one in %s', async (platform, label) => {
+    vi.stubGlobal('navigator', { platform });
+    vi.resetModules();
+    const keys = await import('./useShortcuts');
+    expect(keys.shortcutHint('file.save')).toBe(label);
   });
 });

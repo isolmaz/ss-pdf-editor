@@ -5,7 +5,7 @@
 
 import type { Locator, Page } from 'playwright/test';
 import { expect, test } from './test';
-import { openPdf, sheetPhotoPng } from './ui-helpers';
+import { openPdf, runCommand, sheetPhotoPng } from './ui-helpers';
 
 test.use({
   viewport: { width: 1440, height: 900 },
@@ -16,8 +16,7 @@ test.describe.configure({ timeout: 120_000 });
 const dialogOf = (page: Page) => page.getByRole('dialog', { name: 'Scan with camera' });
 
 async function openScan(page: Page): Promise<Locator> {
-  await page.getByRole('menuitem', { name: 'File', exact: true }).click();
-  await page.getByRole('menu').getByRole('menuitem', { name: 'Scan with camera' }).click();
+  await runCommand(page, 'Scan with camera');
   const dialog = dialogOf(page);
   await expect(dialog).toBeVisible();
   return dialog;

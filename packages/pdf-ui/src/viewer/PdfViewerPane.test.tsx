@@ -4,10 +4,10 @@
  * through (`pdfjs-dist/web/pdf_viewer.mjs`): an event bus that really dispatches, a viewer that
  * records what the pane assigns and answers the page views a test lays out, and a document
  * handle whose `raw` carries a fake annotation storage. What the tests assert is what the shell
- * consumes: the api handed to `onReady`, the callbacks, the find bar and the overlay host.
+ * consumes: the api handed to `onReady`, the callbacks, the search and the overlay host.
  */
 
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { PDFJS_ASSETS } from 'pdf-core/assets';
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
@@ -228,6 +228,9 @@ class FakeResizeObserver {
   }
 }
 
+/** The observer of the container and the slots reports, as it does before a frame is painted. */
+const sizeChanged = () => act(() => FakeResizeObserver.instances[0]?.callback());
+
 beforeEach(() => {
   stage.viewers.length = 0;
   stage.buses.length = 0;
@@ -437,8 +440,14 @@ describe('the viewer stack', () => {
     const pane = await mount();
     emit(lastBus(), 'pagechanging', { pageNumber: 4 });
     emit(lastBus(), 'scalechanging', { scale: 1.75 });
-    expect(pane.onCurrentPageChange).toHaveBeenCalledExactlyOnceWith(3);
+    expect(pane.onCurrentPageChange.mock.calls).toEqual([[0], [3]]);
     expect(pane.onScaleChange).toHaveBeenCalledExactlyOnceWith(1.75);
+  });
+
+  it('says which page a document opens at before it hands over the api of its viewer', async () => {
+    const pane = await mount(makeDocument({ pageCount: 9 }));
+    expect(pane.onCurrentPageChange).toHaveBeenCalledExactlyOnceWith(0);
+    expect(pane.onCurrentPageChange).toHaveBeenCalledBefore(pane.onReady);
   });
 
   it('tells the shell the viewer is gone on unmount, and gives the engine its document back', async () => {
@@ -625,6 +634,132 @@ describe('a rewritten document', () => {
     expect(lastViewer().scaleValues).toEqual(['page-width']);
   });
 
+  /** A form whose fields carry the given numbers. */
+  const formDocument = (who: string, other: string) => {
+    const made = makeDocument({ fingerprint: 'form' });
+    const values = new Map<string, unknown>();
+    made.storage.serializable = { map: values };
+    made.storage.setValue.mockImplementation((id: string, value: unknown) => values.set(id, value));
+    Object.assign(made.handle.raw.annotationStorage, { getRawValue: (id: string) => values.get(id) });
+    Object.assign(made.handle.raw, {
+      getFieldObjects: async () =>
+        new Map([
+          ['who', [{ id: who, name: 'who', type: 'text', page: 1 }]],
+          ['other', [{ id: other, name: 'other', type: 'text', page: 2 }]],
+        ]),
+    });
+    return { ...made, values };
+  };
+
+  it('has a value typed on the frozen stack in a capture, under the new number of its field', async () => {
+    const first = formDocument('7R', '8R');
+    const pane = await mount(first);
+    emit(lastBus(), 'pagerendered', { pageNumber: 1 });
+    // The rewrite gave each field the number of the other one, and nothing of it is painted.
+    pane.rerender({ document: formDocument('8R', '7R').handle });
+    await settle(() => expect(viewers()).toHaveLength(2));
+    pane.slots[0].innerHTML = '<input type="text" name="who" data-element-id="7R">';
+    first.values.set('7R', { value: 'Ada' });
+    pane.slots[0].querySelector('input')?.dispatchEvent(new Event('input', { bubbles: true }));
+    const wanted = { entries: [{ key: '8R', value: { value: 'Ada' } }], dropped: 0 };
+    await apiOf(pane).settleValues();
+    expect(await apiOf(pane).captureEngineValues()).toEqual(wanted);
+    // An older value the shell puts back does not replace it.
+    await apiOf(pane).applyEngineValues({ entries: [{ key: '8R', value: { value: 'old' } }], dropped: 0 });
+    expect(await apiOf(pane).captureEngineValues()).toEqual(wanted);
+  });
+
+  it('keeps a value that was captured right before the document was replaced', async () => {
+    const first = formDocument('7R', '8R');
+    const pane = await mount(first);
+    emit(lastBus(), 'pagerendered', { pageNumber: 1 });
+    pane.slots[0].innerHTML = '<input type="text" name="who" data-element-id="7R">';
+    first.values.set('7R', { value: 'Ada' });
+    pane.slots[0].querySelector('input')?.dispatchEvent(new Event('input', { bubbles: true }));
+    await apiOf(pane).captureEngineValues();
+    pane.rerender({ document: formDocument('8R', '7R').handle });
+    await settle(() => expect(viewers()).toHaveLength(2));
+    runFrames();
+    expect(await apiOf(pane).captureEngineValues()).toEqual({
+      entries: [{ key: '8R', value: { value: 'Ada' } }],
+      dropped: 0,
+    });
+  });
+
+  it('hears nothing more of a search in the replaced document', async () => {
+    const onFindReport = vi.fn();
+    const pane = await mount(makeDocument(), { onFindReport });
+    const firstBus = lastBus();
+    emit(firstBus, 'pagerendered', { pageNumber: 1 });
+    apiOf(pane).find('tax');
+    emit(firstBus, 'updatefindcontrolstate', { state: 3 });
+    pane.rerender({ document: makeDocument().handle });
+    await settle(() => expect(viewers()).toHaveLength(2));
+    onFindReport.mockClear();
+    emit(firstBus, 'updatefindcontrolstate', { state: 0, matchesCount: { total: 7, current: 1 } });
+    expect(onFindReport).not.toHaveBeenCalled();
+  });
+
+  it('takes over once the field with the focus is drawn, with its value reported and the keys going on', async () => {
+    const first = formDocument('7R', '8R');
+    const pane = await mount(first);
+    layOut(pane.container, {}, new DOMRect(0, 0, 800, 600));
+    emit(lastBus(), 'pagerendered', { pageNumber: 1 });
+    const second = formDocument('8R', '7R');
+    pane.rerender({ document: second.handle });
+    await settle(() => expect(viewers()).toHaveLength(2));
+    pane.slots[0].innerHTML = '<input type="text" name="who" data-element-id="7R">';
+    first.values.set('7R', { value: 'Ada' });
+    const input = pane.slots[0].querySelector('input');
+    input?.focus();
+    input?.dispatchEvent(new Event('input', { bubbles: true }));
+    lastViewer().pagesCount = 2;
+    lastViewer().pageViews = [
+      pageView(new DOMRect(0, -700, 500, 700)),
+      pageView(new DOMRect(0, 0, 500, 700)),
+    ];
+    emit(lastBus(), 'pagerendered', { pageNumber: 2 });
+    await settle(() => expect(second.values.size).toBe(0));
+    expect(pane.onDocumentReleased).not.toHaveBeenCalled();
+    pane.onModifiedChange.mockClear();
+    emit(lastBus(), 'annotationlayerrendered', { pageNumber: 2 });
+    expect(pane.onDocumentReleased).toHaveBeenCalledExactlyOnceWith(first.handle);
+    expect([...second.values]).toEqual([['8R', { value: 'Ada' }]]);
+    await settle(() => expect(pane.onModifiedChange).toHaveBeenCalled());
+    // The stand-in draws no element for the field, so its keys wait and bring its page into view.
+    const keys = pane.container.querySelector<HTMLTextAreaElement>('[data-field-keys]');
+    expect(document.activeElement).toBe(keys);
+    lastViewer().currentPageNumber = 1;
+    keys?.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(lastViewer().currentPageNumber).toBe(2);
+  });
+
+  it('releases the frozen stack after a scroll to pages that are painted already', async () => {
+    const { pane, first, secondViewer, secondBus } = await rewritten();
+    layOut(pane.container, {}, new DOMRect(0, 0, 800, 600));
+    secondViewer.pagesCount = 2;
+    secondViewer.pageViews = [pageView(new DOMRect(0, 0, 500, 700)), pageView(new DOMRect(0, 700, 500, 700))];
+    emit(secondBus, 'pagerendered', { pageNumber: 2 });
+    expect(pane.onDocumentReleased).not.toHaveBeenCalled();
+    secondViewer.pageViews = [
+      pageView(new DOMRect(0, -700, 500, 700)),
+      pageView(new DOMRect(0, 0, 500, 700)),
+    ];
+    pane.container.dispatchEvent(new Event('scroll'));
+    expect(pane.onDocumentReleased).toHaveBeenCalledExactlyOnceWith(first.handle);
+  });
+
+  it('goes back to the end of a shorter document, whose pages would never paint below it', async () => {
+    const { pane, secondViewer } = await rewritten();
+    layOut(pane.container, { scrollTop: 5000 }, new DOMRect(0, 100, 800, 600));
+    secondViewer.pagesCount = 1;
+    secondViewer.pageViews = [pageView(new DOMRect(0, -900, 500, 700))];
+    layOut(pane.slots[1], {}, new DOMRect(0, -900, 640, 700));
+    pane.container.dispatchEvent(new Event('scroll'));
+    // The end of the page is at the lower edge of the view: 700, from -200.
+    expect(pane.container.scrollTop).toBe(5000 - 900);
+  });
+
   it('releases the frozen stack once the replacement has painted every page in view', async () => {
     const { pane, first, firstViewer, secondViewer, secondBus } = await rewritten();
     layOut(pane.container, {}, new DOMRect(0, 0, 800, 600));
@@ -750,8 +885,25 @@ describe('a rewritten document', () => {
     expect(pane.onReady).toHaveBeenLastCalledWith(null);
   });
 
+  it('reports the page it resumes at, inside the pages that are left, and page 1 for another document', async () => {
+    const pane = await mount(makeDocument({ pageCount: 6 }));
+    const show = async (pageCount: number, documentKey = 'tab-1') => {
+      emit(lastBus(), 'pagesinit');
+      lastViewer().currentPageNumber = 5;
+      emit(lastBus(), 'pagerendered', { pageNumber: 5 });
+      const count = viewers().length;
+      pane.rerender({ document: makeDocument({ pageCount }).handle, documentKey });
+      await settle(() => expect(viewers()).toHaveLength(count + 1));
+      return pane.onCurrentPageChange.mock.lastCall;
+    };
+    expect(await show(6)).toEqual([4]);
+    expect(await show(3)).toEqual([2]);
+    expect(await show(6, 'tab-2')).toEqual([0]);
+  });
+
   it('stops the frozen stack from speaking for the pane', async () => {
     const { pane, first, firstBus, secondBus } = await rewritten();
+    pane.onCurrentPageChange.mockClear();
     emit(firstBus, 'pagechanging', { pageNumber: 5 });
     emit(firstBus, 'scalechanging', { scale: 3 });
     expect(pane.onCurrentPageChange).not.toHaveBeenCalled();
@@ -768,7 +920,7 @@ describe('a rewritten document', () => {
     layOut(pane.container, { clientWidth: 800, clientHeight: 600 });
     layOut(pane.slots[0], { scrollWidth: 1200, offsetTop: 0, offsetHeight: 5000 });
     layOut(pane.slots[1], { scrollWidth: 900, offsetTop: 10, offsetHeight: 1500 });
-    runFrames();
+    sizeChanged();
     expect([pane.host.style.width, pane.host.style.height]).toEqual(['900px', '1510px']);
   });
 
@@ -1219,7 +1371,10 @@ describe('what the shell needs of the pages pdf.js draws', () => {
   it('gives the text elements of a page up once the viewer has dropped it', async () => {
     await mount();
     const viewer = lastViewer();
-    const pages = [1, 2].map(() => ({ _textHighlighter: { setTextMapping: vi.fn() } }));
+    const pages = [1, 2].map(() => ({
+      div: document.createElement('div'),
+      _textHighlighter: { setTextMapping: vi.fn() },
+    }));
     const [first, second] = pages.map((page) => page._textHighlighter.setTextMapping);
     viewer.kept.add(pages[0]);
     emit(lastBus(), 'textlayerrendered', { source: pages[0] });
@@ -1234,7 +1389,32 @@ describe('what the shell needs of the pages pdf.js draws', () => {
   });
 });
 
-describe('the find bar', () => {
+describe('the pages for the keyboard', () => {
+  it('are one tab stop, not one for each page that is drawn', async () => {
+    const { container } = await mount();
+    expect(container.tabIndex).toBe(0);
+    const div = document.createElement('div');
+    div.innerHTML = '<div class="textLayer" tabindex="0"></div>';
+    emit(lastBus(), 'textlayerrendered', {
+      source: { div, _textHighlighter: { setTextMapping: vi.fn() } },
+    });
+    expect((div.firstElementChild as HTMLElement).tabIndex).toBe(-1);
+  });
+
+  it('have a way out before the first thing on a page', async () => {
+    const onLeave = vi.fn();
+    const pane = await mount(makeDocument(), { onLeave });
+    const leave = screen.getByRole('button', { name: 'Skip to tools' });
+    expect(pane.container.contains(leave)).toBe(true);
+    expect(leave.compareDocumentPosition(pane.slots[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(leave);
+    expect(onLeave).toHaveBeenCalledOnce();
+    pane.rerender({ onLeave: undefined });
+    expect(screen.queryByRole('button', { name: 'Skip to tools' })).toBeNull();
+  });
+});
+
+describe('the search', () => {
   const FIND = {
     caseSensitive: false,
     entireWord: false,
@@ -1242,29 +1422,27 @@ describe('the find bar', () => {
     matchDiacritics: true,
     phraseSearch: true,
   };
-  // happy-dom's accessibility tree has no `search` landmark, so the bar is found through its field.
-  const findBar = () =>
-    screen.getByRole('textbox', { name: 'Find in document' }).closest('search') as HTMLElement;
   const found = (bus: BusFake) =>
     bus.dispatched.filter((event) => event.name === 'find').map((event) => event.payload);
 
-  it('is closed until asked for', async () => {
-    await mount();
-    expect(screen.queryByRole('textbox', { name: 'Find in document' })).toBeNull();
-  });
-
-  it('opens with a query from the api and starts the search', async () => {
+  it('starts, steps and stops from the api', async () => {
     const pane = await mount();
-    act(() => apiOf(pane).find('invoice'));
-    expect((screen.getByRole('textbox', { name: 'Find in document' }) as HTMLInputElement).value).toBe(
-      'invoice',
-    );
-    expect(found(lastBus())).toEqual([{ ...FIND, type: '', query: 'invoice', findPrevious: false }]);
+    const api = apiOf(pane);
+    api.find('invoice');
+    api.findAgain(false);
+    api.findAgain(true);
+    expect(found(lastBus())).toEqual([
+      { ...FIND, type: '', query: 'invoice', findPrevious: false },
+      { ...FIND, type: 'again', query: 'invoice', findPrevious: false },
+      { ...FIND, type: 'again', query: 'invoice', findPrevious: true },
+    ]);
+    api.stopFind();
+    expect(lastBus().dispatched.at(-1)).toEqual({ name: 'findbarclose', payload: { query: '' } });
   });
 
   it('walks from the first match of the page to the one it was asked for', async () => {
     const pane = await mount();
-    act(() => apiOf(pane).find('invoice', 2));
+    apiOf(pane).find('invoice', 2);
     emit(lastBus(), 'updatefindcontrolstate', { state: 3 });
     expect(found(lastBus())).toHaveLength(1);
     emit(lastBus(), 'updatefindcontrolstate', { state: 0, matchesCount: { total: 5, current: 1 } });
@@ -1273,243 +1451,17 @@ describe('the find bar', () => {
     expect(found(lastBus())[1]).toEqual({ ...FIND, type: 'again', query: 'invoice', findPrevious: false });
   });
 
-  it('opens an empty bar without searching for an empty query', async () => {
-    const pane = await mount();
-    act(() => apiOf(pane).find(''));
-    expect(screen.getByRole('textbox', { name: 'Find in document' })).toBeTruthy();
-    expect(found(lastBus())).toEqual([]);
-  });
-
-  it('opens on the api request and selects the text for the next search', async () => {
-    const pane = await mount();
-    act(() => apiOf(pane).find('abc'));
-    const input = screen.getByRole('textbox') as HTMLInputElement;
-    act(() => apiOf(pane).openFind());
-    runFrames();
-    expect([input.selectionStart, input.selectionEnd]).toEqual([0, 3]);
-  });
-
-  it.each([
-    ['Ctrl+F', { ctrlKey: true, key: 'f' }],
-    ['Cmd+F', { metaKey: true, key: 'f' }],
-    ['Ctrl+Shift+F', { ctrlKey: true, key: 'F' }],
-  ])('%s opens the bar and takes the key from the browser', async (_name, init) => {
-    await mount();
-    const event = new KeyboardEvent('keydown', { ...init, cancelable: true });
-    act(() => {
-      window.dispatchEvent(event);
-    });
-    expect(event.defaultPrevented).toBe(true);
-    expect(screen.getByRole('textbox', { name: 'Find in document' })).toBeTruthy();
-    runFrames();
-  });
-
-  const closed = (bus: BusFake) => bus.dispatched.filter((event) => event.name === 'findbarclose');
-
-  it('says nothing to pdf.js on Escape when the bar was not open', async () => {
-    await mount();
-    await userEvent.setup().keyboard('{Escape}');
-    expect(screen.queryByRole('textbox', { name: 'Find in document' })).toBeNull();
-    expect(closed(lastBus())).toEqual([]);
-  });
-
-  it('closes on Escape pressed in its field, telling pdf.js to drop the highlights', async () => {
-    const pane = await mount();
-    act(() => apiOf(pane).find('tax'));
-    emit(lastBus(), 'updatefindmatchescount', { matchesCount: { total: 4, current: 1 } });
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('textbox', { name: 'Find in document' }));
-    await user.keyboard('{Escape}');
-    expect(screen.queryByRole('textbox', { name: 'Find in document' })).toBeNull();
-    expect(closed(lastBus())).toEqual([{ name: 'findbarclose', payload: { query: '' } }]);
-    // The query is forgotten: a reopened bar is empty and has no matches to step through.
-    await user.keyboard('{Control>}f{/Control}');
-    expect((screen.getByRole('textbox', { name: 'Find in document' }) as HTMLInputElement).value).toBe('');
-    expect((screen.getByRole('button', { name: 'Next match' }) as HTMLButtonElement).disabled).toBe(true);
-  });
-
-  it('closes on Escape pressed in the page area or with nothing focused', async () => {
-    const pane = await mount();
-    const user = userEvent.setup();
-    act(() => apiOf(pane).find('tax'));
-    const inPage = document.createElement('button');
-    pane.container.append(inPage);
-    inPage.focus();
-    await user.keyboard('{Escape}');
-    expect(screen.queryByRole('textbox', { name: 'Find in document' })).toBeNull();
-    expect(closed(lastBus())).toHaveLength(1);
-
-    act(() => apiOf(pane).find('tax'));
-    (document.activeElement as HTMLElement).blur();
-    expect(document.activeElement).toBe(document.body);
-    await user.keyboard('{Escape}');
-    expect(screen.queryByRole('textbox', { name: 'Find in document' })).toBeNull();
-    expect(closed(lastBus())).toHaveLength(2);
-  });
-
-  it('keeps the bar and its highlights when Escape is pressed somewhere else in the shell', async () => {
-    const pane = await mount();
-    const outside = document.createElement('input');
-    document.body.append(outside);
-    try {
-      act(() => apiOf(pane).find('tax'));
-      outside.focus();
-      await userEvent.setup().keyboard('{Escape}');
-      expect(screen.getByRole('textbox', { name: 'Find in document' })).toBeTruthy();
-      expect(closed(lastBus())).toEqual([]);
-    } finally {
-      outside.remove();
-    }
-  });
-
-  it('starts a search on Enter, and walks the matches with Enter and Shift+Enter after that', async () => {
-    await mount();
-    const user = userEvent.setup();
-    await user.keyboard('{Control>}f{/Control}');
-    const input = screen.getByRole('textbox');
-    await user.click(input);
-    await user.keyboard('{Enter}');
-    expect(found(lastBus())).toEqual([]);
-    await user.type(input, 'tax{Enter}');
-    expect(found(lastBus())).toEqual([{ ...FIND, type: '', query: 'tax', findPrevious: false }]);
-    emit(lastBus(), 'updatefindmatchescount', { matchesCount: { total: 4, current: 1 } });
-    await user.keyboard('{Enter}');
-    await user.keyboard('{Shift>}{Enter}{/Shift}');
-    expect(found(lastBus()).slice(1)).toEqual([
-      { ...FIND, type: 'again', query: 'tax', findPrevious: false },
-      { ...FIND, type: 'again', query: 'tax', findPrevious: true },
-    ]);
-  });
-
-  it('sends the edited text with Enter after a search, and pdf.js restarts because the query changed', async () => {
-    await mount();
-    const user = userEvent.setup();
-    await user.keyboard('{Control>}f{/Control}');
-    const input = screen.getByRole('textbox');
-    await user.type(input, 'tax{Enter}');
-    emit(lastBus(), 'updatefindmatchescount', { matchesCount: { total: 4, current: 1 } });
-    await user.type(input, 's{Enter}');
-    // The channel type stays 'again': pdf.js's `#shouldDirtyMatch` treats a changed query as a new search.
-    expect(found(lastBus()).at(-1)).toEqual({ ...FIND, type: 'again', query: 'taxs', findPrevious: false });
-  });
-
-  it('reports the match count, "no matches" and "scanning"', async () => {
-    const pane = await mount();
-    const counter = () => findBar().querySelector('span.min-w-16')?.textContent;
-    act(() => apiOf(pane).find('tax'));
-    expect(counter()).toBe('Scanning…');
+  it('reports what the engine counts, and that a rewritten document has not been searched', async () => {
+    const onFindReport = vi.fn();
+    const pane = await mount(makeDocument(), { onFindReport });
+    apiOf(pane).find('tax');
     emit(lastBus(), 'updatefindcontrolstate', { state: 3 });
-    expect(counter()).toBe('Scanning…');
-    emit(lastBus(), 'updatefindcontrolstate', { state: 1 });
-    expect(counter()).toBe('No matches');
+    expect(onFindReport).toHaveBeenLastCalledWith({ status: 'searching', matches: 0, current: 0 });
     emit(lastBus(), 'updatefindcontrolstate', { state: 0, matchesCount: { total: 7, current: 2 } });
-    expect(counter()).toBe('2 of 7 matches');
-    emit(lastBus(), 'updatefindmatchescount', { matchesCount: { total: 7, current: 3 } });
-    expect(counter()).toBe('3 of 7 matches');
-  });
-
-  it('announces the count as a polite status that is there before the first search', async () => {
-    const pane = await mount();
-    const status = () => within(findBar()).getByRole('status');
-    act(() => apiOf(pane).openFind());
-    expect(status().textContent).toBe('');
-    act(() => apiOf(pane).find('tax'));
-    emit(lastBus(), 'updatefindcontrolstate', { state: 0, matchesCount: { total: 7, current: 2 } });
-    expect(status().textContent).toBe('2 of 7 matches');
-    expect(status().getAttribute('aria-live')).toBe('polite');
-  });
-
-  it('shows no count for an empty query', async () => {
-    const pane = await mount();
-    act(() => apiOf(pane).find(''));
-    expect(findBar().querySelector('span.min-w-16')?.textContent).toBe('');
-  });
-
-  it('clears the count when a new document opens', async () => {
-    const pane = await mount();
-    act(() => apiOf(pane).find('tax'));
-    emit(lastBus(), 'updatefindmatchescount', { matchesCount: { total: 7, current: 3 } });
+    emit(lastBus(), 'updatefindmatchescount', { matchesCount: { total: 9, current: 2 } });
+    expect(onFindReport).toHaveBeenLastCalledWith({ status: 'found', matches: 9, current: 2 });
     emit(lastBus(), 'pagesinit');
-    expect(findBar().querySelector('span.min-w-16')?.textContent).toBe('Scanning…');
-    // Nothing to reset the second time.
-    emit(lastBus(), 'pagesinit');
-    expect(screen.getByRole('textbox')).toBeTruthy();
-  });
-
-  it('steps through the matches with the buttons, which are off while nothing matched', async () => {
-    const pane = await mount();
-    act(() => apiOf(pane).find('tax'));
-    const previous = screen.getByRole('button', { name: 'Previous match' }) as HTMLButtonElement;
-    const next = screen.getByRole('button', { name: 'Next match' }) as HTMLButtonElement;
-    expect([previous.disabled, next.disabled]).toEqual([true, true]);
-    emit(lastBus(), 'updatefindmatchescount', { matchesCount: { total: 2, current: 1 } });
-    const user = userEvent.setup();
-    await user.click(next);
-    await user.click(previous);
-    expect(found(lastBus()).slice(1)).toEqual([
-      { ...FIND, type: 'again', query: 'tax', findPrevious: false },
-      { ...FIND, type: 'again', query: 'tax', findPrevious: true },
-    ]);
-  });
-
-  it('steps with F3 and Shift+F3 while the bar is open, and leaves F3 alone when it is closed', async () => {
-    const pane = await mount();
-    const user = userEvent.setup();
-    await user.keyboard('{F3}');
-    expect(found(lastBus())).toEqual([]);
-    act(() => apiOf(pane).find('tax'));
-    const plain = new KeyboardEvent('keydown', { key: 'F3', cancelable: true });
-    act(() => {
-      window.dispatchEvent(plain);
-    });
-    expect(plain.defaultPrevented).toBe(true);
-    await user.keyboard('{Shift>}{F3}{/Shift}');
-    expect(found(lastBus()).slice(1)).toEqual([
-      { ...FIND, type: 'again', query: 'tax', findPrevious: false },
-      { ...FIND, type: 'again', query: 'tax', findPrevious: true },
-    ]);
-  });
-
-  it('has nothing to step through for an empty query', async () => {
-    const pane = await mount();
-    act(() => apiOf(pane).find(''));
-    await userEvent.setup().keyboard('{F3}');
-    expect(found(lastBus())).toEqual([]);
-  });
-
-  it('offers find and replace only where the document can be edited, with the query', async () => {
-    const onReplace = vi.fn();
-    const pane = await mount(makeDocument(), { onReplace });
-    act(() => apiOf(pane).find('tax'));
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Replace…' }));
-    expect(onReplace).toHaveBeenCalledExactlyOnceWith('tax');
-    cleanup();
-    const readOnly = await mount();
-    act(() => apiOf(readOnly).find('tax'));
-    expect(screen.queryByRole('button', { name: 'Replace…' })).toBeNull();
-  });
-
-  it('closes with its button, telling pdf.js to drop the highlights', async () => {
-    const pane = await mount();
-    act(() => apiOf(pane).find('tax'));
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Close find' }));
-    expect(screen.queryByRole('textbox', { name: 'Find in document' })).toBeNull();
-    expect(lastBus().dispatched.at(-1)).toEqual({ name: 'findbarclose', payload: { query: '' } });
-  });
-
-  it('works before the viewer is loaded, searching nothing', async () => {
-    const pane = mountNow(makeDocument());
-    // Synchronous events: the faked module settles within a few microtasks, which an awaited
-    // user-event keystroke would let through, so the viewer would no longer be "not loaded".
-    fireEvent.keyDown(window, { key: 'f', ctrlKey: true });
-    const input = screen.getByRole('textbox', { name: 'Find in document' });
-    fireEvent.change(input, { target: { value: 'tax' } });
-    fireEvent.keyDown(input, { key: 'Enter' });
-    fireEvent.keyDown(window, { key: 'F3' });
-    fireEvent.click(screen.getByRole('button', { name: 'Close find' }));
-    await settle(() => expect(pane.onReady).toHaveBeenCalledOnce());
-    expect(found(lastBus())).toEqual([]);
-    expect(lastBus().dispatched).toEqual([]);
+    expect(onFindReport).toHaveBeenLastCalledWith({ status: 'idle', matches: 0, current: 0 });
   });
 });
 
@@ -1521,18 +1473,15 @@ describe('the overlay host', () => {
     const page = document.createElement('div');
     page.getBoundingClientRect = () => new DOMRect(0, 0, 300, 400);
     pane.slots[0].append(page);
-    runFrames();
+    sizeChanged();
     expect([pane.host.style.width, pane.host.style.height]).toEqual(['800px', '1500px']);
     expect(pane.onLayoutChange).toHaveBeenCalledOnce();
     // The same layout again is not a change.
-    const observer = FakeResizeObserver.instances[0] as FakeResizeObserver;
-    act(() => observer.callback());
-    act(() => observer.callback());
-    runFrames();
+    sizeChanged();
+    sizeChanged();
     expect(pane.onLayoutChange).toHaveBeenCalledOnce();
     layOut(pane.slots[0], { scrollWidth: 1100 });
-    act(() => observer.callback());
-    runFrames();
+    sizeChanged();
     expect(pane.host.style.width).toBe('1100px');
     expect(pane.onLayoutChange).toHaveBeenCalledTimes(2);
   });
@@ -1541,7 +1490,7 @@ describe('the overlay host', () => {
     const pane = await mount();
     layOut(pane.container, { clientWidth: 800, clientHeight: 600 });
     layOut(pane.slots[0], { scrollWidth: 0, offsetTop: 0, offsetHeight: 0 });
-    runFrames();
+    sizeChanged();
     expect([pane.host.style.width, pane.host.style.height]).toEqual(['800px', '600px']);
   });
 
@@ -1553,41 +1502,123 @@ describe('the overlay host', () => {
     expect(observer.disconnected).toBe(true);
   });
 
-  it('drops a measurement that was still waiting when the pane unmounted', async () => {
-    const pane = await mount();
-    expect(frames.size).toBe(1);
-    pane.unmount();
-    expect(frames.size).toBe(0);
-  });
-
-  it('does not cancel a measurement that already ran when the pane unmounts', async () => {
-    const pane = await mount();
-    runFrames();
-    expect(frames.size).toBe(0);
-    pane.unmount();
-    expect(frames.size).toBe(0);
-  });
-
   describe('a preset zoom after the container is resized', () => {
-    async function resized(preset: string | null, pagesCount = 3) {
+    async function resized(preset: Parameters<ViewerApi['setZoom']>[0], pagesCount = 3) {
       const pane = await mount(makeDocument({ pageCount: pagesCount }));
       const viewer = lastViewer();
-      viewer.currentScaleValue = preset;
+      apiOf(pane).setZoom(preset);
       viewer.scaleValues.length = 0;
       layOut(pane.container, { clientWidth: 640, clientHeight: 600 });
-      runFrames();
+      sizeChanged();
       return viewer;
     }
+    const apiOf = (pane: { readonly onReady: Mock }) => pane.onReady.mock.calls.at(-1)?.[0] as ViewerApi;
 
-    it.each(['page-width', 'page-fit', 'auto'])(
+    it.each(['page-width', 'page-fit'] as const)(
       'applies %s again, because it is a promise about the container',
       async (preset) => {
         expect((await resized(preset)).scaleValues).toEqual([preset]);
       },
     );
 
+    it('opens a document at fit width but never enlarged, also after the window grows', async () => {
+      const pane = await mount(makeDocument({ pageCount: 3 }));
+      const viewer = lastViewer();
+      const viewport = { viewBox: [0, 0, 612, 792], rotation: 0, userUnit: 1 };
+      viewer.pageViews[0] = { div: document.createElement('div'), viewport } as never;
+      // 612 pt are 816 px, and pdf.js leaves 40 beside them.
+      layOut(pane.container, { clientWidth: 855, clientHeight: 600 });
+      emit(lastBus(), 'pagesinit');
+      expect(viewer.scaleValues).toEqual(['page-width']);
+      layOut(pane.container, { clientWidth: 856, clientHeight: 600 });
+      sizeChanged();
+      expect(viewer.scaleValues).toEqual(['page-width', '1']);
+      layOut(pane.container, { clientWidth: 1640, clientHeight: 600 });
+      sizeChanged();
+      // One scale each time: a page that passes through another scale is drawn again.
+      expect(viewer.scaleValues).toEqual(['page-width', '1', '1']);
+      // Chosen by the user, fit width fills the window.
+      apiOf(pane).setZoom('page-width');
+      expect(viewer.scaleValues.slice(3)).toEqual(['page-width']);
+    });
+
+    it('fits both pages of a row when the opening zoom meets another page layout', async () => {
+      const pane = await mount(makeDocument({ pageCount: 3 }));
+      const viewer = lastViewer();
+      const viewport = { viewBox: [0, 0, 612, 792], rotation: 0, userUnit: 1 };
+      viewer.pageViews[0] = { div: document.createElement('div'), viewport } as never;
+      // Two pages of 816 px and the 40 beside them take 1672.
+      layOut(pane.container, { clientWidth: 1671, clientHeight: 600 });
+      emit(lastBus(), 'pagesinit');
+      expect(viewer.scaleValues).toEqual(['1']);
+      apiOf(pane).setSpreadMode('book-even');
+      expect(viewer.scaleValues).toEqual(['1', 'page-width']);
+      layOut(pane.container, { clientWidth: 1672, clientHeight: 600 });
+      sizeChanged();
+      expect(viewer.scaleValues.at(-1)).toBe('1');
+      layOut(pane.container, { clientWidth: 1200, clientHeight: 600 });
+      sizeChanged();
+      expect(viewer.scaleValues.at(-1)).toBe('page-width');
+      // One page alone has room again, and is not enlarged.
+      apiOf(pane).setSpreadMode('single');
+      expect(viewer.scaleValues.at(-1)).toBe('1');
+      // A zoom the user chose stays.
+      apiOf(pane).setZoom(1.5);
+      const chosen = viewer.scaleValues.length;
+      apiOf(pane).setSpreadMode('book-even');
+      expect(viewer.scaleValues).toHaveLength(chosen);
+    });
+
     it('leaves a numeric zoom alone', async () => {
-      expect((await resized('1.5')).scaleValues).toEqual([]);
+      expect((await resized(1.5)).scaleValues).toEqual([]);
+    });
+
+    it('fits the page again when only the height changes, and leaves fit width alone', async () => {
+      const pane = await mount(makeDocument({ pageCount: 3 }));
+      const viewer = lastViewer();
+      for (const [index, preset] of (['page-fit', 'page-width'] as const).entries()) {
+        layOut(pane.container, { clientWidth: 640, clientHeight: 600 });
+        sizeChanged();
+        apiOf(pane).setZoom(preset);
+        viewer.scaleValues.length = 0;
+        layOut(pane.container, { clientWidth: 640, clientHeight: 500 - index });
+        sizeChanged();
+        expect(viewer.scaleValues).toEqual(preset === 'page-fit' ? ['page-fit'] : []);
+      }
+    });
+
+    it('never draws a fitted page below 10 %, and fits it again once there is room', async () => {
+      const pane = await mount(makeDocument({ pageCount: 3 }));
+      const viewer = lastViewer();
+      viewer.scaleValues.length = 0;
+      viewer.currentScale = 0.04;
+      apiOf(pane).setZoom('page-width');
+      expect(viewer.scaleValues).toEqual(['page-width', '0.1']);
+      viewer.currentScale = 0.8;
+      layOut(pane.container, { clientWidth: 640, clientHeight: 600 });
+      sizeChanged();
+      expect(viewer.scaleValues).toEqual(['page-width', '0.1', 'page-width']);
+    });
+
+    it('keeps the space above the first page, which a new scale would scroll a part of away', async () => {
+      const pane = await mount(makeDocument({ pageCount: 3 }));
+      const viewer = lastViewer();
+      apiOf(pane).setZoom('page-width');
+      // pdf.js scrolls while it sets the scale.
+      Object.defineProperty(viewer, 'currentScaleValue', {
+        configurable: true,
+        get: () => 'page-width',
+        set: () => {
+          pane.container.scrollTop += 3;
+        },
+      });
+      layOut(pane.container, { clientWidth: 640, clientHeight: 600 });
+      sizeChanged();
+      expect(pane.container.scrollTop).toBe(0);
+      pane.container.scrollTop = 200;
+      layOut(pane.container, { clientWidth: 840, clientHeight: 600 });
+      sizeChanged();
+      expect(pane.container.scrollTop).toBe(203);
     });
 
     it('leaves a document without pages alone', async () => {
@@ -1597,7 +1628,7 @@ describe('the overlay host', () => {
     it('has nothing to re-apply before the viewer exists', async () => {
       const pane = mountNow(makeDocument());
       layOut(pane.container, { clientWidth: 640, clientHeight: 600 });
-      runFrames();
+      sizeChanged();
       await settle(() => expect(pane.onReady).toHaveBeenCalledOnce());
       expect(lastViewer().scaleValues).toEqual([]);
     });

@@ -14,14 +14,11 @@
  * re-exported "for convenience" — a surface with a lazy boundary of its own is
  * reached through that boundary, not through this file:
  *
- *  - `CommandPalette` is loaded by the shell's own dynamic import (its Kumo
- *    command palette is the single largest block, kept out of the first-paint chunk).
- *  - `PagesPanel` is imported by `DocumentPanel`, the only component that mounts
- *    it; it never needed to travel through the shell to get there.
+ *  - `ToolLibrary` is loaded by the shell's own dynamic import, with the icons of every tool.
+ *  - `LeftPanel` has an export of its own (`pdf-ui/left-panel`), which the editor chunk imports.
  */
 
-export { MenuBar, type MenuBarProps } from '../commands/MenuBar';
-export { type Command, MENU_GROUPS, type MenuGroup } from '../commands/types';
+export type { Command, MenuGroup } from '../commands/types';
 export { type AppButtonProps, Button } from '../components/Button';
 export {
   applyLocale,
@@ -39,6 +36,7 @@ export {
   useTheme,
 } from '../components/ThemeSelector';
 export { Tooltip, type TooltipProps, type TooltipSide } from '../components/Tooltip';
+export type { FormRun } from '../dialogs/OperationForm';
 export type {
   DialogParams,
   DialogResultKind,
@@ -60,13 +58,7 @@ export {
   type OpenTextBox,
   type OpenTextKeeper,
 } from '../ops/AnnotationLayer';
-export { RedactionLayer, type RedactionLayerProps } from '../ops/RedactionLayer';
+export { RedactionLayer, type RedactionLayerProps, wordsUnderMark } from '../ops/RedactionLayer';
 export type { TextSelection } from '../ops/selection-boxes';
-export type { DocumentPanelTab } from '../panels/DocumentPanel';
-export { DocumentPanel, type DocumentPanelProps, type OutlineEntry } from '../panels/DocumentPanel';
-export { HistoryPanel, type HistoryPanelProps } from '../panels/HistoryPanel';
-export { RedactionPanel, type RedactionPanelProps } from '../panels/RedactionPanel';
-export { ToolsRailPanel, type ToolsRailPanelProps } from '../panels/ToolsRailPanel';
+export { HistoryPanel, type HistoryPanelProps, stepLabel } from '../panels/HistoryPanel';
 export { ContextMenu, type ContextMenuProps } from '../viewer/ContextMenu';
-export { Dock, type DockProps, type DockTab } from './Dock';
-export { StatusBar, type StatusBarProps } from './StatusBar';

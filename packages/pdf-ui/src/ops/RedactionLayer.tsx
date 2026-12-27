@@ -41,10 +41,13 @@ export interface RedactionLayerProps {
   readonly layout: number;
   /** The page a box marked from the keyboard goes on (0-based). */
   readonly currentPage: number;
-  /** A finished rectangle, in unrotated page points with a top-left origin. */
-  readonly onMark: (mark: RedactRect) => void;
-  /** Called after a mark so the app can leave the tool (mirrors Acrobat's one-shot marking). */
-  readonly onDone?: () => void;
+  /** The document takes no marks for now (an operation holds it): the layer stays, and draws nothing. */
+  readonly suspended: boolean;
+  /**
+   * A finished rectangle, in unrotated page points with a top-left origin, and the words the page
+   * shows under it. The tool stays armed: several areas are marked before they are applied.
+   */
+  readonly onMark: (mark: RedactRect, words: string) => void;
 }
 
 type PagePoint = NonNullable<ReturnType<ViewerApi['pointToPage']>>;
@@ -62,6 +65,58 @@ interface DragState {
   readonly press: PagePoint & { readonly clientX: number; readonly clientY: number };
   /** The press has moved: it is a drag of its own, not the click that places a corner. */
   moved: boolean;
+}
+
+/**
+ * The text the page shows inside a box of client pixels, read glyph by glyph off its text layer. Only
+ * the viewer in use counts: the pages of the previous version stay above it until the new ones are drawn.
+ */
+function wordsUnder(box: {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}): string {
+  const inside = (rect: DOMRect) => {
+    const x = (rect.left + rect.right) / 2;
+    const y = (rect.top + rect.bottom) / 2;
+    return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+  };
+  const runs: string[] = [];
+  const range = document.createRange();
+  for (const span of document.querySelectorAll('[data-active-viewer] .textLayer span')) {
+    const text = span.firstChild;
+    const bounds = span.getBoundingClientRect();
+    if (
+      !(text instanceof Text) ||
+      bounds.right < box.left ||
+      bounds.left > box.right ||
+      bounds.bottom < box.top ||
+      bounds.top > box.bottom
+    ) {
+      continue;
+    }
+    let run = '';
+    for (let index = 0; index < text.length; index += 1) {
+      range.setStart(text, index);
+      range.setEnd(text, index + 1);
+      if (inside(range.getBoundingClientRect())) run += text.data[index];
+    }
+    if (run.trim() !== '') runs.push(run.trim());
+  }
+  return runs.join(' ');
+}
+
+/** The text the page shows under a mark; none while its page is not on the screen. */
+export function wordsUnderMark(viewer: ViewerApi, mark: RedactRect): string {
+  const frame = markPageFrameOf(viewer, mark.pageIndex);
+  if (frame === null) return '';
+  // The box is placed from the scrolled content's origin, the glyphs from the window's.
+  const content = viewer.containerRect();
+  const box = frame.toScreenBox(mark.rect);
+  const left = content.x + box.left;
+  const top = content.y + box.top;
+  return wordsUnder({ left, top, right: left + box.width, bottom: top + box.height });
 }
 
 /** The box being drawn, as two opposite corners in page points. */
@@ -100,7 +155,7 @@ function redactionMark(pageIndex: number, from: MarkPoint, to: MarkPoint): Redac
   };
 }
 
-export function RedactionLayer({ t, viewer, layout, currentPage, onMark, onDone }: RedactionLayerProps) {
+export function RedactionLayer({ t, viewer, layout, currentPage, suspended, onMark }: RedactionLayerProps) {
   const layerRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -127,7 +182,7 @@ export function RedactionLayer({ t, viewer, layout, currentPage, onMark, onDone 
   const onPointerDown = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
       const waiting = dragRef.current;
-      if (event.button !== 0 || waiting?.held === true) return;
+      if (suspended || event.button !== 0 || waiting?.held === true) return;
       const point = viewer.pointToPage(event.clientX, event.clientY);
       if (point === null) return;
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -142,7 +197,7 @@ export function RedactionLayer({ t, viewer, layout, currentPage, onMark, onDone 
       };
       showPreview(start, event);
     },
-    [showPreview, viewer],
+    [showPreview, suspended, viewer],
   );
 
   const onPointerMove = useCallback(
@@ -199,27 +254,30 @@ export function RedactionLayer({ t, viewer, layout, currentPage, onMark, onDone 
         showPreview(start, event);
         return;
       }
-      onMark(redactionMark(start.pageIndex, start, end));
-      onDone?.();
+      const mark = redactionMark(start.pageIndex, start, end);
+      onMark(mark, wordsUnderMark(viewer, mark));
     },
-    [endDrag, onDone, onMark, showPreview, viewer],
+    [endDrag, onMark, showPreview, viewer],
   );
 
-  // A first corner belongs to the pages it was placed on: a rewritten document has others.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the viewer is the trigger of the cleanup.
+  // A first corner belongs to the pages it was placed on: a rewritten document has others, and an
+  // operation that takes the document may be rewriting it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: both are the triggers of the cleanup.
   useEffect(
     () => () => {
       // Read when the viewer goes, on purpose: the ref holds a gesture, not a node.
       dragRef.current = null;
       setPreview(null);
     },
-    [viewer],
+    [viewer, suspended],
   );
 
   // Enter marks a box on the page being read; Escape drops a first corner.
   useEffect(() => {
+    if (suspended) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (dragRef.current !== null) event.preventDefault();
         dragRef.current = null;
         setPreview(null);
         return;
@@ -229,12 +287,12 @@ export function RedactionLayer({ t, viewer, layout, currentPage, onMark, onDone 
       const middle = visibleMiddle(viewer, currentPage, layer, KEYBOARD_BOX);
       if (middle === null) return;
       event.preventDefault();
-      onMark(redactionMark(currentPage, ...middle));
-      onDone?.();
+      const mark = redactionMark(currentPage, ...middle);
+      onMark(mark, wordsUnderMark(viewer, mark));
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [currentPage, onDone, onMark, viewer]);
+  }, [currentPage, onMark, suspended, viewer]);
 
   const frame = preview === null ? null : frames.of(preview.pageIndex);
   const box =
@@ -256,7 +314,9 @@ export function RedactionLayer({ t, viewer, layout, currentPage, onMark, onDone 
       // `application` promises a widget with keys of its own (it asks assistive tech to hand over
       // every key) on a box that cannot even take focus. The tool's name is announced by the
       // status below, as `AnnotationLayer` does for its own tools.
-      className="pointer-events-auto absolute inset-0 z-20 cursor-crosshair touch-none"
+      className={`pointer-events-auto absolute inset-0 z-20 touch-none ${
+        suspended ? 'cursor-progress' : 'cursor-crosshair'
+      }`}
       data-redaction-layer=""
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}

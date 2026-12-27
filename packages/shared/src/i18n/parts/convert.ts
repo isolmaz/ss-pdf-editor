@@ -12,7 +12,6 @@ export const convertPart = {
     'DOCX, XLSX, PPTX, HTML, TXT, MD, CSV, TSV, EPUB, FB2. Eski DOC, XLS ve PPT biçimleri desteklenmez.',
   'convert.pageSize': 'Sayfa boyutu',
   'convert.margin': 'Kenar boşluğu (mm)',
-  'convert.command': 'Belgeyi PDF’ye dönüştür',
   'convert.opened': '{format} dosyası PDF’ye dönüştürülüp yeni sekmede açıldı.',
   'convert.unsupported':
     '{kind} dosyaları dönüştürülemiyor. Desteklenen biçimler: DOCX, XLSX, PPTX, HTML, TXT, MD, CSV, TSV, EPUB, FB2. Dosyayı bunlardan birinde kaydedip yeniden deneyin.',
@@ -43,6 +42,4 @@ export const convertPart = {
     '{count} bağlantı, güvenli olmayan bir adres şeması taşıdığı için eklenmedi.',
 
   'home.start.convert.title': 'PDF’ye dönüştür',
-  'home.start.convert.desc': 'Word, Excel, PowerPoint, HTML ya da metin dosyasını PDF yapın.',
-  'home.tool.convert': 'Word, Excel, PowerPoint, HTML, metin ve e-kitapları PDF’ye dönüştürün.',
 } as const;

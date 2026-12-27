@@ -1,13 +1,13 @@
 /**
- * Edit Text on a page with a line the editor cannot rewrite: its box is drawn and labelled
- * with the reason, and a click on it opens nothing, while a click on a plain line does.
+ * Edit Text on a page with a line the editor cannot rewrite: it is outlined and labelled with the
+ * reason, and a click on it shows the reason and no caret, while a click on a plain line opens it.
  */
 
 import { expect, test } from './test';
-import { openPdf } from './ui-helpers';
 import { runsPdf } from './ui-text-runs-helpers';
+import { field, openForText, paragraph, settings } from './ui-textedit-helpers';
 
-test.use({ viewport: { width: 1440, height: 900 } });
+test.use({ viewport: { width: 1440, height: 900 }, locale: 'en-US' });
 test.describe.configure({ timeout: 120_000 });
 
 const PDF = runsPdf([
@@ -15,13 +15,12 @@ const PDF = runsPdf([
   { text: 'Tilted words', x: 100, y: 450, matrix: [0.866, 0.5, -0.5, 0.866] },
 ]);
 
-test('a tilted line is marked not editable and a click on it opens nothing; a plain line opens its text', async ({
+test('a tilted line says why it cannot be edited and opens no text; a plain line opens its text', async ({
   page,
 }) => {
-  await openPdf(page, 'tilted.pdf', PDF);
-  await page.getByRole('button', { name: 'Edit text', exact: true }).click();
-  const tilted = page.locator('[data-text-block][data-block-text="Tilted words"]');
-  const plain = page.locator('[data-text-block][data-block-text="Plain words"]');
+  await openForText(page, PDF);
+  const tilted = paragraph(page, 'Tilted words');
+  const plain = paragraph(page, 'Plain words');
   await expect(plain).toHaveCount(1, { timeout: 30_000 });
   await expect(tilted).toHaveCount(1);
   await expect(tilted).toHaveAttribute('data-editability', 'not-editable');
@@ -31,9 +30,11 @@ test('a tilted line is marked not editable and a click on it opens nothing; a pl
   expect(reason ?? '').not.toBe('');
   await expect(tilted).toHaveAttribute('aria-label', new RegExp(`Tilted words — ${reason}`));
 
-  await tilted.dispatchEvent('click');
-  await expect(page.getByRole('region', { name: 'Edit text' })).toHaveCount(0);
+  await tilted.click();
+  await expect(settings(page).getByText(reason ?? '')).toBeVisible();
+  await expect(field(page)).toHaveCount(0);
 
   await plain.click();
-  await expect(page.getByRole('region', { name: 'Edit text' })).toBeVisible({ timeout: 15_000 });
+  await expect(field(page)).toBeFocused();
+  await expect(settings(page).getByText(reason ?? '')).toHaveCount(0);
 });

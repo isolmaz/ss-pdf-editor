@@ -9,7 +9,7 @@ import { SessionStore, type SessionTab } from 'pdf-model';
 import type { OperationDialogSpec } from 'pdf-ui/ui';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { dialogsStore, initialDialogsState, operationDialogOpened } from './dialogs-store';
+import { dialogsStore, fieldTyped, initialDialogsState, operationDialogOpened } from './dialogs-store';
 import { useStaleDialogDismissal } from './use-dialog-dismissal';
 
 const spec = { id: 'compress' } as unknown as OperationDialogSpec;
@@ -74,6 +74,22 @@ describe('useStaleDialogDismissal', () => {
     });
     expect(dialogsStore.get().dialogSpec).toBeNull();
     expect(onDismissed).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps what was set in the form while its tab is open, and no longer', () => {
+    mount();
+    act(() => {
+      openOn(first);
+      fieldTyped('quality', 60);
+    });
+    act(() => {
+      session.openDocument({ name: 'b.pdf', bytes: new Uint8Array([2]), sha256: 'b', pageCount: 1 });
+    });
+    expect(dialogsStore.get().typed.get(first.id)).toEqual({ compress: { quality: 60 } });
+    act(() => {
+      session.closeTab(first.id);
+    });
+    expect(dialogsStore.get().typed.size).toBe(0);
   });
 
   it('dismisses a dialog frozen from a working version the tab has since left', () => {

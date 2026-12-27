@@ -4,9 +4,6 @@ export const scanPart = {
     'Photograph a document or pick photos. Page edges are found, the page is straightened and made into a PDF. Everything stays on this device; no image is sent.',
   'scan.command': 'Scan with camera',
   'home.start.scan.title': 'Scan with camera',
-  'home.start.scan.desc': 'Photograph a document: edges found, page straightened, PDF made.',
-  'home.tool.scan':
-    'Photograph a document: its edges are found, the page is straightened and a clean PDF results.',
 
   'scan.camera.label': 'Camera preview',
   'scan.camera.select': 'Camera',

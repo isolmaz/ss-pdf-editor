@@ -75,11 +75,12 @@ function job(overrides: Partial<OperationDialogSpec> = {}) {
   };
 }
 
-function show(spec: OperationDialogSpec, overrides: Partial<OperationRunContext> = {}) {
+function show(spec: OperationDialogSpec, overrides: Partial<OperationRunContext> = {}, typed?: DialogParams) {
   const handlers = {
     onClose: vi.fn(),
     onResult: vi.fn<(result: OpRunResult) => void | Promise<void>>(),
-    onRunningChange: vi.fn(),
+    onRunChange: vi.fn(),
+    onTyped: vi.fn(),
     onDropped: vi.fn(),
   };
   const form = (onResult: typeof handlers.onResult, changes: Partial<OperationRunContext> = overrides) => (
@@ -90,6 +91,7 @@ function show(spec: OperationDialogSpec, overrides: Partial<OperationRunContext>
       renderTitle={(text) => <h2>{text}</h2>}
       renderIntro={(text) => <p data-testid="intro">{text}</p>}
       {...handlers}
+      typed={typed}
       onResult={onResult}
     />
   );
@@ -126,6 +128,60 @@ describe('OperationForm settings step', () => {
     cleanup();
     show(spec, { presets: { label: 'preset' } });
     expect((field() as HTMLInputElement).value).toBe('preset');
+  });
+
+  it('tells what the user sets, and opens on it again unless the opener or the document says otherwise', async () => {
+    const options = [{ value: 'a', label: 'A' }];
+    const { spec } = job({
+      initialValues: (runContext) => ({ label: runContext.name }),
+      fields: [
+        { kind: 'text', id: 'label', labelKey: 'op.scope', defaultValue: 'plain' },
+        { kind: 'choice', id: 'image', labelKey: 'image.target', options: () => options },
+      ] as OperationDialogSpec['fields'],
+    });
+    const { onTyped } = show(spec);
+    fireEvent.change(field(), { target: { value: 'mine' } });
+    expect(onTyped).toHaveBeenCalledExactlyOnceWith('label', 'mine');
+    cleanup();
+
+    const typed = { label: 'mine', image: 'gone' };
+    const again = show(spec, {}, typed);
+    expect((field() as HTMLInputElement).value).toBe('mine');
+    // It is the user's value: the context it was seeded from does not take it back.
+    again.contextChanged({ name: 'b.pdf' });
+    expect((field() as HTMLInputElement).value).toBe('mine');
+    expect(screen.getByRole('combobox').textContent).not.toContain('gone');
+    cleanup();
+    show(spec, { presets: { label: 'preset' } }, typed);
+    expect((field() as HTMLInputElement).value).toBe('preset');
+    cleanup();
+    show(spec, { presets: { label: '' } }, typed);
+    expect((field() as HTMLInputElement).value).toBe('mine');
+  });
+
+  it('leaves the advanced options open while a value in them is corrected', async () => {
+    const { spec } = job({
+      fields: [
+        {
+          kind: 'number',
+          id: 'margin',
+          labelKey: 'op.scope',
+          defaultValue: 5,
+          min: 0,
+          max: 50,
+          advanced: true,
+        },
+      ] as OperationDialogSpec['fields'],
+    });
+    show(spec);
+    const section = document.querySelector('details') as HTMLDetailsElement;
+    await userEvent.click(section.querySelector('summary') as HTMLElement);
+    const margin = screen.getByRole('spinbutton', { name: 'Page range' });
+    await userEvent.clear(margin);
+    expect(section.open).toBe(true);
+    await userEvent.type(margin, '12');
+    expect(section.open).toBe(true);
+    expect((margin as HTMLInputElement).value).toBe('12');
   });
 
   it('opens a selection scope on the current page when nothing is selected, and on the selection otherwise', async () => {
@@ -256,25 +312,27 @@ describe('OperationForm destructive confirmation', () => {
 });
 
 describe('OperationForm while running', () => {
-  it('reports each phase and its page count, hides the fields and says when a tick has no count yet', async () => {
+  const bar = (name: string) => screen.findByRole('progressbar', { name });
+
+  it('keeps the fields for work that is over soon, then shows the step, its count and the bar', async () => {
     const probe = job();
-    const { onRunningChange } = show(probe.spec);
+    const { onRunChange } = show(probe.spec);
     await click('Apply');
-    expect(onRunningChange).toHaveBeenLastCalledWith(true);
-    expect(screen.getByRole('status').textContent).toBe('Processing…');
+    expect(onRunChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ progress: null, stopping: false, stop: expect.any(Function) }),
+    );
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.getByRole('textbox')).toBeTruthy();
+
+    expect((await bar('Processing…')).hasAttribute('aria-valuenow')).toBe(false);
     expect(screen.queryByRole('textbox')).toBeNull();
-    expect(screen.queryByRole('meter')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Stop' }));
 
-    probe.tick({ phase: 'render', labelKey: 'op.running', done: 2, total: 5 });
-    await waitFor(() => expect(screen.getByText('2/5 page(s)')).toBeTruthy());
-    expect(screen.getByRole('meter', { name: 'Operation progress' })).toBeTruthy();
-
-    probe.tick({ phase: 'render', labelKey: 'op.running', total: 5 });
-    await waitFor(() => expect(screen.getByText('0/5 page(s)')).toBeTruthy());
-
-    probe.tick({ phase: 'prepare', labelKey: 'op.cancelled' });
-    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Operation cancelled.'));
-    expect(screen.queryByRole('meter')).toBeNull();
+    const tick: OperationProgress = { phase: 'render', labelKey: 'op.running', done: 2, total: 5 };
+    probe.tick(tick);
+    await waitFor(() => expect(screen.getByText('2 of 5 done')).toBeTruthy());
+    expect((await bar('Processing…')).getAttribute('aria-valuenow')).toBe('40');
+    expect(onRunChange).toHaveBeenLastCalledWith(expect.objectContaining({ progress: tick }));
   });
 
   it('fills a phase sentence`s own counters with whole numbers instead of printing {done} or a fraction', async () => {
@@ -284,25 +342,30 @@ describe('OperationForm while running', () => {
 
     // OCR reports `position + fraction`: 2.4 is the third page, part-way through.
     probe.tick({ phase: 'ocr', labelKey: 'ocr.running', done: 2.4, total: 10 });
-    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Recognizing page 3/10'));
-    expect(screen.getByText('2/10 page(s)')).toBeTruthy();
+    expect(await bar('Reading page 3')).toBeTruthy();
+    expect(screen.getByText('2 of 10 done')).toBeTruthy();
 
     probe.tick({ phase: 'ocr', labelKey: 'ocr.running', done: 10, total: 10 });
-    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Recognizing page 10/10'));
-    expect(screen.getByText('10/10 page(s)')).toBeTruthy();
+    expect(await bar('Reading page 10')).toBeTruthy();
+    expect(screen.getByText('10 of 10 done')).toBeTruthy();
   });
 
-  it('cancels the job on request, keeps the fields for a retry and says it was cancelled', async () => {
+  it('stops the job on request, waits for it to let go, then says so and keeps the fields for a retry', async () => {
     const probe = job();
-    const { onRunningChange, onClose } = show(probe.spec);
+    const { onRunChange, onClose } = show(probe.spec);
     await click('Apply');
-    // One way to stop while it runs: `click` fails when two buttons carry the name.
-    await click('Cancel');
+    await bar('Processing…');
+    // The one button while it runs.
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+    await click('Stop');
 
     expect(probe.runs[0]?.context.signal.aborted).toBe(true);
-    expect(screen.getByRole('status').textContent).toBe('Operation cancelled.');
+    expect((screen.getByRole('button', { name: 'Stopping…' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(onRunChange).toHaveBeenLastCalledWith(expect.objectContaining({ stopping: true }));
+    probe.reject(new DOMException('stopped', 'AbortError'));
+    expect(await screen.findByText('Stopped. The document was not changed.')).toBeTruthy();
     expect((field() as HTMLInputElement).value).toBe('plain');
-    expect(onRunningChange).toHaveBeenLastCalledWith(false);
+    expect(onRunChange).toHaveBeenLastCalledWith(null);
     expect(onClose).not.toHaveBeenCalled();
 
     await click('Apply');
@@ -311,12 +374,12 @@ describe('OperationForm while running', () => {
 
   it('cancels a running job when the form goes away, and tells the host the run was dropped', async () => {
     const probe = job();
-    const { onDropped, onRunningChange, unmount } = show(probe.spec);
+    const { onDropped, onRunChange, unmount } = show(probe.spec);
     await click('Apply');
     unmount();
     expect(probe.runs[0]?.context.signal.aborted).toBe(true);
     expect(onDropped).toHaveBeenCalledTimes(1);
-    expect(onRunningChange).toHaveBeenLastCalledWith(false);
+    expect(onRunChange).toHaveBeenLastCalledWith(null);
   });
 
   it('applies nothing when Cancel is pressed behind work that has just finished', async () => {
@@ -331,7 +394,7 @@ describe('OperationForm while running', () => {
       fireEvent.click(cancel);
     });
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(screen.getByRole('status').textContent).toBe('Operation cancelled.');
+    expect(screen.getByRole('status').textContent).toBe('Stopped. The document was not changed.');
     expect(onResult).not.toHaveBeenCalled();
   });
 });
@@ -449,12 +512,12 @@ describe('OperationForm result step', () => {
   const review = () => screen.findByRole('heading', { level: 3, name: 'Review the result' });
 
   it('hands a clean result to the host at once: no report, no second button, no way out mid-delivery', async () => {
-    const { onResult, onClose, onRunningChange } = await finished(clean);
+    const { onResult, onClose, onRunChange } = await finished(clean);
     await waitFor(() => expect(onResult).toHaveBeenCalledExactlyOnceWith(clean));
     expect(screen.queryByRole('heading', { level: 3 })).toBeNull();
     expect(screen.getByRole('status').textContent).toBe('Processing…');
     expect(screen.queryByRole('button')).toBeNull();
-    expect(onRunningChange).toHaveBeenLastCalledWith(true);
+    expect(onRunChange).toHaveBeenLastCalledWith({ progress: null, stopping: false, stop: null });
     expect(onClose).not.toHaveBeenCalled();
   });
 
@@ -469,10 +532,10 @@ describe('OperationForm result step', () => {
   });
 
   it('falls back to the review when the host ends its delivery and the form is still there', async () => {
-    const { onResult, onRunningChange } = await finished(clean, {}, async () => undefined);
+    const { onResult, onRunChange } = await finished(clean, {}, async () => undefined);
     await review();
     expect(screen.getByText('3 page(s)')).toBeTruthy();
-    await waitFor(() => expect(onRunningChange).toHaveBeenLastCalledWith(false));
+    await waitFor(() => expect(onRunChange).toHaveBeenLastCalledWith(null));
 
     await click('Apply to document');
     expect(onResult).toHaveBeenCalledTimes(2);
@@ -480,12 +543,10 @@ describe('OperationForm result step', () => {
   });
 
   it('falls back to the review when the host rejects its delivery, instead of staying on Processing', async () => {
-    const { onResult, onRunningChange } = await finished(clean, {}, () =>
-      Promise.reject(new Error('refused')),
-    );
+    const { onResult, onRunChange } = await finished(clean, {}, () => Promise.reject(new Error('refused')));
     await review();
     expect(screen.queryByText('Processing…')).toBeNull();
-    await waitFor(() => expect(onRunningChange).toHaveBeenLastCalledWith(false));
+    await waitFor(() => expect(onRunChange).toHaveBeenLastCalledWith(null));
     const failed = 'Something unexpected went wrong. Try again; report it if it keeps happening.';
     expect(screen.getByRole('alert').textContent).toBe(failed);
 

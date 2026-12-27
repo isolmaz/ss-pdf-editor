@@ -20,8 +20,10 @@ test.describe.configure({ timeout: 120_000 });
 
 const dialogOf = (page: Page) => page.getByRole('dialog', { name: 'Scan with camera' });
 
+/** The scanner from the start screen, with the document still open behind it. */
 async function openScan(page: Page) {
-  await menuItem(page, 'File', 'Scan with camera');
+  await menuItem(page, 'Document', 'Start screen');
+  await page.getByRole('button', { name: 'Scan with camera' }).click();
   const dialog = dialogOf(page);
   await expect(dialog).toBeVisible();
   return dialog;
@@ -72,7 +74,7 @@ test('the live preview looks for the page, the shutter takes photos, the second 
   expect(await readProducedEntry(bytes, 0, 'MediaBox')).toMatch(/595/);
 });
 
-test('the scan command is also in the palette and stops the camera when closed', async ({ page }) => {
+test('the scan command is also in the tool library and stops the camera when closed', async ({ page }) => {
   await openPdf(page);
   await runCommand(page, 'Scan with camera');
   const dialog = dialogOf(page);

@@ -8,14 +8,14 @@ import { readFileSync } from 'node:fs';
 import type { Page } from 'playwright/test';
 import { expect, test } from './test';
 import { readProducedPageTexts, readProducedPdf } from './tool-fixture';
-import { applyForm, detailsButton, exportBytes, menuItem, openPdf } from './ui-helpers';
+import { applyForm, chooseTool, detailsButton, exportBytes, openPdf } from './ui-helpers';
 import { dynamicXfaPdf } from './ui-xfa-helpers';
 
 test.use({ viewport: { width: 1440, height: 1000 } });
 test.describe.configure({ timeout: 150_000 });
 
 async function openFillDialog(page: Page) {
-  await menuItem(page, 'Tools', 'Fill XFA form…');
+  await chooseTool(page, 'Fill and sign', 'Fill XFA form');
   const dialog = page.getByRole('dialog', { name: /Fill/ }).first();
   await expect(dialog).toBeVisible();
   return dialog;
@@ -87,8 +87,8 @@ test('fill: closing a pristine form needs no question and discarding typed value
 
 test('flatten: the laid-out form becomes a normal PDF whose text is the form text', async ({ page }) => {
   await openPdf(page, 'xfa.pdf', dynamicXfaPdf());
-  await menuItem(page, 'Tools', 'Flatten XFA form to a normal PDF…');
-  const form = page.getByRole('region', { name: 'Flatten XFA form to a normal PDF' });
+  await chooseTool(page, 'Fill and sign', 'Convert XFA to normal PDF');
+  const form = page.getByRole('region', { name: 'Convert XFA to normal PDF' });
   await expect(form).toBeVisible();
   await form.getByRole('radio').first().check();
   expect(await applyForm(form, 'Open in new tab')).toBe('review');

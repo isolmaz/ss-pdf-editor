@@ -5,39 +5,30 @@
  * a notice rather than an unhandled rejection.
  */
 
-import { failureLine, type Translator } from 'pdf-shared';
-import {
-  beginOperation,
-  endOperation,
-  isBusy,
-  operationRunning,
-  refuseBusy,
-  setBusy,
-  showNotice,
-} from './core-store';
+import type { Translator } from 'pdf-shared';
+import { beginOperation, endOperation, refuseBusy } from './core-store';
+import { showFailure } from './toast-store';
 
 /**
  * Run `work` holding the busy gate with a Cancel the user can press. `work` receives the signal
  * of the registered controller and passes it to every engine call it makes: that is what makes
  * Cancel stop it. A run Cancel aborted ends silently — the user asked for that; any other failure
- * is a notice. The gate is released only while this run still owns it (a newer operation that
- * took the document keeps it).
+ * is a notice.
  */
 export async function runGatedOperation(
   t: Translator,
   work: (signal: AbortSignal) => Promise<void>,
 ): Promise<void> {
-  if (isBusy() || operationRunning()) {
+  const controller = beginOperation();
+  if (controller === null) {
     refuseBusy(t);
     return;
   }
-  const controller = beginOperation();
-  setBusy(true);
   try {
     await work(controller.signal);
   } catch (error) {
-    if (!controller.signal.aborted) showNotice(failureLine(error, t));
+    if (!controller.signal.aborted) showFailure(error, t);
   } finally {
-    if (endOperation(controller)) setBusy(false);
+    endOperation(controller);
   }
 }

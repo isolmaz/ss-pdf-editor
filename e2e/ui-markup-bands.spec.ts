@@ -5,13 +5,13 @@
 
 import type { Page } from 'playwright/test';
 import { expect, test } from './test';
-import { drag, exportBytes, openPdf, rail } from './ui-helpers';
+import { chooseTool, drag, exportBytes, openPdf, rightPanel, toolButton } from './ui-helpers';
 import { expectNear, ofSubtype, readAnnotations } from './ui-layers-helpers';
 import { runsPdf } from './ui-text-runs-helpers';
 
 test.use({ viewport: { width: 1440, height: 1000 } });
 
-const MARKUP_TOOL = 'Mark up text';
+const MARKUP_TOOL = 'Highlight';
 
 /** Two runs on one baseline, a gap between them, and one run on the line below. */
 const PDF = runsPdf([
@@ -33,7 +33,7 @@ async function selectFromTo(page: Page, from: string, to: string): Promise<void>
   await drag(
     page,
     { x: start.x + 1, y: start.y + start.height / 2 },
-    { x: end.x + end.width - 0.25, y: end.y + end.height / 2 },
+    { x: end.x + end.width - 1, y: end.y + end.height / 2 },
   );
 }
 
@@ -41,7 +41,8 @@ test('a highlight over two runs of one line is one band; over two lines it is tw
   page,
 }) => {
   await openPdf(page, 'runs.pdf', PDF);
-  await rail(page, MARKUP_TOOL).click();
+  await chooseTool(page, 'Annotate', MARKUP_TOOL);
+  await expect(rightPanel(page, MARKUP_TOOL)).toBeVisible();
 
   await selectFromTo(page, 'Alpha', 'Omega');
   await expect(page.locator('[data-ann]')).toHaveCount(1);
@@ -52,8 +53,8 @@ test('a highlight over two runs of one line is one band; over two lines it is tw
   expectNear(oneLine[0]?.rect[0], 72, 3);
   expect(oneLine[0]?.rect[2] ?? 0).toBeGreaterThan(300 + 50);
 
-  if ((await rail(page, MARKUP_TOOL).getAttribute('aria-pressed')) !== 'true')
-    await rail(page, MARKUP_TOOL).click();
+  if ((await toolButton(page, MARKUP_TOOL).getAttribute('aria-pressed')) !== 'true')
+    await chooseTool(page, 'Annotate', MARKUP_TOOL);
   await selectFromTo(page, 'Alpha', 'Beneath');
   await expect(page.locator('[data-ann]')).toHaveCount(2);
   const both = ofSubtype(await readAnnotations(await exportBytes(page, 'two-lines.pdf')), 'Highlight');

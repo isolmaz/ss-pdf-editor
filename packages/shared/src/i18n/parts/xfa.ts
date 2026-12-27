@@ -1,7 +1,7 @@
 /** XFA forms (`pdf-core/ops/xfa-form.ts`, `xfa-flatten.ts`, `pdf-ui/dialogs/XfaFormDialog.tsx`). */
 
 export const xfaPart = {
-  // the notice under the tool strip
+  // the notice under the tool row
   'xfa.banner.static':
     'Statik XFA formu. Alanlar normal form olarak doldurulur; her yazımda XFA verisi de güncellenir.',
   'xfa.banner.dynamic':
@@ -13,13 +13,6 @@ export const xfaPart = {
   'xfa.banner.remove': 'XFA’yı kaldır',
   'xfa.banner.flatten': 'Normal PDF’ye dönüştür',
   'xfa.banner.data': 'XFA verisi…',
-
-  // commands
-  'xfa.cmd.fill': 'XFA formunu doldur…',
-  'xfa.cmd.remove': 'XFA’yı kaldır (form alanları kalsın)…',
-  'xfa.cmd.flatten': 'XFA formunu normal PDF’ye dönüştür…',
-  'xfa.cmd.data': 'XFA verisini dışa/içe aktar…',
-  'home.tool.xfa': 'Adobe’nin eski XFA formunu doldurun, düz sayfa hâline getirin ya da XFA kısmını silin.',
 
   // fill dialog
   'xfa.fill.title': 'XFA formunu doldur',
@@ -38,7 +31,6 @@ export const xfaPart = {
   'xfa.fill.saved': '{count} değer belgenin XFA verisine kaydedildi.',
 
   // remove
-  'xfa.remove.title': 'XFA’yı kaldır',
   'xfa.remove.intro':
     'Statik formda XFA’yı kaldırır; form alanları ve değerleri kalır, okuyucular yalnızca onları kullanır. XFA betikleri, hesaplamalar, doğrulamalar kaybolur.',
   'xfa.remove.confirm': 'XFA’yı kaldır',
@@ -51,7 +43,6 @@ export const xfaPart = {
   'xfa.data.fileHint': 'Acrobat’ın “Veriyi dışa aktar” dosyası (XML ya da XDP).',
 
   // flatten
-  'xfa.flatten.title': 'XFA formunu normal PDF’ye dönüştür',
   'xfa.flatten.intro':
     'Formun sayfaları resme çevrilip yeni bir PDF’ye yazılır; arama için görünmez metin eklenir. Önce formu doldurup kaydedin; sonuç yeni sekmede açılır.',
   'xfa.flatten.resolution': 'Çözünürlük',

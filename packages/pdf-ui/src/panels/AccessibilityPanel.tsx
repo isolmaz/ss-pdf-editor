@@ -61,22 +61,28 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button';
 import { PanelLoading, PanelMessage } from './PanelParts';
 import { PdfUaView, type WrittenOutcome } from './PdfUaView';
+import type { PanelSteps } from './panel-steps';
 import { type AccessibilityView, readingOrderStore, useReadingOrder } from './reading-order-store';
 import { TagsView } from './TagsView';
+import { type Taken, type TypedProps, useTyped, whenTaken } from './typed';
 import { useAbortableRuns } from './useAbortableRuns';
 
 /** See the header: turns a key string into a `MessageKey`. */
 const key = (value: string): MessageKey => value as MessageKey;
 
-export interface AccessibilityPanelProps {
+export interface AccessibilityPanelProps extends TypedProps {
   readonly t: Translator;
+  /** Names the version of the document `read` gives: unapplied tag edits belong to it alone. */
+  readonly version?: string;
+  /** The steps of those edits, for the shell's Undo and Redo. */
+  readonly onSteps?: (steps: PanelSteps | null) => void;
   /** 0-based page the viewer shows (the tags view lists that page's elements). */
   readonly currentPage?: number;
   /** False while a lock or a read-only file forbids writing. */
   readonly canEdit?: boolean;
   readonly onGoToPage?: (pageIndex: number) => void;
   /** Bytes produced by the PDF/UA fixes and the tags editor. */
-  readonly onWritten?: (outcome: WrittenOutcome) => void;
+  readonly onWritten?: (outcome: WrittenOutcome) => Taken;
   /**
    * The current working bytes, from the host's own route (`workingBytes`,
    * `apps/web/src/operations.ts`). A function, never a captured copy: the check must read
@@ -91,8 +97,8 @@ export interface AccessibilityPanelProps {
   readonly language: string;
   /** Hand produced bytes to the host, which journals them and routes the save. */
   readonly onTagged?: (outcome: WrittenOutcome) => void;
-  readonly onAltWritten?: (outcome: WrittenOutcome) => void;
-  /** The shell's notice line; receives already-translated text. */
+  readonly onAltWritten?: (outcome: WrittenOutcome) => Taken;
+  /** Says it in a message of the shell; receives already-translated text. */
   readonly onNotice?: (message: string) => void;
 }
 
@@ -120,12 +126,24 @@ const GROUP: readonly {
 
 type ReportViewProps = Pick<
   AccessibilityPanelProps,
-  't' | 'read' | 'language' | 'onTagged' | 'onAltWritten' | 'onNotice'
+  't' | 'read' | 'language' | 'onTagged' | 'onAltWritten' | 'onNotice' | 'typed' | 'onTyped'
 >;
 
-function AccessibilityReportView({ t, read, language, onTagged, onAltWritten, onNotice }: ReportViewProps) {
+/** Where the words for an image are kept: by what its writer knows it by, which outlasts a version. */
+const altId = (image: AccessibilityImage) => `alt:${image.name}:${String(image.pageIndex)}`;
+
+function AccessibilityReportView({
+  t,
+  read,
+  language,
+  onTagged,
+  onAltWritten,
+  onNotice,
+  typed,
+  onTyped,
+}: ReportViewProps) {
   const [state, setState] = useState<PanelState>(INITIAL);
-  const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
+  const [drafts, setDraft] = useTyped({ typed, onTyped });
   const runs = useAbortableRuns();
   const handlers = useRef({ onNotice, t });
   handlers.current = { onNotice, t };
@@ -134,6 +152,7 @@ function AccessibilityReportView({ t, read, language, onTagged, onAltWritten, on
     async (
       work: (context: OperationContext) => Promise<WrittenOutcome | AccessibilityReport>,
       kind: 'check' | 'tag' | 'alt',
+      taken?: () => void,
     ) => {
       // A panel that closes while the check or a write is working stops the engine and says
       // nothing: a run the closing cut short is abandoned (`useAbortableRuns`).
@@ -148,7 +167,7 @@ function AccessibilityReportView({ t, read, language, onTagged, onAltWritten, on
           return;
         }
         if (kind === 'tag') onTagged?.(result);
-        else onAltWritten?.(result);
+        else whenTaken(onAltWritten?.(result), () => taken?.());
         setState((current) => ({ ...current, busy: false, stale: true, notes: result.notes }));
       } catch (error) {
         if (controller.signal.aborted) return;
@@ -180,15 +199,19 @@ function AccessibilityReportView({ t, read, language, onTagged, onAltWritten, on
 
   const writeAlt = useCallback(
     (target: AccessibilityImage, alt: string) =>
-      run(async (context) => {
-        const outcome = await setImageAlt(
-          await read(context),
-          [{ kind: 'image', pageIndex: target.pageIndex, name: target.name, alt }],
-          context,
-        );
-        return { bytes: outcome.bytes, notes: outcome.report.notes, steps: outcome.report.steps };
-      }, 'alt'),
-    [read, run],
+      run(
+        async (context) => {
+          const outcome = await setImageAlt(
+            await read(context),
+            [{ kind: 'image', pageIndex: target.pageIndex, name: target.name, alt }],
+            context,
+          );
+          return { bytes: outcome.bytes, notes: outcome.report.notes, steps: outcome.report.steps };
+        },
+        'alt',
+        () => setDraft(altId(target), undefined),
+      ),
+    [read, run, setDraft],
   );
 
   const report = state.report;
@@ -214,7 +237,7 @@ function AccessibilityReportView({ t, read, language, onTagged, onAltWritten, on
 
         {report === null ? null : (
           <>
-            <p className="px-1.5 pb-1 text-[11px] text-kumo-subtle" aria-live="polite">
+            <p className="px-1.5 pb-1 text-xs text-kumo-subtle" aria-live="polite">
               {t(key('panel.a11y.summary'), {
                 pages: report.pageCount,
                 problems: report.findings.filter((row) => row.state === 'problem').length,
@@ -227,9 +250,7 @@ function AccessibilityReportView({ t, read, language, onTagged, onAltWritten, on
               if (rows.length === 0) return null;
               return (
                 <section key={group.state} className="pb-1">
-                  <h4 className={`px-1.5 pb-0.5 text-[11px] font-semibold ${group.tone}`}>
-                    {t(group.label)}
-                  </h4>
+                  <h4 className={`px-1.5 pb-0.5 text-xs font-semibold ${group.tone}`}>{t(group.label)}</h4>
                   <ul className="flex flex-col">
                     {rows.map((row, index) => (
                       <li
@@ -238,14 +259,12 @@ function AccessibilityReportView({ t, read, language, onTagged, onAltWritten, on
                       >
                         <span className="min-w-0 flex-1 break-words">{t(row.key, row.params)}</span>
                         {row.pageIndex === undefined ? null : (
-                          <span className="shrink-0 text-[11px] tabular-nums text-kumo-subtle">
+                          <span className="shrink-0 text-xs tabular-nums text-kumo-subtle">
                             {t(key('panel.a11y.page'), { page: row.pageIndex + 1 })}
                           </span>
                         )}
                         {row.where === undefined ? null : (
-                          <span className="shrink-0 text-[11px] tabular-nums text-kumo-subtle">
-                            {row.where}
-                          </span>
+                          <span className="shrink-0 text-xs tabular-nums text-kumo-subtle">{row.where}</span>
                         )}
                       </li>
                     ))}
@@ -255,12 +274,12 @@ function AccessibilityReportView({ t, read, language, onTagged, onAltWritten, on
             })}
 
             <section className="border-t border-kumo-line pt-1 pb-1">
-              <h4 className="px-1.5 pb-0.5 text-[11px] font-semibold text-kumo-subtle">
+              <h4 className="px-1.5 pb-0.5 text-xs font-semibold text-kumo-subtle">
                 {t(key('panel.a11y.notChecked'))}
               </h4>
               <ul className="flex flex-col">
                 {report.notChecked.map((entry) => (
-                  <li key={entry} className="px-1.5 py-0.5 text-[11px] text-kumo-subtle">
+                  <li key={entry} className="px-1.5 py-0.5 text-xs text-kumo-subtle">
                     {t(entry)}
                   </li>
                 ))}
@@ -269,14 +288,14 @@ function AccessibilityReportView({ t, read, language, onTagged, onAltWritten, on
 
             {state.notes.length > 0 ? (
               <section className="border-t border-kumo-line pt-1 pb-1">
-                <h4 className="px-1.5 pb-0.5 text-[11px] font-semibold text-kumo-subtle">
+                <h4 className="px-1.5 pb-0.5 text-xs font-semibold text-kumo-subtle">
                   {t(key('panel.a11y.notes'))}
                 </h4>
                 <ul className="flex flex-col">
                   {state.notes.map((entry, index) => (
                     <li
                       key={`${entry.key}-${String(index)}`}
-                      className="px-1.5 py-0.5 text-[11px] text-kumo-default"
+                      className="px-1.5 py-0.5 text-xs text-kumo-default"
                     >
                       {t(entry.key, entry.params)}
                     </li>
@@ -287,7 +306,7 @@ function AccessibilityReportView({ t, read, language, onTagged, onAltWritten, on
 
             <section className="border-t border-kumo-line pt-1.5 pb-1">
               <div className="flex items-center gap-1 px-1.5 pb-1">
-                <h4 className="min-w-0 flex-1 text-[11px] font-semibold text-kumo-default">
+                <h4 className="min-w-0 flex-1 text-xs font-semibold text-kumo-default">
                   {t(key('panel.a11y.alt'))}
                 </h4>
                 <Button variant="outline" disabled={!writing || state.busy} onClick={() => void tag()}>
@@ -295,12 +314,12 @@ function AccessibilityReportView({ t, read, language, onTagged, onAltWritten, on
                 </Button>
               </div>
               {report.images.length === 0 ? (
-                <p className="px-1.5 text-[11px] text-kumo-subtle">{t(key('panel.a11y.alt.empty'))}</p>
+                <p className="px-1.5 text-xs text-kumo-subtle">{t(key('panel.a11y.alt.empty'))}</p>
               ) : (
                 <ul className="flex flex-col">
                   {report.images.map((image) => (
                     <li key={image.ref} className="flex flex-col gap-1 rounded-sm px-1.5 py-1">
-                      <span className="text-[11px] text-kumo-subtle">
+                      <span className="text-xs text-kumo-subtle">
                         {t(key('panel.a11y.alt.target'), {
                           name: image.name,
                           pages: image.pages.map((page) => page + 1).join(', '),
@@ -314,19 +333,16 @@ function AccessibilityReportView({ t, read, language, onTagged, onAltWritten, on
                         <input
                           // Autocomplete of the current value, so an existing alt text can be
                           // corrected rather than retyped.
-                          defaultValue={drafts[image.ref] ?? image.alt ?? ''}
+                          defaultValue={drafts[altId(image)] ?? image.alt ?? ''}
                           disabled={state.busy || onAltWritten === undefined}
-                          onChange={(event) => {
-                            const value = event.target.value;
-                            setDrafts((current) => ({ ...current, [image.ref]: value }));
-                          }}
+                          onChange={(event) => setDraft(altId(image), event.target.value)}
                           className="min-w-0 flex-1 rounded-sm border border-kumo-line bg-kumo-base px-1.5 py-1 text-xs text-kumo-default"
                         />
                         <Button
                           variant="outline"
                           disabled={state.busy || onAltWritten === undefined}
                           onClick={() => {
-                            const value = (drafts[image.ref] ?? image.alt ?? '').trim();
+                            const value = (drafts[altId(image)] ?? image.alt ?? '').trim();
                             if (value === '') return;
                             void writeAlt(image, value);
                           }}
@@ -355,6 +371,10 @@ const VIEWS: readonly { readonly id: AccessibilityView; readonly label: MessageK
 export function AccessibilityPanel(props: AccessibilityPanelProps) {
   const { t, read, language, currentPage = 0, canEdit = true, onGoToPage, onWritten, onNotice } = props;
   const { view } = useReadingOrder();
+  const kept: TypedProps = {
+    ...(props.typed === undefined ? {} : { typed: props.typed }),
+    ...(props.onTyped === undefined ? {} : { onTyped: props.onTyped }),
+  };
 
   // Leaving the tags view takes its boxes off the pages.
   useEffect(() => {
@@ -418,6 +438,7 @@ export function AccessibilityPanel(props: AccessibilityPanelProps) {
             language={language}
             canEdit={canEdit}
             {...(onGoToPage === undefined ? {} : { onGoToPage })}
+            {...kept}
             onOpenElement={(elementKey, pageIndex) => readingOrderStore.focusElement(elementKey, pageIndex)}
             {...(onWritten === undefined ? {} : { onWritten })}
             {...(onNotice === undefined ? {} : { onNotice })}
@@ -428,6 +449,9 @@ export function AccessibilityPanel(props: AccessibilityPanelProps) {
             read={read}
             language={language}
             currentPage={currentPage}
+            {...(props.version === undefined ? {} : { version: props.version })}
+            {...(props.onSteps === undefined ? {} : { onSteps: props.onSteps })}
+            {...kept}
             canEdit={canEdit}
             {...(onGoToPage === undefined ? {} : { onGoToPage })}
             {...(onWritten === undefined ? {} : { onWritten })}
@@ -438,6 +462,7 @@ export function AccessibilityPanel(props: AccessibilityPanelProps) {
             t={t}
             read={read}
             language={language}
+            {...kept}
             {...(props.onTagged === undefined ? {} : { onTagged: props.onTagged })}
             {...(props.onAltWritten === undefined ? {} : { onAltWritten: props.onAltWritten })}
             {...(onNotice === undefined ? {} : { onNotice })}

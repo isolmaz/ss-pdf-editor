@@ -6,12 +6,12 @@ import { reactCompilerPreset } from '@vitejs/plugin-react';
 // roughly doubles its code and gzips badly, and the first-paint budget (`BUILD_BUDGETS` in
 // `packages/shared/src/limits.ts`) pays for every compiled module the entry chunk holds. So the
 // scope follows the chunk graph:
-//   - Compiled: everything in the editor chunk (`features/shell/editor.ts`: the docks, tool rail
-//     and strip, viewer, panels), where the renders are, and from the first-paint graph `App`,
+//   - Compiled: everything in the editor chunk (`features/shell/editor.ts`: the task and tool
+//     rows, the strip, the viewer, the panels), where the renders are, and from the first-paint graph `App`,
 //     which stabilises the props it hands the shell, and the status bar with its
 //     `usePresentation` hook and `Tooltip`.
-//   - Not compiled: the header and its menu bar, the shell body, the home screen, the banners
-//     and overlays, the dialog/result/save hosts, the settings pickers, and the `features/`
+//   - Not compiled: the header, the shell body, the start screen, the banner
+//     and the toast, the dialog/result/save hosts, the settings pickers, and the `features/`
 //     hooks, stores and actions (`.ts` files). They render a few times per session, or only
 //     when their own store changes.
 // The editor's build and the unit suite (the root `vitest.config.ts`) both take the compiler from
@@ -40,10 +40,10 @@ export function reactCompiler() {
                 ],
                 exclude: [
                   /\.test\.tsx?$/,
-                  /[\\/]components[\\/](?:HomeScreen|UpdateBanner|ActivityOverlay|EditorHeader|PageNavigation)\.tsx$/,
+                  /[\\/]components[\\/](?:StartScreen|OpenArea|RecentFiles|UpdateBanner|Toast)\.tsx$/,
                   /[\\/]features[\\/].*(?:(?:Forms|Open|Export|Results|Save|Dialog|Stamp)Surfaces?|ShellOverlays|ShellHeader|ShellBody|SignatureWarningPrompt)\.tsx$/,
                   /[\\/]features[\\/].*\.ts$/,
-                  /[\\/]pdf-ui[\\/]src[\\/](?:commands[\\/]MenuBar|components[\\/](?:Language|Theme)Selector|viewer[\\/]ContextMenu|ops[\\/](?:StampPlacement|FieldCandidate)Layer)\.tsx?$/,
+                  /[\\/]pdf-ui[\\/]src[\\/](?:components[\\/](?:Language|Theme)Selector|viewer[\\/]ContextMenu|ops[\\/](?:StampPlacement|FieldCandidate)Layer)\.tsx?$/,
                 ],
               },
             },

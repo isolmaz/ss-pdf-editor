@@ -23,6 +23,7 @@ export const formsPart = {
   'form.field.checked': 'İşaretli',
   'form.field.unchecked': 'İşaretsiz',
   'form.field.empty': '(boş)',
+  'form.field.unwritten': 'Henüz belgede değil. Yazmak için Enter’a basın.',
   'form.kind.text': 'Metin',
   'form.kind.checkbox': 'Onay kutusu',
   'form.kind.dropdown': 'Açılır liste',

@@ -12,10 +12,10 @@ export const verifyPart = {
   'verify.fact.cropBox': 'crop box',
   'verify.fact.signatures': 'signatures',
 
-  'verify.verified': 'Verified: {facts}.',
-  'verify.degraded': 'Partly verified: {facts}.',
-  'verify.unsupported': 'Not checked by this build: {facts}.',
-  'verify.declared': 'The operation may change: {facts}.',
+  'verify.verified': 'Compared, the same',
+  'verify.degraded': 'Compared in part',
+  'verify.unsupported': 'Could not be compared',
+  'verify.declared': 'The operation may change these',
 
   'verify.reason.budget': 'over the memory budget',
   'verify.reason.sampled': '{count} page(s) sampled',

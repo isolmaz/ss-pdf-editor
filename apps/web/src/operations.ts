@@ -50,6 +50,7 @@ import {
 import { checkDocumentLimits, detectDeviceTier, ToolError, type Translator } from 'pdf-shared';
 import type { PageMoveAction } from 'pdf-ui';
 import { type MarkRemovalRequest, normalizePendingMarks } from './annotation-interaction';
+import { currentViewer } from './features/save/save-store';
 // The annotation-removal writer loads on its first call (`lazy-ops.ts`): neither the
 // barrel nor a static module import may put it in the shell's first paint.
 import {
@@ -83,7 +84,22 @@ export interface DocumentContext {
   readonly tab: SessionTab;
   readonly handle: PdfDocumentHandle;
   readonly isCurrent?: () => boolean;
+  /** The result belongs to `tab` also while another document is in front of it. */
+  readonly behind?: boolean;
 }
+
+declare const writing: unique symbol;
+/**
+ * The context of a write, which only `writeDocument` hands out (`features/core/write-document.ts`): the
+ * gate is held, and no text that is being typed is left beside the document.
+ */
+export type WriteContext = DocumentContext & { readonly [writing]: true };
+
+/**
+ * The version a write started from is not the document's any more. The user stopped nothing, so unlike
+ * `aborted` this is said.
+ */
+const changedMeanwhile = (): ToolError => new ToolError('document-changed', { engine: 'model' });
 
 /**
  * The base PDF for an operation or a save. Order matters (see the file header):
@@ -100,6 +116,7 @@ export async function materializeBase(
   executedSteps?: SaveStepDescription[],
   overlays: PendingOverlays = pendingOverlays(context.tab),
 ): Promise<Uint8Array> {
+  await typedValuesPlaced(context.handle);
   const produced = context.tab.working.produced ?? null;
   const engineDirty = hasEngineEdits(context.handle);
   let bytes = engineDirty
@@ -145,6 +162,12 @@ export async function materializeBase(
     }
   }
   return bytes;
+}
+
+/** A value typed while `handle` took the place of an older version reaches its storage a moment later. */
+async function typedValuesPlaced(handle: PdfDocumentHandle): Promise<void> {
+  const viewer = currentViewer();
+  if (viewer?.document === handle) await viewer.settleValues();
 }
 
 /**
@@ -274,7 +297,7 @@ export interface AppliedPageAction {
 
 /** Apply a page action to the active tab: compose, journal, and hand back the new handle. */
 export async function applyPageAction(
-  context: DocumentContext,
+  context: WriteContext,
   selected: readonly number[],
   action: PageAction,
   operation: OperationContext,
@@ -291,6 +314,7 @@ export async function applyPageAction(
   const overlays = pendingOverlays(context.tab);
   // `extractPages` reads new annotations from the engine's storage but never a form value, so
   // whatever the storage holds is written into the bytes first.
+  await typedValuesPlaced(context.handle);
   const pending =
     overlays.annotations.length > 0 || overlays.measures.length > 0 || hasEngineEdits(context.handle);
   const executedSteps: SaveStepDescription[] = [];
@@ -347,7 +371,7 @@ export async function applyPageAction(
 
 /** Mount produced bytes as the tab's new working version (dialog results). */
 export async function applyProducedBytes(
-  context: DocumentContext,
+  context: WriteContext,
   bytes: Uint8Array,
   pageCount: number,
   label: { readonly key: Parameters<Translator>[0]; readonly params?: Record<string, string | number> },
@@ -376,15 +400,14 @@ export async function applyProducedBytes(
     : undefined;
   const next = await openWithPdfjs(bytes);
   try {
+    if (operation?.signal.aborted) throw new ToolError('aborted', { engine: 'model' });
     const current = context.store.getSnapshot().tabs.find((tab) => tab.id === context.tab.id);
     if (
-      operation?.signal.aborted ||
       context.isCurrent?.() === false ||
       current?.working.id !== context.tab.working.id ||
-      context.store.active?.id !== context.tab.id
-    ) {
-      throw new ToolError('aborted', { engine: 'model' });
-    }
+      (context.behind !== true && context.store.active?.id !== context.tab.id)
+    )
+      throw changedMeanwhile();
     context.store.applyOperation({
       tabId: context.tab.id,
       bytes,
@@ -489,7 +512,7 @@ export async function removeMarkTargets(
 
 /** Only byte or engine-delta history replaces a viewer; mark history is model-only. */
 export async function applyHistoryStep(
-  context: DocumentContext,
+  context: WriteContext,
   direction: 'undo' | 'redo',
   operation: OperationContext,
 ) {
@@ -510,15 +533,15 @@ export async function applyHistoryStep(
     ? context.handle
     : await openWithPdfjs(produced?.bytes ?? copyForEngine(context.tab.source.master));
   try {
+    if (operation.signal.aborted) throw new ToolError('aborted', { engine: 'model' });
     const current = context.store.active;
     if (
-      operation.signal.aborted ||
       context.isCurrent?.() === false ||
       current?.id !== context.tab.id ||
       current.working.id !== context.tab.working.id ||
       current.journal.cursor !== cursor
     )
-      throw new ToolError('aborted', { engine: 'model' });
+      throw changedMeanwhile();
     // The cursor was compared a statement ago and nothing awaits in between: this commits the step previewed.
     if (direction === 'undo') context.store.undo(context.tab.id);
     else context.store.redo(context.tab.id);

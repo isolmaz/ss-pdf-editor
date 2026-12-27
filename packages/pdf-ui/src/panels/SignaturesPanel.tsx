@@ -16,7 +16,7 @@ export interface SignaturesPanelProps {
   readonly t: Translator;
   /** 0-based page navigation, shared with the panel's other views. */
   readonly onGoToPage: (pageIndex: number) => void;
-  /** The shell's notice line (`features/core/core-store.ts`) — receives already-translated text. */
+  /** Says it in a message of the shell; receives already-translated text. */
   readonly onNotice?: (message: string) => void;
 }
 
@@ -61,7 +61,7 @@ export function SignaturesPanel({ document, t, onGoToPage, onNotice }: Signature
   }, [document, report]);
 
   if (state.failure !== null) return <PanelMessage text={failureLine(state.failure, t)} />;
-  if (state.fields === null) return <PanelLoading />;
+  if (state.fields === null) return <PanelLoading text={t('panel.view.loading')} />;
   if (state.fields.length === 0) return <PanelMessage text={t('panel.signatures.empty')} />;
 
   return (
@@ -77,10 +77,10 @@ export function SignaturesPanel({ document, t, onGoToPage, onNotice }: Signature
               disabled={pageIndex === null}
               title={pageIndex === null ? field.name : t('panel.goToPage', { page: pageIndex + 1 })}
               onClick={pageIndex === null ? undefined : () => onGoToPage(pageIndex)}
-              className="w-full rounded-sm px-1.5 py-1 text-start hover:bg-kumo-tint disabled:hover:bg-transparent"
+              className="w-full rounded-pdf-control px-2 py-1 text-start hover:bg-kumo-tint pointer-coarse:min-h-11 disabled:hover:bg-transparent"
             >
-              <span className="block truncate text-xs text-kumo-default">{field.name}</span>
-              <span className="block text-[11px] text-kumo-subtle">
+              <span className="block truncate text-sm">{field.name}</span>
+              <span className="block text-xs text-kumo-subtle">
                 {t(field.signed ? 'panel.signatures.signed' : 'panel.signatures.unsigned')}
               </span>
             </button>

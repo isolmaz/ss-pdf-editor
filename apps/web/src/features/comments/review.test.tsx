@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * Answering a comment: a mark the session holds keeps the reply or state itself (marked dirty,
- * said on the status line); a comment the file carries is written through the shell's one
+ * said in a message); a comment the file carries is written through the shell's one
  * file-annotation writer, as the exact record the review writer takes. Taking a reply back
  * follows the same split.
  */
@@ -15,6 +15,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pendingOverlays } from '../../operations';
 import { coreStore, initialCoreState } from '../core/core-store';
 import { type OverlayChange, writeOverlay } from '../core/overlays';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import { answerComment, type ReviewHost, removeReply, useCommentReview } from './review';
 
 const writeCommentReview = vi.hoisted(() => vi.fn());
@@ -65,6 +67,7 @@ const marksOf = (session: SessionStore) => pendingOverlays(session.active).annot
 
 beforeEach(() => {
   coreStore.set(initialCoreState());
+  clearToasts();
   writeCommentReview.mockReset();
   vi.stubGlobal('crypto', { randomUUID: () => 'uuid-1' });
   vi.useFakeTimers();
@@ -88,7 +91,7 @@ describe('answerComment on a mark the session holds', () => {
     ]);
     expect(marksOf(session)[1]).toEqual(mark('b', { replies: [] }));
     expect(session.active?.dirty).toBe(true);
-    expect(coreStore.get().notice).toBe('Reply added; it is saved together with the comment.');
+    expect(toastText()).toBe('Reply added; it is saved together with the comment.');
     expect(writeFileAnnotation).not.toHaveBeenCalled();
   });
 
@@ -113,7 +116,7 @@ describe('answerComment on a mark the session holds', () => {
       author: 'Grace',
       at: '2026-05-06T07:08:09.000Z',
     });
-    expect(coreStore.get().notice).toBe('Accepted · Grace');
+    expect(toastText()).toBe('Accepted · Grace');
   });
 
   it('says only the state when no author is set', () => {
@@ -122,7 +125,7 @@ describe('answerComment on a mark the session holds', () => {
 
     answerComment(host, { pending: true, id: 'a', pageIndex: 0 }, { kind: 'state', state: 'Rejected' });
 
-    expect(coreStore.get().notice).toBe('Rejected');
+    expect(toastText()).toBe('Rejected');
   });
 
   it('marks nothing dirty when no tab is open', () => {
@@ -133,7 +136,7 @@ describe('answerComment on a mark the session holds', () => {
     answerComment(host, { pending: true, id: 'a', pageIndex: 0 }, { kind: 'reply', contents: 'Hi' });
 
     expect(setDirty).not.toHaveBeenCalled();
-    expect(coreStore.get().notice).toBe('Reply added; it is saved together with the comment.');
+    expect(toastText()).toBe('Reply added; it is saved together with the comment.');
   });
 });
 
@@ -144,7 +147,7 @@ describe('answerComment on a comment the file carries', () => {
 
     answerComment(host, { pending: false, id: '17R', pageIndex: 2 }, { kind: 'reply', contents: 'Done' });
 
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastText()).toBeNull();
     expect(writeFileAnnotation).toHaveBeenCalledTimes(1);
     const [label, write, done] = writeFileAnnotation.mock.calls[0] as unknown as [
       unknown,
@@ -174,6 +177,25 @@ describe('answerComment on a comment the file carries', () => {
       ],
       { signal },
     );
+  });
+
+  it('answers whether the reply is in the file: not when it is refused, and only once it is written', async () => {
+    const { host, writeFileAnnotation } = hostFor(openSession());
+    const target = { pending: false, id: '17R', pageIndex: 2 } as const;
+    const reply = { kind: 'reply', contents: 'Done' } as const;
+
+    writeFileAnnotation.mockReturnValueOnce(false);
+    expect(answerComment(host, target, reply)).toBe(false);
+
+    writeFileAnnotation.mockReturnValueOnce(true);
+    const answer = answerComment(host, target, reply);
+    const taken = vi.fn();
+    void Promise.resolve(answer).then(taken);
+    await Promise.resolve();
+    expect(taken).not.toHaveBeenCalled();
+    const written = (writeFileAnnotation.mock.calls[1] as unknown[])[4] as () => void;
+    written();
+    await expect(answer).resolves.toBe(true);
   });
 
   it('writes a state record through the file-annotation writer', async () => {

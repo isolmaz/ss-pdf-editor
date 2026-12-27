@@ -11,6 +11,8 @@ import { createTranslator, ToolError, type Translator } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { storedCopyWarning } from '../../notices';
 import { coreStore, initialCoreState } from '../core/core-store';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts, showResult, toastStore } from '../core/toast-store';
 import { draftWrites, persistedKeysRecorded, persistenceStore, resetPersistence } from './persistence-store';
 import { useDraftAutosave, useVaultChannel } from './use-vault-sync';
 import { fakeChannel, openTab } from './vault.fixtures';
@@ -42,6 +44,7 @@ function Channel(props: { readonly store: SessionStore }) {
 beforeEach(() => {
   vi.useFakeTimers();
   coreStore.set(initialCoreState());
+  clearToasts();
   resetPersistence();
   channels.create.mockReset();
 });
@@ -111,9 +114,7 @@ describe('useDraftAutosave', () => {
       />,
     );
     await act(() => vi.advanceTimersByTimeAsync(600));
-    expect(coreStore.get().notice).toBe(
-      `${current.current(error.messageKey)} ${current.current(error.hintKey)}`,
-    );
+    expect(toastText()).toBe(`${current.current(error.messageKey)} ${current.current(error.hintKey)}`);
   });
 
   it('still writes the tabs after one whose write failed, and words the first failure', async () => {
@@ -132,7 +133,7 @@ describe('useDraftAutosave', () => {
     await act(() => vi.advanceTimersByTimeAsync(600));
 
     expect(persist.mock.calls).toEqual([[first.id], [second.id], [third.id]]);
-    expect(coreStore.get().notice).toBe(storedCopyWarning(refused, en));
+    expect(toastText()).toBe(storedCopyWarning(refused, en));
   });
 
   it('says the stored copy was refused once, however often the write fails', async () => {
@@ -145,12 +146,14 @@ describe('useDraftAutosave', () => {
     const { rerender } = render(<Autosave store={store} persist={persist} translator={translator} />);
     await act(() => vi.advanceTimersByTimeAsync(600));
     const warning = storedCopyWarning(refused, en);
-    expect(coreStore.get().notice).toBe(warning);
-    coreStore.set({ notice: `Opened. ${warning}` });
+    expect(toastText()).toBe(warning);
+    showResult('Opened.');
     openTab(store, 'two', 'b.pdf');
     rerender(<Autosave store={store} persist={persist} translator={translator} />);
     await act(() => vi.advanceTimersByTimeAsync(600));
-    expect(coreStore.get().notice).toBe(`Opened. ${warning}`);
+    // The failure that repeats covers no message; the first one comes back by itself.
+    expect(toastText()).toBe('Opened.');
+    expect(toastStore.get().waiting.map(({ text }) => text)).toEqual([warning]);
   });
 });
 

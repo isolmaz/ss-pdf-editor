@@ -5,8 +5,8 @@
 
 export const signaturePart = {
   'sig.dialog.title': 'İmza ekle',
-  'sig.dialog.intro':
-    'İmzanızı çizin, yazın ya da bir fotoğrafından alın; sonra sayfada yerleştireceğiniz yere tıklayın.',
+  'sig.dialog.intro': 'İmzanızı hazırlayın, sonra sayfada koyacağınız yere tıklayın.',
+  'sig.method': 'Yöntem',
   'sig.notCertified':
     'Bu, sertifikalı bir dijital imza değil, sayfaya eklenen bir görseldir. Belgenin imzadan sonra değişmediğini kanıtlamak için “Sertifikayla imzala”yı kullanın.',
   'sig.role': 'Tür',
@@ -16,7 +16,6 @@ export const signaturePart = {
   'sig.tab.type': 'Yaz',
   'sig.tab.upload': 'Görselden',
   'sig.draw.area': 'İmza çizim alanı',
-  'sig.draw.hint': 'Fare, kalem ya da parmağınızla çizin.',
   'sig.draw.clear': 'Temizle',
   'sig.draw.undo': 'Son çizgiyi geri al',
   'sig.type.label': 'Ad soyad',
@@ -38,7 +37,6 @@ export const signaturePart = {
   'sig.saved.use': 'Kullan: {label}',
   'sig.saved.delete': 'Kayıtlı imzayı sil: {label}',
   'sig.preview': 'Önizleme',
-  'sig.empty': 'Önce bir imza çizin, yazın ya da görsel seçin.',
   'sig.place': 'Yerleştir',
   'sig.cancel': 'Vazgeç',
   'sig.placing': 'Yerleştirmek için sayfada bir yere tıklayın. Esc ile vazgeçin.',
@@ -56,7 +54,4 @@ export const signaturePart = {
   'tool.hint.stamp': 'Yerleştirmek için sayfaya tıklayın; Esc ile vazgeçin.',
   'op.note.stamp.added': '{kind} damga notu olarak eklendi.',
   'op.note.stamp.resized': 'Damga notunun boyutu değiştirildi; görsel yeniden kodlanmadı.',
-
-  'home.tool.signature': 'Çizin, yazın ya da fotoğraftan yükleyin; paraf da olur.',
-  'home.tool.imageAdd': 'PNG, JPEG, WebP, GIF veya BMP yerleştirin; taşıyın, döndürün ve boyutlandırın.',
 } as const;

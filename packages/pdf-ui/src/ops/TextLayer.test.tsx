@@ -1,15 +1,15 @@
 // @vitest-environment happy-dom
 /**
- * The text tool's layer: the blocks MuPDF reads from a page are drawn as boxes over the
- * page as it is laid out now, each marked with what an edit can do to it; a click hands an
- * editable block to the app, a block that cannot be edited is never handed over, and a page
- * that cannot be read says so instead of showing an empty overlay.
+ * The text tool's layer: the blocks MuPDF reads from a page are outlined over the page as it is
+ * laid out now, each marked with what an edit can do to it; a click or Enter hands the paragraph
+ * and the place of the caret to the app, and a page that cannot be read says so instead of showing
+ * an empty overlay.
  */
 
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cleanup, render, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { loadMupdf } from 'pdf-core/engines/mupdf';
 import { loadTextFonts, readPageText } from 'pdf-core/text-source';
@@ -89,23 +89,23 @@ const viewerFor = (rotation: 0 | 90 | 180 | 270, onScreen = true): ViewerApi =>
     pageRect: () => (onScreen ? { x: 100, y: 50, width: 400, height: 400 } : null),
     pageGeometry: () => ({ x: 0, y: 0, width: 200, height: 200, rotation }),
     containerRect: () => ({ x: 0, y: 0, width: 1000, height: 1000 }),
+    pointToPage: (x: number, y: number) => ({ pageIndex: 0, x: (x - 100) / 2, y: (y - 50) / 2 }),
   }) as unknown as ViewerApi;
 
 function show(bytes: Uint8Array, overrides: Partial<TextLayerProps> = {}) {
   const onSelect = vi.fn();
-  const onClose = vi.fn();
   const props: TextLayerProps = {
     t: createTranslator('en'),
     viewer: viewerFor(0),
     layout: 0,
     bytes,
     pageIndex: 0,
+    editing: null,
     onSelect,
-    onClose,
     ...overrides,
   };
   const view = render(<TextLayer {...props} />);
-  return { onSelect, onClose, view, props };
+  return { onSelect, view, props };
 }
 
 const blocks = () => [...document.querySelectorAll<HTMLButtonElement>('[data-text-block]')];
@@ -247,11 +247,78 @@ describe('TextLayer', () => {
     expect(onSelect.mock.calls[0]?.[0]).toMatchObject({ editable: true, substitutionRequired: false });
   });
 
-  it('never hands over a paragraph that cannot be edited', async () => {
+  it('hands over a paragraph that cannot be edited as such, with the reason', async () => {
     const { onSelect } = show(await textPage());
     await waitFor(() => expect(blocks()).toHaveLength(3));
     await userEvent.click(blockWith('Turned'));
-    expect(onSelect).not.toHaveBeenCalled();
+    expect(onSelect.mock.calls).toEqual([
+      [expect.objectContaining({ editable: false, reasonKey: 'textedit.reason.rotated' })],
+    ]);
+    expect(document.activeElement).toBe(blockWith('Turned'));
+  });
+
+  it('puts the caret where the click fell, and at the end for the keyboard', async () => {
+    const { onSelect } = show(await textPage());
+    await waitFor(() => expect(blocks()).toHaveLength(3));
+    const plain = blockWith('Plain');
+    const [left, top] = [px(plain.style.left), px(plain.style.top) + 5];
+    const width = px(plain.style.width);
+    const caretFor = (clientX: number) => {
+      fireEvent.click(plain, { detail: 1, clientX, clientY: top });
+      return onSelect.mock.lastCall?.[0].caret;
+    };
+    expect(caretFor(left)).toBe(0);
+    expect(caretFor(left + width)).toBe(5);
+    // "Pl|ain" in Helvetica: 667 + 222 of 2223 units.
+    expect(caretFor(left + width * 0.4)).toBe(2);
+
+    const user = userEvent.setup();
+    plain.blur();
+    await user.tab();
+    expect(document.activeElement).toBe(plain);
+    await user.keyboard('{Enter}');
+    expect(onSelect.mock.lastCall?.[0]).toMatchObject({ caret: 5, block: { text: 'Plain' } });
+  });
+
+  it('leaves the place of the paragraph being typed in to its editor, and focuses it afterwards', async () => {
+    const { view, props } = show(await textPage());
+    await waitFor(() => expect(blocks()).toHaveLength(3));
+    const id = blockWith('Plain').getAttribute('data-text-block') as string;
+    view.rerender(<TextLayer {...props} editing={id} />);
+    expect(blocks().map((block) => block.getAttribute('data-block-text'))).toEqual(['Shipped', 'Turned']);
+    view.rerender(<TextLayer {...props} />);
+    expect(document.activeElement).toBe(blockWith('Plain'));
+  });
+
+  it('gives the focus back to the paragraph in the same place once a rewritten page is drawn', async () => {
+    const { view, props } = show(await textPage());
+    await waitFor(() => expect(blocks()).toHaveLength(3));
+    blockWith('Shipped').focus();
+    // The viewer swaps the document: for a moment it has no place for the page, then the page is read.
+    view.rerender(<TextLayer {...props} viewer={viewerFor(0, false)} />);
+    expect(blocks()).toHaveLength(0);
+    expect(document.activeElement).toBe(document.body);
+    view.rerender(<TextLayer {...props} />);
+    expect(document.activeElement).toBe(blockWith('Shipped'));
+    view.rerender(<TextLayer {...props} bytes={await textPage('Changed')} />);
+    await waitFor(() => expect(blockWith('Changed')).toBeDefined());
+    expect(document.activeElement).toBe(blockWith('Shipped'));
+  });
+
+  it('takes no focus back once the user has moved it on', async () => {
+    const { view, props } = show(await textPage());
+    await waitFor(() => expect(blocks()).toHaveLength(3));
+    blockWith('Shipped').focus();
+    blockWith('Shipped').blur();
+    view.rerender(<TextLayer {...props} viewer={viewerFor(0, false)} />);
+    view.rerender(<TextLayer {...props} />);
+    expect(document.activeElement).toBe(document.body);
+
+    blockWith('Shipped').focus();
+    view.rerender(<TextLayer {...props} pageIndex={1} viewer={viewerFor(0, false)} />);
+    view.rerender(<TextLayer {...props} />);
+    await waitFor(() => expect(blocks()).toHaveLength(3));
+    expect(document.activeElement).toBe(document.body);
   });
 
   it('keeps the page’s own focus: pressing a box does not take it', async () => {
@@ -353,22 +420,6 @@ describe('TextLayer', () => {
     view.rerender(<TextLayer {...props} bytes={await textPage()} />);
     await waitFor(() => expect(blocks()).toHaveLength(3));
     expect(failure()).toBeNull();
-  });
-
-  it('closes on Escape and on no other key', async () => {
-    const { onClose } = show(await textPage());
-    const user = userEvent.setup();
-    await user.keyboard('a{Enter}');
-    expect(onClose).not.toHaveBeenCalled();
-    await user.keyboard('{Escape}');
-    expect(onClose).toHaveBeenCalledOnce();
-  });
-
-  it('stops listening for Escape once it is removed', async () => {
-    const { onClose, view } = show(await textPage());
-    view.unmount();
-    await userEvent.setup().keyboard('{Escape}');
-    expect(onClose).not.toHaveBeenCalled();
   });
 });
 

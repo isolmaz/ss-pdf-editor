@@ -11,7 +11,7 @@ import type { OperationRunContext, OpRunResult } from 'pdf-ui/ui';
 import { lazy, useMemo } from 'react';
 import { downloadFiles } from '../../operations';
 import { SHELL_SHORTCUT_GROUPS } from '../../useShortcuts';
-import { showNotice } from '../core/core-store';
+import { showResult } from '../core/toast-store';
 import { DialogBoundary } from '../shell/SurfaceBoundaries';
 import { closeBatchDialog, closeStartDialog, reportClosed, useDialogs } from './dialogs-store';
 
@@ -25,7 +25,7 @@ const BatchDialog = lazy(async () => {
 });
 /**
  * The modal host of an operation that starts a document (blank, images, merge): it runs
- * with no document open, so it cannot live in a tab's tools panel.
+ * with no document open, so it cannot live in a tab's right panel.
  */
 const StartDialog = lazy(async () => {
   const module = await import('pdf-ui/dialog');
@@ -37,8 +37,8 @@ const ReportDialog = lazy(async () => {
   return { default: module.ReportDialog };
 });
 /**
- * The keyboard shortcut list. Help is not a document operation — it opens with no tab
- * and in either mode — but it carries Kumo's dialog primitives, so it rides the dialog
+ * The keyboard shortcut list. Help is not a document operation — it opens with no tab —
+ * but it carries Kumo's dialog primitives, so it rides the dialog
  * boundary with the other modals rather than the first paint.
  */
 const ShortcutsDialog = lazy(async () => {
@@ -90,7 +90,7 @@ export function BatchDialogHost({ t }: { readonly t: Translator }) {
         open={batchOpen}
         onClose={closeBatchDialog}
         onDownload={downloadFiles}
-        onNotice={showNotice}
+        onNotice={showResult}
       />
     </DialogBoundary>
   );

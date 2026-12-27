@@ -9,8 +9,12 @@ import type { OperationNote } from 'pdf-core/ops/types';
 import { ToolError } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Operations from '../../operations';
-import { cancelOperation, coreStore, isBusy, operationRunning, setBusy } from '../core/core-store';
+import { cancelOperation, isBusy, operationRunning, setBusy } from '../core/core-store';
 import { dropHandle, handleFor } from '../core/handles';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
+import { writeContext } from '../core/write.fixtures';
+import type { DocumentWrite } from '../core/write-document';
 import { type MarksWorld, marksWorld, t } from './marks-fixtures';
 import { applyWriterOutcome, writeLayers } from './writer';
 
@@ -29,7 +33,7 @@ vi.mock('../../lazy-ops', () => ({ applyLayerWrite: mocks.applyLayerWrite }));
 
 const produced = { name: 'produced' };
 const base = new Uint8Array([4, 5]);
-const notice = () => coreStore.get().notice;
+const notice = toastText;
 const signal = new AbortController().signal;
 
 function outcome(notes: readonly OperationNote[], incremental = false): OperationOutcome {
@@ -48,8 +52,14 @@ function outcome(notes: readonly OperationNote[], incremental = false): Operatio
 }
 
 let world: MarksWorld;
+/** The write the outcome belongs to. */
+const write = (): DocumentWrite => {
+  const { tab, handle, session } = world;
+  return { tab, handle, signal, context: writeContext({ store: session, t, tab, handle }) };
+};
 
 beforeEach(() => {
+  clearToasts();
   vi.resetAllMocks();
   mocks.applyProducedBytes.mockResolvedValue(produced);
   mocks.materializeBase.mockResolvedValue(base);
@@ -59,7 +69,7 @@ afterEach(() => dropHandle(world.tab.id));
 
 describe('applyWriterOutcome', () => {
   it('says the label and journals nothing when the writer gave the same bytes back', async () => {
-    await applyWriterOutcome(world.host, world.tab, world.handle, outcome([], true), 'panel.layers', signal);
+    await applyWriterOutcome(world.host, write(), outcome([], true), 'panel.layers');
     expect(notice()).toBe(t('panel.layers'));
     expect(mocks.applyProducedBytes).not.toHaveBeenCalled();
     expect(handleFor(world.tab.id)).toBe(world.handle);
@@ -70,14 +80,7 @@ describe('applyWriterOutcome', () => {
       { kind: 'preserved', key: 'ann.remove' },
       { kind: 'warning', key: 'ann.removed', params: { count: 3 } },
     ];
-    await applyWriterOutcome(
-      world.host,
-      world.tab,
-      world.handle,
-      outcome(notes, true),
-      'panel.layers',
-      signal,
-    );
+    await applyWriterOutcome(world.host, write(), outcome(notes, true), 'panel.layers');
     expect(notice()).toBe(t('ann.removed', { count: 3 }));
     expect(mocks.applyProducedBytes).not.toHaveBeenCalled();
   });
@@ -85,18 +88,16 @@ describe('applyWriterOutcome', () => {
   it('says a note that carries no parameters', async () => {
     await applyWriterOutcome(
       world.host,
-      world.tab,
-      world.handle,
+      write(),
       outcome([{ kind: 'lost', key: 'ann.remove' }], true),
       'panel.layers',
-      signal,
     );
     expect(notice()).toBe(t('ann.remove'));
   });
 
   it('journals the produced bytes, swaps the handle and says the label', async () => {
     const result = outcome([{ kind: 'preserved', key: 'ann.remove' }]);
-    await applyWriterOutcome(world.host, world.tab, world.handle, result, 'panel.layers', signal);
+    await applyWriterOutcome(world.host, write(), result, 'panel.layers');
     expect(mocks.applyProducedBytes).toHaveBeenCalledWith(
       expect.objectContaining({ tab: world.tab, handle: world.handle }),
       result.bytes,
@@ -116,7 +117,7 @@ describe('applyWriterOutcome', () => {
       { kind: 'preserved', key: 'ann.remove' },
       { kind: 'lost', key: 'ann.transform' },
     ];
-    await applyWriterOutcome(world.host, world.tab, world.handle, outcome(notes), 'panel.layers', signal);
+    await applyWriterOutcome(world.host, write(), outcome(notes), 'panel.layers');
     expect(notice()).toBe(`${t('ann.removed', { count: 1 })} ${t('ann.transform')}`);
   });
 });
@@ -171,13 +172,13 @@ describe('writeLayers', () => {
     world.session.closeTab(world.tab.id);
     await writeLayers(world.host, request);
     expect(mocks.materializeBase).not.toHaveBeenCalled();
-    expect(coreStore.get().notice).not.toBe(t('op.busy'));
+    expect(toastText()).not.toBe(t('op.busy'));
   });
 
   it('refuses while another operation holds the document', async () => {
     setBusy(true);
     await writeLayers(world.host, request);
-    expect(coreStore.get().notice).toBe(t('op.busy'));
+    expect(toastText()).toBe(t('op.busy'));
     expect(mocks.materializeBase).not.toHaveBeenCalled();
     expect(isBusy()).toBe(true);
   });

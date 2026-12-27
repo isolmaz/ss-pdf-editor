@@ -11,5 +11,4 @@ export const dialogsPart = {
   'dialog.review': 'Review the result',
   'dialog.result.changed': 'Changes',
   'dialog.result.warnings': 'Warnings',
-  'dialog.redactMark.page': 'Page {page}',
 } as const;

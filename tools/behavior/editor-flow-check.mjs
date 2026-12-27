@@ -94,8 +94,7 @@ function buildFixture(dir) {
 /**
  * `--only <regex>` runs a subset, in the file's order, for bisecting which earlier check
  * leaves the session in a state where a real press is lost. A subset run still needs the checks a step depends on — the
- * point test is a comment on a mark, and every page check needs the interface-mode step
- * that leaves the simple mode, for instance — so the filter is inclusive by name.
+ * point test is a comment on a mark, for instance — so the filter is inclusive by name.
  */
 const onlyPattern = (() => {
   const index = args.indexOf('--only');
@@ -169,13 +168,9 @@ async function recoverFromFailure() {
       await close.click();
       await page.getByRole('dialog').waitFor({ state: 'hidden' });
     }
-    // An operation left open in the tools panel is closed the same way a user would; its way
-    // back disappearing is the proof the panel closed.
-    const back = page.getByRole('button', { name: 'Tüm araçlara dön', exact: true }).first();
-    if ((await back.count()) > 0 && (await back.isVisible())) {
-      await back.click();
-      await back.waitFor({ state: 'hidden', timeout: 10_000 });
-    }
+    // A form or view left open beside the page is closed the way a user would.
+    const closePanel = page.getByRole('button', { name: 'Paneli kapat', exact: true }).last();
+    if ((await closePanel.count()) > 0 && (await closePanel.isVisible())) await closePanel.click();
   } catch {
     // the tab may be gone; the next check reports that on its own
   }
@@ -237,32 +232,63 @@ function pageOption(index) {
   return page.locator(`[data-page-option="${index}"]`).first();
 }
 
-/**
- * A panel tab, by its own Turkish label — the left `DocumentPanel` or the right `Dock`. The
- * dock marks the tab it shows with `aria-selected` in the same render that swaps the panel
- * body, so the tab reading as selected is the signal that the panel is the one asked for.
- */
-async function openTab(label) {
-  const tab = page.getByRole('tab', { name: label, exact: true }).first();
-  await tab.click();
-  await page
-    .getByRole('tab', { name: label, exact: true, selected: true })
-    .first()
-    .waitFor({ state: 'visible', timeout: 10_000 });
+/** A tool of the row, by its own Turkish label. */
+function toolButton(tool) {
+  return page.getByRole('toolbar').getByRole('button', { name: tool, exact: true });
+}
+
+/** Show the tools of a task, by the Turkish label of its tab. */
+async function openTask(task) {
+  await page.getByRole('tab', { name: task, exact: true }).click();
+  await page.getByRole('toolbar', { name: task, exact: true }).waitFor({ state: 'visible', timeout: 10_000 });
+}
+
+/** Go to a task and press one of its tools, in the row or in its "Daha fazla" list. */
+async function runTool(task, tool) {
+  await openTask(task);
+  const button = toolButton(tool);
+  if (await button.isVisible()) {
+    await button.click();
+    return;
+  }
+  await toolButton('Daha fazla').click();
+  await page.getByRole('menuitem', { name: tool, exact: true }).click();
 }
 
 /**
- * The shell's own "at rest" signal: the tool strip's settings group is disabled unless the
- * document is editable (`isEditable`: the viewer shows the working version and no operation
- * holds the shell) and, for the select tool, the file's own annotations are read. After an
- * operation lands this is the moment the next press can be trusted not to meet a half-swapped
- * viewer.
+ * Have a view beside the page: press its tool unless the panel already shows it. The panel is a
+ * region named by its title, which can be longer than the name of the tool.
+ */
+async function openPanel(task, tool, title = tool) {
+  const panel = page.getByRole('region', { name: title, exact: true });
+  if (!(await panel.isVisible())) await runTool(task, tool);
+  await panel.waitFor({ state: 'visible', timeout: 15_000 });
+  return panel;
+}
+
+/** Wait until the page list beside the page shows `count` pages; the Pages task shows them as cards too. */
+async function waitForPages(count, timeout) {
+  await page.waitForFunction(
+    (expected) =>
+      document.querySelectorAll('[aria-label="Sol panel"] [role="option"][data-page-option]').length ===
+      expected,
+    count,
+    { timeout },
+  );
+}
+
+/**
+ * The shell's own "at rest" signal: a tool that changes the document is disabled unless the
+ * document is editable (the viewer shows the working version and no operation holds the shell).
+ * After an operation lands this is the moment the next press can be trusted not to meet a
+ * half-swapped viewer.
  */
 async function documentAtRest(timeout = 60_000) {
+  await openTask('Not al');
   await page
-    .locator('fieldset[aria-label="Araç ayarları"]:enabled')
-    .first()
-    .waitFor({ state: 'attached', timeout });
+    .getByRole('toolbar')
+    .getByRole('button', { name: 'Vurgula', exact: true, disabled: false })
+    .waitFor({ state: 'visible', timeout });
 }
 
 /** The status line (`role="status"`) that carries `text`. */
@@ -301,51 +327,8 @@ async function notesWithRow(pattern, what, timeout = 15_000) {
   return list.innerText();
 }
 
-/** A menu entry's name is its label, then its shortcut when it has one. */
-function menuLabel(label) {
-  return new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?: \\S.*)?$`);
-}
-
 /**
- * A menu command, by its own Turkish label (the dictionary's copy, never a
- * paraphrase). The menu bar is a real ARIA menubar: the triggers are
- * `role="menuitem"` inside `role="menubar"`, the panel is `role="menu"`.
- */
-async function runMenuCommand(menu, command) {
-  const bar = page.getByRole('menubar');
-  await bar.getByRole('menuitem', { name: menu, exact: true }).first().click();
-  // Toggle commands (the annotation tools, reading mode, the docks) are
-  // `menuitemcheckbox`; a command without a `checked` state is a plain menu item.
-  const label = menuLabel(command);
-  const item = page
-    .getByRole('menu')
-    .getByRole('menuitem', { name: label })
-    .or(page.getByRole('menu').getByRole('menuitemcheckbox', { name: label }))
-    .first();
-  await item.waitFor({ state: 'visible', timeout: 10_000 });
-  await item.click();
-  await page.getByRole('menu').waitFor({ state: 'hidden', timeout: 10_000 });
-}
-
-/**
- * Whether the named menu offers the named command right now: the same bar and the same
- * `role`/label pair `runMenuCommand` drives, opened and closed without running anything.
- * The interface-mode step reads the mode from this surface — the one the page checks
- * depend on — instead of from the storage key the switch persists.
- */
-async function menuOffers(menu, command) {
-  const bar = page.getByRole('menubar');
-  await bar.getByRole('menuitem', { name: menu, exact: true }).first().click();
-  const panel = page.getByRole('menu');
-  await panel.waitFor({ state: 'visible', timeout: 10_000 });
-  const offered = (await panel.getByRole('menuitem', { name: menuLabel(command) }).count()) > 0;
-  await page.keyboard.press('Escape');
-  await panel.waitFor({ state: 'hidden', timeout: 10_000 });
-  return offered;
-}
-
-/**
- * The operation form: every capability opens in the tools panel as a region named by its
+ * The operation form: every capability opens in the right panel as a region named by its
  * title. "Uygula" runs it; a clean result is applied at once, one that lost or approximated
  * something shows its report first and "Belgeye uygula" applies it.
  */
@@ -361,11 +344,12 @@ async function waitForOperationForm(timeout) {
  * when the result had to be read first, and null when it was applied at once.
  */
 async function confirmDialog() {
-  // The tools panel's operation region, identified by its way back — a locator that
-  // survives the form turning into its report.
+  // The right panel, identified by the way out in its head — a locator that survives the form
+  // turning into its report.
   const form = page
     .getByRole('region')
-    .filter({ has: page.getByRole('button', { name: 'Tüm araçlara dön' }) });
+    .filter({ has: page.getByRole('button', { name: 'Paneli kapat', exact: true }) })
+    .filter({ hasNot: page.locator('[data-page-option]') });
   const review = form.getByRole('heading', { name: 'Sonucu gözden geçir', exact: true });
   await form.getByRole('button', { name: 'Uygula', exact: true }).click();
   const deadline = Date.now() + 90_000;
@@ -392,9 +376,11 @@ async function confirmDialog() {
   }
 }
 
-/** The report of a result that was applied at once: the notice's "Ayrıntılar" opens it. */
+/** The report of a result that was applied at once: the change history opens it. */
 async function openAppliedReport() {
-  await page.getByRole('button', { name: 'Ayrıntılar', exact: true }).click();
+  await page.locator('header button[aria-haspopup="menu"]').first().click();
+  await page.getByRole('menuitem', { name: 'Değişiklik geçmişi', exact: true }).click();
+  await page.getByRole('button', { name: 'Son işlemin raporu', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await dialog.waitFor({ state: 'visible', timeout: 10_000 });
   const report = await dialog.innerText();
@@ -502,10 +488,10 @@ try {
       state: 'attached',
       timeout: 30_000,
     });
-    await page.waitForSelector('footer', { timeout: 30_000 });
+    await page.getByText('Dosyalarınız cihazınızdan çıkmaz').waitFor({ timeout: 30_000 });
     const isolated = await page.evaluate(() => globalThis.crossOriginIsolated === true);
     if (!isolated) throw new Error('crossOriginIsolated is false: COOP/COEP are not in force');
-    return 'shell painted, file input + status bar present, crossOriginIsolated';
+    return 'shell painted, file input + privacy line present, crossOriginIsolated';
   });
 
   await check(`open: status bar reads "Sayfa 1 / ${FIXTURE_PAGES}"`, async () => {
@@ -515,12 +501,12 @@ try {
     const expected = `Sayfa 1 / ${FIXTURE_PAGES}`;
     await page.waitForFunction(
       (total) => {
-        const footer = document.querySelector('footer');
-        const field = footer?.querySelector('input[aria-label="Sayfa numarası"]');
+        const bar = document.querySelector('section[aria-label="Alt çubuk"]');
+        const field = bar?.querySelector('input[aria-label="Sayfa numarası"]');
         return (
           field instanceof HTMLInputElement &&
           field.value === '1' &&
-          (footer?.textContent ?? '').includes(`/ ${total}`)
+          (bar?.textContent ?? '').includes(`/ ${total}`)
         );
       },
       FIXTURE_PAGES,
@@ -529,57 +515,22 @@ try {
     return expected;
   });
 
-  /**
-   * The interface mode is the UI prerequisite of every page-organising check below, and
-   * the shell starts in **simple** (`apps/web/src/interface-mode.ts`): the menu the bar
-   * builds is filtered by mode, so `page.insert` ("Sayfa ekle") and `page.labels` ("Sayfa
-   * etiketleri") — the commands `page management` and `page labels` run — are absent
-   * until the mode changes, and the export and reopen checks then fail downstream on a
-   * page count the harness never wrote. So the default is exercised where a user meets
-   * it, and the mode is left the way a user leaves it: through the settings dialog's
-   * mode choice, judged on the menu that has to offer the commands afterwards. The
-   * storage key is never written from here — that would test the app's filter without
-   * testing the control that is supposed to lift it.
-   */
-  await check(
-    'interface mode: the default simple mode hides the page commands, and the switch reveals them',
-    async () => {
-      const commands = ['Sayfa ekle', 'Sayfa etiketleri'];
-      // The Turkish copy is this harness's own premise. Every locator quotes it, and the
-      // shell picks it for anything but an English browser, so it is asserted where it
-      // is visible rather than assumed from the machine's language.
-      await page.getByRole('button', { name: 'Ayarlar', exact: true }).first().click();
-      const settings = page.getByRole('dialog', { name: 'Ayarlar' });
-      await settings.waitFor({ state: 'visible', timeout: 15_000 });
-      const simple = settings.getByRole('radio', { name: 'Basit mod' });
-      if (!(await simple.isChecked())) throw new Error('the shell did not start in the simple mode');
-      await settings.getByRole('button', { name: 'Kapat', exact: true }).click();
-      for (const command of commands) {
-        if (await menuOffers('Sayfa', command))
-          throw new Error(`the simple mode still offered "${command}" — the filter is not in force`);
-      }
-      await page.getByRole('button', { name: 'Ayarlar', exact: true }).first().click();
-      await settings.getByRole('radio', { name: 'Gelişmiş mod' }).check();
-      await settings.getByRole('button', { name: 'Kapat', exact: true }).click();
-      await settings.waitFor({ state: 'hidden', timeout: 15_000 });
-      // The switch's own state and the shell's mode state are two updates; a menu probed in
-      // between would be one render behind, which is a timing artefact and not a missing
-      // command. The shell's own evidence that it re-filtered comes first — the left dock's
-      // structure tabs exist only in the advanced mode (`SIMPLE_MODE_DOCK_TABS`) — and the
-      // menu is read after it, once, so a command that is still missing is a real failure.
-      await page
-        .getByRole('tab', { name: 'Katmanlar', exact: true })
-        .first()
-        .waitFor({ state: 'visible', timeout: 15_000 });
-      for (const command of commands) {
-        if (!(await menuOffers('Sayfa', command)))
-          throw new Error(`"${command}" is still missing after the switch to the advanced mode`);
-      }
-      return `simple (default) → advanced through the settings; ${commands
-        .map((command) => `"${command}"`)
-        .join(' and ')} absent before, offered after`;
-    },
-  );
+  await check('tasks: every task is offered from the start, with the page commands in theirs', async () => {
+    // The Turkish copy is this harness's own premise: every locator quotes it.
+    const tasks = await page.getByRole('tablist', { name: 'Görevler' }).getByRole('tab').allInnerTexts();
+    const wanted = ['Düzenle', 'Not al', 'Sayfalar', 'Doldur ve imzala', 'Gizle ve koru', 'Belge araçları'];
+    if (tasks.map((name) => name.trim()).join('|') !== wanted.join('|'))
+      throw new Error(`the task row reads ${tasks.join(', ')}`);
+    await openTask('Sayfalar');
+    if (!(await toolButton('Sayfa ekle').isEnabled())) throw new Error('"Sayfa ekle" cannot be used');
+    await toolButton('Daha fazla').click();
+    const labels = page.getByRole('menuitem', { name: 'Sayfa etiketleri', exact: true });
+    await labels.waitFor({ state: 'visible', timeout: 10_000 });
+    if (!(await labels.isEnabled())) throw new Error('"Sayfa etiketleri" cannot be used');
+    await page.keyboard.press('Escape');
+    await openTask('Not al');
+    return `${tasks.length} tasks; "Sayfa ekle" and "Sayfa etiketleri" offered under "Sayfalar"`;
+  });
 
   await check('search: the find bar reports matches for a text query', async () => {
     await page.keyboard.press('Control+f');
@@ -588,21 +539,22 @@ try {
     await field.fill('body line');
     await field.press('Enter');
     await page.waitForFunction(
-      () => /eşleşme/.test(document.querySelector('search')?.textContent ?? ''),
+      () =>
+        /^[1-9]\d* \/ [1-9]\d*$/.test(
+          document.querySelector('search [role="status"]')?.textContent?.trim() ?? '',
+        ),
       undefined,
       { timeout: 30_000 },
     );
     const label = await page.evaluate(
-      () => document.querySelector('search')?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+      () => document.querySelector('search [role="status"]')?.textContent?.trim() ?? '',
     );
     await page.keyboard.press('Escape');
-    return label;
+    return `match ${label}`;
   });
 
   await check('underline: our own layer marks text pdf.js has no writer for', async () => {
-    // The panel is opened first, in the order a user works: mark, then look.
-    await openTab('Notlar');
-    await runMenuCommand('Araçlar', 'Altı çizili');
+    await runTool('Not al', 'Altını çiz');
     const line = page.locator('.textLayer span').filter({ hasText: 'body line' }).first();
     await line.scrollIntoViewIfNeeded();
     const selected = await line.innerText();
@@ -616,6 +568,7 @@ try {
     await page.mouse.down();
     await page.mouse.move(box.x + box.width - 0.25, box.y + box.height / 2, { steps: 16 });
     await page.mouse.up();
+    await openPanel('Not al', 'Yorumlar');
     await page.waitForFunction(() =>
       [...document.querySelectorAll('ul[aria-label="Notlar"] > li')].some((row) =>
         row.textContent.includes('Altı çizili'),
@@ -647,7 +600,7 @@ try {
       undefined,
       { timeout: 10_000 },
     );
-    await runMenuCommand('Araçlar', 'Şekil çiz');
+    await runTool('Not al', 'Şekil çiz');
     // The layer takes the gesture itself, so the page is the only surface to wait for.
     const pageEl = page.locator('.pdfViewer .page').first();
     await pageEl.waitFor({ state: 'visible', timeout: 10_000 });
@@ -656,7 +609,7 @@ try {
     await page.mouse.down();
     await page.mouse.move(box.x + 300, box.y + 300, { steps: 10 });
     await page.mouse.up();
-    await openTab('Notlar');
+    await openPanel('Not al', 'Yorumlar');
     // The row the stroke commits is the signal that it landed; a missing one fails with the
     // rows the panel does list.
     await notesWithRow(/Şekil/, 'shape');
@@ -664,7 +617,7 @@ try {
   });
 
   await check('comment: a mark carries the text the user typed', async () => {
-    await openTab('Notlar');
+    await openPanel('Not al', 'Yorumlar');
     const editButton = page.getByRole('button', { name: 'Yorumu düzenle' }).first();
     await editButton.click();
     const area = page.locator('textarea').first();
@@ -687,12 +640,12 @@ try {
       return { x: rect.x, y: rect.y + rect.height / 2, width: rect.width };
     });
     if (line === null) throw new Error('no text line to drag over');
-    await runMenuCommand('Araçlar', 'Vurgu');
-    // The tool strip marks the armed tool as pressed; the stroke below is only a highlight
-    // once the strip says so.
+    await runTool('Not al', 'Vurgula');
+    // The tool row marks the armed tool as pressed; the stroke below is only a highlight
+    // once the row says so.
     await page
-      .getByRole('button', { name: 'Vurgu', exact: true, pressed: true })
-      .first()
+      .getByRole('toolbar')
+      .getByRole('button', { name: 'Vurgula', exact: true, pressed: true })
       .waitFor({ state: 'visible', timeout: 10_000 });
     await page.mouse.move(line.x + 2, line.y);
     await page.mouse.down();
@@ -704,13 +657,13 @@ try {
     // is the defect this guards; the export check asserts the `/Subtype` in the bytes.
     // The row is awaited on a short bound: the creator commits on release, so a row that
     // takes seconds is the defect, not a slow machine.
-    await openTab('Notlar');
+    await openPanel('Not al', 'Yorumlar');
     await notesWithRow(/Vurgu/, 'highlight', 5_000);
     return 'highlight listed in the panel immediately after the stroke';
   });
 
   await check('form panel: lists the field and fills it through the operation', async () => {
-    await openTab('Form alanları');
+    await openPanel('Doldur ve imzala', 'Formu doldur');
     const list = page.locator('ul[aria-label="Form alanları"]').first();
     await list.waitFor({ state: 'visible', timeout: 15_000 });
     const before = await list.innerText();
@@ -798,6 +751,7 @@ try {
       );
     }
     await documentAtRest();
+    await openPanel('Doldur ve imzala', 'Formu doldur');
     await row.getByRole('button').first().click();
     const reopened = page.locator('#form-musteri');
     await reopened.waitFor({ state: 'visible', timeout: 20_000 });
@@ -807,50 +761,35 @@ try {
   });
 
   await check('page management: delete two pages and insert one blank page', async () => {
-    // Select pages 2 and 3 in the Pages panel, then run the page delete action.
-    await openTab('Sayfalar');
+    // Select pages 2 and 3 in the page list, then run the page delete action over it.
+    await openTask('Not al');
     await pageOption(1).click();
     await pageOption(2).click({ modifiers: ['Control'] });
-    // The selection toolbar and the hovered page's own overlay both carry this label; the
-    // toolbar is the action on the whole selection, which is what this step exercises.
     await page
-      .getByRole('toolbar', { name: /^Seçim: 2 sayfa$/ })
+      .getByRole('region', { name: 'Sol panel' })
       .getByRole('button', { name: 'Sayfaları sil', exact: true })
       .click();
-    await page.waitForFunction(
-      (count) => (document.querySelector('footer')?.textContent ?? '').includes(`/ ${count}`),
-      FIXTURE_PAGES - 2,
-      { timeout: 30_000 },
-    );
-    const afterDelete = await page.evaluate(
-      () => document.querySelector('footer')?.textContent?.trim() ?? '',
-    );
+    await waitForPages(FIXTURE_PAGES - 2, 30_000);
 
     await page.keyboard.press('Escape');
     // The page count above is the working version's; the next command is offered only once
-    // the viewer shows that version and no operation holds the shell (`isEditable`), and the
-    // tool strip says so when it is.
+    // the viewer shows that version and no operation holds the shell.
     await documentAtRest();
-    await runMenuCommand('Sayfa', 'Sayfa ekle');
+    await runTool('Sayfalar', 'Sayfa ekle');
     await waitForOperationForm(60_000);
     await confirmDialog();
-    await page.waitForFunction(
-      (expected) => (document.querySelector('footer')?.textContent ?? '').includes(`/ ${expected}`),
-      FIXTURE_PAGES - 1,
-      { timeout: 90_000 },
-    );
-    const afterInsert = await page.evaluate(
-      () => document.querySelector('footer')?.textContent?.trim() ?? '',
-    );
-    return `${afterDelete} → ${afterInsert}`;
+    await waitForPages(FIXTURE_PAGES - 1, 90_000);
+    return `${FIXTURE_PAGES} → ${FIXTURE_PAGES - 2} → ${FIXTURE_PAGES - 1} pages`;
   });
 
   await check('header/footer: the stamp dialog writes page numbers', async () => {
-    await runMenuCommand('Araçlar', 'Sayfa numarası ve üst/alt bilgi');
+    await runTool('Sayfalar', 'Sayfa numarası ve üst/alt bilgi');
     await waitForOperationForm(15_000);
     const format = page.getByLabel('Biçim', { exact: true }).first();
     await format.fill('Sayfa {page} / {total}');
     await confirmDialog();
+    // The Pages task shows cards; the text of a page is on screen in the others.
+    await openTask('Not al');
     await page.waitForFunction(
       () =>
         [...document.querySelectorAll('.textLayer span')].some((span) =>
@@ -868,7 +807,7 @@ try {
   });
 
   await check('page labels: the dialog writes a label plan and reports it back', async () => {
-    await runMenuCommand('Sayfa', 'Sayfa etiketleri');
+    await runTool('Sayfalar', 'Sayfa etiketleri');
     await waitForOperationForm(15_000);
     // The report's read-back sentence is the operation's own evidence that the plan landed in
     // the written file — first label "1", last label the document's last page. It is read from
@@ -885,32 +824,18 @@ try {
   });
 
   await check('properties: the font inventory names Helvetica', async () => {
-    if ((await page.getByRole('tab', { name: 'Belge bilgileri', exact: true }).count()) === 0) {
-      await page.getByRole('menubar').getByRole('menuitem', { name: 'Görünüm', exact: true }).first().click();
-      const viewMenu = page.getByRole('menu');
-      await viewMenu.waitFor({ state: 'visible', timeout: 8000 });
-      await viewMenu.getByText('Sağ paneli aç/kapat', { exact: false }).first().click();
-      // The dock opening is what the next step presses on: its tab strip is the signal.
-      await page
-        .getByRole('tab', { name: 'Belge bilgileri', exact: true })
-        .first()
-        .waitFor({ state: 'visible', timeout: 10_000 });
-    }
-    await openTab('Belge bilgileri');
-    const panel = page.locator('div[role="tabpanel"], section').first();
-    await page.waitForFunction(() => /Helvetica/.test(document.body.innerText), undefined, {
-      timeout: 30_000,
-    });
-    const text = await panel.innerText().catch(() => document.body.innerText);
-    return text.replace(/\s+/g, ' ').slice(0, 140);
+    const panel = await openPanel('Belge araçları', 'Belge özellikleri');
+    await panel
+      .getByText(/Helvetica/)
+      .first()
+      .waitFor({ state: 'visible', timeout: 30_000 });
+    return (await panel.innerText()).replace(/\s+/g, ' ').slice(0, 140);
   });
 
   await check('redaction audit panel opens with its section', async () => {
-    await openTab('Karartma denetimi');
-    // "Karartma" is also the tab's own label, so the page text names it whether or not the
-    // panel opened. The panel's own control ("Yeniden çalıştır") exists only inside it, and
-    // the panel is a lazy chunk, so that control is what is waited for.
-    await page.getByRole('button', { name: 'Yeniden çalıştır', exact: true }).first().waitFor({
+    const panel = await openPanel('Gizle ve koru', 'Karartma denetimi');
+    // The title is there before the panel's own chunk; its control exists only in the panel itself.
+    await panel.getByRole('button', { name: 'Yeniden çalıştır', exact: true }).waitFor({
       state: 'visible',
       timeout: 15_000,
     });
@@ -922,10 +847,7 @@ try {
     // would write in place, without needing a File System Access handle in a
     // headless browser.
     const download = page.waitForEvent('download', { timeout: 120_000 });
-    await page.getByRole('menubar').getByRole('menuitem', { name: 'Dosya', exact: true }).first().click();
-    const fileMenu = page.getByRole('menu');
-    await fileMenu.waitFor({ state: 'visible', timeout: 10_000 });
-    await fileMenu.getByText('Dışa aktar', { exact: false }).first().click();
+    await page.getByRole('button', { name: 'İndir', exact: true }).click();
     const file = await download;
     const path = join(fixtureDir, 'saved.pdf');
     await file.saveAs(path);
@@ -983,12 +905,14 @@ try {
     const path = join(fixtureDir, 'saved.pdf');
     await page.setInputFiles('input[type="file"][accept*="application/pdf"]', path);
     await page.waitForSelector('.pdfViewer .page', { timeout: 60_000 });
-    await page.waitForFunction(
-      (expected) => (document.querySelector('footer')?.textContent ?? '').includes(`/ ${expected}`),
-      FIXTURE_PAGES - 1,
-      { timeout: 60_000 },
-    );
-    await openTab('Form alanları');
+    // The open document stays on screen until the file has been read.
+    await page
+      .getByRole('banner')
+      .getByRole('button', { name: 'saved.pdf', exact: true })
+      .waitFor({ state: 'visible', timeout: 60_000 });
+    await waitForPages(FIXTURE_PAGES - 1, 60_000);
+    await documentAtRest();
+    await openPanel('Doldur ve imzala', 'Formu doldur');
     const list = page.locator('ul[aria-label="Form alanları"]').first();
     await list.waitFor({ state: 'visible', timeout: 30_000 });
     const text = await list.innerText();
@@ -999,10 +923,12 @@ try {
   });
 
   await check('the page-action defect stays fixed: two rotations in a row both land', async () => {
-    await openTab('Sayfalar');
+    await openTask('Not al');
     await pageOption(0).click();
-    const right = page.getByRole('button', { name: 'Sağa döndür', exact: true }).first();
-    const applied = /Belgeye uygulandı/;
+    const right = page
+      .getByRole('region', { name: 'Sol panel' })
+      .getByRole('button', { name: 'Sağa döndür', exact: true });
+    const applied = '1 sayfa döndürüldü.';
     for (let turn = 1; turn <= 2; turn += 1) {
       // Both rotations word their result identically, so the line left by the first one is
       // closed before the second press: only a line that shows after the press can be that
@@ -1020,7 +946,7 @@ try {
     });
     if (shape === null) throw new Error('no canvas after the rotations');
     const download = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Dışa aktar', exact: true }).click();
+    await page.getByRole('button', { name: 'İndir', exact: true }).click();
     const path = join(fixtureDir, 'rotated.pdf');
     await (await download).saveAs(path);
     const rotated = readFixture(mupdf, readFileSync(path));

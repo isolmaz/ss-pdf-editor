@@ -1,14 +1,13 @@
 /**
  * What the user does to a document's pages and to its history: rotate, delete, move, insert,
- * undo, redo, and the Cancel on the progress overlay. The feature owns no state of its own —
- * the document is the session's, the busy gate and notice line are the core's — so these are
- * handlers over what the shell hands in. Every handler reads the tab, its engine handle and the
+ * undo and redo. The feature owns no state of its own — the document is the session's, the busy
+ * gate and the messages are the core's — so these are handlers over what the shell hands in. Every handler reads the tab, its engine handle and the
  * busy gate at the moment it runs, never from the render that created it.
  */
 
 import type { OperationProgress } from 'pdf-core/ops/types';
 import type { EngineValuesDraft, SessionStore } from 'pdf-model';
-import { failureLine, type Translator } from 'pdf-shared';
+import type { Translator } from 'pdf-shared';
 import { useCallback } from 'react';
 import {
   applyHistoryStep,
@@ -17,18 +16,14 @@ import {
   pageActionLabel,
   pendingOverlays,
 } from '../../operations';
-import {
-  cancelOperation as abortOperation,
-  beginOperation,
-  endOperation,
-  isBusy,
-  operationRunning,
-  refuseBusy,
-  setBusy,
-  showNotice,
-} from '../core/core-store';
-import { documentContext, refuseEdit } from '../core/document';
+import { isBusy, operationRunning, refuseBusy } from '../core/core-store';
+import { refuseEdit } from '../core/document';
 import { handleFor, swapHandle } from '../core/handles';
+import { stepPanel } from '../core/panel-steps';
+import { showChange, showFailure, showProblem, showResult } from '../core/toast-store';
+import { writeDocument } from '../core/write-document';
+import { clearPageSelection, selectPages } from '../open/open-store';
+import { withText } from '../selection/settle-text';
 import { historyNotice, historyPress, operationGate, pageSelection, stillCurrent } from './history-plan';
 
 /** What a page action needs from the shell. */
@@ -48,7 +43,6 @@ export interface StepHost {
   readonly t: Translator;
   /** Keep a tab's mark values until its viewer can take them; `undefined` forgets what was kept. */
   readonly holdEngineValues: (tabId: string, values: EngineValuesDraft | undefined) => void;
-  readonly setCurrentPage: (update: (page: number) => number) => void;
 }
 
 /** What an undo/redo press needs from the shell, beyond the step itself. */
@@ -68,48 +62,39 @@ export function runPageAction(host: ActionHost, action: PageAction): void {
   const tab = session.active;
   const handle = tab === null ? null : (handleFor(tab.id) ?? null);
   if (tab === null || handle === null || refuseEdit(session, t)) return;
-  setBusy(true);
+  // Read now: what is typed on a page is written first, and by then another selection may stand.
   const named = 'pages' in action ? action.pages : undefined;
   const selection = pageSelection(named, host.selectedPages.current, host.currentPage.current);
-  const controller = beginOperation();
-  host.setProgress({ phase: 'pages', labelKey: 'op.step.pages', total: 1, done: 0 });
-  void (async () => {
+  void writeDocument(host, async ({ context, signal }) => {
+    host.setProgress({ phase: 'pages', labelKey: 'op.step.pages', total: 1, done: 0 });
     try {
-      const applied = await applyPageAction(documentContext(session, t, tab, handle), selection, action, {
-        signal: controller.signal,
+      const applied = await applyPageAction(context, selection, action, {
+        signal,
         onProgress: host.setProgress,
       });
       if (applied !== null) {
         swapHandle(t, tab.id, applied.handle);
-        // The notice names what actually happened: a delete and a move are different journal
+        // The message names what actually happened: a delete and a move are different journal
         // steps and the History panel shows both.
         const label = pageActionLabel(action, selection.length);
-        showNotice(
-          [
-            t('op.result.applied', { label: t(label.key, label.params) }),
-            ...applied.lost.map((entry) => t(entry.key, entry.params)),
-          ].join(' '),
-        );
+        const said = [t(label.key, label.params), ...applied.lost.map((entry) => t(entry.key, entry.params))];
+        showChange(said.join(' '), session, tab.id);
+        // The selection is of positions: it goes along with moved pages, and other pages stand in
+        // the places of deleted ones.
+        if (session.active?.id === tab.id) {
+          if (action.kind === 'delete') clearPageSelection();
+          else if (action.kind === 'move')
+            selectPages(selection.map((_page, offset) => action.toIndex + offset));
+        }
       } else {
         // A page action that did nothing says so: an inert control and a refused action must
         // not look the same.
-        showNotice(t('op.result.noChangePages'));
+        showResult(t('op.result.noChangePages'));
       }
-    } catch (error) {
-      showNotice(failureLine(error, t));
     } finally {
-      if (endOperation(controller)) {
-        host.setProgress(null);
-        setBusy(false);
-      }
+      host.setProgress(null);
     }
-  })();
-}
-
-/** The progress overlay's Cancel: stop what holds the document, and say so. */
-export function requestCancel(host: Pick<ActionHost, 't'>): void {
-  abortOperation();
-  showNotice(host.t('op.cancelRequested'));
+  });
 }
 
 /**
@@ -133,29 +118,25 @@ export async function stepHistory(host: StepHost, direction: 'undo' | 'redo'): P
     refuseBusy(t);
     return;
   }
-  const controller = beginOperation();
-  setBusy(true);
-  try {
-    const result = await applyHistoryStep(documentContext(session, t, tab, handle), direction, {
-      signal: controller.signal,
-    });
-    if (result === null) {
-      if (session.active?.id === tab.id) showNotice(t('op.undo.unavailable'));
-      return;
+  await writeDocument(host, async ({ tab, handle, context, signal }) => {
+    try {
+      const result = await applyHistoryStep(context, direction, { signal });
+      if (result === null) {
+        if (session.active?.id === tab.id) showProblem(t('op.undo.unavailable'));
+        return;
+      }
+      if (result.handle !== handle) {
+        const values = pendingOverlays(session.active).engineValues;
+        host.holdEngineValues(tab.id, values);
+        swapHandle(t, tab.id, result.handle);
+      }
+      showResult(historyNotice(direction, result.entry, t));
+    } catch (error) {
+      // Not made again when a mark came in meanwhile: that mark would be the step that is undone.
+      if (session.active?.id !== tab.id || signal.aborted) return;
+      showFailure(error, t);
     }
-    if (result.handle !== handle) {
-      const values = pendingOverlays(session.active).engineValues;
-      host.holdEngineValues(tab.id, values);
-      swapHandle(t, tab.id, result.handle);
-      host.setCurrentPage((page) => Math.min(page, result.handle.pageCount - 1));
-    }
-    showNotice(historyNotice(direction, result.entry, t));
-  } catch (error) {
-    if (session.active?.id !== tab.id || controller.signal.aborted) return;
-    showNotice(failureLine(error, t));
-  } finally {
-    if (endOperation(controller)) setBusy(false);
-  }
+  });
 }
 
 /** The steps pressed and not yet finished: each runs when the one before it has. */
@@ -184,6 +165,8 @@ let historyPending = 0;
  * one before has finished.
  */
 export function stepHistoryNow(host: PressHost, direction: 'undo' | 'redo'): boolean {
+  // The edits of an open panel belong to this version of the document and are lost with it.
+  if (stepPanel(direction)) return true;
   const { session, t } = host;
   const tab = session.active;
   const handle = tab === null ? null : (handleFor(tab.id) ?? null);
@@ -200,7 +183,7 @@ export function stepHistoryNow(host: PressHost, direction: 'undo' | 'redo'): boo
     return false;
   }
   if (host.settleNativeEditors()) void host.sweepOrphanAnnotations();
-  const run = async (): Promise<void> => {
+  const step = async (): Promise<void> => {
     // A step queued behind another starts from the version that one produced, so the handle is
     // read when this step begins, not when the key was pressed.
     const start = handleFor(tab.id);
@@ -222,12 +205,17 @@ export function stepHistoryNow(host: PressHost, direction: 'undo' | 'redo'): boo
     if (stillCurrent(session.active?.id, tab.id, handleFor(tab.id), start))
       await stepHistory(host, direction);
   };
+  const run = async (): Promise<void> => {
+    // The step follows what is typed on the page, which is a step of its own first.
+    if (session.active?.id !== tab.id) return;
+    await withText(host, step);
+  };
   historyPending += 1;
   historyTail = historyTail
     .then(run)
     .catch((error) => {
       if (session.active?.id !== tab.id) return;
-      showNotice(failureLine(error, t));
+      showFailure(error, t);
     })
     .finally(() => {
       historyPending -= 1;
@@ -248,18 +236,13 @@ export function usePageActions(host: PressHost & ActionHost) {
     holdEngineValues,
     orphanSweepInFlight,
     setProgress,
-    setCurrentPage,
     settleNativeEditors,
     sweepOrphanAnnotations,
     checkpointEngineValues,
   } = host;
-  const run = useCallback(
-    (action: PageAction) => runPageAction({ session, t, selectedPages, currentPage, setProgress }, action),
-    [session, t, selectedPages, currentPage, setProgress],
-  );
   const step = useCallback(
-    (direction: 'undo' | 'redo') => stepHistory({ session, t, holdEngineValues, setCurrentPage }, direction),
-    [session, t, holdEngineValues, setCurrentPage],
+    (direction: 'undo' | 'redo') => stepHistory({ session, t, holdEngineValues }, direction),
+    [session, t, holdEngineValues],
   );
   const stepNow = useCallback(
     (direction: 'undo' | 'redo') =>
@@ -269,7 +252,6 @@ export function usePageActions(host: PressHost & ActionHost) {
           t,
           holdEngineValues,
           orphanSweepInFlight,
-          setCurrentPage,
           settleNativeEditors,
           sweepOrphanAnnotations,
           checkpointEngineValues,
@@ -281,11 +263,14 @@ export function usePageActions(host: PressHost & ActionHost) {
       t,
       holdEngineValues,
       orphanSweepInFlight,
-      setCurrentPage,
       settleNativeEditors,
       sweepOrphanAnnotations,
       checkpointEngineValues,
     ],
+  );
+  const run = useCallback(
+    (action: PageAction) => runPageAction({ session, t, selectedPages, currentPage, setProgress }, action),
+    [session, t, selectedPages, currentPage, setProgress],
   );
   return { runPageAction: run, stepHistory: step, stepHistoryNow: stepNow };
 }

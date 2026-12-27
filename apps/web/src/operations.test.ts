@@ -45,7 +45,9 @@ import {
   workingPageCount,
 } from 'pdf-model';
 import { createTranslator, ToolError } from 'pdf-shared';
+import type { ViewerApi } from 'pdf-ui/viewer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { writeContext } from './features/core/write.fixtures';
 import {
   currentForms,
   formInventoryKey,
@@ -53,6 +55,7 @@ import {
   formsStore,
   initialFormsState,
 } from './features/forms/forms-store';
+import { viewerChanged } from './features/save/save-store';
 import {
   applyHistoryStep,
   applyPageAction,
@@ -518,6 +521,41 @@ describe('verifyForWrite', () => {
  * back short of what it actually did. The cases below go through the real
  * `materializeBase`, so the ids under test are the ones the app journals.
  */
+describe('a value typed on the pages of the version before', () => {
+  afterEach(() => viewerChanged(null));
+
+  it('is waited for by a write and by a page action, which both write it', async () => {
+    const source = await threePageDocument();
+    const { store, handle, context } = await openSession(source.bytes, 3);
+    const saveDocument = vi.fn(async () => new Uint8Array(source.bytes));
+    const live = { ...handle, saveDocument };
+    viewerChanged({
+      document: live,
+      settleValues: async () => {
+        // The fields of the new version are read first.
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        handle.raw.annotationStorage.setValue('pendingFieldValue', { value: 'Ada' });
+      },
+    } as unknown as ViewerApi);
+    try {
+      await materializeBase({ ...context(), handle: live }, SIGNAL);
+      expect(saveDocument).toHaveBeenCalledOnce();
+      handle.raw.annotationStorage.remove('pendingFieldValue');
+      const next = await applyPageAction(
+        { ...context(), handle: live },
+        [1],
+        { kind: 'rotate', direction: 'right' },
+        SIGNAL,
+      );
+      expect(saveDocument).toHaveBeenCalledTimes(2);
+      expect(store.active?.working.produced).toBeDefined();
+      await next?.handle.destroy();
+    } finally {
+      await handle.destroy();
+    }
+  });
+});
+
 describe('materializeBase → verifyForWrite', () => {
   it('measures the value the engine save wrote and still refuses a field it lost', async () => {
     const source = await threePageDocument();
@@ -794,7 +832,7 @@ describe('mark-only history', () => {
       const current = () => {
         const tab = store.active;
         if (tab === null) throw new Error('the history operation closed the document');
-        return { store, tab, handle, t: createTranslator('en') };
+        return writeContext({ store, tab, handle, t: createTranslator('en') });
       };
       const undo = await applyHistoryStep(current(), 'undo', { signal: new AbortController().signal });
       expect(undo?.handle).toBe(handle);
@@ -832,7 +870,7 @@ describe('applyHistoryStep over a mark-only step', () => {
       const tab = store.active;
       if (tab === null) throw new Error('the document closed');
       await expect(
-        applyHistoryStep({ store, tab, handle, t: createTranslator('en') }, 'undo', {
+        applyHistoryStep(writeContext({ store, tab, handle, t: createTranslator('en') }), 'undo', {
           signal: aborted.signal,
         }),
       ).rejects.toMatchObject({ code: 'aborted' });
@@ -853,7 +891,7 @@ async function openSession(bytes: Uint8Array, pageCount: number) {
   const context = () => {
     const tab = store.active;
     if (tab === null) throw new Error('the session has no active tab');
-    return { store, tab, handle, t: createTranslator('en') };
+    return writeContext({ store, tab, handle, t: createTranslator('en') });
   };
   return { store, handle, context };
 }
@@ -1318,7 +1356,34 @@ describe('applyProducedBytes', () => {
     }
   });
 
-  it('refuses to mount a result whose operation was aborted, or whose tab is no longer current', async () => {
+  it('mounts a result in a document behind another one only when it is made for that', async () => {
+    const source = await threePageDocument(1);
+    const { store, handle, context } = await openSession(source.bytes, 1);
+    try {
+      const own = context();
+      const front = store.openDocument({
+        name: 'front.pdf',
+        bytes: source.bytes,
+        sha256: 'front',
+        pageCount: 1,
+      });
+      const label = { key: 'pages.moved' as const };
+      await expect(applyProducedBytes(own, source.bytes, 1, label, 'mupdf', [])).rejects.toMatchObject({
+        code: 'document-changed',
+      });
+      const mounted = await applyProducedBytes({ ...own, behind: true }, source.bytes, 1, label, 'mupdf', []);
+      const produced = (id: string) =>
+        store.getSnapshot().tabs.find((tab) => tab.id === id)?.working.produced?.bytes;
+      expect(produced(own.tab.id)).toBe(source.bytes);
+      expect(produced(front.id)).toBeUndefined();
+      expect(store.active?.id).toBe(front.id);
+      await mounted.destroy();
+    } finally {
+      await handle.destroy();
+    }
+  });
+
+  it('refuses to mount a result, with its own reason each, once it was stopped or its tab is not current', async () => {
     const source = await threePageDocument(1);
     const { store, handle, context } = await openSession(source.bytes, 1);
     try {
@@ -1330,7 +1395,7 @@ describe('applyProducedBytes', () => {
       ).rejects.toMatchObject({ code: 'aborted' });
       await expect(
         applyProducedBytes({ ...context(), isCurrent: () => false }, source.bytes, 1, label, 'mupdf', []),
-      ).rejects.toMatchObject({ code: 'aborted' });
+      ).rejects.toMatchObject({ code: 'document-changed' });
       expect(store.active?.working.produced ?? null).toBeNull();
       // With nothing in the way the same bytes mount, and the label's parameters reach the journal.
       const mounted = await applyProducedBytes(
@@ -1391,6 +1456,26 @@ describe('removeMarkTargets', () => {
 });
 
 describe('applyHistoryStep over byte history', () => {
+  it('takes nothing back when a mark was drawn while the earlier bytes were opening', async () => {
+    const source = await threePageDocument();
+    const { store, handle, context } = await openSession(source.bytes, 3);
+    const applied = await applyPageAction(context(), [0], { kind: 'rotate', direction: 'right' }, SIGNAL);
+    if (applied === null) throw new Error('the rotation was not applied');
+    try {
+      const rotatedBytes = store.active?.working.produced?.bytes;
+      const undoing = applyHistoryStep({ ...context(), handle: applied.handle }, 'undo', SIGNAL);
+      const marks = { annotations: [HIGHLIGHT], measures: [], redactions: [] };
+      store.setOverlays(store.active?.id ?? '', marks as unknown as JsonValue, 'ann.engineEdit');
+
+      await expect(undoing).rejects.toMatchObject({ code: 'document-changed' });
+      expect(store.active?.working.produced?.bytes).toBe(rotatedBytes);
+      expect(pendingOverlays(store.active).annotations).toEqual([HIGHLIGHT]);
+    } finally {
+      await handle.destroy();
+      await applied.handle.destroy();
+    }
+  });
+
   it('undoes a page action by mounting the previous bytes and redoes it again, and refuses when the operation was cancelled', async () => {
     const source = await threePageDocument();
     const { store, handle, context } = await openSession(source.bytes, 3);

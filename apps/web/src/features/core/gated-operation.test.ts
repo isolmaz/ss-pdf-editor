@@ -16,11 +16,16 @@ import {
   setBusy,
 } from './core-store';
 import { runGatedOperation } from './gated-operation';
+import { toastText } from './toast.fixtures';
+import { clearToasts } from './toast-store';
 
 const t = createTranslator('en');
-const notice = () => coreStore.get().notice;
+const notice = toastText;
 
-beforeEach(() => coreStore.set(initialCoreState()));
+beforeEach(() => {
+  coreStore.set(initialCoreState());
+  clearToasts();
+});
 
 describe('runGatedOperation', () => {
   it('holds the busy gate and a registered controller while the work runs, and releases both after', async () => {
@@ -90,12 +95,13 @@ describe('runGatedOperation', () => {
     expect(isBusy()).toBe(false);
   });
 
-  it('leaves the gate to a newer operation that took the document meanwhile', async () => {
-    let newer: AbortController | undefined;
-    await runGatedOperation(t, async () => {
-      newer = beginOperation();
+  it('gives the document to nobody else while the work runs', async () => {
+    let second: AbortController | null | undefined;
+    await runGatedOperation(t, async (signal) => {
+      second = beginOperation();
+      expect(coreStore.get().operation?.signal).toBe(signal);
     });
-    expect(coreStore.get().operation).toBe(newer);
-    expect(isBusy()).toBe(true);
+    expect(second).toBeNull();
+    expect(isBusy()).toBe(false);
   });
 });

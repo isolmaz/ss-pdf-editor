@@ -4,7 +4,7 @@
  */
 
 import { expect, test } from './test';
-import { openPdf, pageFrame, rail, toClient } from './ui-helpers';
+import { openPdf, pageFrame, toClient, toolButton } from './ui-helpers';
 import { placePicture } from './ui-marks-helpers';
 
 test.use({ viewport: { width: 1440, height: 1000 } });
@@ -15,7 +15,7 @@ test('a Shift-click on empty page keeps the selected picture; a plain click, eve
 }) => {
   await openPdf(page);
   await placePicture(page, 400, 200, 300, 400);
-  await rail(page, 'Selection tool').click();
+  await toolButton(page, 'Select').click();
   const handles = page.locator('[data-mark-resize]');
   await expect(handles).toHaveCount(4);
 

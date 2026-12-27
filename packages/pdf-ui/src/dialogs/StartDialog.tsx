@@ -1,9 +1,9 @@
 /**
  * The modal host of a `standalone` operation (`OperationDialogSpec.standalone`).
  *
- * The tools panel belongs to the open tab: a form there is frozen against that tab's bytes
+ * The right panel belongs to the open tab: a form there is frozen against that tab's bytes
  * and dismissed when the tab changes. An operation that *starts* a document has no tab to
- * belong to — it runs from the home screen just as well — so it gets this modal instead,
+ * belong to — it runs from the start screen just as well — so it gets this modal instead,
  * with the same `OperationForm` body every other operation renders, and the shell opens its
  * one result in a new tab.
  */
@@ -23,7 +23,7 @@ export interface StartDialogProps {
 }
 
 export function StartDialog({ t, spec, context, onClose, onResult }: StartDialogProps) {
-  // A run in flight is cancelled by the form's own close path; the backdrop and Escape
+  // A run in flight is ended by the form's own Stop; the backdrop and Escape
   // must not tear the form down underneath it.
   const running = useRef(false);
   return (
@@ -37,7 +37,7 @@ export function StartDialog({ t, spec, context, onClose, onResult }: StartDialog
     >
       <Dialog
         size="lg"
-        className="pdf-floating-shadow flex max-h-[85vh] w-full flex-col gap-3 overflow-y-auto p-5"
+        className="shadow-pdf-overlay flex max-h-[85vh] w-full flex-col gap-3 overflow-y-auto p-5"
       >
         <OperationForm
           key={spec.id}
@@ -46,8 +46,8 @@ export function StartDialog({ t, spec, context, onClose, onResult }: StartDialog
           context={context}
           onClose={onClose}
           onResult={onResult}
-          onRunningChange={(value) => {
-            running.current = value;
+          onRunChange={(run) => {
+            running.current = run !== null;
           }}
           renderTitle={(title) => (
             <Dialog.Title className="text-sm font-semibold text-kumo-strong">{title}</Dialog.Title>

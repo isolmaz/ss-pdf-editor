@@ -1,12 +1,12 @@
 /**
- * The layers tab on a document whose order has a labelled sub-list: the label is the
+ * The layers view on a document whose order has a labelled sub-list: the label is the
  * heading of its level, and a layer switched off under it is written into the file as hidden.
  */
 
 import { expect, test } from './test';
 import { readProducedEntry } from './tool-fixture';
 import { assemble } from './ui-form-panel-helpers';
-import { exportBytes, openDockTab, openPdf } from './ui-helpers';
+import { exportBytes, openLeftView, openPdf } from './ui-helpers';
 
 const group = (name: string) => `<< /Type /OCG /Name (${name}) >>`;
 
@@ -26,7 +26,7 @@ test('a labelled sub-list of the order is a level under its heading; a layer off
   page,
 }) => {
   await openPdf(page, 'labelled.pdf', PDF);
-  await openDockTab(page, 'Layers');
+  await openLeftView(page, 'Layers');
   const layers = page.getByRole('group', { name: 'Layers' });
   await expect(layers.getByRole('checkbox')).toHaveCount(3);
   const heading = layers.getByText('Section', { exact: true });

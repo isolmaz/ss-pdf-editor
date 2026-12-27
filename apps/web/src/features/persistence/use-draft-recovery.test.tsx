@@ -17,6 +17,8 @@ import {
 } from '../annotations/annotations-store';
 import { coreStore, initialCoreState } from '../core/core-store';
 import { adoptHandle, dropHandle, handleFor } from '../core/handles';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts, closeToast, showResult, toastStore } from '../core/toast-store';
 import { initialOpenState, openStore, showStartScreen } from '../open/open-store';
 import { persistDraft } from './draft-persist';
 import { persistedKeysFor, persistenceStore, resetPersistence } from './persistence-store';
@@ -59,7 +61,7 @@ async function recover(translator: { readonly current: Translator } = { current:
 }
 
 function notice(): string | null {
-  return coreStore.get().notice;
+  return toastText();
 }
 
 function stored(draft: Draft, bytes: Uint8Array = source): void {
@@ -69,6 +71,7 @@ function stored(draft: Draft, bytes: Uint8Array = source): void {
 
 beforeEach(() => {
   coreStore.set(initialCoreState());
+  clearToasts();
   annotationsStore.set(initialAnnotationsState());
   openStore.set(initialOpenState());
   resetPersistence();
@@ -472,7 +475,7 @@ describe('useDraftRecovery — a window that closed a moment ago', () => {
     expect(outside.pruneRecentHandles).not.toHaveBeenCalled();
   });
 
-  it('says of a draft that failed once, and lets no later success hide it', async () => {
+  it('says of a draft that failed once, and brings that back after a later success', async () => {
     const probe = Promise.withResolvers<boolean>();
     const lock = heldChannel(() => probe.promise);
     stored(manifest('late', { name: 'late.pdf', updatedAt: 1 }));
@@ -485,7 +488,10 @@ describe('useDraftRecovery — a window that closed a moment ago', () => {
     await act(async () => probe.resolve(true));
     await act(() => vi.waitFor(() => expect(outside.pruneRecentHandles).toHaveBeenCalled()));
     expect(store.getSnapshot().tabs.map((tab) => tab.id)).toEqual(['late']);
+    expect(notice()).toBe(en('draft.restored', { count: 1 }));
+    act(() => closeToast());
     expect(notice()).toBe(failure);
+    expect(toastStore.get().waiting).toEqual([]);
   });
 
   it('does not repeat the failure when no other draft comes back', async () => {
@@ -496,7 +502,7 @@ describe('useDraftRecovery — a window that closed a moment ago', () => {
     storage.sources.delete('src-bad');
     render(<Recovery translator={{ current: en }} />);
     await act(() => vi.waitFor(() => expect(notice()).not.toBeNull()));
-    act(() => coreStore.set({ notice: null }));
+    act(() => closeToast());
     await act(async () => probe.resolve(true));
     await act(() => vi.waitFor(() => expect(outside.pruneRecentHandles).toHaveBeenCalled()));
     expect(notice()).toBeNull();
@@ -530,14 +536,14 @@ describe('useDraftRecovery — a window that closed a moment ago', () => {
     expect(notice()).toBe(en('draft.restored', { count: 2 }));
   });
 
-  it('leaves the draft, and what the notice line says by then, once the window that owns it answers', async () => {
+  it('leaves the draft, and what the message says by then, once the window that owns it answers', async () => {
     const { promise: answered, resolve } = Promise.withResolvers<boolean>();
     heldChannel(() => answered);
     stored(manifest('late', { updatedAt: 2 }));
     stored(manifest('mine', { updatedAt: 1 }));
     render(<Recovery translator={{ current: en }} />);
     await act(() => vi.waitFor(() => expect(notice()).toBe(en('draft.restored', { count: 1 }))));
-    coreStore.set({ notice: 'Saved.' });
+    showResult('Saved.');
     await act(async () => resolve(true));
     await act(() => vi.waitFor(() => expect(outside.pruneRecentHandles).toHaveBeenCalled()));
     expect(store.getSnapshot().tabs.map((tab) => tab.id)).toEqual(['mine']);

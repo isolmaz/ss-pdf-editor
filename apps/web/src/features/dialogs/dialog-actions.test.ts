@@ -2,7 +2,7 @@
 /**
  * Opening and running the operation dialogs: the exact calls the openers make into the
  * session, the engine and the busy gate, what each result does with the produced files, and
- * what the status line says.
+ * what the message says.
  */
 
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
@@ -13,13 +13,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { keepOpenText } from '../annotations/open-text-boxes';
 import {
   cancelOperation,
-  clearNotice,
   coreStore,
   initialCoreState,
   operationRunning,
+  selectTool,
   setBusy,
 } from '../core/core-store';
 import { adoptHandle, dropHandle, handleFor } from '../core/handles';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts, toastStore } from '../core/toast-store';
 import {
   erasedWordsOf,
   initialRedactionState,
@@ -27,9 +29,14 @@ import {
   redactionStore,
 } from '../marks/redaction-store';
 import { initialResultsState, resultsStore } from '../results/results-store';
+import { initialShellState, openRightPanel, shellStore } from '../shell/shell-store';
 import { createDialogOpeners, createDialogRuns } from './dialog-actions';
 import {
+  dialogRunChanged,
   dialogsStore,
+  dismissOperationDialog,
+  type FormCopy,
+  fieldTyped,
   initialDialogsState,
   operationDialogOpened,
   shortcutsOpened,
@@ -48,6 +55,7 @@ const mocks = vi.hoisted(() => ({
   listPdfImages: vi.fn(),
   unlockDocument: vi.fn(),
 }));
+vi.mock('pdf-ui/dialog', () => ({}));
 vi.mock('pdf-ui/ui', () => ({
   dialogById: mocks.dialogById,
   hasDialog: mocks.hasDialog,
@@ -68,8 +76,12 @@ const t = ((key: string, params?: Record<string, unknown>) =>
 
 const handle = { name: 'handle' } as unknown as PdfDocumentHandle;
 const produced = { name: 'produced' } as unknown as PdfDocumentHandle;
-const notice = () => coreStore.get().notice;
-const noticeAction = () => coreStore.get().noticeAction;
+const notice = toastText;
+/** The action of the message on screen, `null` for a change: its Undo is the history's. */
+const noticeAction = () => {
+  const { toast } = toastStore.get();
+  return toast === null || toast.kind === 'change' ? null : (toast.actions[0] ?? null);
+};
 const busy = () => coreStore.get().busy;
 const failure = (error: ToolError) => `${error.messageKey} ${error.hintKey}`;
 const internal = new ToolError('internal', { engine: 'model' });
@@ -132,6 +144,8 @@ const bytes = new Uint8Array([4, 5, 6]);
 beforeEach(() => {
   vi.clearAllMocks();
   coreStore.set(initialCoreState());
+  clearToasts();
+  shellStore.set(initialShellState());
   resultsStore.set(initialResultsState());
   dialogsStore.set(initialDialogsState());
   redactionStore.set(initialRedactionState());
@@ -160,10 +174,8 @@ afterEach(() => {
 
 describe('openDialog', () => {
   it('opens the camera scanner as a modal of its own, not an operation dialog', () => {
-    coreStore.set({ notice: 'old' });
     openers().openDialog('scan-camera');
     expect(resultsStore.get().scanOpen).toBe(true);
-    expect(notice()).toBeNull();
     expect(mocks.materializeBase).not.toHaveBeenCalled();
     expect(busy()).toBe(false);
   });
@@ -179,7 +191,6 @@ describe('openDialog', () => {
   it('loads a standalone operation’s spec into its modal without freezing any bytes', async () => {
     mocks.isStandaloneDialog.mockReturnValue(true);
     specs.set('merge', spec({ id: 'merge' }));
-    coreStore.set({ notice: 'old' });
     openers().openDialog('merge');
     await vi.waitFor(() => expect(dialogsStore.get().startSpec).toBe(specs.get('merge')));
     expect(notice()).toBeNull();
@@ -219,14 +230,14 @@ describe('openDialog', () => {
     openers().openDialog('compress');
     expect(mocks.materializeBase).not.toHaveBeenCalled();
     expect(busy()).toBe(false);
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastText()).toBeNull();
   });
 
   it('refuses while another operation holds the gate, whether it is the flag or a run in flight', () => {
     setBusy(true);
     openers().openDialog('compress');
     expect(notice()).toBe(t('op.busy'));
-    clearNotice();
+    clearToasts();
     setBusy(false);
     coreStore.set({ operation: new AbortController() });
     openers().openDialog('compress');
@@ -234,8 +245,7 @@ describe('openDialog', () => {
     expect(mocks.materializeBase).not.toHaveBeenCalled();
   });
 
-  it('freezes the working bytes, stores the dialog beside them and opens the tools panel', async () => {
-    coreStore.set({ notice: 'old', rightDock: false, rightTab: 'history' });
+  it('freezes the working bytes, stores the dialog beside them and opens its panel', async () => {
     openers().openDialog('compress');
 
     expect(busy()).toBe(true);
@@ -260,8 +270,91 @@ describe('openDialog', () => {
     expect(Object.hasOwn(dialogsStore.get().dialogInput ?? {}, 'presets')).toBe(false);
     expect(setImages).toHaveBeenCalledWith(null);
     expect(mocks.listPdfImages).not.toHaveBeenCalled();
-    expect(coreStore.get()).toMatchObject({ rightDock: true, rightTab: 'tools' });
+    expect(shellStore.get().rightPanel.command).toBe('tools.optimize');
     expect(operationRunning()).toBe(false);
+  });
+
+  /** Ask for erasing, up to its form being there. */
+  const eraseAsked = async (): Promise<void> => {
+    specs.set('redact', spec({ id: 'redact' }));
+    openers().openDialog('redact');
+    await vi.waitFor(() => expect(dialogsStore.get().dialogSpec).toBe(specs.get('redact')));
+  };
+  /** The form in the panel starts its run. */
+  const eraseStarted = async (): Promise<void> => {
+    dialogRunChanged({ progress: null, stopping: false, stop: () => {} });
+    await settled();
+  };
+
+  it('brings back the panel of a form at work instead of opening the form again', async () => {
+    openers().openDialog('compress');
+    await settled();
+    dialogRunChanged({ progress: null, stopping: false, stop: () => {} });
+    shellStore.set(initialShellState());
+    openers().openDialog('compress');
+    expect(shellStore.get().rightPanel.command).toBe('tools.optimize');
+    expect(notice()).toBeNull();
+    expect(mocks.materializeBase).toHaveBeenCalledOnce();
+  });
+
+  it('opens no panel for erasing asked for in the strip of a narrow window', async () => {
+    coreStore.set({ compactViewport: true });
+    await eraseAsked();
+    expect(shellStore.get().rightPanel.command).toBeNull();
+    await eraseStarted();
+  });
+
+  it('holds the document until the erasure has started, which then holds it itself', async () => {
+    await eraseAsked();
+    // What the form says when it comes on screen, and a dialog that opens beside it.
+    dialogRunChanged(null);
+    shortcutsOpened();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(busy()).toBe(true);
+    await eraseStarted();
+    expect(coreStore.get().formRunning).toBe(true);
+    expect(dialogsStore.get().dialogSpec).toBe(specs.get('redact'));
+    expect(notice()).toBeNull();
+  });
+
+  it('says that nothing was erased when the form is gone before the erasure started', async () => {
+    await eraseAsked();
+    dismissOperationDialog();
+    await settled();
+    expect(notice()).toBe(t('op.runDropped'));
+  });
+
+  it('starts no erasure after the user stopped it', async () => {
+    await eraseAsked();
+    cancelOperation();
+    await settled();
+    expect(dialogsStore.get().dialogSpec).toBeNull();
+    expect(notice()).toBeNull();
+  });
+
+  it('erases again in a new form where one that failed is still open', async () => {
+    await eraseAsked();
+    await eraseStarted();
+    dialogRunChanged(null);
+    openers().openDialog('redact');
+    expect(dialogsStore.get().dialogSpec).toBeNull();
+    await vi.waitFor(() => expect(dialogsStore.get().dialogSpec).toBe(specs.get('redact')));
+    await eraseStarted();
+  });
+
+  it('erases in the panel of the marks where it is open, and beside the page', async () => {
+    coreStore.set({ compactViewport: true });
+    openRightPanel('tools.redact');
+    await eraseAsked();
+    await eraseStarted();
+    expect(shellStore.get().rightPanel.command).toBe('tools.redact');
+    dialogRunChanged(null);
+    dialogsStore.set(initialDialogsState());
+    shellStore.set(initialShellState());
+    coreStore.set({ compactViewport: false });
+    await eraseAsked();
+    await eraseStarted();
+    expect(shellStore.get().rightPanel.command).toBe('tools.redact');
   });
 
   it('carries the opener’s presets into the frozen input', async () => {
@@ -361,14 +454,19 @@ describe('openDialog', () => {
     expect(dialogsStore.get().dialogSpec).toBeNull();
   });
 
-  it('opens the dialog as the opener adapts it, and judges staged redaction marks by the adapted one', async () => {
-    const asDownload = (own: OperationDialogSpec): OperationDialogSpec => ({
-      ...own,
-      resultKind: 'download',
-    });
+  it('opens the second form of an operation under its own name, and judges staged redaction marks by it', async () => {
+    const asDownload: FormCopy = {
+      id: 'compress-copy',
+      of: (own) => ({ ...own, id: 'compress-copy', resultKind: 'download' }),
+    };
     openers().openDialog('compress', undefined, asDownload);
     await settled();
-    expect(dialogsStore.get().dialogSpec).toEqual({ ...specs.get('compress'), resultKind: 'download' });
+    expect(dialogsStore.get().dialogSpec).toEqual({
+      ...specs.get('compress'),
+      id: 'compress-copy',
+      resultKind: 'download',
+    });
+    expect(shellStore.get().rightPanel.command).toBe('download.compressed');
 
     dialogsStore.set(initialDialogsState());
     mocks.pendingOverlays.mockReturnValue({ annotations: [], measures: [], redactions: [{ mark: {} }] });
@@ -446,66 +544,30 @@ describe('openDialog', () => {
 });
 
 describe('the shortcut list', () => {
-  it('puts an armed tool away and remembers the control that had the focus', () => {
-    coreStore.set({ canvasTool: 'measure' });
-    const opener = document.createElement('button');
-    document.body.append(opener);
-    opener.focus();
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('puts an armed tool away', () => {
+    selectTool('ink');
     openers().showShortcuts();
     expect(coreStore.get().canvasTool).toBe('select');
-    expect(dialogsStore.get()).toMatchObject({ shortcutsOpen: true, shortcutsTrigger: opener });
+    expect(dialogsStore.get().shortcutsOpen).toBe(true);
   });
 
-  it('remembers no opener when nothing but <body> had the focus', () => {
-    openers().showShortcuts();
-    expect(dialogsStore.get()).toMatchObject({ shortcutsOpen: true, shortcutsTrigger: null });
-  });
-
-  it('remembers no opener when the focused thing is not an HTML element', () => {
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    vi.spyOn(document, 'activeElement', 'get').mockReturnValue(svg);
-    openers().showShortcuts();
-    expect(dialogsStore.get().shortcutsTrigger).toBeNull();
-  });
-
-  describe('closing', () => {
-    beforeEach(() => {
-      vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
-        callback(0);
-        return 0;
-      });
+  it('leaves the focus its dialog has returned, and puts a lost one on the screen behind it', () => {
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      callback(0);
+      return 0;
     });
-
-    it('closes and gives the focus back to the control that opened it', () => {
-      const opener = document.createElement('button');
-      document.body.append(opener);
-      shortcutsOpened(opener);
-      openers().closeShortcuts();
-      expect(dialogsStore.get().shortcutsOpen).toBe(false);
-      expect(document.activeElement).toBe(opener);
-    });
-
-    it('falls back to the menu bar when the opener is gone', () => {
-      const gone = document.createElement('input');
-      shortcutsOpened(gone);
-      document.body.innerHTML =
-        '<div role="menubar"><button role="menuitem">File</button></div><main><button>Main</button></main>';
-      openers().closeShortcuts();
-      expect(document.activeElement?.textContent).toBe('File');
-    });
-
-    it('falls back to the first control of the main area without a menu bar or an opener', () => {
-      shortcutsOpened(null);
-      document.body.innerHTML = '<main><button>Main</button></main>';
-      openers().closeShortcuts();
-      expect(document.activeElement?.textContent).toBe('Main');
-    });
-
-    it('drops the focus nowhere when there is nothing to take it', () => {
-      shortcutsOpened(null);
-      expect(() => openers().closeShortcuts()).not.toThrow();
-      expect(document.activeElement).toBe(document.body);
-    });
+    document.body.innerHTML = '<main><button>First</button><button>Opener</button></main>';
+    const opener = document.querySelectorAll('button')[1] as HTMLElement;
+    opener.focus();
+    shortcutsOpened();
+    openers().closeShortcuts();
+    expect(dialogsStore.get().shortcutsOpen).toBe(false);
+    expect(document.activeElement).toBe(opener);
+    opener.blur();
+    openers().closeShortcuts();
+    expect(document.activeElement?.textContent).toBe('First');
   });
 });
 
@@ -561,7 +623,7 @@ describe('dialogResult', () => {
     setBusy(true);
     await runs().dialogResult(result());
     expect(notice()).toBe(t('op.busy'));
-    clearNotice();
+    clearToasts();
     coreStore.set({ operation: new AbortController() });
     setBusy(false);
     await runs().dialogResult(result());
@@ -619,20 +681,51 @@ describe('dialogResult', () => {
     expect(operationRunning()).toBe(false);
   });
 
-  it('says what the dialog asked it to say, then how to undo it, when it is a replace result', async () => {
+  it('is the answer to what was typed in the form; a result that came too late is none', async () => {
+    const typed = () => dialogsStore.get().typed.get(tab.id);
     openFrozen();
-    await runs().dialogResult(result({ noticeKey: 'op.custom', noticeParams: { n: 2 } }));
-    expect(notice()).toBe('op.custom {"n":2} op.result.undoHint');
+    fieldTyped('quality', 60);
+    bump();
+    await runs().dialogResult(result());
+    expect(notice()).toBe('op.runDropped');
+    expect(typed()).toEqual({ compress: { quality: 60 } });
+
+    const current = session.active as SessionTab;
+    operationDialogOpened(
+      { tabId: tab.id, workingId: current.working.id, name: tab.name, pageCount: 4, bytes },
+      spec(),
+    );
+    await runs().dialogResult(result());
+    expect(dialogsStore.get().dialogSpec).toBeNull();
+    expect(typed()).toEqual({});
   });
 
-  it('says a custom notice with no parameters, and how to undo it', async () => {
+  it('forgets the applied values though the new version has closed the form before the end of the run', async () => {
+    mocks.applyProducedBytes.mockImplementation(async () => {
+      dismissOperationDialog();
+      return produced;
+    });
+    openFrozen();
+    fieldTyped('quality', 60);
+    await runs().dialogResult(result());
+    expect(handleFor(tab.id)).toBe(produced);
+    expect(dialogsStore.get().typed.get(tab.id)).toEqual({});
+  });
+
+  it('says what the dialog asked it to say, as a change, when it is a replace result', async () => {
+    openFrozen();
+    await runs().dialogResult(result({ noticeKey: 'op.custom', noticeParams: { n: 2 } }));
+    expect(notice()).toBe('op.custom {"n":2}');
+  });
+
+  it('says a custom notice with no parameters', async () => {
     openFrozen();
     await runs().dialogResult(result({ noticeKey: 'op.custom' }));
-    expect(notice()).toBe('op.custom {} op.result.undoHint');
+    expect(notice()).toBe('op.custom {}');
+    expect(toastStore.get().toast?.kind).toBe('change');
   });
 
   it.each([
-    ['replace', {}],
     ['download', {}],
     ['new-tab', {}],
     ['replace', { deliver: 'download' }],
@@ -648,6 +741,17 @@ describe('dialogResult', () => {
       expect(dialogsStore.get().reportView).toEqual({ title: 'op.stamp.title', report: delivered.report });
     },
   );
+
+  it('keeps the report of an applied result for the history of its document', async () => {
+    openFrozen(spec({ titleKey: 'op.stamp.title' }));
+    const applied = result();
+    await runs().dialogResult(applied);
+    expect(dialogsStore.get().applied).toEqual({
+      tabId: tab.id,
+      title: 'op.stamp.title',
+      report: applied.report,
+    });
+  });
 
   it('offers no report on the notice of a result that wrote nothing', async () => {
     openFrozen();
@@ -734,6 +838,25 @@ describe('dialogResult', () => {
     expect(notice()).toBe('op.result.opened {"name":"out.pdf"} copy not stored');
     expect(dialogsStore.get().dialogSpec).toBeNull();
     expect(busy()).toBe(false);
+  });
+
+  it('says why a new-tab result did not open and keeps the form', async () => {
+    const error = new ToolError('page-limit', { engine: 'model' });
+    openProducedTab.mockRejectedValue(error);
+    openFrozen(spec({ resultKind: 'new-tab' }));
+    await runs().dialogResult(result());
+    expect(notice()).toBe(failure(error));
+    expect(dialogsStore.get().dialogSpec).not.toBeNull();
+    expect(busy()).toBe(false);
+  });
+
+  it('refuses a result with a place of its own while another operation holds the gate', async () => {
+    openFrozen(spec({ resultKind: 'download' }));
+    setBusy(true);
+    await runs().dialogResult(result());
+    expect(notice()).toBe(t('op.busy'));
+    expect(mocks.downloadFiles).not.toHaveBeenCalled();
+    expect(dialogsStore.get().dialogSpec).not.toBeNull();
   });
 
   it('opens the new-tab result of a document opened with its password as sensitive', async () => {
@@ -900,7 +1023,7 @@ describe('startResult', () => {
       await runs().startResult(result(over));
       expect(notice()).toBe('op.result.nothing');
       expect(dialogsStore.get().startSpec).toBeNull();
-      clearNotice();
+      clearToasts();
     }
     expect(mocks.downloadFiles).not.toHaveBeenCalled();
     expect(openProducedTab).not.toHaveBeenCalled();
@@ -919,7 +1042,7 @@ describe('startResult', () => {
     setBusy(true);
     await runs().startResult(result());
     expect(notice()).toBe(t('op.busy'));
-    clearNotice();
+    clearToasts();
     setBusy(false);
     coreStore.set({ operation: new AbortController() });
     await runs().startResult(result());
@@ -981,7 +1104,7 @@ describe('unlockActiveCopy', () => {
   });
 
   beforeEach(() => {
-    clearNotice();
+    clearToasts();
     mocks.unlockDocument.mockResolvedValue(outcome());
   });
 

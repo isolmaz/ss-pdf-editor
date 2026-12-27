@@ -1,9 +1,9 @@
 import type { Locator, Page } from 'playwright/test';
-import { installPickers, marksListed, menu, notice, openApp } from './app-helpers';
+import { installPickers, marksListed, notice, openApp } from './app-helpers';
 import { holdSavePicker } from './shell-flow-helpers';
 import { expect, test } from './test';
 import { labelledPdf, readProducedPdf, toolFixturePdf } from './tool-fixture';
-import { exportBytes, reviewHeading } from './ui-helpers';
+import { chooseTool, exportBytes, reviewHeading } from './ui-helpers';
 
 /**
  * Work that arrives while the shell is busy with something else. A save waiting on its file
@@ -23,11 +23,9 @@ const released = (page: Page) =>
     release();
   });
 
-/** The Edit menu's Undo item, with the menu opened. */
-async function undoItem(page: Page): Promise<Locator> {
-  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
-  return page.getByRole('menuitem', { name: /^Undo/ });
-}
+/** The Undo button of the top bar. */
+const undoButton = (page: Page): Locator =>
+  page.getByRole('banner').getByRole('button', { name: 'Undo', exact: true });
 
 test('a result that ends while a save waits on its picker is refused, falls back to its review, and applies once the picker closes', async ({
   page,
@@ -37,7 +35,7 @@ test('a result that ends while a save waits on its picker is refused, falls back
   await openApp(page, 'busy.pdf', labelledPdf('Busy', 2));
 
   await page.keyboard.press('Control+k');
-  await page.getByRole('combobox').fill('Optimize');
+  await page.getByRole('dialog').getByRole('combobox').fill('Reduce file size');
   await page.keyboard.press('Enter');
   const form = page.getByRole('region', { name: 'Reduce file size' });
   await expect(form).toBeVisible({ timeout: 30_000 });
@@ -51,8 +49,7 @@ test('a result that ends while a save waits on its picker is refused, falls back
   await expect(notice(page, BUSY)).toBeVisible({ timeout: 60_000 });
   // Refused, not dropped: the form is still there, showing the review of its result.
   await expect(reviewHeading(form)).toBeVisible();
-  await expect(await undoItem(page)).toBeDisabled();
-  await page.keyboard.press('Escape');
+  await expect(undoButton(page)).toBeDisabled();
 
   // The picker is dismissed: the save ends quietly and the shell is free again.
   await released(page);
@@ -60,7 +57,7 @@ test('a result that ends while a save waits on its picker is refused, falls back
   await form.getByRole('button', { name: 'Apply to document', exact: true }).click();
   await expect(form).toBeHidden({ timeout: 60_000 });
   // The result is a journaled version: Undo is offered now.
-  await expect(await undoItem(page)).toBeEnabled();
+  await expect(undoButton(page)).toBeEnabled();
 });
 
 test('deleting the selected marks while a save waits on its picker is refused, and the marks stay in the file', async ({
@@ -71,19 +68,19 @@ test('deleting the selected marks while a save waits on its picker is refused, a
   await openApp(page, 'marks.pdf', toolFixturePdf());
 
   await marksListed(page);
-  await menu(page, 'Edit', 'Select all marks');
-  await expect(page.getByRole('status', { name: 'Selection' })).toHaveText(/^[1-9]\d* mark\(s\) selected$/);
+  await chooseTool(page, 'Annotate', 'Select all marks');
+  await expect(page.getByText(/^[1-9]\d* marks selected$/)).toBeVisible();
 
   await page.keyboard.press('Control+s');
   await expect.poll(() => page.evaluate(() => Reflect.get(window, '__saveCalls'))).toBe(1);
 
-  // The menu offers no Delete while the shell is busy; the key does, and is refused in words.
+  // The panel offers no Delete while the shell is busy; the key does, and is refused in words.
   await page.keyboard.press('Delete');
   await expect(notice(page, BUSY)).toBeVisible();
   await expect(notice(page, /mark\(s\) removed\./)).toHaveCount(0);
 
   await released(page);
-  await expect(notice(page, 'Saved:')).toHaveCount(0);
+  await expect(notice(page, ' saved.')).toHaveCount(0);
   const kept = await readProducedPdf(await exportBytes(page, 'kept.pdf'));
   expect(kept.annotations.map((item) => item.subtype)).toEqual([
     'Highlight',

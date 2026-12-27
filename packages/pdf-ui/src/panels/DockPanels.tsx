@@ -1,5 +1,5 @@
 /**
- * The dock panels whose modules carry a **writer**.
+ * The side panels whose modules carry a **writer**.
  *
  * Each of these three panels is the only consumer of an operation module that
  * loads an engine: the properties panel needs the font reader, the signature
@@ -20,6 +20,9 @@ export { FormDetectPanel, type FormDetectPanelProps, type FormDetectPhase } from
 export { FormPanel, type FormPanelProps } from './FormPanel';
 export { PdfAPanel, type PdfAPanelProps } from './PdfAPanel';
 export { PropertiesPanel, type PropertiesPanelProps } from './PropertiesPanel';
+export type { PanelSteps } from './panel-steps';
 export { ReadingOrderLayer, type ReadingOrderLayerProps } from './ReadingOrderLayer';
 export { RedactionAuditPanel, type RedactionAuditPanelProps } from './RedactionAuditPanel';
+export { type RedactionChoices, RedactionPanel, type RedactionPanelProps } from './RedactionPanel';
 export { type AccessibilityView, readingOrderStore, useReadingOrder } from './reading-order-store';
+export type { Taken, Typed, TypedProps } from './typed';

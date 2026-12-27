@@ -7,6 +7,8 @@ import { isRestorable, SessionStore } from 'pdf-model';
 import { createTranslator } from 'pdf-shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { coreStore, initialCoreState } from '../core/core-store';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import { persistDraft, retainedSnapshotsFor, toggleSensitiveSession } from './draft-persist';
 import { purgeActiveDocument } from './draft-vault';
 import {
@@ -53,11 +55,12 @@ function openRendered(session: SessionStore, sha256 = 'one') {
 }
 
 function notice(): string | null {
-  return coreStore.get().notice;
+  return toastText();
 }
 
 beforeEach(() => {
   coreStore.set(initialCoreState());
+  clearToasts();
   resetPersistence();
   outside.handles.clear();
   outside.deleteRecentHandle.mockReset();

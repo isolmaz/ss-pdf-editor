@@ -1,10 +1,9 @@
 export const pagesPart = {
-  'pages.select.all': 'Select all',
-  'pages.select.none': 'Clear selection',
   'pages.selected': '{count} page(s) selected',
-  'pages.moveUp': 'Move up',
-  'pages.moveDown': 'Move down',
-  'pages.moveTo': 'Move to',
+  'pages.moveTo': 'Move to position',
+  'pages.move': 'Move',
+  'pages.selectAll': 'Select all',
+  'pages.clearSelection': 'Clear selection',
   'pages.dragHandle': 'Move page {page}',
   'pages.moved': '{count} page(s) moved.',
   'pages.rotate.left': 'Rotate left',
@@ -12,10 +11,8 @@ export const pagesPart = {
   'pages.rotate.done': '{count} page(s) rotated.',
   'pages.delete': 'Delete pages',
   'pages.delete.done': '{count} page(s) deleted.',
-  'pages.duplicate': 'Duplicate pages',
   'pages.duplicate.done': '{count} page(s) duplicated.',
 
-  'pages.reverse': 'Reverse page order',
   'pages.reverse.done': 'Page order reversed.',
 
   'tidy.blank.title': 'Remove blank pages',
@@ -40,15 +37,16 @@ export const pagesPart = {
   'pages.extract.title': 'Extract pages',
   'pages.extract.intro':
     'Selected pages become a new document; the current one is unchanged. Attachments stay in the current document.',
-  'organize.status': '{selected} of {total} page(s) selected',
   'organize.page': 'Page {page}',
   'organize.help':
-    'Select pages, then drag them or press Alt or Ctrl with an arrow key to move them. Enter opens a page.',
+    'Select pages, then drag them or press Alt or Ctrl with an arrow key to move them. Delete removes them, Enter opens a page.',
+  'organize.keys.select': 'Space selects this page, then Alt + an arrow key moves it.',
+  'organize.keys.move': 'Alt + an arrow key moves the selected pages.',
+  'organize.failed': 'The page organiser could not be opened',
+  'organize.retry': 'Try again',
+  'organize.back': 'Back to the document',
   'organize.size': 'Thumbnail size',
   'organize.selectMode': 'Select several',
-  'organize.close': 'Back to document',
-  'organize.moveEarlier': 'Move earlier',
-  'organize.moveLater': 'Move later',
   'organize.movedTo': 'Moved to position {position}.',
 
   'split.title': 'Split document',

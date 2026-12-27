@@ -39,7 +39,7 @@ export function CloseDocumentDialog({
         <Dialog.Description className="text-xs text-kumo-subtle">
           {t(canSave ? 'close.body' : 'close.exportHint')}
         </Dialog.Description>
-        {notice === null || notice === t(canSave ? 'close.body' : 'close.exportHint') ? null : (
+        {notice === null ? null : (
           <p role="status" className="text-xs text-kumo-subtle">
             {notice}
           </p>
@@ -52,7 +52,7 @@ export function CloseDocumentDialog({
             {t('close.discard')}
           </Button>
           <Button variant="primary" disabled={busy} onClick={canSave ? onSave : onExport}>
-            {t(canSave ? 'close.save' : 'shell.export')}
+            {t(canSave ? 'close.save' : 'op.result.download')}
           </Button>
         </div>
       </Dialog>

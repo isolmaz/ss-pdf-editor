@@ -249,6 +249,21 @@ describe('StampPlacementLayer', () => {
     expect(onCancel).toHaveBeenCalledOnce();
   });
 
+  it('keeps the picture when an open menu took the Escape', async () => {
+    const { onCancel } = show();
+    const menu = (event: KeyboardEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    window.addEventListener('keydown', menu, true);
+    const user = userEvent.setup();
+    await user.keyboard('{Escape}');
+    window.removeEventListener('keydown', menu, true);
+    expect(onCancel).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+    expect(onCancel).toHaveBeenCalledOnce();
+  });
+
   it('uses the picture and the callbacks of the latest render, not the first', async () => {
     const { view, props } = show();
     const onPlace = vi.fn();

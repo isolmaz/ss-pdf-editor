@@ -1,5 +1,5 @@
 /**
- * The accessibility panel of the right dock: the three views and their keyboard, the audit
+ * The accessibility panel beside the page: the three views and their keyboard, the audit
  * report with the figures' alternative text and the tagging of the document, and the PDF/UA
  * view — its rules grouped and filtered, opened and folded, the quick fixes each rule offers
  * and the jumps to a page or to the element in the Tags view. A fix is checked on the file it
@@ -11,7 +11,7 @@ import type { Locator, Page } from 'playwright/test';
 import { notice } from './app-helpers';
 import { expect, test } from './test';
 import { readProducedEntry, readProducedPdf, toolFixturePdf } from './tool-fixture';
-import { exportBytes, openPdf } from './ui-helpers';
+import { chooseTool, exportBytes, openPdf, toolRow } from './ui-helpers';
 import { taggedFixture, untaggedFixture, viewingOnlyFixture } from './ui-tags-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -23,7 +23,7 @@ const rule = (page: Page, id: string): Locator => page.locator(`[data-ua-rule="$
 const rules = (page: Page): Locator => page.locator('[data-ua-rule]');
 
 async function openAccessibility(page: Page, view: 'report' | 'ua' | 'tags' = 'report'): Promise<void> {
-  await page.getByRole('tab', { name: 'Accessibility', exact: true }).click();
+  if (!(await tab(page, view).isVisible())) await chooseTool(page, 'Document tools', 'Accessibility');
   await tab(page, view).click();
   await expect(tab(page, view)).toHaveAttribute('aria-selected', 'true');
 }
@@ -34,7 +34,9 @@ async function openUa(page: Page, name: string, bytes: Uint8Array): Promise<void
   await expect(rules(page).first()).toBeVisible({ timeout: 60_000 });
 }
 
-test('the views are tabs: the arrows move between them and wrap, other keys do nothing', async ({ page }) => {
+test('the views are tabs: the arrows move between them and wrap, a tool letter is the shell’s, other keys do nothing', async ({
+  page,
+}) => {
   await openPdf(page, 'tagged.pdf', await taggedFixture());
   await openAccessibility(page, 'report');
   const root = page.locator('[data-a11y-view]');
@@ -42,8 +44,10 @@ test('the views are tabs: the arrows move between them and wrap, other keys do n
   await expect(tab(page, 'report')).toHaveAttribute('tabindex', '0');
   await expect(tab(page, 'ua')).toHaveAttribute('tabindex', '-1');
 
-  await tab(page, 'report').press('x');
+  // No tool has this letter.
+  await tab(page, 'report').press('q');
   await expect(root).toHaveAttribute('data-a11y-view', 'report');
+  await expect(tab(page, 'report')).toBeFocused();
   await tab(page, 'report').press('ArrowRight');
   await expect(root).toHaveAttribute('data-a11y-view', 'ua');
   await expect(tab(page, 'ua')).toBeFocused();
@@ -56,6 +60,14 @@ test('the views are tabs: the arrows move between them and wrap, other keys do n
   await expect(page.locator('[data-tags-mode]')).toBeVisible({ timeout: 60_000 });
   await tab(page, 'tags').press('ArrowLeft');
   await expect(root).toHaveAttribute('data-a11y-view', 'ua');
+
+  // The tabs keep the focus after a click, so the letter of a tool still arms it.
+  await tab(page, 'ua').press('x');
+  await expect(page.getByRole('tab', { name: 'Redact and protect', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(toolRow(page).locator('[aria-pressed="true"]')).toHaveText('Redact');
 });
 
 test('the report: an audit groups what it found, names what it did not check, and lists the figures without alt text', async ({
@@ -147,7 +159,7 @@ test('PDF/UA: rules are grouped and filtered; failing ones start open, the other
   await title.click();
   await expect(title).toHaveAttribute('aria-expanded', 'false');
 
-  const filter = page.getByLabel('Show');
+  const filter = page.getByLabel('Show', { exact: true });
   await filter.selectOption('fail');
   await expect(rules(page)).toHaveCount(23);
   await expect(rule(page, 'xfa')).toHaveCount(0);

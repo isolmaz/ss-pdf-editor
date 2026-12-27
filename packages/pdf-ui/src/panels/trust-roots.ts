@@ -4,7 +4,7 @@
  * It lives beside the panel that offers the action, not in the shell: reading a certificate
  * needs `pkijs` (through `pdf-core/signature-pkcs12`), and the shell is the one place the
  * ASN.1 stack must not be (it would put the first paint over its
- * budget). Everything here is therefore inside the dock-panels chunk, which loads when the
+ * budget). Everything here is therefore inside the chunk of `DockPanels.tsx`, which loads when the
  * properties panel opens.
  *
  * A `.pem`/`.crt` is base64 with headers and may hold several certificates (a CA bundle); a

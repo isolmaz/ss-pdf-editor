@@ -12,7 +12,7 @@ export interface RedactionAuditViewProps extends RedactionAuditRun {
   readonly workingId: string;
 }
 
-/** The right dock's redaction-audit tab: the last audit of this version, and the button that runs it again. */
+/** The redaction check of the right panel: the last audit of this version, and the button that runs it again. */
 export function RedactionAuditView({ store, t, erasedTerms, workingId }: RedactionAuditViewProps) {
   // A report read from another version of the document, or from another tab, is not shown.
   const report = useRedactionAudit((state) =>

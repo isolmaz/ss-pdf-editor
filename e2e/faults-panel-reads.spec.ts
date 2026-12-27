@@ -10,7 +10,7 @@ import { failNext, firedCount, holdNext, injectEngineFaults, requestCount } from
 import { expect, test } from './test';
 import { labelledPdf } from './tool-fixture';
 import { signatureFieldsPdf } from './ui-form-panel-helpers';
-import { menuItem, openDockTab, openPdf } from './ui-helpers';
+import { chooseTool, leftPanel, openLeftView, openPdf } from './ui-helpers';
 import { dynamicXfaPdf } from './ui-xfa-helpers';
 
 test.use({ viewport: { width: 1440, height: 1000 }, serviceWorkers: 'block' });
@@ -18,34 +18,36 @@ test.describe.configure({ timeout: 180_000 });
 
 const UNEXPECTED = 'Something unexpected went wrong.';
 
-test('a search whose page text pdf.js cannot read says so in the panel and on the notice line, and the next query finds its matches', async ({
+test('a search whose page text pdf.js cannot read says so in the panel and in a message, and the next query finds its matches', async ({
   page,
 }) => {
   await injectEngineFaults(page);
   await openPdf(page, 'many.pdf', labelledPdf('Page', 6));
-  await openDockTab(page, 'Results');
-  const box = page.getByRole('textbox', { name: 'Find in document' }).first();
+  const search = page.getByRole('search');
+  await search.getByRole('textbox', { name: 'Find in document' }).fill('Page');
+  await search.getByRole('button', { name: /^\d+ \/ 6$/ }).click();
 
+  // The list reads the pages itself.
   await failNext(page, 'pdfjs', 'GetTextContent', 'text stream broke');
-  await box.fill('Page');
+  await page.getByRole('menuitem', { name: 'List all', exact: true }).click();
   await expect(notice(page, UNEXPECTED)).toBeVisible();
   expect(await firedCount(page, 'pdfjs', 'GetTextContent')).toBe(1);
-  await expect(page.getByRole('list', { name: 'Search results' })).toHaveCount(0);
-  await expect(page.getByText(UNEXPECTED).first()).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Results' })).toHaveCount(0);
+  await expect(leftPanel(page).getByText(UNEXPECTED)).toBeVisible();
 
   // The page that failed was not remembered as empty: another query reads it afresh.
-  await box.fill('Page 1');
+  await leftPanel(page).getByRole('textbox', { name: 'Find in document' }).fill('Page 1');
   await expect(page.getByText('1 matches')).toBeVisible();
-  await expect(page.getByText(UNEXPECTED)).toHaveCount(0);
+  await expect(leftPanel(page).getByText(UNEXPECTED)).toHaveCount(0);
 });
 
-test('a signature list pdf.js cannot read says so in the tab and on the notice line, and the other tabs still answer', async ({
+test('a signature list pdf.js cannot read says so in the tab and in a message, and the other tabs still answer', async ({
   page,
 }) => {
   await injectEngineFaults(page);
   await openPdf(page, 'fields.pdf', signatureFieldsPdf());
   await failNext(page, 'pdfjs', 'GetSignatures', 'signature table broke');
-  await openDockTab(page, 'Signatures');
+  await openLeftView(page, 'Signatures');
   await expect.poll(() => firedCount(page, 'pdfjs', 'GetSignatures')).toBe(1);
   await expect(page.getByRole('list', { name: 'Signatures' })).toHaveCount(0);
   await expect(
@@ -53,12 +55,12 @@ test('a signature list pdf.js cannot read says so in the tab and on the notice l
   ).toBeVisible();
   await expect(notice(page, UNEXPECTED)).toBeVisible();
 
-  await openDockTab(page, 'Attachments');
+  await openLeftView(page, 'Attachments');
   await expect(page.getByText('This document has no attachments.')).toBeVisible();
 });
 
 async function openFill(page: Page) {
-  await menuItem(page, 'Tools', 'Fill XFA form…');
+  await chooseTool(page, 'Fill and sign', 'Fill XFA form');
   const dialog = page.getByRole('dialog', { name: /Fill/ }).first();
   await expect(dialog).toBeVisible();
   return dialog;
@@ -123,7 +125,7 @@ test('closing the XFA dialog while its form is still opening leaves it closed wh
   await openPdf(page, 'xfa.pdf', dynamicXfaPdf());
   // The dialog's own open of the document is the next one pdf.js is asked for.
   const release = await holdNext(page, 'pdfjs', 'GetDocRequest');
-  await menuItem(page, 'Tools', 'Fill XFA form…');
+  await chooseTool(page, 'Fill and sign', 'Fill XFA form');
   const dialog = page.getByRole('dialog', { name: /Fill/ }).first();
   await expect(dialog).toBeVisible();
   await release.reached();

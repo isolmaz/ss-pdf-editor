@@ -16,14 +16,12 @@
  */
 
 export const boxesPart = {
-  'boxes.title': 'Sayfa kutuları ve boyut',
   /* progress: the unit is a page, never a synthetic percentage */
   'op.progress.boxes': 'Sayfa kutuları yazılıyor',
   'op.progress.labels': 'Sayfa etiketleri yazılıyor',
   'op.progress.boxes.measure': 'İçerik sınırları ölçülüyor',
 
   /* page boxes & size dialog */
-  'boxes.dialog.title': 'Sayfa kutuları ve boyut',
   'boxes.dialog.intro':
     'MediaBox kâğıdı, CropBox görünen alanı belirler. Otomatik kırpma, basılı içeriğe göre beyaz kenarları keser; kutu değişiklikleri açıklamaları kaydırmaz.',
   'boxes.dialog.done': '{count} sayfa güncellendi.',

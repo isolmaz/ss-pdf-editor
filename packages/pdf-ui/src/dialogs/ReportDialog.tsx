@@ -33,7 +33,7 @@ export function ReportDialog({
         onClose();
       }}
     >
-      <Dialog size="lg" className="pdf-floating-shadow flex max-h-[85vh] w-full flex-col gap-3 p-5">
+      <Dialog size="lg" className="shadow-pdf-overlay flex max-h-[85vh] w-full flex-col gap-3 p-5">
         <Dialog.Title className="text-sm font-semibold text-kumo-strong">{title}</Dialog.Title>
         <div className="min-h-0 flex-1 overflow-y-auto pe-1">
           <OperationReportPanel t={t} report={report} />

@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 /**
  * The measurement surface: the overlay that takes the pointer while a tool is armed (a click chain,
- * the live value, snapping, the grid, the marks the session holds) and the settings strip that
- * edits the state the shell owns. The page is a 600 × 800 pt box drawn at 50 % at (100, 50), so a
+ * the live value, snapping, the grid, the marks the session holds) and the settings that
+ * edit the state the shell owns. The page is a 600 × 800 pt box drawn at 50 % at (100, 50), so a
  * page point is half its pixels away from the page's corner, and the scale is 1:1 in inches so a
  * 72 pt chain reads one inch.
  */
@@ -136,6 +136,27 @@ describe('the marks the session holds', () => {
     expect(polygon.getAttribute('stroke-opacity')).toBe('0.9');
     expect(polygon.getAttribute('stroke-width')).toBe('1');
     expect(within(mark).getByText('1.00 in²')).toBeTruthy();
+  });
+
+  it('draws an area of two corners as the rectangle between them, with its value at the last corner', () => {
+    const { view } = show({
+      mode: null,
+      marks: [
+        markOf({
+          mode: 'area',
+          points: [
+            { x: 72, y: 0 },
+            { x: 0, y: 72 },
+          ],
+        }),
+      ],
+    });
+    const mark = within(view.container).getByRole('button', { name: 'Area' });
+    expect((mark.querySelector('polygon') as SVGPolygonElement).getAttribute('points')).toBe(
+      '100,50 136,50 136,86 100,86',
+    );
+    const value = within(mark).getByText('1.00 in²');
+    expect([value.style.left, value.style.top]).toEqual(['100px', '72px']);
   });
 
   it('keeps a polyline one pixel wide when the mark has no thickness, and names a perimeter', () => {
@@ -456,7 +477,7 @@ describe('finishing', () => {
     );
   });
 
-  it('refuses an area whose edges cross, says why in the strip, and finishes once the last point is taken back', async () => {
+  it('refuses an area whose edges cross, says why in the settings, and finishes once the last point is taken back', async () => {
     const { onCreate, onReading } = show({ mode: 'area' });
     // A bow-tie: the edges (0,0)→(72,72) and (72,0)→(0,72) cross.
     await clickAt(at(0, 0));
@@ -683,7 +704,7 @@ describe('the keyboard', () => {
     expect(onStop).not.toHaveBeenCalled();
   });
 
-  /** A text field on the page, as the settings strip's Scale and Author inputs are. */
+  /** A text field on the page, as the settings' Scale and Author inputs are. */
   function textField(): HTMLInputElement {
     const field = document.createElement('input');
     document.body.append(field);
@@ -705,18 +726,28 @@ describe('the keyboard', () => {
     expect(view.container.querySelectorAll('circle')).toHaveLength(3);
   });
 
-  it('leaves Enter and Escape in a text field to the field: the chain is not written and the tool stays', async () => {
+  it('hears one key from a text field: Escape, which drops the unfinished line and leaves the tool', async () => {
     const { onCreate, onStop, view } = show({ mode: 'perimeter' });
     await clickAt(at(0, 0));
     await clickAt(at(72, 0));
     const field = textField();
     await pointer.click(field);
-    await press('{Enter}{Escape}{Escape}');
+    await press('{Enter}');
     expect(onCreate).not.toHaveBeenCalled();
-    expect(onStop).not.toHaveBeenCalled();
     expect(view.container.querySelectorAll('circle')).toHaveLength(3);
-    // Back on the page the same keys are the tool's again.
+    // A field that uses the key itself keeps it.
+    field.addEventListener('keydown', (event) => event.preventDefault(), { once: true });
+    await press('{Escape}');
+    expect(view.container.querySelectorAll('circle')).toHaveLength(3);
+    await press('{Escape}');
+    expect(view.container.querySelectorAll('circle')).toHaveLength(0);
+    // With no line left the key is the shell's.
+    await press('{Escape}');
+    expect(onStop).not.toHaveBeenCalled();
+    // Back on the page the keys are the tool's again.
     field.blur();
+    await clickAt(at(0, 0));
+    await clickAt(at(72, 0));
     await press('{Enter}');
     expect(onCreate).toHaveBeenCalledOnce();
   });
@@ -815,14 +846,12 @@ describe('MeasureSettings', () => {
     return callbacks;
   }
 
-  it('shows the armed mode pressed, switches to another and turns the armed one off', async () => {
+  it('shows the armed mode pressed and switches to another', async () => {
     const { onMode } = strip();
     expect(screen.getByRole('button', { name: 'Distance' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('button', { name: 'Area' }).getAttribute('aria-pressed')).toBe('false');
     await pointer.click(screen.getByRole('button', { name: 'Area' }));
     expect(onMode).toHaveBeenLastCalledWith('area');
-    await pointer.click(screen.getByRole('button', { name: 'Distance' }));
-    expect(onMode).toHaveBeenLastCalledWith(null);
     await pointer.click(screen.getByRole('button', { name: 'Perimeter' }));
     expect(onMode).toHaveBeenLastCalledWith('perimeter');
   });
@@ -850,7 +879,7 @@ describe('MeasureSettings', () => {
     expect(onScale).toHaveBeenCalledExactlyOnceWith(scaleForRatio(INCH.ratio, 'm'));
   });
 
-  it('ignores a unit the strip does not offer', () => {
+  it('ignores a unit the settings do not offer', () => {
     const { onScale } = strip();
     fireEvent.change(screen.getByRole('combobox', { name: 'Unit' }), { target: { value: 'parsec' } });
     expect(onScale).not.toHaveBeenCalled();
@@ -889,7 +918,7 @@ describe('MeasureSettings', () => {
     const { onColor, onOpacity, onThickness } = strip();
     fireEvent.change(screen.getByLabelText('Color'), { target: { value: '#00ff00' } });
     expect(onColor).toHaveBeenCalledExactlyOnceWith('#00ff00');
-    fireEvent.change(screen.getByLabelText('Opacity'), { target: { value: '0.75' } });
+    fireEvent.change(screen.getByRole('slider', { name: 'Opacity' }), { target: { value: '0.75' } });
     expect(onOpacity).toHaveBeenCalledExactlyOnceWith(0.75);
     fireEvent.change(screen.getByLabelText('Thickness'), { target: { value: '5' } });
     expect(onThickness).toHaveBeenCalledExactlyOnceWith(5);
@@ -907,11 +936,5 @@ describe('MeasureSettings', () => {
     cleanup();
     strip({ reading: { primary: '1,00 in', secondary: null, angle: '0,0°', points: 2 } });
     expect(screen.getByRole('status', { name: 'Tool settings' }).textContent).toBe('1,00 in · 0,0°');
-  });
-
-  it('ends the tool from its own button', async () => {
-    const { onStop } = strip();
-    await pointer.click(screen.getByRole('button', { name: 'Close' }));
-    expect(onStop).toHaveBeenCalledTimes(1);
   });
 });

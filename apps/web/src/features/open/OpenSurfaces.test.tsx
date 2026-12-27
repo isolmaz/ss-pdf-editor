@@ -4,13 +4,15 @@
  * file input, as the user sees and drives them.
  */
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createTranslator } from 'pdf-shared';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HomeHeader, OpenFileInput, PasswordPromptHost } from './OpenSurfaces';
+import { DropTarget } from './DropTarget';
+import { OpenFileInput, PasswordPromptHost, StartHeader } from './OpenSurfaces';
 import { fileInput } from './open-actions';
 import { askPassword, initialOpenState, openStore } from './open-store';
+import { useFileDrop } from './use-file-drop';
 
 const t = createTranslator('en');
 
@@ -25,39 +27,72 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe('HomeHeader', () => {
-  function header(over: Partial<Parameters<typeof HomeHeader>[0]> = {}) {
-    const handlers = { onSettings: vi.fn(), onPalette: vi.fn(), onOpen: vi.fn() };
-    render(<HomeHeader t={t} title="PDF Studio" activeDocumentName={null} {...handlers} {...over} />);
+describe('files dragged over the window', () => {
+  function Window() {
+    return (
+      <main {...useFileDrop(vi.fn())}>
+        <p>page</p>
+        <DropTarget t={t} />
+      </main>
+    );
+  }
+  const asked = () => screen.queryByRole('heading', { name: t('start.dropNow') });
+  /** happy-dom drops the related target of a drag event; the browser gives `null` outside the window. */
+  const leaveFor = (from: Element, next: Element | null) => {
+    const event = createEvent.dragLeave(from);
+    Object.defineProperty(event, 'relatedTarget', { value: next });
+    fireEvent(from, event);
+  };
+
+  it('are asked for until they leave the window, not while they move inside it', () => {
+    render(<Window />);
+    const page = screen.getByText('page');
+    expect(asked()).toBeNull();
+    fireEvent.dragEnter(page, { dataTransfer: { types: ['text/plain'] } });
+    expect(asked()).toBeNull();
+
+    fireEvent.dragEnter(page, { dataTransfer: { types: ['Files'] } });
+    expect(asked()).toBeTruthy();
+    // The area over the page is no button and starts nothing.
+    expect(screen.queryByRole('button')).toBeNull();
+    leaveFor(page, screen.getByRole('main'));
+    expect(asked()).toBeTruthy();
+    leaveFor(page, null);
+    expect(asked()).toBeNull();
+  });
+});
+
+describe('StartHeader', () => {
+  function header(over: Partial<Parameters<typeof StartHeader>[0]> = {}) {
+    const handlers = { onSettings: vi.fn(), onLibrary: vi.fn() };
+    render(<StartHeader t={t} title="PDF Studio" activeDocumentName={null} {...handlers} {...over} />);
     return handlers;
   }
 
-  it('names the product and leaves the privacy claim to the status bar', () => {
+  it('names the product and leaves the privacy claim to the open area', () => {
     header();
     expect(screen.getByText('PDF Studio')).toBeTruthy();
-    // The claim is made once on the start screen, in the status bar; a second copy up here
-    // read as the same sentence three times on one screen.
+    // The claim is made once on the start screen, under the button that chooses a file.
     expect(screen.getByRole('banner').textContent).not.toMatch(/device|local|cihaz|yerel/i);
   });
 
-  it('opens the settings, the palette and the file picker from their own buttons', async () => {
+  it('opens the settings and the tool library from their own buttons, and no second way to open a file', async () => {
     const user = userEvent.setup();
     const handlers = header();
 
     await user.click(screen.getByRole('button', { name: t('settings.open') }));
-    await user.click(screen.getByRole('button', { name: t('shell.commandPaletteHint') }));
-    await user.click(screen.getByRole('button', { name: t('shell.open') }));
+    await user.click(screen.getByRole('button', { name: t('library.title') }));
 
     expect(handlers.onSettings).toHaveBeenCalledOnce();
-    expect(handlers.onPalette).toHaveBeenCalledOnce();
-    expect(handlers.onOpen).toHaveBeenCalledOnce();
+    expect(handlers.onLibrary).toHaveBeenCalledOnce();
+    expect(screen.getAllByRole('button')).toHaveLength(2);
   });
 
-  it('names the shortcut on the one palette button, as the key Windows and Linux have', () => {
+  it('names the shortcut on the library button, as the key Windows and Linux have', () => {
     header();
-    const palette = screen.getByRole('button', { name: t('shell.commandPaletteHint') });
-    expect(palette.querySelector('kbd')?.textContent).toBe('Ctrl+K');
-    expect(palette.textContent).not.toContain('⌘');
+    expect(screen.getByRole('button', { name: t('library.title') }).title).toBe(
+      `${t('library.title')} (Ctrl+K)`,
+    );
   });
 
   it('offers no way back while no document is open', () => {
@@ -70,7 +105,7 @@ describe('HomeHeader', () => {
     openStore.set({ showHomeScreen: true });
     header({ activeDocumentName: 'contract.pdf' });
 
-    await user.click(screen.getByRole('button', { name: `${t('shell.backToDocument')} (contract.pdf)` }));
+    await user.click(screen.getByRole('button', { name: t('shell.backToDocument') }));
 
     expect(openStore.get().showHomeScreen).toBe(false);
   });
@@ -80,13 +115,13 @@ describe('PasswordPromptHost', () => {
   const file = new File(['x'], 'locked.pdf');
 
   it('shows nothing while no file waits for a password', () => {
-    render(<PasswordPromptHost t={t} onSubmit={vi.fn()} />);
+    render(<PasswordPromptHost t={t} onSubmit={vi.fn()} onGivenUp={vi.fn()} />);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('asks for the password of the waiting file by name', async () => {
     askPassword({ file, incorrect: false });
-    render(<PasswordPromptHost t={t} onSubmit={vi.fn()} />);
+    render(<PasswordPromptHost t={t} onSubmit={vi.fn()} onGivenUp={vi.fn()} />);
 
     expect(await screen.findByRole('dialog')).toBeTruthy();
     expect(screen.getByText(/locked\.pdf/)).toBeTruthy();
@@ -97,7 +132,7 @@ describe('PasswordPromptHost', () => {
     const handle = {} as FileSystemFileHandle;
     const onSubmit = vi.fn();
     askPassword({ file, handle, incorrect: true });
-    render(<PasswordPromptHost t={t} onSubmit={onSubmit} />);
+    render(<PasswordPromptHost t={t} onSubmit={onSubmit} onGivenUp={vi.fn()} />);
 
     await user.type(await screen.findByLabelText(t('password.label')), 'secret');
     await user.keyboard('{Enter}');
@@ -112,7 +147,7 @@ describe('PasswordPromptHost', () => {
     const onSubmit = vi.fn();
     askPassword({ file, incorrect: false });
     askPassword({ file: new File(['y'], 'second.pdf'), incorrect: false });
-    render(<PasswordPromptHost t={t} onSubmit={onSubmit} />);
+    render(<PasswordPromptHost t={t} onSubmit={onSubmit} onGivenUp={vi.fn()} />);
 
     await user.type(await screen.findByLabelText(t('password.label')), 'secret');
     await user.keyboard('{Enter}');
@@ -122,12 +157,25 @@ describe('PasswordPromptHost', () => {
     expect(onSubmit).toHaveBeenCalledExactlyOnceWith(file, undefined, 'secret');
   });
 
+  it.each([
+    ['says that the file stayed closed once a password was refused', true, [['locked.pdf']]],
+    ['says nothing when no password was tried', false, []],
+  ])('closing the question %s', async (_name, incorrect, reported) => {
+    const onGivenUp = vi.fn();
+    askPassword({ file, incorrect });
+    render(<PasswordPromptHost t={t} onSubmit={vi.fn()} onGivenUp={onGivenUp} />);
+
+    await userEvent.click(await screen.findByRole('button', { name: /cancel/i }));
+
+    expect(onGivenUp.mock.calls).toEqual(reported);
+  });
+
   it('cancelling closes the question and drops the tool that waited for the file', async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn();
     openStore.set({ pendingHomeCommand: 'rotate' });
     askPassword({ file, incorrect: false });
-    render(<PasswordPromptHost t={t} onSubmit={onSubmit} />);
+    render(<PasswordPromptHost t={t} onSubmit={onSubmit} onGivenUp={vi.fn()} />);
 
     await user.click(await screen.findByRole('button', { name: /cancel/i }));
 

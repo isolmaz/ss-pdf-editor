@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessibilityPanel, type AccessibilityPanelProps } from './AccessibilityPanel';
 import type { WrittenOutcome } from './PdfUaView';
 import { readingOrderStore } from './reading-order-store';
+import { keptWords } from './typed.fixtures';
 
 const engine = vi.hoisted(() => ({
   checkAccessibility: vi.fn(),
@@ -410,6 +411,24 @@ describe('AccessibilityPanel: figure alt text', () => {
       notes: [],
       steps: ['step-a'],
     });
+  });
+
+  it('keeps a text that is not saved when the panel closes, until the document has it', async () => {
+    const kept = keptWords();
+    const onAltWritten = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    engine.setImageAlt.mockResolvedValue(outcome());
+    const first = await auditedWith({ onAltWritten, ...kept.props() });
+    await first.user.type(altInput('Im1'), 'A red door');
+    first.unmount();
+
+    // The object number of the figure is another one in the next version of the file.
+    const { user } = await auditedWith({ onAltWritten, ...kept.props() }, [{ ...IMAGE, ref: '40 0 R' }]);
+    expect(altInput('Im1').value).toBe('A red door');
+    await user.click(saveButton());
+    await vi.waitFor(() => expect(onAltWritten).toHaveBeenCalledTimes(1));
+    expect(Object.values(kept.all())).toEqual(['A red door']);
+    await user.click(saveButton());
+    await vi.waitFor(() => expect(kept.all()).toEqual({}));
   });
 
   it('saves a corrected text over the one the figure already has', async () => {

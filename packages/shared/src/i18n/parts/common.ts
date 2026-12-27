@@ -15,8 +15,6 @@ export const commonPart = {
   'op.running': 'İşleniyor…',
   'op.busy': 'Başka bir işlem sürüyor — bitmesini bekleyin.',
   'op.progress': '{label} ({done}/{total})',
-  'op.cancelled': 'İşlem iptal edildi.',
-  'op.cancelRequested': 'İptal istendi…',
   'op.cancelledBySwitch': 'Başka bir belgeye geçtiğiniz için süren işlem iptal edildi.',
   'op.runDropped': 'İşlem uygulanmadı: formdan çıkıldı ya da belge değişti. Gerekiyorsa yeniden çalıştırın.',
 
@@ -41,8 +39,7 @@ export const commonPart = {
   'op.result.apply': 'Belgeye uygula',
   'op.result.newTab': 'Yeni sekmede aç',
   'op.result.download': 'İndir',
-  'op.result.applied': 'Belgeye uygulandı: {label} (Ctrl+Z ile geri alın)',
-  'op.result.undoHint': 'Ctrl+Z ile geri alın.',
+  'op.result.applied': 'Belgeye uygulandı: {label}',
   'op.result.details': 'Ayrıntılar',
   'op.result.noChangePages': 'Değişiklik yapılmadı: işlemin uygulanacağı sayfa bulunamadı.',
   'op.result.nothing': 'Değişiklik yapılmadı: işlem yazılacak bir dosya üretmedi.',

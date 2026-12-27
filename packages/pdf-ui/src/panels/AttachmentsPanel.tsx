@@ -24,7 +24,7 @@ import { PanelLoading, PanelMessage } from './PanelParts';
 export interface AttachmentsPanelProps {
   readonly document: PdfDocumentHandle;
   readonly t: Translator;
-  /** The shell's notice line (`features/core/core-store.ts`) — receives already-translated text. */
+  /** Says it in a message of the shell; receives already-translated text. */
   readonly onNotice?: (message: string) => void;
   /** Files to embed (`ops/attachments-write.ts`). The shell does the write; the panel has no bytes. */
   readonly onAdd: (files: readonly File[]) => void;
@@ -181,10 +181,10 @@ export function AttachmentsPanel({
   );
 
   if (state.failure !== null) return <PanelMessage text={failureWords(state.failure, t).message} />;
-  if (state.attachments === null) return <PanelLoading />;
+  if (state.attachments === null) return <PanelLoading text={t('panel.view.loading')} />;
 
   const picker = (
-    <div className="flex shrink-0 items-center gap-2 border-b border-kumo-line px-2 py-1.5">
+    <div className="flex shrink-0 items-center gap-2 px-3 pb-2">
       <input
         ref={pickerRef}
         type="file"
@@ -231,21 +231,18 @@ export function AttachmentsPanel({
           return (
             <li
               key={attachment.id}
-              className="flex items-start gap-2 rounded-sm px-1.5 py-1 hover:bg-kumo-tint"
+              className="flex items-start gap-1 rounded-pdf-control px-2 py-1 hover:bg-kumo-tint"
             >
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-xs text-kumo-default" title={attachment.filename}>
+                <span className="block truncate text-sm" title={attachment.filename}>
                   {attachment.filename}
                 </span>
                 {attachment.description.length === 0 ? null : (
-                  <span
-                    className="block truncate text-[11px] text-kumo-subtle"
-                    title={attachment.description}
-                  >
+                  <span className="block truncate text-xs text-kumo-subtle" title={attachment.description}>
                     {attachment.description}
                   </span>
                 )}
-                <span className="block text-[11px] tabular-nums text-kumo-subtle">
+                <span className="block text-xs tabular-nums text-kumo-subtle">
                   {size === undefined || size === null ? '—' : formatSize(size, t.locale)}
                 </span>
               </span>

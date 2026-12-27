@@ -126,6 +126,8 @@ function show(overrides: Partial<PrintDialogProps> = {}) {
 }
 
 const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+const perSheet = () => screen.getByRole('combobox', { name: 'Pages per sheet' });
+const rangeField = () => screen.getByRole('textbox', { name: 'Page range' }) as HTMLInputElement;
 const printed = () => source.renderPage.mock.calls.map((call) => call[0]);
 
 /** The viewer DOM `currentViewPages` reads: pages 1–4, of which the scroll box shows 2 and 3. */
@@ -166,10 +168,10 @@ describe('PrintDialog shell', () => {
     expect(screen.getByText('Print', { selector: '[id]' })).toBeTruthy();
     expect(screen.getByRole('radio', { name: 'All pages' }).getAttribute('aria-checked')).toBe('true');
     expect(screen.getByRole('radio', { name: 'Fit to page' }).getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByRole('radio', { name: '1' }).getAttribute('aria-checked')).toBe('true');
+    expect(perSheet().textContent).toBe('1');
     expect(screen.getByRole('combobox', { name: 'Two-sided (duplex)' }).textContent).toBe('Single-sided');
-    expect((screen.getByRole('spinbutton', { name: 'Margins (mm)' }) as HTMLInputElement).value).toBe('0');
-    expect(screen.queryByRole('textbox')).toBeNull();
+    expect((screen.getByRole('spinbutton', { name: 'Margin (mm)' }) as HTMLInputElement).value).toBe('0');
+    expect(rangeField().disabled).toBe(true);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(button('Print').disabled).toBe(false);
   });
@@ -177,10 +179,10 @@ describe('PrintDialog shell', () => {
   it('cannot print or produce without an engine document, and has no produce action without a place for it', () => {
     show({ viewer: null, onProduced: vi.fn() });
     expect(button('Print').disabled).toBe(true);
-    expect(button('Generate printable PDF').disabled).toBe(true);
+    expect(button('Make print PDF').disabled).toBe(true);
     cleanup();
     show();
-    expect(screen.queryByRole('button', { name: 'Generate printable PDF' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Make print PDF' })).toBeNull();
   });
 
   it('closes from Cancel and from Escape', async () => {
@@ -291,6 +293,17 @@ describe('PrintDialog printing', () => {
     expect(screen.queryByRole('status')).toBeNull();
     expect(onNotice).not.toHaveBeenCalled();
     expect(printCalls).toBe(0);
+  });
+
+  it('takes a typed range only once "Range" is chosen, and keeps it when another choice is tried', async () => {
+    show();
+    await user.type(rangeField(), '2');
+    expect(rangeField().value).toBe('');
+    await user.click(screen.getByRole('radio', { name: 'Range' }));
+    // The choice puts the caret in the field.
+    await user.keyboard('2');
+    await user.click(screen.getByRole('radio', { name: 'All pages' }));
+    expect([rangeField().disabled, rangeField().value]).toEqual([true, '2']);
   });
 
   it('ignores other keys in the range field', async () => {
@@ -404,7 +417,7 @@ describe('PrintDialog producing', () => {
     const onProduced = vi.fn();
     const onNotice = vi.fn();
     show({ onProduced, onNotice });
-    await user.click(button('Generate printable PDF'));
+    await user.click(button('Make print PDF'));
     await waitFor(() => expect(onProduced).toHaveBeenCalledTimes(1));
     expect(onProduced).toHaveBeenCalledWith({ name: 'print.pdf', bytes: new Uint8Array([1, 2, 3]) });
     expect(onNotice).toHaveBeenCalledExactlyOnceWith('Print file ready: print.pdf');
@@ -427,7 +440,7 @@ describe('PrintDialog producing', () => {
   it('produces without a notice channel', async () => {
     const onProduced = vi.fn();
     show({ onProduced });
-    await user.click(button('Generate printable PDF'));
+    await user.click(button('Make print PDF'));
     await waitFor(() => expect(onProduced).toHaveBeenCalledTimes(1));
   });
 
@@ -435,8 +448,10 @@ describe('PrintDialog producing', () => {
     const onProduced = vi.fn();
     show({ onProduced });
     await user.click(screen.getByRole('radio', { name: 'Shrink oversized pages' }));
-    await user.click(screen.getByRole('radio', { name: '9' }));
-    const margin = screen.getByRole('spinbutton', { name: 'Margins (mm)' }) as HTMLInputElement;
+    await user.click(perSheet());
+    await user.click(await screen.findByRole('option', { name: '9' }));
+    expect(perSheet().textContent).toBe('9');
+    const margin = screen.getByRole('spinbutton', { name: 'Margin (mm)' }) as HTMLInputElement;
     await user.clear(margin);
     expect(margin.value).toBe('0');
     await user.type(margin, '7');
@@ -452,7 +467,7 @@ describe('PrintDialog producing', () => {
       'Flip on short edge',
     );
 
-    await user.click(button('Generate printable PDF'));
+    await user.click(button('Make print PDF'));
     await waitFor(() => expect(onProduced).toHaveBeenCalledTimes(1));
     expect(impose.calls[0]?.options).toMatchObject({
       perSheet: 9,
@@ -463,16 +478,16 @@ describe('PrintDialog producing', () => {
     });
   });
 
-  it('a booklet replaces the sheet grid with four pages per sheet', async () => {
+  it('a booklet is four pages per sheet, whatever was chosen before', async () => {
     const onProduced = vi.fn();
     show({ onProduced });
-    await user.click(screen.getByRole('radio', { name: '16' }));
-    expect(screen.getByText(t('print.duplexHint'))).toBeTruthy();
+    await user.click(perSheet());
+    await user.click(await screen.findByRole('option', { name: '16' }));
     await user.click(screen.getByRole('checkbox', { name: 'Booklet (imposition)' }));
-    expect(screen.queryByRole('radio', { name: '16' })).toBeNull();
-    expect(screen.queryByText(t('print.duplexHint'))).toBeNull();
+    expect(perSheet().textContent).toBe('4');
+    expect(perSheet().hasAttribute('disabled') || perSheet().hasAttribute('data-disabled')).toBe(true);
     expect(screen.getByText(t('print.bookletHint'))).toBeTruthy();
-    await user.click(button('Generate printable PDF'));
+    await user.click(button('Make print PDF'));
     await waitFor(() => expect(onProduced).toHaveBeenCalledTimes(1));
     expect(impose.calls[0]?.options).toMatchObject({ perSheet: 4, booklet: true });
   });
@@ -489,7 +504,7 @@ describe('PrintDialog producing', () => {
     const single = await screen.findByRole('option', { name: 'Single-sided' });
     expect(single.getAttribute('aria-disabled')).toBe('true');
     await user.click(await screen.findByRole('option', { name: 'Flip on short edge' }));
-    await user.click(button('Generate printable PDF'));
+    await user.click(button('Make print PDF'));
     await waitFor(() => expect(onProduced).toHaveBeenCalledTimes(1));
     expect(impose.calls[0]?.options).toMatchObject({ booklet: true, duplex: 'short-edge' });
   });
@@ -507,14 +522,14 @@ describe('PrintDialog producing', () => {
     show({ onProduced });
     await user.click(screen.getByRole('radio', { name: 'Range' }));
     await user.type(screen.getByRole('textbox', { name: 'Page range' }), 'q');
-    await user.click(button('Generate printable PDF'));
+    await user.click(button('Make print PDF'));
     expect((await screen.findByRole('alert')).textContent).toBe('Could not read the range: q');
     expect(impose.calls).toEqual([]);
     expect(onProduced).not.toHaveBeenCalled();
 
     await user.clear(screen.getByRole('textbox', { name: 'Page range' }));
     await user.type(screen.getByRole('textbox', { name: 'Page range' }), '2-3');
-    await user.click(button('Generate printable PDF'));
+    await user.click(button('Make print PDF'));
     await waitFor(() => expect(onProduced).toHaveBeenCalledTimes(1));
     expect(impose.calls[0]?.options).toMatchObject({ pages: [1, 2] });
   });
@@ -525,9 +540,9 @@ describe('PrintDialog producing', () => {
     impose.progress = [{ done: 1, total: 3 }];
     const onProduced = vi.fn();
     const { given } = show({ onProduced });
-    await user.click(button('Generate printable PDF'));
+    await user.click(button('Make print PDF'));
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Preparing sheets: 1/3'));
-    expect(button('Generate printable PDF').disabled).toBe(true);
+    expect(button('Make print PDF').disabled).toBe(true);
     expect(button('Print').disabled).toBe(true);
     await user.keyboard('{Escape}');
     expect(given.onClose).not.toHaveBeenCalled();
@@ -544,7 +559,7 @@ describe('PrintDialog producing', () => {
     const onProduced = vi.fn();
     const onNotice = vi.fn();
     const { given } = show({ onProduced, onNotice, read });
-    await user.click(button('Generate printable PDF'));
+    await user.click(button('Make print PDF'));
     await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
     await user.click(button('Cancel'));
     expect(given.onClose).toHaveBeenCalledTimes(1);
@@ -562,7 +577,7 @@ describe('PrintDialog producing', () => {
     const onProduced = vi.fn();
     const onNotice = vi.fn();
     const { given } = show({ onProduced, onNotice });
-    await user.click(button('Generate printable PDF'));
+    await user.click(button('Make print PDF'));
     await waitFor(() => expect(impose.calls).toHaveLength(1));
     await user.click(button('Cancel'));
     expect(given.onClose).toHaveBeenCalledTimes(1);
@@ -579,7 +594,7 @@ describe('PrintDialog producing', () => {
     const onProduced = vi.fn();
     const onNotice = vi.fn();
     show({ onProduced, onNotice });
-    await user.click(button('Generate printable PDF'));
+    await user.click(button('Make print PDF'));
     const expected = `${t('error.measurement-refused.message', { page: 3 })} ${t('error.measurement-refused.hint')}`;
     expect((await screen.findByRole('alert')).textContent).toBe(expected);
     expect(onNotice).toHaveBeenCalledExactlyOnceWith(expected);
@@ -587,7 +602,7 @@ describe('PrintDialog producing', () => {
 
     // The next attempt starts clean.
     impose.failure = null;
-    await user.click(button('Generate printable PDF'));
+    await user.click(button('Make print PDF'));
     await waitFor(() => expect(onProduced).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('alert')).toBeNull();
   });
@@ -595,7 +610,7 @@ describe('PrintDialog producing', () => {
   it('reports an unexpected failure with the internal error sentence', async () => {
     impose.failure = new Error('boom');
     show({ onProduced: vi.fn() });
-    await user.click(button('Generate printable PDF'));
+    await user.click(button('Make print PDF'));
     expect((await screen.findByRole('alert')).textContent).toBe(
       `${t('error.internal.message')} ${t('error.internal.hint')}`,
     );

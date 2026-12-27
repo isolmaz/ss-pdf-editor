@@ -1,6 +1,6 @@
 export const errorsPart = {
   'error.pending-redactions.message':
-    'Unapplied redaction marks; saving, exporting, printing and every tool that produces a file or moves pages are held.',
+    'Redaction marks are not applied yet. Until then you cannot save, download, print or create another file, nor insert, replace or crop pages. You can still rotate, move and delete pages.',
   'error.pending-redactions.hint':
     'Nothing was written. Apply the redactions or clear the marks and try again; a file delivered with unapplied marks still carries the content to be removed.',
   'error.range-invalid.message': 'Page range could not be parsed.',
@@ -17,12 +17,14 @@ export const errorsPart = {
   'error.no-match.message': 'The search text was not found on the selected pages.',
   'error.no-match.hint':
     'Check the spelling, or turn off match case and whole word and try again. Scanned pages need OCR first.',
+  'error.document-changed.message': 'Nothing was applied: the document changed while this was running.',
+  'error.document-changed.hint': 'Run it again if you still need it.',
   'error.no-xfa.message': 'This document has no XFA form.',
   'error.no-xfa.hint': 'This operation only works on PDF forms that contain XFA.',
   'error.no-bookmarks.message': 'This document has no bookmarks to split at.',
   'error.no-bookmarks.hint': 'Choose another way to split the document.',
   'error.xfa-dynamic.message': 'This is a dynamic XFA form: its content exists only in the XFA template.',
-  'error.xfa-dynamic.hint': 'Open it with “Fill XFA form”, or use “Flatten XFA form to a normal PDF”.',
+  'error.xfa-dynamic.hint': 'Open it with “Fill XFA form”, or use “Convert XFA to normal PDF”.',
   'error.xfa-static.message': 'This is a static XFA form: its pages are already in the PDF.',
   'error.xfa-static.hint':
     'Use “Flatten form fields”, or “Remove XFA” to keep only the standard form fields.',
@@ -31,9 +33,6 @@ export const errorsPart = {
     'Shorten the text, or choose a smaller font size or line spacing. Your document is unchanged.',
   'error.ocr-language-empty.message': 'No recognition language is chosen.',
   'error.ocr-language-empty.hint': 'Choose at least one language and try again.',
-  'error.text-present.message': 'All of the chosen pages already have text.',
-  'error.text-present.hint':
-    'There was nothing to read. To read them anyway, choose “Read again” under “Existing text”.',
   'error.glyph-missing.message': 'The text has characters that none of the available fonts contain: {chars}',
   'error.glyph-missing.hint':
     'Remove these characters from the text or replace them with ones the font has. Nothing was written; your document is unchanged.',

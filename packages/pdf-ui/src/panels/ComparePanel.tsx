@@ -47,8 +47,9 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button';
 import { PanelMessage } from './PanelParts';
+import type { TypedProps } from './typed';
 
-export interface ComparePanelProps {
+export interface ComparePanelProps extends TypedProps {
   readonly t: Translator;
   /**
    * The left side: the open document's working bytes. The shell passes the same
@@ -58,7 +59,7 @@ export interface ComparePanelProps {
   readonly readDocument: () => Promise<Uint8Array>;
   /** Jump the viewer to a page (0-based) — the callback the pages panel already takes. */
   readonly onGoToPage?: (pageIndex: number) => void;
-  /** The shell's notice line; receives already-translated text. */
+  /** Says it in a message of the shell; receives already-translated text. */
   readonly onNotice?: (message: string) => void;
   /** The host is not taking work right now (no document, viewing tier, busy). */
   readonly disabled?: boolean;
@@ -113,7 +114,7 @@ const STATUS_TONE: Record<ComparePageStatus, string> = {
 };
 
 const ROW_CLASS = 'border-t border-kumo-line align-top';
-const CELL_CLASS = 'px-1.5 py-1 text-[11px] tabular-nums';
+const CELL_CLASS = 'px-1.5 py-1 text-xs tabular-nums';
 
 /** One rendered row: a method's answer for one page position. */
 interface CompareRow {
@@ -174,7 +175,15 @@ function pixelRows(result: VisualComparison, t: Translator): CompareRow[] {
   });
 }
 
-export function ComparePanel({ t, readDocument, onGoToPage, onNotice, disabled }: ComparePanelProps) {
+export function ComparePanel({
+  t,
+  readDocument,
+  onGoToPage,
+  onNotice,
+  disabled,
+  typed,
+  onTyped,
+}: ComparePanelProps) {
   const [other, setOther] = useState<{ readonly name: string; readonly bytes: Uint8Array } | null>(null);
   const [text, setText] = useState<TextComparison | null>(null);
   const [pixels, setPixels] = useState<VisualComparison | null>(null);
@@ -200,7 +209,7 @@ export function ComparePanel({ t, readDocument, onGoToPage, onNotice, disabled }
     [],
   );
 
-  /** The failure of a read or a comparison, said in the panel and on the shell's notice line. */
+  /** The failure of a read or a comparison, said in the panel and in a message. */
   const fail = useCallback((error: unknown) => {
     const failure = toToolError(error);
     const { t: translate, onNotice: notify } = handlers.current;
@@ -209,6 +218,32 @@ export function ComparePanel({ t, readDocument, onGoToPage, onNotice, disabled }
     setRun({ status: 'error', progress: null, failure: detail });
     notify?.(words.message);
   }, []);
+
+  const pick = useCallback(
+    async (file: File) => {
+      // A file that cannot be read any more (moved, locked, a revoked permission)
+      // says so instead of leaving the panel as it was and the rejection unhandled.
+      let bytes: Uint8Array;
+      try {
+        bytes = new Uint8Array(await file.arrayBuffer());
+      } catch (error) {
+        fail(error);
+        return;
+      }
+      setOther({ name: file.name, bytes });
+      setText(null);
+      setPixels(null);
+      setRun(IDLE);
+    },
+    [fail],
+  );
+
+  // The second document picked earlier is still the one to compare with; its result was about the
+  // version that was on screen then and is worked out again on request.
+  const [kept] = useState(() => typed?.file);
+  useEffect(() => {
+    if (kept instanceof File) void pick(kept);
+  }, [kept, pick]);
 
   const start = useCallback(
     (method: CompareMethod, second: { readonly name: string; readonly bytes: Uint8Array }) => {
@@ -294,21 +329,8 @@ export function ComparePanel({ t, readDocument, onGoToPage, onNotice, disabled }
               // Picking the same file twice in a row has to fire again.
               event.target.value = '';
               if (file === undefined) return;
-              void (async () => {
-                // A file that cannot be read any more (moved, locked, a revoked permission)
-                // says so instead of leaving the panel as it was and the rejection unhandled.
-                let bytes: Uint8Array;
-                try {
-                  bytes = new Uint8Array(await file.arrayBuffer());
-                } catch (error) {
-                  fail(error);
-                  return;
-                }
-                setOther({ name: file.name, bytes });
-                setText(null);
-                setPixels(null);
-                setRun(IDLE);
-              })();
+              onTyped?.('file', file);
+              void pick(file);
             }}
           />
           <Button
@@ -321,7 +343,7 @@ export function ComparePanel({ t, readDocument, onGoToPage, onNotice, disabled }
             {t('compare.pick' as MessageKey)}
           </Button>
           {other === null ? null : (
-            <span className="min-w-0 flex-1 truncate text-[11px] text-kumo-subtle" title={other.name}>
+            <span className="min-w-0 flex-1 truncate text-xs text-kumo-subtle" title={other.name}>
               {t('compare.picked' as MessageKey, { name: other.name })}
             </span>
           )}
@@ -348,14 +370,14 @@ export function ComparePanel({ t, readDocument, onGoToPage, onNotice, disabled }
           ) : null}
         </div>
         {/* The live region exists before it has anything to say. */}
-        <p aria-live="polite" className="min-h-[1.1rem] text-[11px] tabular-nums text-kumo-subtle">
+        <p aria-live="polite" className="min-h-[1.1rem] text-xs tabular-nums text-kumo-subtle">
           {running && run.progress !== null ? progressLine(t, run.progress) : ''}
         </p>
       </div>
 
       {run.failure !== null ? (
         <p
-          className="shrink-0 border-b border-kumo-line px-2 py-1.5 text-[11px] text-kumo-danger"
+          className="shrink-0 border-b border-kumo-line px-2 py-1.5 text-xs text-kumo-danger"
           data-compare-failure={run.failure.diagnostic ?? ''}
         >
           {run.failure.message} {run.failure.hint}
@@ -370,7 +392,7 @@ export function ComparePanel({ t, readDocument, onGoToPage, onNotice, disabled }
         />
       ) : (
         <div className="min-h-0 min-w-0 flex-1 overflow-auto">
-          <p className="px-2 py-1 text-[11px] text-kumo-subtle">
+          <p className="px-2 py-1 text-xs text-kumo-subtle">
             {t('compare.pageCounts' as MessageKey, {
               left: leftPageCount,
               right: rightPageCount,
@@ -382,7 +404,7 @@ export function ComparePanel({ t, readDocument, onGoToPage, onNotice, disabled }
             )}
           </p>
           {truncationReasons.length === 0 ? null : (
-            <p className="px-2 pb-1 text-[11px] text-kumo-warning">
+            <p className="px-2 pb-1 text-xs text-kumo-warning">
               {t('compare.truncated' as MessageKey, {
                 reasons: truncationReasons.map((reason) => t(REASON_KEYS[reason])).join(', '),
               })}
@@ -391,7 +413,7 @@ export function ComparePanel({ t, readDocument, onGoToPage, onNotice, disabled }
           <table className="w-full border-collapse">
             <caption className="sr-only">{t('compare.table' as MessageKey)}</caption>
             <thead>
-              <tr className="text-start text-[11px] text-kumo-subtle">
+              <tr className="text-start text-xs text-kumo-subtle">
                 <th scope="col" className={CELL_CLASS}>
                   {t('compare.column.page' as MessageKey)}
                 </th>
@@ -440,7 +462,7 @@ export function ComparePanel({ t, readDocument, onGoToPage, onNotice, disabled }
               ))}
             </tbody>
           </table>
-          <p className="px-2 py-1 text-[11px] text-kumo-subtle">{t('compare.truncatedRow' as MessageKey)}</p>
+          <p className="px-2 py-1 text-xs text-kumo-subtle">{t('compare.truncatedRow' as MessageKey)}</p>
         </div>
       )}
     </div>

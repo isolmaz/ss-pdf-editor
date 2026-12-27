@@ -18,6 +18,8 @@ import { formDetectPart } from './en-parts/formdetect';
 import { formsPart } from './en-parts/forms';
 import { homePart } from './en-parts/home';
 import { imposePart } from './en-parts/impose';
+import { libraryPart } from './en-parts/library';
+import { linkTargetPart } from './en-parts/linktarget';
 import { measurePart } from './en-parts/measure';
 import { ocrPart } from './en-parts/ocr';
 import { officePart } from './en-parts/office';
@@ -35,10 +37,12 @@ import { sanitizePart } from './en-parts/sanitize';
 import { scanPart } from './en-parts/scan';
 import { securityPart } from './en-parts/security';
 import { shellPart } from './en-parts/shell';
+import { sidePanelPart } from './en-parts/sidepanel';
 import { signaturePart } from './en-parts/signature';
 import { sigValidatePart } from './en-parts/sigvalidate';
 import { stampPart } from './en-parts/stamp';
 import { texteditPart } from './en-parts/textedit';
+import { topBarPart } from './en-parts/topbar';
 import { uatagsPart } from './en-parts/uatags';
 import { verifyPart } from './en-parts/verify';
 import { xfaPart } from './en-parts/xfa';
@@ -56,6 +60,8 @@ export const en: Record<MessageKey, string> = {
   ...batchPart,
   ...a11yPart,
   ...comparePart,
+  ...libraryPart,
+  ...linkTargetPart,
   ...measurePart,
   ...texteditPart,
   ...propsPart,
@@ -78,6 +84,8 @@ export const en: Record<MessageKey, string> = {
   ...redactPart,
   ...securityPart,
   ...shellPart,
+  ...topBarPart,
+  ...sidePanelPart,
   ...signaturePart,
   ...convertPart,
   ...officePart,
@@ -100,14 +108,12 @@ export const en: Record<MessageKey, string> = {
   'open.empty': 'This file is empty.',
   'open.notPdf': 'This is not a PDF file.',
   'open.unreadable':
-    'The file could not be read: {name}. It may have been moved, deleted or locked by another program.',
-  'open.refusedBusy': 'Not opened, because another operation is running: {name}. Open it again afterwards.',
+    'The file could not be read. It may have been moved, deleted or locked by another program.',
+  'open.refusedBusy': 'Another operation is running. Open it again afterwards.',
   'open.indexDamaged':
-    'This file opened, but it is damaged and other readers may refuse it. Use “Repair PDF” in the File menu before you send it.',
-  'save.done': 'Saved: {name}',
+    'This file opened, but it is damaged and other readers may refuse it. Run “Repair PDF” before you send it.',
   'save.changedMeanwhile':
     'No file was written: the document changed while it was being prepared. Try again.',
-  'export.explained': 'No in-place saving here: the document was downloaded as a new file.',
   'panel.pages': 'Pages',
   'panel.outline': 'Outline',
   'panel.outline.loading': 'Reading the outline…',
@@ -130,7 +136,6 @@ export const en: Record<MessageKey, string> = {
     'This document is open, but its recovery copy could not be stored yet: until a draft save succeeds, unsaved changes would not survive a closed tab or a crash. {reason}',
   'draft.storageRefused': "The browser's storage refused the write.",
   'viewer.singlePage': 'Single page',
-  'viewer.book': 'Two-page spread',
   'viewer.fullscreen': 'Full screen',
   'shell.menu.file': 'File',
   'shell.menu.edit': 'Edit',
@@ -143,8 +148,9 @@ export const en: Record<MessageKey, string> = {
   'cmd.reason.cannotEdit': 'This document cannot be edited right now.',
   'cmd.reason.notProtected': 'This document is not protected.',
   'cmd.reason.noPages': 'Select one or more pages first.',
+  'cmd.reason.everyPage': 'A document keeps at least one page.',
   'cmd.reason.noMarks': 'Select a mark first.',
-  'cmd.reason.selectTool': 'Switch to the Selection tool first.',
+  'cmd.reason.selectTool': 'Switch to the Select tool first.',
   'cmd.reason.nothingToUndo': 'Nothing to undo.',
   'cmd.reason.nothingToRedo': 'Nothing to redo.',
   'theme.light': 'Light theme',
@@ -153,7 +159,6 @@ export const en: Record<MessageKey, string> = {
   'setting.theme.light': 'Light theme',
   'setting.theme.dark': 'Dark theme',
   'setting.theme.system': 'System theme',
-  'setting.sensitiveSession': 'Sensitive session (disable persistent drafts)',
   'setting.purgeDocument': 'Delete stored copies of this document',
   'vault.purged':
     '{count} stored item(s) of this document were deleted from this browser. This is not secure erasure: bytes already on disk are not overwritten. Downloads, the original file and backups are untouched.',
@@ -191,10 +196,6 @@ export const en: Record<MessageKey, string> = {
   'shell.open': 'Open',
   'shell.tasks': 'Tasks',
   'shell.openTabs': 'Open documents',
-  'shell.closeTab': 'Close tab',
-  'shell.commandPalette': 'Search commands',
-  'shell.commandPaletteHint': 'Search commands (Ctrl+K)',
-  'shell.commandPaletteShort': 'Search',
   'shell.backToDocument': 'Back to document',
   'shell.status.memory': 'Memory',
   'shell.deviceTier.desktop': 'Desktop limits',
@@ -204,28 +205,23 @@ export const en: Record<MessageKey, string> = {
   'shell.deviceTier.mobileHint':
     "Page and size limits come from the mobile profile, chosen from this device's memory.",
   'nav.controls': 'Page and view controls',
-  'shell.save': 'Save',
-  'shell.export': 'Export',
 
   'tab.dirty': 'Unsaved changes',
 
   'viewer.rendering': 'Preparing pages…',
   'viewer.find.label': 'Find in document',
   'viewer.find.placeholder': 'Find…',
-  'viewer.find.matches': '{current} of {total} matches',
+  'viewer.find.matches': '{current} / {total}',
   'viewer.find.noMatches': 'No matches',
   'viewer.find.scanning': 'Scanning…',
   'viewer.find.previous': 'Previous match',
   'viewer.find.next': 'Next match',
   'viewer.find.close': 'Close find',
-  'viewer.page': 'Page',
-  'viewer.of': 'of',
   'viewer.zoomIn': 'Zoom in',
   'viewer.zoomOut': 'Zoom out',
   'viewer.zoomReset': 'Actual size (100%)',
   'viewer.fitWidth': 'Fit width',
   'viewer.fitPage': 'Fit page',
-  'viewer.privacyNote': 'The document never leaves your device.',
 
   'limit.warn.pages': 'Large document: editing may feel slower.',
   'limit.viewingOnly.pages': 'This document is large for mobile; editing is off, viewing stays on.',
@@ -250,7 +246,7 @@ export const en: Record<MessageKey, string> = {
   'error.page-limit.message': 'The document exceeds the page limit.',
   'error.page-limit.hint': 'Open it in parts.',
   'error.quota-exceeded.message': 'Browser storage is full.',
-  'error.quota-exceeded.hint': 'Free space or export the file.',
+  'error.quota-exceeded.hint': 'Free space or download the file.',
   'error.out-of-memory.message': 'Not enough memory.',
   'error.out-of-memory.hint': 'Close other tabs and try again.',
   'error.aborted.message': 'The operation was cancelled.',
@@ -258,7 +254,7 @@ export const en: Record<MessageKey, string> = {
   'error.timeout.message': 'The operation timed out.',
   'error.timeout.hint': 'Try again with a smaller range.',
   'error.write-failed.message': 'Could not write to the file.',
-  'error.write-failed.hint': 'Check the destination and retry with Export.',
+  'error.write-failed.hint': 'Check the destination, or use Download.',
   'error.redaction-geometry-unknown.message':
     'Legacy redaction mark coordinates cannot be interpreted safely.',
   'error.redaction-geometry-unknown.hint':
@@ -268,8 +264,7 @@ export const en: Record<MessageKey, string> = {
   'error.redaction-incomplete.hint':
     'Your document was not changed. Enlarge the mark to cover the whole image and try again.',
   'error.redaction-no-marks.message': 'Draw a mark on the page first.',
-  'error.redaction-no-marks.hint':
-    'Draw a box over the area to erase with the Permanent redaction tool, then apply.',
+  'error.redaction-no-marks.hint': 'Draw a box over the area to erase with the Redact tool, then apply.',
   'error.measurement-refused.message': 'The measurement on page {page} cannot be saved.',
   'error.measurement-refused.hint': 'Select the measurement, delete it and measure again.',
   'error.typed-text-refused.message':
@@ -280,17 +275,18 @@ export const en: Record<MessageKey, string> = {
   'error.link-address-refused.message': 'A link cannot open this address.',
   'error.link-address-refused.hint': 'Enter an address that starts with https://, http:// or mailto:.',
   'error.verification-failed.message': 'Saving could not be verified; the original file is kept.',
-  'error.verification-failed.hint': 'The document stays dirty; use Export to create a new file.',
+  'error.verification-failed.hint': 'Your changes are not saved yet; use Download to get them as a new file.',
   'error.conflict.message': 'The file changed after you opened it.',
   'error.conflict.hint':
     'Choose Overwrite to replace the file with your version, Save as to write a new file, or Cancel.',
   'error.asset-missing.message': 'A required package is not downloaded.',
   'error.asset-missing.hint':
-    'Connect to the internet and try again, or prepare it under Settings, Offline use.',
+    'Connect to the internet once and try again, or use Settings > Offline packages > Prepare.',
   'error.asset-hash-mismatch.message': 'A package failed verification.',
   'error.asset-hash-mismatch.hint': 'Download the package again.',
   'error.asset-offline.message': 'This part of the editor is not on this device yet.',
-  'error.asset-offline.hint': 'Connect to the internet and reload the page.',
+  'error.asset-offline.hint':
+    'Connect to the internet once and reload the page, or use Settings > Offline packages > Prepare.',
   'error.asset-stale.message':
     'This part of the editor could not be loaded; the app has probably been updated since this page was opened.',
   'error.asset-stale.hint':
@@ -303,7 +299,7 @@ export const en: Record<MessageKey, string> = {
   'error.voice-unavailable.message': 'No local voice in the document’s language was found on this device.',
   'error.voice-unavailable.hint': 'Install a local voice for that language in your operating system.',
   'error.permission-denied.message': 'File access was denied.',
-  'error.permission-denied.hint': 'Grant permission or use Export to download.',
+  'error.permission-denied.hint': 'Grant permission, or use Download.',
   'error.pdfa-failed.message': 'The PDF/A converter could not run.',
   'error.pdfa-failed.hint': 'Try the file again; if it keeps failing, reload the page and try once more.',
   'error.pdfa-not-compliant.message': 'The file could not be made PDF/A compliant.',
@@ -323,7 +319,6 @@ export const en: Record<MessageKey, string> = {
   'panel.search.empty': 'No matches.',
   'panel.search.count': '{count} matches',
   'panel.search.running': 'Searching…',
-  'print.title': 'Print',
   'print.range': 'Page range',
   'print.rangeAll': 'All pages',
   'print.rangeCurrent': 'Current view',
@@ -356,7 +351,7 @@ export const en: Record<MessageKey, string> = {
   'close.title': 'Close "{name}"?',
   'close.body': 'You have unsaved changes. Do you want to save before closing?',
   'close.exportHint':
-    'Export starts a download; we cannot confirm the file reached the disk, and the document stays open. After checking it, Close without saving deletes the draft.',
+    'We cannot confirm that a download reached the disk, so the document stays open. Check the file, then use Close without saving; it deletes the draft.',
   'close.discard': 'Close without saving',
   'close.save': 'Save and close',
   'conflict.body':
@@ -371,62 +366,13 @@ export const en: Record<MessageKey, string> = {
   'inspection.retry': 'Retry inspection',
   'lang.select': 'Language',
 
-  // Tools Rail
-  'tools.backToAll': 'Back to all tools',
   'tools.group.pages': 'Organize pages',
-  'tools.rotate': 'Rotate pages',
-  'tools.rotateDesc': 'Rotate pages 90° clockwise or counterclockwise',
-  'tools.delete': 'Delete pages',
-  'tools.deleteDesc': 'Remove selected pages from document',
-  'tools.extract': 'Extract pages',
-  'tools.extractDesc': 'Save specific pages as a separate PDF',
-  'tools.split': 'Split document',
-  'tools.splitDesc': 'Split by page ranges or page count',
-  'tools.combine': 'Add document',
-  'tools.combineDesc': 'Insert and merge another PDF file',
-  'tools.group.export': 'Convert and export',
-  'tools.exportOptions': 'Export options',
-  'tools.exportOptionsDesc': 'PDF, compressed, images, text',
-  'tools.compress': 'Reduce file size',
-  'tools.compressDesc': 'Reduce file size without sacrificing quality',
-  'tools.exportImages': 'Export pages as images',
-  'tools.exportImagesDesc': 'Save pages as high-resolution PNG, JPEG or WebP',
-  'tools.exportText': 'Export text',
-  'tools.exportTextDesc': 'Extract text content as plain text or Markdown',
   'tools.group.sign': 'Fill and sign',
-  'tools.sign': 'Sign document',
-  'tools.signDesc': 'Cryptographically sign using local PKCS#12 certificate',
-  'tools.formFill': 'Fill form fields',
-  'tools.formFillDesc': 'Fill and manage interactive form inputs',
-  'tools.formCreate': 'Add form field',
-  'tools.formCreateDesc': 'Create text box, checkbox or push button',
-  'tools.group.security': 'Security and redaction',
-  'tools.protect': 'Protect with password',
-  'tools.protectDesc': 'AES-256 encryption and permission restrictions',
-  'tools.unlock': 'Remove password',
-  'tools.unlockDesc': 'Remove security from unlocked PDF',
-  'tools.redact': 'Permanent redaction',
-  'tools.redactDesc': 'Permanently erase text and visual content',
-  'tools.group.stamp': 'Numbering and watermark',
-  'tools.pageNumbers': 'Page numbers and headers/footers',
-  'tools.pageNumbersDesc': 'Stamp page numbers onto header or footer',
-  'tools.watermark': 'Add watermark',
-  'tools.watermarkDesc': 'Overlay text watermark across pages',
-  'tools.searchCommands': 'Search all commands (Ctrl+K)',
 
-  // Export Dialog
-  'export.title': 'Export options',
-  'export.thisPdf': 'This PDF ({size:bytes})',
-  'export.compressed': 'Compressed PDF',
-  'export.fileFormats': 'File formats',
-  'export.imageFormat': 'Image format',
-  'export.textFormat': 'Text format',
-  'export.downloadPdf': 'Download PDF',
-  'export.downloadCompressed': 'Download compressed PDF',
+  // Download in other formats
+  'export.compressed': 'Smaller PDF',
   'export.compressedDone':
-    'Compressed copy downloaded: {name} ({before:bytes} → {after:bytes}). The open document is unchanged.',
-  'export.downloadImages': 'Download images',
-  'export.downloadText': 'Download text file',
+    'Smaller copy downloaded: {name} ({before:bytes} → {after:bytes}). The open document is unchanged.',
   'export.levelHigh': 'Smaller file',
   'export.levelMedium': 'Balanced',
   'export.levelLow': 'Higher quality',
@@ -449,7 +395,6 @@ export const en: Record<MessageKey, string> = {
   'context.fitWidth': 'Fit width',
 
   // Toolbars & Nav
-  'toolbar.hand': 'Hand tool',
 
   'update.available': 'A new update is available. Refresh to apply changes.',
   'update.refresh': 'Refresh',

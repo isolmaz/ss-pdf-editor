@@ -16,7 +16,7 @@ import { rasterizeXfaPages } from './xfa-raster';
 
 export const xfaRemoveDialog: OperationDialogSpec = {
   id: 'xfa-remove',
-  titleKey: 'xfa.remove.title',
+  titleKey: 'xfa.banner.remove',
   introKey: 'xfa.remove.intro',
   confirmKey: 'xfa.remove.confirm',
   resultKind: 'replace',
@@ -102,7 +102,7 @@ const FLATTEN_SCALES = ['1.5', '2', '3'] as const;
 
 export const xfaFlattenDialog: OperationDialogSpec = {
   id: 'xfa-flatten',
-  titleKey: 'xfa.flatten.title',
+  titleKey: 'tool.tools.xfa-flatten.label',
   introKey: 'xfa.flatten.intro',
   confirmKey: 'op.result.newTab',
   resultKind: 'new-tab',

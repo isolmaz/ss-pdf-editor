@@ -8,7 +8,7 @@
 import type { Locator, Page } from 'playwright/test';
 import { expect, test } from './test';
 import { readProducedPdf } from './tool-fixture';
-import { exportBytes, openPdf, sheetPhotoPng } from './ui-helpers';
+import { exportBytes, openPdf, runCommand, sheetPhotoPng } from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 120_000 });
@@ -107,8 +107,7 @@ async function scriptCamera(page: Page, script: CameraScript = {}): Promise<void
 const dialogOf = (page: Page) => page.getByRole('dialog', { name: 'Scan with camera' });
 
 async function openScan(page: Page): Promise<Locator> {
-  await page.getByRole('menuitem', { name: 'File', exact: true }).click();
-  await page.getByRole('menu').getByRole('menuitem', { name: 'Scan with camera' }).click();
+  await runCommand(page, 'Scan with camera');
   const dialog = dialogOf(page);
   await expect(dialog).toBeVisible();
   return dialog;
@@ -216,18 +215,19 @@ test('a PDF the shell fails to open is reported in the dialog, opens no tab, and
   });
   await scriptCamera(page, { stillCapture: true });
   await openPdf(page);
-  // The header's document switcher names the active document and lists the open ones. The
-  // scan dialog is modal, so its button is clicked in the DOM rather than with the pointer.
-  const switcher = (name: string) => page.locator(`button[aria-haspopup="true"][title^="${name}"]`);
-  const openDocuments = async (name: string): Promise<string> => {
+  // The document menu names the active document and lists the open ones. The scan dialog is modal,
+  // so the menu's button is clicked in the DOM rather than with the pointer.
+  const switcher = (name: string) => page.locator(`header button[aria-haspopup="menu"][title^="${name}"]`);
+  const openDocuments = async (name: string): Promise<number> => {
     await switcher(name).evaluate((button: HTMLElement) => button.click());
-    const heading = page.getByText(/^Open documents \(\d+\)$/);
-    const text = (await heading.textContent()) ?? '';
+    const documents = page.locator('[role="menu"][aria-label="Document"] [role="menuitemradio"]');
+    await expect(documents.first()).toBeAttached();
+    const count = await documents.count();
     await switcher(name).evaluate((button: HTMLElement) => button.click());
-    await expect(heading).toHaveCount(0);
-    return text;
+    await expect(documents).toHaveCount(0);
+    return count;
   };
-  expect(await openDocuments('doc.pdf')).toBe('Open documents (1)');
+  expect(await openDocuments('doc.pdf')).toBe(1);
   const dialog = await openScan(page);
   const shutter = dialog.getByTestId('scan-shutter');
   await expect(shutter).toBeEnabled({ timeout: 30_000 });
@@ -247,12 +247,12 @@ test('a PDF the shell fails to open is reported in the dialog, opens no tab, and
   expect(await page.evaluate(() => window.__failNextDigest)).toBe(false);
   await expect(dialog).toBeVisible();
   await expect(switcher('doc.pdf')).toHaveCount(1);
-  expect(await openDocuments('doc.pdf')).toBe('Open documents (1)');
+  expect(await openDocuments('doc.pdf')).toBe(1);
   // Nothing is lost: the same dialog, the same page, and the click now makes the PDF.
   await expect(create).toBeEnabled();
   await createPdf(dialog);
   await expect(switcher('Scan ')).toHaveCount(1);
-  expect(await openDocuments('Scan ')).toBe('Open documents (2)');
+  expect(await openDocuments('Scan ')).toBe(2);
 });
 
 test('a photo the browser cannot encode is reported on the camera screen and the shutter stays usable', async ({

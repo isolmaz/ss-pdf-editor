@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * The key handler against real keydown events: which keystrokes the shell answers and consumes,
- * and which it leaves to the browser. `F5` is the browser's reload and is not bound (the tools dock is
+ * and which it leaves to the browser. `F5` is the browser's reload and is not bound (the right panel is
  * `Shift+F4`); the tool letters answer only as plain letters outside a field, a menu and a dialog.
  */
 
@@ -30,7 +30,7 @@ function shortcuts(): ShellShortcuts {
     lastPage: action(),
     undo: action(),
     redo: action(),
-    palette: action(),
+    library: action(),
     toggleLeftDock: action(),
     toggleRightDock: action(),
     armTool: action(),
@@ -48,8 +48,48 @@ function press(key: string, modifiers: KeyboardEventInit = {}): KeyboardEvent {
 
 afterEach(cleanup);
 
-describe('the dock keys', () => {
-  it('toggles the tools dock on Shift+F4 and consumes the key, without touching the page panel', () => {
+describe('the arrows on a control that walks itself', () => {
+  it.each([
+    ['a handle, which resizes with them', 'data-mark-resize'],
+    ['a row of choices', 'data-arrow-keys'],
+  ])('are the business of %s; elsewhere they move the mark', (_name, attribute) => {
+    const nudgeSelection = vi.fn(() => true);
+    renderHook(() => useShellShortcuts({ ...shortcuts(), nudgeSelection }));
+    const handle = document.body.appendChild(document.createElement('button'));
+    handle.setAttribute(attribute, '');
+    handle.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }),
+    );
+    expect(nudgeSelection).not.toHaveBeenCalled();
+    handle.remove();
+    press('ArrowRight');
+    expect(nudgeSelection).toHaveBeenCalledExactlyOnceWith('right');
+  });
+});
+
+describe('the focus on a tab', () => {
+  it('leaves the tabs the keys they walk with, and the shell every other key', () => {
+    const [actions, nudgeSelection] = [shortcuts(), vi.fn(() => true)];
+    renderHook(() => useShellShortcuts({ ...actions, nudgeSelection }));
+    document.body.innerHTML = '<div role="tablist"><button role="tab">Annotate</button></div>';
+    const pressOnTab = (key: string) =>
+      document
+        .querySelector('button')
+        ?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    for (const key of ['ArrowRight', 'ArrowLeft', 'Home', 'End']) pressOnTab(key);
+    expect(nudgeSelection).not.toHaveBeenCalled();
+    expect(actions.firstPage).not.toHaveBeenCalled();
+    expect(actions.lastPage).not.toHaveBeenCalled();
+    pressOnTab('d');
+    expect(actions.armTool).toHaveBeenCalledExactlyOnceWith('ink');
+    pressOnTab('PageDown');
+    expect(actions.nextPage).toHaveBeenCalledTimes(1);
+    document.body.replaceChildren();
+  });
+});
+
+describe('the side panel keys', () => {
+  it('toggles the right panel on Shift+F4 and consumes the key, without touching the page panel', () => {
     const actions = shortcuts();
     renderHook(() => useShellShortcuts(actions));
 
@@ -58,6 +98,25 @@ describe('the dock keys', () => {
     expect(actions.toggleRightDock).toHaveBeenCalledTimes(1);
     expect(actions.toggleLeftDock).not.toHaveBeenCalled();
     expect(event.defaultPrevented).toBe(true);
+  });
+
+  it.each([
+    ['a select', '<select><option>All</option></select>'],
+    ['a checkbox', '<input type="checkbox">'],
+  ])('answer from %s, where a panel puts the focus', (_name, markup) => {
+    const actions = shortcuts();
+    renderHook(() => useShellShortcuts(actions));
+    document.body.innerHTML = markup;
+    const pressInControl = (init: KeyboardEventInit) => {
+      const event = new KeyboardEvent('keydown', { key: 'F4', bubbles: true, cancelable: true, ...init });
+      document.body.firstElementChild?.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(pressInControl({})).toBe(true);
+    expect(actions.toggleLeftDock).toHaveBeenCalledTimes(1);
+    expect(pressInControl({ shiftKey: true })).toBe(true);
+    expect(actions.toggleRightDock).toHaveBeenCalledTimes(1);
+    document.body.replaceChildren();
   });
 
   it('toggles the page panel on a plain F4', () => {
@@ -142,6 +201,56 @@ describe('the tool letters', () => {
     expect(actions.armTool).not.toHaveBeenCalled();
     expect(event.defaultPrevented).toBe(false);
     field.remove();
+  });
+
+  it.each([
+    ['a select', '<select id="x"><option>All</option></select>', true],
+    ['a checkbox', '<input id="x" type="checkbox">', true],
+    ['a radio button', '<input id="x" type="radio">', true],
+    ['a slider', '<input id="x" type="range">', true],
+    ['a colour', '<input id="x" type="color">', true],
+    ['a text field', '<input id="x" type="text">', false],
+    ['a number field', '<input id="x" type="number">', false],
+    ['a search field', '<input id="x" type="search">', false],
+    ['a text area', '<textarea id="x"></textarea>', false],
+  ])('undoes and redoes the document from %s unless it has an undo of its own', (_name, html, answers) => {
+    const actions = shortcuts();
+    renderHook(() => useShellShortcuts(actions));
+    const host = document.body.appendChild(document.createElement('div'));
+    host.innerHTML = html;
+    const send = (key: string, modifiers: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...modifiers });
+      host.querySelector('#x')?.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const consumed = [
+      send('z', { ctrlKey: true }),
+      send('z', { metaKey: true }),
+      send('y', { ctrlKey: true }),
+      send('Z', { metaKey: true, shiftKey: true }),
+    ];
+    const plain = [send('v'), send('ArrowDown'), send('Home'), send('Delete')];
+    host.remove();
+
+    expect(consumed).toEqual([answers, answers, answers, answers]);
+    expect(actions.undo).toHaveBeenCalledTimes(answers ? 2 : 0);
+    expect(actions.redo).toHaveBeenCalledTimes(answers ? 2 : 0);
+    expect(plain).toEqual([false, false, false, false]);
+    expect(actions.armTool).not.toHaveBeenCalled();
+  });
+
+  it('leaves undo to a dialog, also from a checkbox in it', () => {
+    const actions = shortcuts();
+    renderHook(() => useShellShortcuts(actions));
+    const dialog = document.body.appendChild(document.createElement('div'));
+    dialog.setAttribute('role', 'dialog');
+    const box = dialog.appendChild(document.createElement('input'));
+    box.type = 'checkbox';
+    box.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }),
+    );
+    dialog.remove();
+    expect(actions.undo).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -271,7 +380,7 @@ describe('an open dialog', () => {
     expect(pressOn(button, 'k', { ctrlKey: true }).defaultPrevented).toBe(true);
 
     expect(actions.save).toHaveBeenCalledTimes(1);
-    expect(actions.palette).toHaveBeenCalledTimes(1);
+    expect(actions.library).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -317,6 +426,7 @@ describe('a view that selects pages', () => {
     const onSelectionChange = vi.fn();
     render(
       <PagesPanel
+        documentId="a"
         document={{ pageCount: 3, getPageLabels: async () => null } as unknown as PdfDocumentHandle}
         t={createTranslator('en')}
         currentPage={0}

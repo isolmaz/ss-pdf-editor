@@ -15,8 +15,8 @@ import {
   workingPageCount,
 } from 'pdf-model';
 import type { DeviceTier, Translator } from 'pdf-shared';
-import { showNotice } from '../core/core-store';
 import { handleFor } from '../core/handles';
+import { showProblem, showResult } from '../core/toast-store';
 import { copyNotice, forgetDocument, forgetDraft } from './draft-vault';
 import {
   draftStorage,
@@ -149,14 +149,14 @@ export function toggleSensitiveSession(session: SessionStore, t: Translator): vo
   const next = !tab.sensitive;
   session.setSensitive(tab.id, next);
   if (!next) {
-    showNotice(t('redact.sensitive.off'));
+    showResult(t('redact.sensitive.off'));
     return;
   }
-  showNotice(t('redact.sensitive.on'));
+  showResult(t('redact.sensitive.on'));
   queueVaultWrite(() => forgetDocument(session, tab))
     .then((removal) => {
-      if (removal.copy !== 'gone') showNotice(copyNotice(removal, t));
-      else if (removal.closedDrafts > 0) showNotice(t('vault.closedDrafts', { count: removal.closedDrafts }));
+      if (removal.copy !== 'gone') showProblem(copyNotice(removal, t));
+      else if (removal.closedDrafts > 0) showResult(t('vault.closedDrafts', { count: removal.closedDrafts }));
     })
-    .catch(() => showNotice(t('error.write-failed.message')));
+    .catch(() => showProblem(t('error.write-failed.message')));
 }

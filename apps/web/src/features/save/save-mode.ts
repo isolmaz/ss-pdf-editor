@@ -1,4 +1,4 @@
-/** What Save does for a tab: the one answer the header's button and the menu and palette entry share. */
+/** What Save does for a tab: the one answer the header's button and the menu and library entry share. */
 
 /**
  * Write over the tab's file, ask where to write it (no file yet, and the browser can ask), or

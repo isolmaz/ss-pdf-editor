@@ -482,6 +482,22 @@ describe('Escape', () => {
     expect(lensIn(container).style.visibility).toBe('visible');
   });
 
+  it('uses the key only while the lens is there to be put away', async () => {
+    show();
+    const pressEscape = () => {
+      const event = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+      act(() => void window.dispatchEvent(event));
+      return event.defaultPrevented;
+    };
+    // The shell answers a key nobody used: it puts the tool away.
+    expect(pressEscape()).toBe(false);
+    // The lens still comes with the next page the pointer enters.
+    await move(250, 250);
+    expect(frames.size).toBe(1);
+    expect(pressEscape()).toBe(true);
+    expect(pressEscape()).toBe(false);
+  });
+
   it('is the only key it answers to', async () => {
     const { container } = show();
     const user = userEvent.setup();

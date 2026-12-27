@@ -35,7 +35,7 @@ export interface PropertiesFactsProps {
   readonly onReadAttachment: (name: string) => void;
 }
 
-/** The right dock's properties tab: the document's facts and the trust the verdicts are judged by. */
+/** The properties view of the right panel: the document's facts and the trust the verdicts are judged by. */
 export function PropertiesFacts({
   t,
   tab,
@@ -78,14 +78,14 @@ export function PropertiesFacts({
           ) : null}
           <PropertiesPanel
             t={t}
-            fonts={facts?.fonts ?? null}
+            fonts={facts === null || facts.unread?.includes('fonts') ? null : facts.fonts}
             attachments={facts?.attachments ?? []}
             signatures={facts?.signatures ?? []}
             trustRoots={trustRoots}
-            onRemoveTrustRoot={(id) => void removeTrustRootById(id, t)}
+            onRemoveTrustRoot={(id) => removeTrustRootById(id, t)}
             onImportTrustRoots={(imported) => void importTrustRoots(imported, t)}
             revocationLists={revocationLists}
-            onRemoveRevocationList={(id) => void removeRevocationListById(id, t)}
+            onRemoveRevocationList={(id) => removeRevocationListById(id, t)}
             onImportRevocationLists={(imported) => void importRevocationLists(imported, t)}
             security={facts?.security ?? null}
             loading={facts === null}

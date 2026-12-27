@@ -14,15 +14,17 @@ import { notice, openApp, readDraftManifests, rotateCurrentPage } from './app-he
 import { holdRecentHandlesOnNextLoad } from './recent-handles-gate';
 import { expect, test } from './test';
 import { labelledPdf, readProducedPdf } from './tool-fixture';
-import { exportBytes, pdfFile } from './ui-helpers';
+import { exportBytes, menuButton, pdfFile } from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
 test.describe.configure({ timeout: 180_000 });
 
 /** Leave a draft of `first.pdf` behind and reload; resolves once its recovery is held. */
 async function restartWithDraftHeld(page: Page) {
+  // A browser without the file system's own picker: its file dialog is one the test can answer.
+  await page.addInitScript(() => Reflect.deleteProperty(window, 'showOpenFilePicker'));
   const gate = await holdRecentHandlesOnNextLoad(page);
-  await openApp(page, 'first.pdf', labelledPdf('First', 2), { advanced: false });
+  await openApp(page, 'first.pdf', labelledPdf('First', 2));
   await rotateCurrentPage(page);
   // The draft is written after a short pause: wait for the manifest that records the rotation.
   await expect
@@ -39,30 +41,28 @@ test('a draft restored while the user opens a document does not take the front f
   const gate = await restartWithDraftHeld(page);
 
   // Recovery is waiting; the user opens a document now.
-  await openApp(page, 'second.pdf', labelledPdf('Second', 1), { advanced: false, navigate: false });
+  await openApp(page, 'second.pdf', labelledPdf('Second', 1), { navigate: false });
   await gate.release();
   await expect(notice(page, 'draft(s) restored')).toBeVisible({ timeout: 30_000 });
 
   // Both are open, and the one in front is the one the user opened.
-  await expect(page.getByRole('button', { name: /^second\.pdf/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: /^first\.pdf/ })).toHaveCount(0);
+  await expect(menuButton(page, 'Document')).toHaveText(/^second\.pdf/);
   expect((await readProducedPdf(await exportBytes(page, 'second.pdf'))).pageCount).toBe(1);
 });
 
-test('a file being picked on the home screen when a draft comes back opens in front of it', async ({
+test('a file being picked on the start screen when a draft comes back opens in front of it', async ({
   page,
 }) => {
   const gate = await restartWithDraftHeld(page);
 
   const choosing = page.waitForEvent('filechooser');
-  await page.getByText('Open a PDF or drop it here').click();
+  await page.getByRole('button', { name: 'Choose file' }).click();
   const chooser = await choosing;
   await gate.release();
-  // The restored document takes the place of the home screen the file dialog was opened from.
-  await expect(page.getByRole('button', { name: /^first\.pdf/ })).toBeVisible({ timeout: 30_000 });
+  // The restored document takes the place of the start screen the file dialog was opened from.
+  await expect(menuButton(page, 'Document')).toHaveText(/^first\.pdf/, { timeout: 30_000 });
 
   await chooser.setFiles(pdfFile('second.pdf', labelledPdf('Second', 1)));
-  await expect(page.getByRole('button', { name: /^second\.pdf/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: /^first\.pdf/ })).toHaveCount(0);
+  await expect(menuButton(page, 'Document')).toHaveText(/^second\.pdf/);
   expect((await readProducedPdf(await exportBytes(page, 'second.pdf'))).pageCount).toBe(1);
 });

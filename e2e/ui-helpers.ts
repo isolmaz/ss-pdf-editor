@@ -1,13 +1,13 @@
 /**
  * Shared driving code of the `ui-*.spec.ts` component specs: open a document, export it
- * and read the bytes back, run a command from the palette, and turn page points into
+ * and read the bytes back, reach a tool, a panel or a menu, and turn page points into
  * client points. Everything here goes through the controls a user touches.
  */
 
 import { readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import type { Locator, Page } from 'playwright/test';
-import { useAdvancedMode } from './settings';
+import { settled } from './app-helpers';
 import { expect, test } from './test';
 import { FIXTURE_PAGE, toolFixturePdf } from './tool-fixture';
 
@@ -19,46 +19,53 @@ export const pdfFile = (name: string, bytes: Uint8Array) => ({
   buffer: Buffer.from(bytes),
 });
 
-/** Open bytes through the home screen's input and wait until the shell finished opening them. */
+/** Open bytes through the start screen's input and wait until the shell finished opening them. */
 export async function openPdf(
   page: Page,
   name = 'doc.pdf',
   bytes: Uint8Array = toolFixturePdf(),
-  options: { readonly advanced?: boolean; readonly navigate?: boolean } = {},
+  options: { readonly navigate?: boolean } = {},
 ): Promise<void> {
   if (options.navigate !== false) await page.goto('/editor/');
   await page
     .locator('input[type="file"][accept*="application/pdf"]')
     .first()
     .setInputFiles(pdfFile(name, bytes));
-  await expect(page.locator(CANVAS).first()).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText('Opening the document…')).toHaveCount(0, { timeout: 30_000 });
-  if (options.advanced !== false) await useAdvancedMode(page);
+  await settled(page);
 }
 
-/** Export through the header button and read the downloaded bytes back. */
+/**
+ * Press Download in the top bar and read the downloaded bytes back. On the phone the button opens the
+ * menu, whose first entry is the download.
+ */
 export async function exportBytes(page: Page, name: string): Promise<Uint8Array> {
   const download = page.waitForEvent('download', { timeout: 120_000 });
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  const button = page.getByRole('button', { name: 'Download', exact: true });
+  // Asked first: the menu is a sheet, and the button behind it is hidden from a screen reader.
+  const opensMenu = (await button.getAttribute('aria-haspopup')) === 'menu';
+  await button.click();
+  if (opensMenu) await page.getByRole('menuitem', { name: 'Download as PDF', exact: true }).click();
   const path = test.info().outputPath(name);
   await (await download).saveAs(path);
   return new Uint8Array(readFileSync(path));
 }
 
 /**
- * Press Enter in the open command palette once the entry it would run is highlighted and
- * enabled: the palette drops an Enter on a disabled entry (a shell that is still opening a
- * document disables most of them) or on a list still filtering, without a word.
+ * Press Enter in the open tool library once the row it would run is highlighted and can be
+ * used: the library drops an Enter on an unavailable row (a shell that is still opening a
+ * document disables most of them), without a word.
  */
 export async function runHighlightedCommand(page: Page): Promise<void> {
-  await expect(page.locator('[role="option"][data-highlighted]:not([aria-disabled="true"])')).toHaveCount(1);
+  const rows = page.getByRole('dialog').getByRole('option', { selected: true });
+  await expect(rows).toHaveCount(1);
+  await expect(rows).not.toHaveAttribute('aria-disabled', 'true');
   await page.keyboard.press('Enter');
 }
 
-/** Run a command by name from the command palette (Ctrl+K). */
+/** Run a command by name from the tool library (Ctrl+K). */
 export async function runCommand(page: Page, command: string): Promise<void> {
   await page.keyboard.press('Control+k');
-  await page.getByRole('combobox').fill(command);
+  await page.getByRole('dialog').getByRole('combobox').fill(command);
   await runHighlightedCommand(page);
 }
 
@@ -124,36 +131,88 @@ export async function chooseScope(form: Locator, option: string | RegExp): Promi
   await form.page().getByRole('option', { name: option }).click();
 }
 
-/** The "Details" button of the notice a delivered result ends in, in either interface language. */
+/** The "Details" button of the message a file written to a new tab or a download ends in, in either interface language. */
 export const detailsButton = (page: Page): Locator =>
   page.getByRole('button', { name: /^(Ayrıntılar|Details)$/ });
 
+/** The "Undo" of the message a change of the document ends in, in either interface language. */
+const undoInMessage = (page: Page): Locator =>
+  page.getByRole('status').getByRole('button', { name: /^(Geri al|Undo)$/ });
+
 /**
- * Wait for the run of the operation form on the page to end and leave its result delivered: a
- * clean result is applied at once, one that asked to be read first is applied from its review.
- * The notice it ends in then offers {@link detailsButton}. Neutral about the interface language.
- * Returns `'review'` when the result had to be applied from its review, `'closed'` when it was
- * delivered at once.
+ * Wait for the run of the operation form on the page to end and leave its result applied to the
+ * document: a clean result is applied at once, one that asked to be read first is applied from its
+ * review. The message it ends in then offers its Undo, and {@link openLastReport} shows
+ * the report. Neutral about the interface language. Returns `'review'` when the result had to be
+ * applied from its review, `'closed'` when it was applied at once.
  */
 export async function finishRun(page: Page, timeout = 120_000): Promise<'closed' | 'review'> {
   const apply = page.getByRole('button', { name: /^(Belgeye uygula|Apply to document)$/ });
-  const details = detailsButton(page);
-  await expect(apply.or(details)).toBeVisible({ timeout });
+  const undo = undoInMessage(page);
+  await expect(apply.or(undo)).toBeVisible({ timeout });
   const outcome = (await apply.isVisible()) ? 'review' : 'closed';
   if (outcome === 'review') await apply.click();
-  await expect(details).toBeVisible({ timeout: 30_000 });
+  await expect(undo).toBeVisible({ timeout: 30_000 });
   return outcome;
 }
 
-/** Open a menu-bar menu and click one of its items. */
-export async function menuItem(page: Page, menu: string, item: string | RegExp): Promise<void> {
-  await page.getByRole('menuitem', { name: menu, exact: true }).click();
-  await page
-    .getByRole('menu')
-    .getByRole('menuitem', { name: item })
-    .or(page.getByRole('menu').getByRole('menuitemcheckbox', { name: item }))
-    .first()
-    .click();
+/** The six tasks, by the name of their tab. */
+export type TaskName =
+  | 'Edit'
+  | 'Annotate'
+  | 'Pages'
+  | 'Fill and sign'
+  | 'Redact and protect'
+  | 'Document tools';
+
+/** The row with the tools of the task on screen. */
+export const toolRow = (page: Page): Locator => page.locator('#tool-row');
+
+/** A button of the tool row: it is there while its task is on screen and the row has room for it. */
+export const toolButton = (page: Page, name: string): Locator =>
+  toolRow(page).getByRole('button', { name, exact: true });
+
+/** Show the tools of a task. */
+export async function openTask(page: Page, task: TaskName): Promise<void> {
+  const tab = page.getByRole('tab', { name: task, exact: true });
+  await tab.click();
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
+  await expect(toolRow(page)).toHaveAccessibleName(task);
+}
+
+/** Go to a task and press one of its tools, in the row or in its "More" list. */
+export async function chooseTool(page: Page, task: TaskName, tool: string): Promise<void> {
+  await openTask(page, task);
+  const button = toolButton(page, tool);
+  if (await button.isVisible()) {
+    await button.click();
+    return;
+  }
+  await toolButton(page, 'More').click();
+  await page.getByRole('menuitem', { name: tool, exact: true }).click();
+}
+
+/** The menus outside the tool row: three of the top bar and the one at the end of the status bar. */
+export type MenuName = 'Document' | 'Download' | 'Settings and help' | 'View';
+
+/** The button that opens a menu; the one of the document menu carries the document's name. */
+export function menuButton(page: Page, menu: MenuName): Locator {
+  if (menu === 'Document') return page.locator('header button[aria-haspopup="menu"]').first();
+  const name = menu === 'Download' ? 'More download and save options' : menu;
+  return page.getByRole('button', { name, exact: true });
+}
+
+/** An entry of the menu that is open, whether it acts, switches or chooses. */
+export const menuEntry = (page: Page, name: string | RegExp): Locator =>
+  page
+    .getByRole('menuitem', { name })
+    .or(page.getByRole('menuitemcheckbox', { name }))
+    .or(page.getByRole('menuitemradio', { name }));
+
+/** Open a menu and choose one of its entries. */
+export async function menuItem(page: Page, menu: MenuName, item: string | RegExp): Promise<void> {
+  await menuButton(page, menu).click();
+  await menuEntry(page, item).first().click();
 }
 
 export interface PageFrame {
@@ -164,7 +223,8 @@ export interface PageFrame {
 /**
  * The first page's painted box, once the tool settings are not locked. An operation swaps the
  * viewer for one with the new version: a page of the one that has just left measures as an empty
- * box at the window's corner, so the box is measured until it has a width.
+ * box at the window's corner, and a side panel that opens or closes moves the page and fits it to the
+ * room that is left, so the box is measured until it has a width and has come to rest.
  */
 export async function pageFrame(page: Page, size = FIXTURE_PAGE, index = 0): Promise<PageFrame> {
   await expect(page.locator(CANVAS).nth(index)).toBeVisible();
@@ -172,6 +232,7 @@ export async function pageFrame(page: Page, size = FIXTURE_PAGE, index = 0): Pro
   let box = { x: 0, y: 0, width: 0 };
   await expect
     .poll(async () => {
+      const last = box;
       box = await sheet.evaluate((element) => {
         const bounds = element.getBoundingClientRect();
         return {
@@ -180,9 +241,9 @@ export async function pageFrame(page: Page, size = FIXTURE_PAGE, index = 0): Pro
           width: element.clientWidth,
         };
       });
-      return box.width;
+      return box.width > 0 && box.x === last.x && box.y === last.y && box.width === last.width;
     })
-    .toBeGreaterThan(0);
+    .toBe(true);
   return { box, scale: box.width / size.width };
 }
 
@@ -227,16 +288,60 @@ export async function clickPage(page: Page, x: number, y: number): Promise<void>
   await page.mouse.click(point.x, point.y);
 }
 
-/** A button of the tools rail, by its accessible name. */
-export function rail(page: Page, name: string): Locator {
-  return page.getByRole('button', { name, exact: true });
+/** The views of the left panel, by the name its title menu gives them. */
+export type LeftView = 'Pages' | 'Outline' | 'Layers' | 'Attachments' | 'Signatures';
+
+/** The left panel, beside the page. */
+export const leftPanel = (page: Page): Locator =>
+  page.getByRole('region', { name: 'Left panel', exact: true });
+
+/**
+ * The pages a user can act on: the list of the left panel or, in the Pages task, the organiser over
+ * it. The list under the organiser is out of reach and does not count.
+ */
+export const pageOptions = (page: Page): Locator =>
+  page.locator('[role="listbox"] [data-page-option]:not([inert] *)');
+
+/** The title of the left panel: it names the view and opens the menu with the others. */
+export const leftPanelTitle = (page: Page): Locator =>
+  leftPanel(page).getByRole('heading', { level: 2 }).getByRole('button');
+
+/** Show a view of the left panel, and the panel itself when it is closed. */
+export async function openLeftView(page: Page, view: LeftView): Promise<void> {
+  if (!(await leftPanel(page).isVisible()))
+    await page.getByRole('button', { name: 'Show or hide left panel', exact: true }).click();
+  await leftPanelTitle(page).click();
+  await page.getByRole('menuitemradio', { name: view, exact: true }).click();
+  await expect(leftPanelTitle(page)).toHaveText(view);
 }
 
-/** A dock tab, by its label. */
-export async function openDockTab(page: Page, name: string): Promise<void> {
-  const tab = page.getByRole('tab', { name, exact: true });
-  await tab.click();
-  await expect(tab).toHaveAttribute('aria-selected', 'true');
+/** The right panel while it shows `title`: a tool's settings, a form or a view. */
+export const rightPanel = (page: Page, title: string): Locator =>
+  page.getByRole('region', { name: title, exact: true });
+
+/** Open the comments beside the page. */
+export async function openComments(page: Page): Promise<Locator> {
+  await chooseTool(page, 'Annotate', 'Comments');
+  const panel = rightPanel(page, 'Comments');
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+/** Open the change history of the document beside the page, in either interface language. */
+export async function openHistory(page: Page): Promise<Locator> {
+  await menuItem(page, 'Document', /^(Değişiklik geçmişi|Change history)$/);
+  const panel = page.getByRole('region', { name: /^(Geçmiş|History)$/ });
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+/** Open the report of the operation applied last, from the history; neutral about the interface language. */
+export async function openLastReport(page: Page): Promise<Locator> {
+  const history = await openHistory(page);
+  await history.getByRole('button', { name: /^(Son işlemin raporu|Report of the last operation)$/ }).click();
+  const report = page.getByRole('dialog');
+  await expect(report).toBeVisible();
+  return report;
 }
 
 /** An RGB PNG, deflated and checksummed here (the repository root has no image library). */

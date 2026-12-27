@@ -11,7 +11,7 @@ import type { Locator, Page } from 'playwright/test';
 import { notice } from './app-helpers';
 import { expect, test } from './test';
 import { revokedUrls, trackRevocations } from './ui-document-helpers';
-import { CANVAS, menuItem, openPdf, rail, runCommand } from './ui-helpers';
+import { CANVAS, chooseTool, menuItem, openPdf, runCommand } from './ui-helpers';
 import { clickAt, framed } from './ui-layers-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -216,7 +216,7 @@ test('a mark that has not been saved is in the picture', async ({ page }) => {
   const before = await magentaOf(page, (await saveSnapshot(page, await openSnapshot(page))).bytes);
 
   // A magenta text box, drawn on the page and not saved: the shell's overlay, not the engine's page.
-  await rail(page, 'Add text').click();
+  await chooseTool(page, 'Edit', 'Add text');
   await page.getByLabel('Color', { exact: true }).first().fill('#ff00ff');
   await page.getByLabel('Size', { exact: true }).fill('24');
   await clickAt(page, 100, 300);

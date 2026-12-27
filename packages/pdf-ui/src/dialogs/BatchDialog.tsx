@@ -68,11 +68,11 @@ const STEP_LABEL_KEYS: Readonly<Record<BatchStepKind, MessageKey>> = {
   compress: 'optimize.title',
   ocr: 'ocr.title',
   'page-labels': 'labels.dialog.title',
-  stamp: 'stamp.title',
+  stamp: 'tool.tools.numbering.label',
   image: 'image.title',
   metadata: 'properties.title',
   'text-export': 'export.text.title',
-  protect: 'security.title',
+  protect: 'tool.tools.security.label',
 };
 
 /* ------------------------------------------------------------------ *
@@ -248,7 +248,7 @@ const STEP_FIELDS: Readonly<Record<BatchStepKind, readonly FieldSpec[]>> = {
       hintKey: 'stamp.formatHint',
       defaultValue: 'header-footer',
       options: [
-        { value: 'header-footer', labelKey: 'stamp.title' },
+        { value: 'header-footer', labelKey: 'tool.tools.numbering.label' },
         { value: 'bates', labelKey: 'stamp.bates.title' },
       ],
     },
@@ -901,7 +901,7 @@ export function BatchDialog({ open, onClose, t, onDownload, onNotice }: BatchDia
     >
       <Dialog
         size="base"
-        className="flex max-w-xl w-full max-h-[75vh] flex-col gap-3.5 p-5 pdf-floating-shadow"
+        className="flex max-w-xl w-full max-h-[75vh] flex-col gap-3.5 p-5 shadow-pdf-overlay"
       >
         <div className="shrink-0">
           <Dialog.Title className="text-sm font-semibold text-kumo-strong">{t('batch.title')}</Dialog.Title>
@@ -1156,7 +1156,7 @@ function BatchReportList({ t, report }: { readonly t: Translator; readonly repor
                 </p>
                 <p className="text-xs text-kumo-subtle">{t(result.hintKey, result.params)}</p>
                 {result.detail === null ? null : (
-                  <p className="max-w-[60ch] break-words text-[11px] text-kumo-subtle/70">{result.detail}</p>
+                  <p className="max-w-[60ch] break-words text-xs text-kumo-subtle/70">{result.detail}</p>
                 )}
               </div>
             ) : null}

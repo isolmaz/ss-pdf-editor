@@ -5,10 +5,12 @@
  */
 
 import { SessionStore } from 'pdf-model';
-import { ToolError, type Translator } from 'pdf-shared';
+import type { Translator } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cancelOperation, coreStore, initialCoreState } from '../core/core-store';
 import { dropHandle } from '../core/handles';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import { createOpenActions } from '../open/open-actions';
 import { initialOpenState, openStore } from '../open/open-store';
 import { persistenceStore } from '../persistence/persistence-store';
@@ -39,11 +41,12 @@ const fakeHandle = () => ({ pageCount: 1, destroy: vi.fn(async () => undefined),
 let session: SessionStore;
 let storage: MemoryStorage;
 
-const opens = () => createOpenActions({ session, t, tier: 'desktop', setCurrentPage: vi.fn() });
+const opens = () => createOpenActions({ session, t, tier: 'desktop' });
 
 beforeEach(() => {
   vi.clearAllMocks();
   coreStore.set(initialCoreState());
+  clearToasts();
   openStore.set(initialOpenState());
   session = new SessionStore();
   storage = memoryStorage();
@@ -84,9 +87,9 @@ describe('the unlocked copy', () => {
     opened(fakeHandle());
     await running;
 
-    const aborted = new ToolError('aborted', { engine: 'model' });
     expect(session.getSnapshot().tabs.map((tab) => tab.name)).toEqual(['public.pdf', 'secret.pdf']);
     expect(storage.sources.size).toBe(0);
-    expect(coreStore.get().notice).toBe(`${aborted.messageKey} ${aborted.hintKey}`);
+    // Whoever cancelled it has said so.
+    expect(toastText()).toBeNull();
   });
 });

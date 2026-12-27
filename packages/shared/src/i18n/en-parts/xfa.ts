@@ -1,7 +1,7 @@
 /** XFA forms (`pdf-core/ops/xfa-form.ts`, `xfa-flatten.ts`, `pdf-ui/dialogs/XfaFormDialog.tsx`). */
 
 export const xfaPart = {
-  // the notice under the tool strip
+  // the notice under the tool row
   'xfa.banner.static':
     'Static XFA form. Fields are filled as a normal form, and every write updates the XFA data too.',
   'xfa.banner.dynamic':
@@ -13,13 +13,6 @@ export const xfaPart = {
   'xfa.banner.remove': 'Remove XFA',
   'xfa.banner.flatten': 'Flatten to a normal PDF',
   'xfa.banner.data': 'XFA data…',
-
-  // commands
-  'xfa.cmd.fill': 'Fill XFA form…',
-  'xfa.cmd.remove': 'Remove XFA (keep the form fields)…',
-  'xfa.cmd.flatten': 'Flatten XFA form to a normal PDF…',
-  'xfa.cmd.data': 'Export or import XFA data…',
-  'home.tool.xfa': 'Fill an old Adobe XFA form, make it plain pages, or remove the XFA part.',
 
   // fill dialog
   'xfa.fill.title': 'Fill XFA form',
@@ -38,7 +31,6 @@ export const xfaPart = {
   'xfa.fill.saved': '{count} value(s) saved into the document’s XFA data.',
 
   // remove
-  'xfa.remove.title': 'Remove XFA',
   'xfa.remove.intro':
     'Removes the XFA from a static form. Form fields and values stay and readers use only them. XFA scripts, calculations and validations are lost.',
   'xfa.remove.confirm': 'Remove XFA',
@@ -51,7 +43,6 @@ export const xfaPart = {
   'xfa.data.fileHint': 'Acrobat’s “Export data” file (XML or XDP).',
 
   // flatten
-  'xfa.flatten.title': 'Flatten XFA form to a normal PDF',
   'xfa.flatten.intro':
     'The form’s pages are drawn as pictures in a new PDF, with invisible text for search. Fill and save the form first; the result opens in a new tab.',
   'xfa.flatten.resolution': 'Resolution',

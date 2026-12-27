@@ -1,17 +1,17 @@
 /**
  * The signature dialog's edges beside `ui-signature.spec.ts`: what each way of signing needs
  * before it can be placed, how a long typed name and a photographed one are fitted, what a
- * sensitive session refuses to keep, and what the pad keeps while the reader moves between tabs.
+ * sensitive session refuses to keep, and what the pad keeps while the reader moves between the ways.
  */
 
 import type { Locator, Page } from 'playwright/test';
 import { expect, test } from './test';
 import { readProducedPdf } from './tool-fixture';
 import {
+  chooseTool,
   encodePng,
   exportBytes,
   inkPng,
-  menuItem,
   openPdf,
   pageFrame,
   runCommand,
@@ -23,8 +23,12 @@ test.describe.configure({ timeout: 180_000 });
 
 const SAVED_KEY = 'pdf-editor.signatures.v1';
 
+/** One of the three ways to make a signature. */
+const method = (dialog: Locator, name: 'Draw' | 'Type' | 'From a picture'): Locator =>
+  dialog.getByRole('group', { name: 'Method' }).getByRole('button', { name, exact: true });
+
 async function openDialog(page: Page): Promise<Locator> {
-  await menuItem(page, 'Tools', 'Add signature');
+  await chooseTool(page, 'Fill and sign', 'Add signature');
   const dialog = page.getByRole('dialog', { name: 'Add signature' });
   await expect(dialog).toBeVisible();
   return dialog;
@@ -80,24 +84,23 @@ test('a typed name of blanks is nothing to place; a long one is shrunk to fit th
 }) => {
   await openPdf(page);
   let dialog = await openDialog(page);
-  await dialog.getByRole('tab', { name: 'Type', exact: true }).click();
+  await method(dialog, 'Type').click();
   const place = dialog.getByRole('button', { name: 'Place', exact: true });
   const name = dialog.getByLabel('Full name');
   await name.fill('   ');
   await expect(place).toBeDisabled();
-  await expect(dialog.getByText('Draw, type or choose a signature first.')).toBeVisible();
   expect((await inkOf(page.getByRole('img', { name: 'Preview' }))).opaque).toBe(0);
 
   await name.fill('Ada');
   await expect(place).toBeEnabled();
   await place.click();
-  await placeAt(page, 300, 300);
+  await placeAt(page, 300, 450);
 
   dialog = await openDialog(page);
-  await dialog.getByRole('tab', { name: 'Type', exact: true }).click();
+  await method(dialog, 'Type').click();
   await dialog.getByLabel('Full name').fill('W'.repeat(80));
   await dialog.getByRole('button', { name: 'Place', exact: true }).click();
-  await placeAt(page, 300, 600);
+  await placeAt(page, 300, 650);
 
   const [short, long] = await stamps(page, 'typed.pdf');
   // Both are 160 pt wide; the long name is a thin line of small letters.
@@ -118,13 +121,13 @@ test('the pad keeps its ink across tabs, takes a new ink colour, and a cancelled
   expect(black.opaque).toBeGreaterThan(200);
   expect(black.blue).toBe(0);
 
-  await dialog.getByRole('tab', { name: 'Type', exact: true }).click();
+  await method(dialog, 'Type').click();
   await expect(pad).toHaveCount(0);
-  await dialog.getByRole('tab', { name: 'Draw', exact: true }).click();
+  await method(dialog, 'Draw').click();
   await expect(place).toBeEnabled();
   expect((await inkOf(pad)).opaque).toBe(black.opaque);
 
-  await dialog.getByRole('radio', { name: 'Blue' }).check();
+  await dialog.getByRole('button', { name: 'Blue', exact: true }).click();
   await expect.poll(async () => (await inkOf(pad)).blue).toBe(black.opaque);
 
   // The stroke the browser cancels (a touch taken over by scrolling) is kept as drawn.
@@ -148,7 +151,7 @@ test('a picture that is only paper has no ink to place; the role chosen after th
 }) => {
   await openPdf(page);
   const dialog = await openDialog(page);
-  await dialog.getByRole('tab', { name: 'From a picture' }).click();
+  await method(dialog, 'From a picture').click();
   const place = dialog.getByRole('button', { name: 'Place', exact: true });
   const file = dialog.locator('input[type="file"]');
 
@@ -164,7 +167,7 @@ test('a picture that is only paper has no ink to place; the role chosen after th
   await file.setInputFiles({ name: 'ink.png', mimeType: 'image/png', buffer: inkPng() });
   await expect(dialog.getByRole('img', { name: 'Preview' })).toBeVisible();
   await expect(place).toBeEnabled();
-  await dialog.getByRole('radio', { name: 'Initials' }).check();
+  await dialog.getByRole('button', { name: 'Initials', exact: true }).click();
   await expect(place).toBeEnabled();
   await place.click();
   await placeAt(page, 250, 500);
@@ -177,7 +180,7 @@ test('a picture can be remembered like a drawn signature and used again from the
 }) => {
   await openPdf(page);
   let dialog = await openDialog(page);
-  await dialog.getByRole('tab', { name: 'From a picture' }).click();
+  await method(dialog, 'From a picture').click();
   await dialog.locator('input[type="file"]').setInputFiles({
     name: 'ink.png',
     mimeType: 'image/png',
@@ -209,7 +212,7 @@ test('a sensitive session offers no remembering, and nothing is stored', async (
   await expect(dialog.getByRole('checkbox', { name: /Remember on this device/ })).toHaveCount(0);
   await drawStroke(page, [0.1, 0.7], [0.9, 0.3]);
   await dialog.getByRole('button', { name: 'Place', exact: true }).click();
-  await placeAt(page, 300, 300);
+  await placeAt(page, 300, 450);
   expect(await stamps(page, 'sensitive.pdf')).toHaveLength(1);
   expect(await page.evaluate((key) => window.localStorage.getItem(key), SAVED_KEY)).toBeNull();
 });

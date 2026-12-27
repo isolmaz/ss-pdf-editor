@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * The zoom button of the status bar: it shows the percentage and opens a panel with the standard
- * stops, fit width, fit page and a typed value. Each choice reaches the viewer as the zoom it names,
+ * stops, the actual size and a typed value. Each choice reaches the viewer as the zoom it names,
  * and the panel closes.
  */
 
@@ -63,15 +63,10 @@ describe('ZoomMenu', () => {
     expect(screen.queryByRole('dialog', { name: 'Zoom level' })).toBeNull();
   });
 
-  it('fits the width or the page', async () => {
-    const first = await open();
-    await first.user.click(within(first.panel).getByRole('button', { name: 'Fit width' }));
-    expect(first.onZoomChange).toHaveBeenCalledExactlyOnceWith('page-width');
-    cleanup();
-
-    const second = await open();
-    await second.user.click(within(second.panel).getByRole('button', { name: 'Fit page' }));
-    expect(second.onZoomChange).toHaveBeenCalledExactlyOnceWith('page-fit');
+  it('goes to the actual size', async () => {
+    const { user, onZoomChange, panel } = await open(1.4);
+    await user.click(within(panel).getByRole('button', { name: 'Actual size (100%)' }));
+    expect(onZoomChange).toHaveBeenCalledExactlyOnceWith(1);
   });
 
   it('takes a typed value, starting from the current percentage', async () => {
@@ -115,6 +110,6 @@ describe('ZoomMenu', () => {
     await user.click(screen.getByRole('button', { name: `${tr('nav.zoomMenu')} (%140)` }));
     const panel = await screen.findByRole('dialog', { name: tr('nav.zoomMenu') });
     expect(within(panel).getByRole('button', { name: '%100' })).toBeTruthy();
-    expect(within(panel).getByRole('button', { name: tr('viewer.fitWidth') })).toBeTruthy();
+    expect(within(panel).getByRole('button', { name: tr('viewer.zoomReset') })).toBeTruthy();
   });
 });

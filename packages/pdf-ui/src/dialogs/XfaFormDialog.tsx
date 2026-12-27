@@ -196,7 +196,7 @@ export function XfaFormDialog({ t, bytes, onClose, onSave, onExport }: XfaFormDi
     >
       <Dialog
         size="xl"
-        className="pdf-floating-shadow flex max-h-[92vh] w-full flex-col gap-3 p-5 sm:w-[62rem]"
+        className="shadow-pdf-overlay flex max-h-[92vh] w-full flex-col gap-3 p-5 sm:w-[62rem]"
       >
         <Dialog.Title className="text-sm font-semibold text-kumo-strong">{t('xfa.fill.title')}</Dialog.Title>
         <Dialog.Description className="text-xs text-kumo-subtle">{t('xfa.fill.intro')}</Dialog.Description>
@@ -223,7 +223,7 @@ export function XfaFormDialog({ t, bytes, onClose, onSave, onExport }: XfaFormDi
           ) : null}
         </div>
 
-        <p className="text-[11px] text-kumo-subtle">{t('xfa.fill.limits')}</p>
+        <p className="text-xs text-kumo-subtle">{t('xfa.fill.limits')}</p>
         {status === null ? null : (
           <p role="status" className="text-xs text-kumo-default">
             {status}

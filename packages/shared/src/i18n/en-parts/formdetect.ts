@@ -1,9 +1,6 @@
 /** Prepare form: find the fields of a flat PDF and create them (`pdf-core/ops/form-detect.ts`). */
 
 export const formDetectPart = {
-  'cmd.formDetect.label': 'Detect form fields…',
-  'home.tool.formDetect':
-    'Find the lines, boxes and tick squares of a flat form and turn them into real form fields.',
   'op.progress.formDetect': 'Scanning pages for form fields',
 
   'formDetect.panel.intro':

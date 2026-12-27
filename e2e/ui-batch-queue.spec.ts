@@ -5,7 +5,6 @@
 
 import { readFileSync } from 'node:fs';
 import type { Download, Locator, Page } from 'playwright/test';
-import { useAdvancedMode } from './settings';
 import { expect, test } from './test';
 import { labelledPdf } from './tool-fixture';
 import { pdfFile } from './ui-helpers';
@@ -15,9 +14,8 @@ test.describe.configure({ timeout: 150_000 });
 
 async function openBatch(page: Page): Promise<Locator> {
   await page.goto('/editor/');
-  await useAdvancedMode(page);
-  await page.getByRole('button', { name: 'Search commands (Ctrl+K)' }).click();
-  await page.getByRole('combobox').fill('Batch operations');
+  await page.getByRole('button', { name: 'All tools' }).click();
+  await page.getByRole('dialog').getByRole('combobox').fill('Batch processing');
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Batch operations' });
   await expect(dialog).toBeVisible();

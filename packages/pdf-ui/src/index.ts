@@ -1,6 +1,4 @@
-export { CommandPalette, type CommandPaletteProps } from './commands/CommandPalette';
-export { MenuBar, type MenuBarProps } from './commands/MenuBar';
-export { type Command, MENU_GROUP_KEYS, MENU_GROUPS, type MenuGroup } from './commands/types';
+export { type Command, MENU_GROUP_KEYS, type MenuGroup } from './commands/types';
 export { type AppButtonProps, Button } from './components/Button';
 export {
   applyLocale,
@@ -19,7 +17,6 @@ export {
 } from './components/ThemeSelector';
 // The dialogs are one list: the `./dialog` subpath's own module, re-exported whole.
 export * from './dialogs/DialogSurface';
-export type { InterfaceMode } from './dialogs/SettingsDialog';
 export type {
   DialogParams,
   DialogResultKind,
@@ -42,26 +39,19 @@ export {
 } from './ops/MeasureLayer';
 export { RedactionLayer, type RedactionLayerProps } from './ops/RedactionLayer';
 export { CommentsPanel, type CommentsPanelProps, type ReviewTarget } from './panels/CommentsPanel';
-export {
-  DocumentPanel,
-  type DocumentPanelProps,
-  type DocumentPanelTab,
-  type OutlineEntry,
-} from './panels/DocumentPanel';
 export { FormPanel, type FormPanelProps } from './panels/FormPanel';
 export { HistoryPanel, type HistoryPanelProps } from './panels/HistoryPanel';
+export { LeftPanel, type LeftPanelProps, type LeftPanelView } from './panels/LeftPanel';
+export type { OutlineEntry } from './panels/OutlinePanel';
 export { type PageMoveAction, PagesPanel, type PagesPanelProps } from './panels/PagesPanel';
 export { type AttachmentRow, PropertiesPanel, type PropertiesPanelProps } from './panels/PropertiesPanel';
 export { RedactionAuditPanel, type RedactionAuditPanelProps } from './panels/RedactionAuditPanel';
 export { RedactionPanel, type RedactionPanelProps } from './panels/RedactionPanel';
-export { ToolsRailPanel, type ToolsRailPanelProps } from './panels/ToolsRailPanel';
 export { PrintDialog, type PrintDialogProps } from './printing/PrintDialog';
 export { parsePageRange } from './printing/pageRange';
 export type { PrintProducedFile, PrintRequest, PrintScale } from './printing/usePrinting';
 export { ReadingPane, type ReadingPaneProps } from './reading/ReadingPane';
 export type { ReadingViewer } from './reading/useReadingText';
-export { Dock, type DockProps, type DockTab } from './shell/Dock';
-export { StatusBar, type StatusBarProps } from './shell/StatusBar';
 export { Magnifier, type MagnifierProps } from './tools/Magnifier';
 export { SnapshotMenu, type SnapshotMenuProps } from './tools/SnapshotMenu';
 export { isPresenting, usePresentation } from './tools/usePresentation';

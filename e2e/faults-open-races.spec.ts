@@ -4,7 +4,7 @@
  * what arrives meanwhile must be refused in words and must not corrupt the outcome.
  */
 
-import { notice, pdfFile } from './app-helpers';
+import { documentButton, notDownloaded, notice, pdfFile } from './app-helpers';
 import { holdNext, injectEngineFaults } from './engine-faults';
 import { expect, test } from './test';
 import { labelledPdf, readProducedPageTexts } from './tool-fixture';
@@ -39,12 +39,11 @@ test('a second press of a Start tool result while its tab is still opening is re
   await release.reached();
   await confirm.click({ force: true });
   await expect(notice(page, BUSY)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Merged.pdf Unsaved changes', exact: true })).toHaveCount(0);
+  await expect(documentButton(page, 'Merged.pdf')).toHaveCount(0);
 
   await release();
-  await expect(page.getByRole('button', { name: 'Merged.pdf Unsaved changes', exact: true })).toHaveCount(1, {
-    timeout: 30_000,
-  });
+  await expect(documentButton(page, 'Merged.pdf')).toHaveCount(1, { timeout: 30_000 });
+  await expect(notDownloaded(page)).toBeVisible();
   await expect(notice(page, 'Opened in new tab: Merged.pdf')).toBeVisible();
   const texts = await readProducedPageTexts(await exportBytes(page, 'combined.pdf'));
   expect(texts.map((text) => text.trim())).toEqual(['First 1', 'First 2', 'Second 1']);

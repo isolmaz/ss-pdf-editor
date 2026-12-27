@@ -1,11 +1,19 @@
-import { readFileSync } from 'node:fs';
 import type { Page } from 'playwright/test';
-import { notice, statusRotate } from './app-helpers';
-import { useAdvancedMode } from './settings';
+import { notice, rotateButton } from './app-helpers';
 import { expect, test } from './test';
 import { encryptedPdf, encryptedToolFixturePdf, readProducedPdf, toolFixturePdf } from './tool-fixture';
 import { cmsBy, fromNow, signedDocument, signingPki } from './ui-document-helpers';
-import { applyForm, closeEmptyReview, reviewHeading, runForm } from './ui-helpers';
+import {
+  applyForm,
+  chooseTool,
+  closeEmptyReview,
+  exportBytes,
+  openTask,
+  reviewHeading,
+  rightPanel,
+  runForm,
+  toolButton,
+} from './ui-helpers';
 
 /**
  * The document stays where the reader put it.
@@ -16,8 +24,8 @@ import { applyForm, closeEmptyReview, reviewHeading, runForm } from './ui-helper
  *    on screen (the overlays live inside the scroll container);
  *  - arming a tool must not move the document, and an operation's notice and progress
  *    must not push it (they float instead of being rows in the page's flow);
- *  - the status-bar rotate must act on the page on screen without a page-panel
- *    selection, not answer with a sentence carrying a raw `{count}`;
+ *  - the left panel's rotate must act on the page on screen when no page is
+ *    selected, not answer with a sentence carrying a raw `{count}`;
  *  - text can be typed onto a page, and a protected PDF opens (the shell supplies a
  *    password).
  */
@@ -35,13 +43,6 @@ async function open(page: Page, name: string, bytes: Uint8Array): Promise<void> 
   });
   // The overlays are revealed with the first painted page; until then nothing is placed.
   await expect(page.locator('[data-viewer-overlay]')).not.toHaveAttribute('style', /hidden/);
-}
-
-/** The tool rail, by the button every document offers. */
-function rail(page: Page) {
-  return page
-    .locator('nav')
-    .filter({ has: page.getByRole('button', { name: 'Selection tool', exact: true }) });
 }
 
 /** The scroll container's top edge in the viewport, and its scroll offset. */
@@ -67,7 +68,8 @@ function markOffset(page: Page) {
 
 test('a mark moves with its page when the document scrolls', async ({ page }) => {
   await open(page, 'scroll.pdf', toolFixturePdf());
-  await rail(page).getByRole('button', { name: 'Draw shape', exact: true }).click();
+  await chooseTool(page, 'Annotate', 'Draw shape');
+  await expect(rightPanel(page, 'Shape')).toBeVisible();
   const sheet = await page.locator('.pdfViewer[data-active-viewer] .page').first().boundingBox();
   if (sheet === null) throw new Error('no page box');
   await page.mouse.move(sheet.x + 200, sheet.y + 300);
@@ -85,34 +87,52 @@ test('a mark moves with its page when the document scrolls', async ({ page }) =>
 
 test('arming any tool and posting a notice leave the document where it is', async ({ page }) => {
   await open(page, 'still.pdf', toolFixturePdf());
-  // The advanced mode: the simple mode's rail leaves out measure and redact.
-  await useAdvancedMode(page);
   const start = await viewerBox(page);
-  const labels = await rail(page)
-    .getByRole('button')
-    .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label') ?? ''));
-  expect(labels.length).toBeGreaterThanOrEqual(11);
-  for (const label of labels) {
-    await rail(page).getByRole('button', { name: label, exact: true }).click();
-    expect((await viewerBox(page)).top).toBe(start.top);
+  const tools = [
+    ['Edit', ['Select', 'Pan', 'Edit text', 'Add text', 'Add link']],
+    [
+      'Annotate',
+      [
+        'Highlight',
+        'Underline',
+        'Strike out',
+        'Squiggly',
+        'Add note',
+        'Freehand',
+        'Draw shape',
+        'Measure distance',
+        'Measure perimeter',
+        'Measure area',
+      ],
+    ],
+    ['Redact and protect', ['Redact']],
+  ] as const;
+  for (const [task, names] of tools) {
+    for (const name of names) {
+      await chooseTool(page, task, name);
+      await expect(toolButton(page, name), name).toHaveAttribute('aria-pressed', 'true');
+      expect((await viewerBox(page)).top).toBe(start.top);
+    }
   }
   await page.keyboard.press('Escape');
-  await rail(page).getByRole('button', { name: 'Selection tool', exact: true }).click();
+  await expect(toolButton(page, 'Select')).toHaveAttribute('aria-pressed', 'true');
 
   // A page operation raises progress and a notice: both float, neither moves the page.
-  await statusRotate(page).click();
+  await rotateButton(page).click();
   await expect(page.locator('[role="status"]').filter({ hasText: 'rotated' })).toBeVisible();
   expect((await viewerBox(page)).top).toBe(start.top);
 });
 
-test('the status-bar rotate turns the page on screen when no page is selected', async ({ page }) => {
+test('the rotate button over the thumbnails turns the page on screen when no page is selected', async ({
+  page,
+}) => {
   await open(page, 'rotate.pdf', toolFixturePdf());
   const sheet = page.locator('.pdfViewer[data-active-viewer] .page').first();
   const portrait = await sheet.boundingBox();
   if (portrait === null) throw new Error('no page box');
   expect(portrait.height).toBeGreaterThan(portrait.width);
 
-  await statusRotate(page).click();
+  await rotateButton(page).click();
   await expect(page.locator('[role="status"]').filter({ hasText: '1 page(s) rotated' })).toBeVisible();
   await expect
     .poll(async () => {
@@ -125,7 +145,7 @@ test('the status-bar rotate turns the page on screen when no page is selected', 
 
 test('typed text reaches the file as a /FreeText with the words the user typed', async ({ page }) => {
   await open(page, 'typed.pdf', toolFixturePdf());
-  await rail(page).getByRole('button', { name: 'Add text', exact: true }).click();
+  await chooseTool(page, 'Edit', 'Add text');
   const sheet = await page.locator('.pdfViewer[data-active-viewer] .page').first().boundingBox();
   if (sheet === null) throw new Error('no page box');
   await page.mouse.click(sheet.x + 150, sheet.y + 520);
@@ -135,12 +155,8 @@ test('typed text reaches the file as a /FreeText with the words the user typed',
   await page.keyboard.press('Control+Enter');
   await expect(page.locator('[data-ann]').filter({ hasText: 'Şişli’de ığdır — İĞÜŞÖÇ' })).toBeVisible();
 
-  const download = page.waitForEvent('download', { timeout: 120_000 });
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
-  const file = await download;
-  const path = test.info().outputPath('typed-out.pdf');
-  await file.saveAs(path);
-  const produced = await readProducedPdf(new Uint8Array(readFileSync(path)));
+  const written = await exportBytes(page, 'typed-out.pdf');
+  const produced = await readProducedPdf(written);
   const typed = produced.annotations.filter((annotation) => annotation.subtype === 'FreeText');
   expect(typed.some((annotation) => annotation.contents.includes('Şişli’de ığdır — İĞÜŞÖÇ'))).toBe(true);
 });
@@ -169,42 +185,39 @@ test('a protected PDF asks for its password, refuses a wrong one and opens read-
     timeout: 30_000,
   });
   // Read-only until the user makes an unlocked copy: the writing tools are off and the
-  // strip offers the copy.
-  await expect(rail(page).getByRole('button', { name: 'Add text', exact: true })).toBeDisabled();
+  // notice row offers the copy.
+  await expect(toolButton(page, 'Add text')).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Create unlocked copy' })).toBeVisible();
 
-  // Permanent redaction is refused through every door, not only the toolbar. Nothing is
+  // Permanent redaction is refused through every door, not only the tool row. Nothing is
   // written to a protected tab, so neither its form nor its drawing layer may appear.
-  await useAdvancedMode(page);
-  const redactForm = page.getByRole('region', { name: 'Permanent redaction' });
+  const redactForm = page.getByRole('region', { name: 'Redact', exact: true });
   const redactLayer = page.locator('[data-redaction-layer]');
-  // The form is a lazy chunk behind an operation that holds the strip's button off while it
-  // runs (opening the form is one). Selected by text, not role: a modal palette hides the
-  // strip from the accessibility tree. Enabled again means that whatever an attempt started
+  // The form is a lazy chunk behind an operation that holds the notice's button off while it
+  // runs (opening the form is one). Selected by text, not role: the modal library hides the
+  // notice from the accessibility tree. Enabled again means that whatever an attempt started
   // has ended, with its form up or its failure shown, so an absence asserted after it is
   // conclusive without a guessed delay.
   const unlockCopy = page.locator('button', { hasText: 'Create unlocked copy' });
 
-  // (a) The command palette lists the command but disabled; choosing it opens nothing.
+  // (a) The tool library lists the tool as unavailable; choosing it opens nothing.
   await page.keyboard.press('Control+k');
-  await page.getByRole('combobox').fill('Permanent redaction');
-  await expect.soft(page.getByRole('option', { name: /Permanent redaction/ })).toBeDisabled();
+  await page.getByRole('dialog').getByRole('combobox').fill('Redact');
+  await expect.soft(page.getByRole('option', { name: 'Redact', exact: true })).toBeDisabled();
   await page.keyboard.press('Enter');
   await expect(unlockCopy).toBeEnabled();
   await expect.soft(redactForm).toHaveCount(0);
   await page.keyboard.press('Escape');
 
-  // (b) Tools tab → Security & Redaction → Permanent Redaction.
-  await page.getByRole('tab', { name: 'Tools', exact: true }).click();
-  const tools = page.getByRole('tabpanel', { name: 'Tools' });
-  const back = tools.getByRole('button', { name: 'Back to all tools' });
-  if (await back.isVisible()) await back.click();
-  const security = tools.getByRole('button', { name: 'Security and redaction', exact: true });
-  await expect(security).toBeVisible();
-  if ((await security.getAttribute('aria-expanded')) !== 'true') await security.click();
-  const permanent = tools.getByRole('button', { name: /^Permanent redaction/ });
-  await expect(permanent).toBeVisible();
-  await permanent.click();
+  // (b) The tool row: the button of the task is off, and says why.
+  await openTask(page, 'Redact and protect');
+  await expect(toolButton(page, 'Redact')).toBeDisabled();
+  await expect(toolButton(page, 'Redact')).toHaveAccessibleDescription(
+    'This document cannot be edited right now.',
+  );
+
+  // (c) The tool's letter.
+  await page.keyboard.press('x');
   await expect(unlockCopy).toBeEnabled();
   await expect(redactForm).toHaveCount(0);
   await expect(redactLayer).toHaveCount(0);
@@ -237,24 +250,22 @@ test('unlocking a signed protected PDF says its signature no longer validates', 
   ).toBeVisible({ timeout: 60_000 });
 });
 
-test('a clean operation run from the tools panel reaches the document at once and Ctrl+Z takes it back', async ({
+test('a clean operation run from the right panel reaches the document at once and Ctrl+Z takes it back', async ({
   page,
 }) => {
   // The panel's runner must not go "back" right after handing over its result: going
   // back cancels the operation in flight — the apply that has just started — and the result
   // would be dropped with no notice and the page left as it was.
   await open(page, 'watermark.pdf', toolFixturePdf());
-  // Watermarks are an advanced-mode tool: the simple mode's palette does not offer them.
-  await useAdvancedMode(page);
   await page.keyboard.press('Control+k');
-  await page.getByRole('combobox').fill('Add watermark');
+  await page.getByRole('dialog').getByRole('combobox').fill('Add watermark');
   await page.keyboard.press('Enter');
   const form = page.getByRole('region', { name: 'Add watermark' });
   await expect(form).toBeVisible({ timeout: 30_000 });
   await form.getByRole('textbox', { name: 'Text', exact: true }).fill('PANEL APPLY');
   // A watermark loses nothing and warns of nothing: no report stands in front of the document.
   expect(await runForm(form)).toBe('closed');
-  await expect(notice(page, 'Undo with Ctrl+Z.')).toBeVisible();
+  await expect(page.getByRole('status').getByRole('button', { name: 'Undo', exact: true })).toBeVisible();
   const pageText = () =>
     page.evaluate(
       () => document.querySelector('.pdfViewer[data-active-viewer] .textLayer')?.textContent ?? '',
@@ -268,21 +279,19 @@ test('document properties written in the browser reach the exported file', async
   // Properties are written by MuPDF, which the editor loads from its runtime URL and
   // only a served build has; the unit suite cannot reach that path.
   await open(page, 'properties.pdf', toolFixturePdf());
-  await useAdvancedMode(page);
   await page.keyboard.press('Control+k');
-  await page.getByRole('combobox').fill('Document properties');
+  await page.getByRole('dialog').getByRole('combobox').fill('Document properties');
   await page.keyboard.press('Enter');
   const form = page.getByRole('region', { name: 'Document properties' });
   await expect(form).toBeVisible({ timeout: 30_000 });
   await form.getByRole('textbox', { name: 'Title', exact: true }).fill('Şişli Şubesi — Yıllık Rapor');
-  await applyForm(form);
+  await form.getByRole('button', { name: 'Apply', exact: true }).click();
+  // The form is done; what the document holds stays on the panel.
+  await expect(form.getByRole('textbox', { name: 'Title', exact: true })).toBeHidden({ timeout: 90_000 });
+  await expect(form.getByRole('region', { name: 'Document information' })).toBeVisible();
 
-  const download = page.waitForEvent('download', { timeout: 120_000 });
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
-  const file = await download;
-  const path = test.info().outputPath('properties-out.pdf');
-  await file.saveAs(path);
-  const produced = await readProducedPdf(new Uint8Array(readFileSync(path)));
+  const written = await exportBytes(page, 'properties-out.pdf');
+  const produced = await readProducedPdf(written);
   expect(produced.title).toBe('Şişli Şubesi — Yıllık Rapor');
   expect(produced.producer).toBe('SsPdfEditor (MuPDF 1.28)');
 });
@@ -291,9 +300,8 @@ test('document properties with nothing changed say so and close, instead of stay
   page,
 }) => {
   await open(page, 'properties-unchanged.pdf', toolFixturePdf());
-  await useAdvancedMode(page);
   await page.keyboard.press('Control+k');
-  await page.getByRole('combobox').fill('Document properties');
+  await page.getByRole('dialog').getByRole('combobox').fill('Document properties');
   await page.keyboard.press('Enter');
   const form = page.getByRole('region', { name: 'Document properties' });
   await expect(form).toBeVisible({ timeout: 30_000 });
@@ -309,9 +317,7 @@ test('an attachment added and removed in the panel is in, then out of, the expor
 }) => {
   // Attachments are written by MuPDF in the browser; the file is the evidence.
   await open(page, 'attach.pdf', toolFixturePdf());
-  const tab = page.getByRole('tab', { name: 'Document information' });
-  if (!(await tab.isVisible())) await page.getByRole('button', { name: 'All tools', exact: true }).click();
-  await page.getByRole('tab', { name: 'Document information' }).click();
+  await chooseTool(page, 'Document tools', 'Document properties');
   const section = page.getByRole('region', { name: 'Attachments' });
   await section.locator('input[type="file"]').setInputFiles({
     name: 'şube-özeti.txt',
@@ -321,13 +327,7 @@ test('an attachment added and removed in the panel is in, then out of, the expor
   const remove = page.getByRole('button', { name: 'Remove attachment şube-özeti.txt' });
   await expect(remove).toBeVisible({ timeout: 60_000 });
 
-  const exported = async (name: string) => {
-    const download = page.waitForEvent('download', { timeout: 120_000 });
-    await page.getByRole('button', { name: 'Export', exact: true }).click();
-    const path = test.info().outputPath(name);
-    await (await download).saveAs(path);
-    return readProducedPdf(new Uint8Array(readFileSync(path)));
-  };
+  const exported = async (name: string) => readProducedPdf(await exportBytes(page, name));
   expect((await exported('attached.pdf')).attachmentNames).toEqual(['şube-özeti.txt']);
 
   await remove.click();
@@ -338,11 +338,10 @@ test('an attachment added and removed in the panel is in, then out of, the expor
 test('bookmarks added and deleted in the outline form reach the exported file', async ({ page }) => {
   // Deleting a bookmark passes its own read-back: the removed item is not in the recount.
   await open(page, 'outline.pdf', toolFixturePdf());
-  await useAdvancedMode(page);
   const form = page.getByRole('region', { name: 'Edit outline' });
   const run = async (fill: () => Promise<void>) => {
     await page.keyboard.press('Control+k');
-    await page.getByRole('combobox').fill('Edit outline');
+    await page.getByRole('dialog').getByRole('combobox').fill('Edit outline');
     await page.keyboard.press('Enter');
     await expect(form).toBeVisible({ timeout: 30_000 });
     await fill();
@@ -356,27 +355,19 @@ test('bookmarks added and deleted in the outline form reach the exported file', 
     await form.getByRole('textbox', { name: 'Item path' }).fill('1');
   });
 
-  const download = page.waitForEvent('download', { timeout: 120_000 });
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
-  const path = test.info().outputPath('outline-out.pdf');
-  await (await download).saveAs(path);
-  expect((await readProducedPdf(new Uint8Array(readFileSync(path)))).outlineTitles).toEqual([
-    'İkinci — Şişli',
-  ]);
+  const written = await exportBytes(page, 'outline-out.pdf');
+  expect((await readProducedPdf(written)).outlineTitles).toEqual(['İkinci — Şişli']);
 });
 
-test('a command chosen in the palette with Enter runs exactly once', async ({ page }) => {
-  // Enter reaches both the palette input's handler and the list's item activation; a
-  // keyboard-chosen command must run once, or a tool toggle arms and disarms itself and an
+test('a tool chosen in the library with Enter runs exactly once', async ({ page }) => {
+  // The key press that chooses a tool must not reach the button that gets the focus back. A
+  // keyboard-chosen tool must run once, or a tool toggle arms and disarms itself and an
   // operation's second run is refused with "another operation is running".
-  await open(page, 'palette.pdf', toolFixturePdf());
+  await open(page, 'library.pdf', toolFixturePdf());
   await page.keyboard.press('Control+k');
-  await page.getByRole('combobox').fill('Freehand drawing');
+  await page.getByRole('dialog').getByRole('combobox').fill('Freehand');
   await page.keyboard.press('Enter');
-  await expect(rail(page).getByRole('button', { name: 'Freehand drawing', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  await expect(toolButton(page, 'Freehand')).toHaveAttribute('aria-pressed', 'true');
   await expect(
     page.locator('[role="status"]').filter({ hasText: 'Another operation is running' }),
   ).toHaveCount(0);

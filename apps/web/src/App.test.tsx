@@ -8,6 +8,7 @@
  */
 
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import { SessionStore } from 'pdf-model';
 import { createTranslator, type Translator } from 'pdf-shared';
 import type { ViewerApi } from 'pdf-ui/viewer';
@@ -16,6 +17,8 @@ import { App } from './App';
 import { openText } from './features/annotations/open-text';
 import { keepOpenText } from './features/annotations/open-text-boxes';
 import { coreStore, initialCoreState } from './features/core/core-store';
+import { adoptHandle, dropHandle } from './features/core/handles';
+import { toastStore } from './features/core/toast-store';
 import { persistenceStore } from './features/persistence/persistence-store';
 import { memoryStorage } from './features/persistence/vault.fixtures';
 import { resultsStore } from './features/results/results-store';
@@ -47,16 +50,14 @@ vi.mock('./features/shell/ShellHeader', () => ({
     return null;
   },
 }));
-vi.mock('./features/shell/ToolStripHost', () => ({ ToolStripHost: () => null }));
 vi.mock('./features/shell/ShellBody', () => ({
   ShellBody: (props: Props) => {
     seen.body = props;
     return null;
   },
 }));
-vi.mock('./features/shell/ShellStatusBar', () => ({ ShellStatusBar: () => null }));
 vi.mock('./features/shell/ShellOverlays', () => ({
-  PaletteHost: () => null,
+  LibraryHost: () => null,
   SettingsHost: () => null,
 }));
 vi.mock('./features/shell/use-document-effects', async (importOriginal) => ({
@@ -71,7 +72,6 @@ vi.mock('./features/open/use-open-actions', () => ({ useOpenActions: () => open 
 vi.mock('./features/dialogs/DialogSurfaces', () => ({ ShortcutsDialogHost: () => null }));
 vi.mock('./features/export/ExportSurfaces', () => ({
   ContextMenuHost: () => null,
-  ExportDialogHost: () => null,
 }));
 vi.mock('./features/facts/SignatureWarningPrompt', () => ({ SignatureWarningPrompt: () => null }));
 vi.mock('./features/forms/FormsSurface', () => ({ XfaFormDialogHost: () => null }));
@@ -109,6 +109,7 @@ function idleViewer() {
 
 beforeEach(() => {
   coreStore.set(initialCoreState());
+  toastStore.set({ toast: null });
   saveStore.set(initialSaveState());
   persistenceStore.set({ draftStorage: memoryStorage() });
   for (const mock of Object.values(open)) mock.mockReset();
@@ -126,7 +127,7 @@ describe('the shell', () => {
 
     const body = propsOf('body');
     expect(body.session).toBe(store);
-    expect(body.dialogContext).toBeNull();
+    expect((body.editor as Props).dialogContext).toBeNull();
     expect((body.t as Translator)('op.close')).toBe(createTranslator('en')('op.close'));
     expect(propsOf('header').session).toBe(store);
   });
@@ -181,9 +182,11 @@ describe('a drop on the window', () => {
 describe('a text box that is still being typed', () => {
   const t = createTranslator('en');
   type Actions = Record<string, (...args: unknown[]) => unknown>;
-  const actionsOf = () => propsOf('header').actions as Actions;
+  const editorOf = () => propsOf('body').editor as Record<string, Actions>;
   const command = (id: string) => {
-    const found = (propsOf('header').commands as { id: string; run: () => void }[]).find((c) => c.id === id);
+    const found = (propsOf('body').editor as { commands: { id: string; run: () => void }[] }).commands.find(
+      (c) => c.id === id,
+    );
     if (found === undefined) throw new Error(`no command ${id}`);
     found.run();
   };
@@ -194,8 +197,26 @@ describe('a text box that is still being typed', () => {
     return store.openDocument({ name: 'a.pdf', bytes: new Uint8Array([1]), sha256: 'a', pageCount: 1 }).id;
   }
 
+  /** The engine has the document, and there is a step to undo. */
+  function loaded(tabId: string): void {
+    const handle = {} as PdfDocumentHandle;
+    adoptHandle(tabId, handle);
+    viewerChanged({ document: handle, captureAnnotationEntries: () => [] } as unknown as ViewerApi);
+    store.applyOperation({
+      tabId,
+      bytes: new Uint8Array([2]),
+      pageCount: 1,
+      labelKey: 'panel.layers',
+      engine: 'mupdf',
+      steps: [],
+      overlays: null,
+    });
+  }
+
   afterEach(() => {
     openText.current = null;
+    viewerChanged(null);
+    for (const { id } of store.getSnapshot().tabs) dropHandle(id);
   });
 
   it('is asked for only on its own document while the pages are not on screen', async () => {
@@ -205,7 +226,7 @@ describe('a text box that is still being typed', () => {
     vi.stubGlobal('showSaveFilePicker', picker);
     render(<App store={store} />);
     act(() => void press('s'));
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastStore.get().toast).toBeNull();
     let id = '';
     act(() => {
       id = openDocument();
@@ -213,7 +234,10 @@ describe('a text box that is still being typed', () => {
     // Refused, but its message is off the screen with the pages.
     keepOpenText(id, { text: '→', pageIndex: 2, x: 1, y: 1, width: 220, refused: { chars: '→', below: 9 } });
     act(() => void press('s'));
-    expect(coreStore.get().notice).toBe(t('ann.freetext.waiting', { page: 3 }));
+    expect(toastStore.get().toast).toMatchObject({
+      kind: 'problem',
+      text: t('ann.freetext.waiting', { page: 3 }),
+    });
     expect(picker).not.toHaveBeenCalled();
 
     act(() => {
@@ -228,20 +252,33 @@ describe('a text box that is still being typed', () => {
     ['Ctrl+S', () => press('s')],
     ['Ctrl+Shift+S', () => press('s', true)],
     ['Ctrl+P', () => press('p')],
-    ['Save as, and Save and close', (id) => void actionsOf().saveActive?.(id, { saveAs: true })],
+    ['Save as, and Save and close', (id) => void editorOf().bar?.saveActive?.(id, { saveAs: true })],
     ['Snapshot', () => command('view.snapshot')],
-    ['closing the document', (id) => actionsOf().closeTab?.(id)],
-    ['an operation dialog', () => actionsOf().openDialog?.('compress')],
-    ['a page action', () => (propsOf('body').dock as Actions).runPageAction?.({ kind: 'rotate' })],
-    ['Undo', () => press('z')],
+    ['closing the document', (id) => editorOf().bar?.closeTab?.(id)],
+    ['an operation dialog', () => editorOf().bar?.openDialog?.('compress')],
+    [
+      'a page action',
+      (id) => {
+        loaded(id);
+        editorOf().dock?.runPageAction?.({ kind: 'rotate' });
+      },
+    ],
+    [
+      'Undo',
+      (id) => {
+        loaded(id);
+        press('z');
+        expect(store.active?.journal.canUndo).toBe(true);
+      },
+    ],
     [
       'the comments as a file',
       () =>
-        void (propsOf('body').right as { annotationData: Actions }).annotationData.exportAnnotationData?.(
-          'json',
-        ),
+        void (
+          propsOf('body').editor as { right: { annotationData: Actions } }
+        ).right.annotationData.exportAnnotationData?.('json'),
     ],
-  ])('stops %s while its text is refused, and says why', (_name, run) => {
+  ])('stops %s while its text is refused, and says why', async (_name, run) => {
     const picker = vi.fn();
     vi.stubGlobal('showSaveFilePicker', picker);
     const commit = vi.fn(() => false);
@@ -252,8 +289,8 @@ describe('a text box that is still being typed', () => {
       id = openDocument();
     });
     act(() => run(id));
-    expect(commit).toHaveBeenCalledTimes(1);
-    expect(coreStore.get().notice).toBe(t('ann.freetext.unfinished'));
+    await waitFor(() => expect(commit).toHaveBeenCalledTimes(1));
+    expect(toastStore.get().toast).toMatchObject({ kind: 'problem', text: t('ann.freetext.unfinished') });
     expect(coreStore.get().busy).toBe(false);
     expect(picker).not.toHaveBeenCalled();
     expect(resultsStore.get().printOpen).toBe(false);
@@ -272,7 +309,7 @@ describe('a text box that is still being typed', () => {
     });
     keepOpenText(id, { text: '→', pageIndex: 0, x: 1, y: 1, width: 220, refused });
     act(() => void press('s'));
-    expect(coreStore.get().notice).toBe(said);
+    expect(toastStore.get().toast).toMatchObject({ kind: 'problem', text: said });
     keepOpenText(id, null);
   });
 

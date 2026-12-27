@@ -8,25 +8,19 @@
 import type { OperationOutcome } from 'pdf-core';
 import { fieldValueText } from 'pdf-core/ops/form-value';
 import { type SessionStore, workingPageCount } from 'pdf-model';
-import { failureLine, ToolError, type Translator } from 'pdf-shared';
+import { ToolError, type Translator } from 'pdf-shared';
 import { fillFormFields, inspectXfa } from '../../lazy-ops';
 import { appendWarning, warningLine } from '../../notices';
 import { applyProducedBytes, materializeBase } from '../../operations';
 import { type SaveStepDescription, withStepWarnings } from '../../save-plan';
-import {
-  clearNotice,
-  isBusy,
-  openRightPanel,
-  operationRunning,
-  refuseBusy,
-  selectRightTab,
-  setBusy,
-  showNotice,
-} from '../core/core-store';
+import { isBusy, operationRunning, refuseBusy, setBusy } from '../core/core-store';
 import { documentContext } from '../core/document';
-import { runGatedOperation } from '../core/gated-operation';
 import { handleFor, swapHandle } from '../core/handles';
+import { showChange, showFailure, showResult } from '../core/toast-store';
+import { writeDocument } from '../core/write-document';
 import type { WriteFileAnnotation } from '../marks/host';
+import { withText } from '../selection/settle-text';
+import { openRightPanel } from '../shell/shell-store';
 import {
   currentDetect,
   currentForms,
@@ -47,10 +41,14 @@ export interface FormsHost {
 /**
  * Open the dynamic XFA form in its dialog, from the bytes of the version on screen. A static
  * XFA, or none, is refused with the reason; a version that landed while the bytes were being
- * read keeps the dialog shut.
+ * read keeps the dialog shut, and so does typed text the document cannot take.
  */
 export async function openXfaForm(host: FormsHost): Promise<void> {
-  const { store, t } = host;
+  // Saved beside text the page cannot take, the form would be refused, with everything filled in by then.
+  await withText({ session: host.store, t: host.t }, () => readXfaForm(host));
+}
+
+async function readXfaForm({ store, t }: FormsHost): Promise<void> {
   const tab = store.active;
   const handle = tab === null ? null : (handleFor(tab.id) ?? null);
   if (tab === null || handle === null) return;
@@ -58,7 +56,6 @@ export async function openXfaForm(host: FormsHost): Promise<void> {
     refuseBusy(t);
     return;
   }
-  clearNotice();
   setBusy(true);
   try {
     const bytes = await materializeBase(documentContext(store, t, tab, handle));
@@ -69,31 +66,46 @@ export async function openXfaForm(host: FormsHost): Promise<void> {
       xfaFormOpened({ tab, bytes });
     }
   } catch (error) {
-    showNotice(failureLine(error, t));
+    showFailure(error, t);
   } finally {
     setBusy(false);
   }
 }
 
-/** The XFA dialog's verified bytes become the tab's next working version. */
+/**
+ * The XFA dialog's verified bytes become the tab's next working version. The dialog covers the messages
+ * of the page, so what keeps the bytes out is thrown for it to say.
+ */
 export async function saveXfaForm(
   outcome: OperationOutcome & { readonly changed: number },
   host: FormsHost,
 ): Promise<void> {
+  const { store, t } = host;
   const form = formsStore.get().xfaForm;
-  const handle = form === null ? null : (handleFor(form.tab.id) ?? null);
-  if (form === null || handle === null) return;
-  const next = await applyProducedBytes(
-    documentContext(host.store, host.t, form.tab, handle),
-    outcome.bytes,
-    workingPageCount(form.tab),
-    { key: 'xfa.note.dataSaved', params: { count: outcome.changed } },
-    outcome.report.engine,
-    outcome.report.steps,
+  if (form === null) return;
+  let failure: unknown = new ToolError('document-changed', { engine: 'model' });
+  const saved = await writeDocument(
+    { session: store, t },
+    async ({ tab, context, signal }) => {
+      const next = await applyProducedBytes(
+        context,
+        outcome.bytes,
+        workingPageCount(tab),
+        { key: 'xfa.note.dataSaved', params: { count: outcome.changed } },
+        outcome.report.engine,
+        outcome.report.steps,
+        { signal },
+      ).catch((error: unknown) => {
+        failure = error;
+        throw error;
+      });
+      swapHandle(t, tab.id, next);
+      xfaFormClosed();
+      showChange(t('xfa.fill.saved', { count: outcome.changed }), store, tab.id);
+    },
+    { tabId: form.tab.id, workingId: form.tab.working.id },
   );
-  swapHandle(host.t, form.tab.id, next);
-  xfaFormClosed();
-  showNotice(host.t('xfa.fill.saved', { count: outcome.changed }));
+  if (!saved) throw failure;
 }
 
 /**
@@ -106,20 +118,22 @@ export async function saveXfaForm(
  * submit, so without this one edit arrives as several identical writes, each a working version, a
  * journal entry and an inventory reload, and a press that lands during that churn does nothing.
  * The operation is the same one the dialog uses; only a no-op is skipped.
+ *
+ * `false` when the value is not in the document: refused while another operation runs, stopped or
+ * failed.
  */
-export async function fillField(name: string, value: string | boolean, host: FormsHost): Promise<void> {
+export async function fillField(name: string, value: string | boolean, host: FormsHost): Promise<boolean> {
   const { store, t } = host;
-  const tab = store.active;
-  const handle = tab === null ? null : (handleFor(tab.id) ?? null);
-  if (tab === null || handle === null) return;
-  const current = currentForms(tab)?.fields?.find((field) => field.name === name);
-  if (current !== undefined && fieldValueText(current.value) === String(value)) return;
-  await runGatedOperation(t, async (signal) => {
+  const shown = store.active;
+  if (shown === null) return false;
+  const current = currentForms(shown)?.fields?.find((field) => field.name === name);
+  if (current !== undefined && fieldValueText(current.value) === String(value)) return true;
+  return writeDocument({ session: store, t }, async ({ tab, context, signal }) => {
     const executed: SaveStepDescription[] = [];
-    const base = await materializeBase(documentContext(store, t, tab, handle), { signal }, executed);
+    const base = await materializeBase(context, { signal }, executed);
     const outcome = withStepWarnings(await fillFormFields(base, [{ name, value }], { signal }), executed);
     const next = await applyProducedBytes(
-      documentContext(store, t, tab, handle),
+      context,
       outcome.bytes,
       workingPageCount(tab),
       { key: 'form.note.filled', params: { count: 1 } },
@@ -129,7 +143,11 @@ export async function fillField(name: string, value: string | boolean, host: For
     );
     swapHandle(t, tab.id, next);
     const warnings = outcome.report.notes.filter((entry) => entry.kind === 'warning');
-    showNotice(appendWarning(t('op.result.applied', { label: t('panel.forms') }), warningLine(warnings, t)));
+    showChange(
+      appendWarning(t('op.result.applied', { label: t('panel.forms') }), warningLine(warnings, t)),
+      store,
+      tab.id,
+    );
   });
 }
 
@@ -148,7 +166,7 @@ export async function startFormDetect(host: FormsHost): Promise<void> {
     return;
   }
   const version = tab.working.id;
-  openRightPanel('forms');
+  openRightPanel('tools.form-detect');
   detectStarted(tab.id, version);
   try {
     const base = await materializeBase(documentContext(store, t, tab, handle));
@@ -156,10 +174,10 @@ export async function startFormDetect(host: FormsHost): Promise<void> {
     const { detectFormFields } = await import('pdf-core/ops/form-detect');
     const detection = await detectFormFields(base, { signal: new AbortController().signal });
     detectFinished(tab.id, version, detection);
-    if (detection.candidates.length === 0) showNotice(t('formDetect.panel.none'));
+    if (detection.candidates.length === 0) showResult(t('formDetect.panel.none'));
   } catch (error) {
     detectCancelled();
-    showNotice(failureLine(error, t));
+    showFailure(error, t);
   }
 }
 
@@ -175,7 +193,7 @@ export function applyFormDetect(
   if (review?.detection == null || review.phase !== 'review') return;
   const kept = review.detection.candidates.filter((candidate) => !review.removed.has(candidate.id));
   if (kept.length === 0) return;
-  selectRightTab('forms');
+  openRightPanel('tools.form-detect');
   host.writeFileAnnotation(
     { key: 'formDetect.note.created', params: { count: kept.length } },
     async (base, signal) => {

@@ -93,7 +93,7 @@ export function ThemeSelector({ t, className = '' }: ThemeSelectorProps) {
 
   return (
     <div
-      className={`flex items-center gap-0.5 rounded-lg border border-kumo-line bg-kumo-recessed p-0.5 text-xs select-none ${className}`}
+      className={`focus-inset flex min-w-0 flex-wrap rounded-pdf-control border border-pdf-control-line text-sm select-none ${className}`}
     >
       {modes.map(({ mode, label, icon }) => (
         <button
@@ -102,10 +102,8 @@ export function ThemeSelector({ t, className = '' }: ThemeSelectorProps) {
           aria-pressed={theme === mode}
           title={label}
           onClick={() => setTheme(mode)}
-          className={`flex items-center gap-1.5 rounded-md px-2 py-1 font-medium transition-all ${
-            theme === mode
-              ? 'bg-kumo-base text-kumo-strong'
-              : 'text-kumo-subtle hover:text-kumo-default hover:bg-kumo-base/50'
+          className={`flex min-h-7.5 flex-1 items-center justify-center gap-1.5 rounded-pdf-control px-2.5 whitespace-nowrap pointer-coarse:min-h-11 ${
+            theme === mode ? 'bg-pdf-accent-tint font-semibold text-pdf-accent' : 'hover:bg-kumo-tint'
           }`}
         >
           {icon}

@@ -289,7 +289,8 @@ function NumberField({
   value: FieldValue;
   onValue: (next: number) => void;
 }) {
-  const external = typeof value === 'number' ? value : Number.NaN;
+  // A measure read from a file is not a number to read: two decimals are enough to see and to type.
+  const external = typeof value === 'number' ? Math.round(value * 100) / 100 : Number.NaN;
   const [draft, setDraft] = useState(() => (Number.isFinite(external) ? String(external) : ''));
   // A value set from outside (a preset, a reset) replaces the draft; the reader's own
   // keystrokes arrive here as the same number and leave the draft alone.
@@ -368,6 +369,8 @@ export function FieldList({
       setScanFailure({ field, message: failureLine(cause, t) });
     }
   };
+  /** An error opens the section too, and correcting it must not fold it over the field being typed in. */
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   /** The row of a files list being dragged, and the row it is over: the one drag the page has. */
   const [reorder, setReorder] = useState<{
     readonly field: string;
@@ -414,7 +417,7 @@ export function FieldList({
             key={token.token}
             type="button"
             onClick={() => insertToken(field.id, token.token)}
-            className="rounded-sm border border-kumo-line px-1.5 py-0.5 text-[11px] text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
+            className="rounded-sm border border-kumo-line px-1.5 py-0.5 text-xs text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
           >
             {t(token.labelKey)}
           </button>
@@ -425,7 +428,7 @@ export function FieldList({
   /** Why the value is wrong, for the two controls that are not Kumo's and so have no error slot. */
   const errorText = (fieldId: string, error: string | undefined) =>
     error === undefined ? null : (
-      <p id={`field-${fieldId}-error`} className="text-[11px] text-kumo-danger">
+      <p id={`field-${fieldId}-error`} className="text-xs text-kumo-danger">
         {error}
       </p>
     );
@@ -506,7 +509,21 @@ export function FieldList({
 
       case 'radio': {
         const items = field.options.map((option) => (
-          <Radio.Item key={option.value} label={t(option.labelKey)} value={option.value} />
+          <Radio.Item
+            key={option.value}
+            label={
+              option.hintKey === undefined ? (
+                t(option.labelKey)
+              ) : (
+                // Kumo shows a radio's description in its card look only.
+                <span className="flex flex-col gap-0.5">
+                  <span>{t(option.labelKey)}</span>{' '}
+                  <span className="text-xs text-kumo-subtle">{t(option.hintKey)}</span>
+                </span>
+              )
+            }
+            value={option.value}
+          />
         ));
         return (
           <Radio.Group<string>
@@ -646,7 +663,7 @@ export function FieldList({
             />
             {errorText(field.id, error)}
             {tokenButtons(field)}
-            {hint === undefined ? null : <p className="text-[11px] text-kumo-subtle">{hint}</p>}
+            {hint === undefined ? null : <p className="text-xs text-kumo-subtle">{hint}</p>}
           </div>
         );
 
@@ -819,7 +836,7 @@ export function FieldList({
                         setReorder(null);
                       }}
                       onDragEnd={() => setReorder(null)}
-                      className={`flex cursor-grab items-center gap-1 rounded-sm border border-kumo-line/60 bg-kumo-base px-2 py-1 text-[11px] text-kumo-default ${
+                      className={`flex cursor-grab items-center gap-1 rounded-sm border border-kumo-line/60 bg-kumo-base px-2 py-1 text-xs text-kumo-default ${
                         dragging?.from === index ? 'opacity-50' : ''
                       } ${landing}`}
                     >
@@ -866,7 +883,7 @@ export function FieldList({
                 })}
               </ol>
             ) : null}
-            {hint === undefined ? null : <p className="text-[11px] text-kumo-subtle">{hint}</p>}
+            {hint === undefined ? null : <p className="text-xs text-kumo-subtle">{hint}</p>}
           </div>
         );
       }
@@ -897,26 +914,22 @@ export function FieldList({
               )}
             </div>
             {scanFailure?.field !== field.id ? null : (
-              <p role="alert" className="text-[11px] text-kumo-danger">
+              <p role="alert" className="text-xs text-kumo-danger">
                 {scanFailure.message}
               </p>
             )}
-            {hint === undefined ? null : <p className="text-[11px] text-kumo-subtle">{hint}</p>}
+            {hint === undefined ? null : <p className="text-xs text-kumo-subtle">{hint}</p>}
           </div>
         );
       }
 
       case 'readOnlyText':
         return (
-          <Input
-            key={field.id}
-            size="sm"
-            readOnly
-            label={label}
-            description={hint}
-            error={error}
-            value={t(field.valueKey)}
-          />
+          // biome-ignore lint/a11y/useSemanticElements: one sentence under its name, not a set of fields
+          <div key={field.id} role="group" aria-label={label} className="flex flex-col gap-1">
+            <p className="font-medium text-kumo-default">{label}</p>
+            <p className="text-kumo-subtle">{t(field.valueKey)}</p>
+          </div>
         );
     }
   };
@@ -925,7 +938,7 @@ export function FieldList({
    * One grid for every dialog: a field spans the full width, except the short controls
    * (a number, a colour, a select, a page scope), which share a row two by two once the container is
    * wide enough. The container query — not the viewport — decides, because the same list
-   * renders in a modal and in the narrow tools panel.
+   * renders in a modal and in the narrow right panel.
    */
   const cell = (field: FieldSpec, node: ReactNode): ReactNode =>
     node === null ? null : (
@@ -971,7 +984,8 @@ export function FieldList({
       )}
       {advanced.length === 0 ? null : (
         <details
-          open={advancedError || undefined}
+          open={advancedOpen || advancedError}
+          onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
           className="group rounded-md border border-kumo-line bg-kumo-base"
         >
           <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2 text-xs font-medium text-kumo-default select-none hover:bg-kumo-tint">

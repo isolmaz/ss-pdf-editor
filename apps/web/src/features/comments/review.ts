@@ -12,8 +12,8 @@ import type { Translator } from 'pdf-shared';
 import type { ReviewTarget } from 'pdf-ui/panels';
 import { markTargetKey } from 'pdf-ui/tools';
 import { useMemo } from 'react';
-import { showNotice } from '../core/core-store';
 import type { OverlayChange } from '../core/overlays';
+import { showResult } from '../core/toast-store';
 import type { WriteFileAnnotation } from '../marks/host';
 
 /** What the handlers need from the shell. */
@@ -34,9 +34,14 @@ export type ReviewAnswer =
 /**
  * A reply or a review state for a comment. A mark the session holds keeps it until the mark
  * itself is written (`writeAnnotationsToFile`); a comment the file already carries gets it
- * written now, as one journal step that undo takes back whole.
+ * written now, as one journal step that undo takes back whole. `false` when the document does not
+ * take it now; for a comment of the file the promise settles once the answer is written.
  */
-export function answerComment(host: ReviewHost, target: ReviewTarget, answer: ReviewAnswer): void {
+export function answerComment(
+  host: ReviewHost,
+  target: ReviewTarget,
+  answer: ReviewAnswer,
+): boolean | Promise<boolean> {
   const { author, t } = host;
   const createdAt = new Date().toISOString();
   if (target.pending) {
@@ -57,14 +62,14 @@ export function answerComment(host: ReviewHost, target: ReviewTarget, answer: Re
     );
     const id = host.session.active?.id;
     if (id !== undefined) host.session.setDirty(id, true);
-    showNotice(
+    showResult(
       answer.kind === 'reply'
         ? t('ann.reply.pendingDone')
         : author.trim() === ''
           ? t(`ann.state.${answer.state}`)
           : t('ann.state.by', { state: t(`ann.state.${answer.state}`), author }),
     );
-    return;
+    return true;
   }
   const record: ReviewRecordRequest =
     answer.kind === 'reply'
@@ -86,7 +91,8 @@ export function answerComment(host: ReviewHost, target: ReviewTarget, answer: Re
           createdAt,
           state: answer.state,
         };
-  host.writeFileAnnotation(
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  const started = host.writeFileAnnotation(
     { key: answer.kind === 'reply' ? 'ann.reply.added' : 'ann.state.changed' },
     async (base, signal) => {
       // Loaded on the first file-comment answer: the review writer stays out of the entry chunk.
@@ -96,7 +102,10 @@ export function answerComment(host: ReviewHost, target: ReviewTarget, answer: Re
     answer.kind === 'reply'
       ? t('ann.reply.done')
       : t('ann.state.done', { state: t(`ann.state.${answer.state}`) }),
+    undefined,
+    () => resolve(true),
   );
+  return started && promise;
 }
 
 /**
@@ -119,7 +128,7 @@ export function removeReply(host: ReviewHost, target: ReviewTarget, replyId: str
 
 /** The three callbacks the comments panel takes for answering. */
 export interface CommentReview {
-  readonly onReply: (target: ReviewTarget, contents: string) => void;
+  readonly onReply: (target: ReviewTarget, contents: string) => boolean | Promise<boolean>;
   readonly onSetState: (target: ReviewTarget, state: ReviewState) => void;
   readonly onRemoveReply: (target: ReviewTarget, replyId: string) => void;
 }
@@ -133,7 +142,7 @@ export function useCommentReview(host: ReviewHost): CommentReview {
       onReply: (target: ReviewTarget, contents: string) =>
         answerComment(bound, target, { kind: 'reply', contents }),
       onSetState: (target: ReviewTarget, state: ReviewState) =>
-        answerComment(bound, target, { kind: 'state', state }),
+        void answerComment(bound, target, { kind: 'state', state }),
       onRemoveReply: (target: ReviewTarget, replyId: string) => removeReply(bound, target, replyId),
     };
   }, [session, t, author, setAnnotations, writeFileAnnotation, removeTargets]);

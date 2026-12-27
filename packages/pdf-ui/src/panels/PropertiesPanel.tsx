@@ -19,6 +19,7 @@
  * `PERMISSION_KEYS`: a permission added there does not compile here until it is named.
  */
 
+import { Check, X } from '@phosphor-icons/react';
 import type { PdfFontInfo } from 'pdf-core/ops/pdf-fonts';
 import type { ProtectionPermissions } from 'pdf-core/ops/security';
 import type {
@@ -51,6 +52,7 @@ export interface AttachmentRow {
 
 export interface PropertiesPanelProps {
   readonly t: Translator;
+  /** `null` while they are not known: the panel then says nothing about them. */
   readonly fonts: readonly PdfFontInfo[] | null;
   readonly attachments: readonly AttachmentRow[];
   readonly signatures: readonly SignatureVerification[];
@@ -76,7 +78,8 @@ export interface PropertiesPanelProps {
    * puts the entry chunk ~90 KiB gzip over budget).
    */
   readonly onImportTrustRoots?: (roots: readonly TrustRoot[]) => void;
-  readonly onRemoveTrustRoot?: (id: string) => void;
+  /** Settles once the change is stored or refused; until then the entry cannot be removed again. */
+  readonly onRemoveTrustRoot?: (id: string) => Promise<void>;
   /**
    * The CRLs the user imported (`pdf-model/revocation-lists`). Shown with their dates, because a
    * list is only as good as its `nextUpdate`; the parsed lists come back through
@@ -84,7 +87,8 @@ export interface PropertiesPanelProps {
    */
   readonly revocationLists?: readonly RevocationList[];
   readonly onImportRevocationLists?: (lists: readonly RevocationList[]) => void;
-  readonly onRemoveRevocationList?: (id: string) => void;
+  /** Settles like `onRemoveTrustRoot`. */
+  readonly onRemoveRevocationList?: (id: string) => Promise<void>;
 }
 
 const INTEGRITY_LABEL: Record<SignatureIntegrity, MessageKey> = {
@@ -258,9 +262,11 @@ const PERMISSION_KEYS: Readonly<Record<keyof ProtectionPermissions, MessageKey>>
   accessibility: 'security.permission.accessibility',
 };
 
+const PERMISSIONS = Object.keys(PERMISSION_KEYS) as (keyof ProtectionPermissions)[];
+
 const HEADING_CLASS = 'text-xs font-semibold text-kumo-subtle';
 const ROW_CLASS = 'flex flex-col gap-1 rounded-sm border border-kumo-line px-2 py-1.5';
-const META_CLASS = 'text-[11px] text-kumo-subtle';
+const META_CLASS = 'text-xs text-kumo-subtle';
 /** The one focus treatment every control in the panel shares (WCAG 2.2 AA). */
 const FOCUS_CLASS = 'focus-visible:outline-2 focus-visible:outline-kumo-focus';
 
@@ -285,17 +291,20 @@ interface Counts {
 /**
  * One sentence when a list changes size. The panels are re-rendered with fresh props
  * by the shell, so the previous counts live in a ref and only a real change speaks.
+ * `counts` is `null` while everything is read again: what follows is compared with what was
+ * there before.
  *
  * The font list is `null` while the shell re-reads it after every change to the document,
  * so a font change is two renders apart with a `null` between: the last count that was
  * not `null` is the one the next one is compared with.
  */
-function useListAnnouncement(counts: Counts, t: Translator): string {
+function useListAnnouncement(counts: Counts | null, t: Translator): string {
   const [message, setMessage] = useState('');
-  const previous = useRef<Counts>(counts);
-  const lastFonts = useRef<number | null>(counts.fonts);
+  const previous = useRef<Counts | null>(counts);
+  const lastFonts = useRef<number | null>(counts?.fonts ?? null);
   useEffect(() => {
-    const before = previous.current;
+    if (counts === null) return;
+    const before = previous.current ?? counts;
     previous.current = counts;
     const fontsBefore = lastFonts.current;
     if (counts.fonts !== null) lastFonts.current = counts.fonts;
@@ -371,7 +380,7 @@ function RevocationLine({
   let line: string;
   let tone = META_CLASS;
   if (check.status === 'revoked') {
-    tone = 'text-[11px] text-kumo-danger';
+    tone = 'text-xs text-kumo-danger';
     line = t('props.sig.rev.revoked', {
       role,
       subject: check.subject,
@@ -385,7 +394,7 @@ function RevocationLine({
       );
     }
   } else if (check.status === 'good') {
-    tone = 'text-[11px] text-kumo-success';
+    tone = 'text-xs text-kumo-success';
     line = t('props.sig.rev.good', {
       role,
       subject: check.subject,
@@ -439,7 +448,7 @@ function TimestampDetails({
         </p>
       )}
       {timestamp.reason === null ? null : (
-        <p className="text-[11px] text-kumo-danger">{t(TIMESTAMP_REASON_LABEL[timestamp.reason])}</p>
+        <p className="text-xs text-kumo-danger">{t(TIMESTAMP_REASON_LABEL[timestamp.reason])}</p>
       )}
       {timestamp.status !== 'valid' ? null : (
         <p className={META_CLASS}>
@@ -488,7 +497,7 @@ function SignatureRow({
           date: signature.signedAt ?? t('props.sig.dateUnknown'),
         })}
       </p>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-[11px]">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-xs">
         <SignatureState
           labelKey="props.sig.field.integrity"
           valueKey={INTEGRITY_LABEL[signature.integrity]}
@@ -554,11 +563,7 @@ function SignatureRow({
         </p>
       ) : null}
       {certificateDate === null ? null : (
-        <p
-          className={
-            signature.certificateValidity === 'expired' ? 'text-[11px] text-kumo-danger' : META_CLASS
-          }
-        >
+        <p className={signature.certificateValidity === 'expired' ? 'text-xs text-kumo-danger' : META_CLASS}>
           {t(
             signature.certificateValidity === 'expired'
               ? 'props.sig.certExpired'
@@ -578,18 +583,72 @@ function SignatureRow({
           ? t('props.sig.changesNone')
           : t('props.sig.changes', { count: signature.changesAfterSigning })}
       </p>
-      <p className="text-[11px] text-kumo-default">{t(signature.reasonKey)}</p>
+      <p className="text-xs text-kumo-default">{t(signature.reasonKey)}</p>
     </li>
   );
 }
 
-export function PropertiesPanel({
+/** What the panel remembers while `Facts` is away: an imported or removed entry has everything read again. */
+interface FactsProps extends PropertiesPanelProps {
+  readonly rootError: string | null;
+  readonly onRootError: (message: string | null) => void;
+  readonly crlError: string | null;
+  readonly onCrlError: (message: string | null) => void;
+  /** The imported entries being taken back. */
+  readonly removing: readonly string[];
+  readonly onRemove: (id: string, remove: ((id: string) => Promise<void>) | undefined) => Promise<void>;
+}
+
+export function PropertiesPanel(props: PropertiesPanelProps): ReactElement {
+  const { t, fonts, attachments, signatures, loading } = props;
+  const [rootError, setRootError] = useState<string | null>(null);
+  const [crlError, setCrlError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<readonly string[]>([]);
+  const remove: FactsProps['onRemove'] = async (id, take) => {
+    if (take === undefined || removing.includes(id)) return;
+    setRemoving((ids) => [...ids, id]);
+    try {
+      await take(id);
+    } finally {
+      setRemoving((ids) => ids.filter((item) => item !== id));
+    }
+  };
+  const announcement = useListAnnouncement(
+    loading === true
+      ? null
+      : { fonts: fonts?.length ?? null, attachments: attachments.length, signatures: signatures.length },
+    t,
+  );
+  return (
+    <section aria-label={t('props.title')} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-2">
+      {/* It stays while the facts are read again: a live region that arrives with its text is not read out. */}
+      <p aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
+      {loading === true ? (
+        <PanelLoading />
+      ) : (
+        <Facts
+          {...props}
+          rootError={rootError}
+          onRootError={setRootError}
+          crlError={crlError}
+          onCrlError={setCrlError}
+          removing={removing}
+          onRemove={remove}
+        />
+      )}
+    </section>
+  );
+}
+
+/** The lists, once they are read. */
+function Facts({
   t,
   fonts,
   attachments,
   signatures,
   security,
-  loading,
   disabled,
   onRemoveAttachment,
   onAddAttachments,
@@ -600,40 +659,36 @@ export function PropertiesPanel({
   revocationLists = [],
   onImportRevocationLists,
   onRemoveRevocationList,
-}: PropertiesPanelProps): ReactElement {
+  rootError,
+  onRootError,
+  crlError,
+  onCrlError,
+  removing,
+  onRemove,
+}: FactsProps): ReactElement {
   const ids = useId();
   const fileInput = useRef<HTMLInputElement>(null);
   const rootInput = useRef<HTMLInputElement>(null);
-  const [rootError, setRootError] = useState<string | null>(null);
   const crlInput = useRef<HTMLInputElement>(null);
-  const [crlError, setCrlError] = useState<string | null>(null);
-  const announcement = useListAnnouncement(
-    { fonts: fonts?.length ?? null, attachments: attachments.length, signatures: signatures.length },
-    t,
-  );
-
-  if (loading === true) return <PanelLoading />;
 
   return (
-    <section aria-label={t('props.title')} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-2">
-      <p aria-live="polite" className="sr-only">
-        {announcement}
-      </p>
-
-      <section aria-labelledby={`${ids}-fonts`} className="flex flex-col gap-1">
-        <h3 id={`${ids}-fonts`} className={HEADING_CLASS}>
-          {t('props.font.title')}
-        </h3>
-        {fonts === null || fonts.length === 0 ? (
-          <PanelMessage text={t('props.font.empty')} />
-        ) : (
-          <ul aria-label={t('props.font.title')} className="flex flex-col gap-1">
-            {fonts.map((font) => (
-              <FontRow key={font.baseFont} font={font} t={t} />
-            ))}
-          </ul>
-        )}
-      </section>
+    <>
+      {fonts === null ? null : (
+        <section aria-labelledby={`${ids}-fonts`} className="flex flex-col gap-1">
+          <h3 id={`${ids}-fonts`} className={HEADING_CLASS}>
+            {t('props.font.title')}
+          </h3>
+          {fonts.length === 0 ? (
+            <PanelMessage text={t('props.font.empty')} />
+          ) : (
+            <ul aria-label={t('props.font.title')} className="flex flex-col gap-1">
+              {fonts.map((font) => (
+                <FontRow key={font.baseFont} font={font} t={t} />
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       <section aria-labelledby={`${ids}-attachments`} className="flex flex-col gap-1">
         <div className="flex items-center justify-between gap-2">
@@ -731,19 +786,26 @@ export function PropertiesPanel({
             </p>
             <div className="flex flex-col gap-1">
               <h4 className={META_CLASS}>{t('props.security.permissions')}</h4>
-              {security.permissions.length === 0 ? (
-                <p className={META_CLASS}>{t('props.security.noPermissions')}</p>
-              ) : (
-                <ul className="flex flex-wrap gap-1">
-                  {security.permissions.map((permission) => (
-                    <li
-                      key={permission}
-                      className="rounded-sm bg-kumo-tint px-1.5 py-0.5 text-[11px] text-kumo-default"
-                    >
-                      {t(PERMISSION_KEYS[permission])}
-                    </li>
-                  ))}
+              {security.encrypted ? (
+                <ul className="flex flex-col gap-1">
+                  {PERMISSIONS.map((permission) => {
+                    const allowed = security.permissions.includes(permission);
+                    const PermissionIcon = allowed ? Check : X;
+                    return (
+                      <li key={permission} className="flex items-center gap-2 text-sm text-kumo-default">
+                        <PermissionIcon aria-hidden="true" className="size-4 shrink-0" />
+                        <span>
+                          {t(PERMISSION_KEYS[permission])}
+                          {allowed ? null : (
+                            <span className="text-kumo-subtle"> · {t('props.security.notAllowed')}</span>
+                          )}
+                        </span>
+                      </li>
+                    );
+                  })}
                 </ul>
+              ) : (
+                <p className={META_CLASS}>{t('props.security.noPermissions')}</p>
               )}
             </div>
             {security.encrypted ? <p className={META_CLASS}>{t('props.security.note')}</p> : null}
@@ -777,17 +839,21 @@ export function PropertiesPanel({
         {/* The roots are the user's own decision, so they are listed with the control that
             removes them: a root that cannot be taken back is not a trust decision. */}
         <div className="flex flex-col gap-1 border-t border-kumo-line pt-1.5">
-          <p className="text-[11px] text-kumo-subtle">{t('props.sig.roots.title')}</p>
+          <p className="text-xs text-kumo-subtle">{t('props.sig.roots.title')}</p>
           {trustRoots.length === 0 ? (
             <p className={META_CLASS}>{t('props.sig.roots.empty')}</p>
           ) : (
             <ul className="flex flex-col gap-1">
               {trustRoots.map((root) => (
-                <li key={root.id} className="flex items-center gap-2 text-[11px]">
+                <li key={root.id} className="flex items-center gap-2 text-xs">
                   <span className="min-w-0 flex-1 truncate text-kumo-default" title={root.label}>
                     {root.label}
                   </span>
-                  <Button variant="outline" onClick={() => onRemoveTrustRoot?.(root.id)}>
+                  <Button
+                    variant="outline"
+                    aria-disabled={removing.includes(root.id)}
+                    onClick={() => void onRemove(root.id, onRemoveTrustRoot)}
+                  >
                     {t('props.sig.roots.remove')}
                   </Button>
                 </li>
@@ -798,7 +864,7 @@ export function PropertiesPanel({
             <Button variant="outline" onClick={() => rootInput.current?.click()}>
               {t('props.sig.roots.import')}
             </Button>
-            {rootError === null ? null : <span className="text-[11px] text-kumo-danger">{rootError}</span>}
+            {rootError === null ? null : <span className="text-xs text-kumo-danger">{rootError}</span>}
           </div>
           <input
             ref={rootInput}
@@ -809,7 +875,7 @@ export function PropertiesPanel({
             onChange={(event) => {
               const files = [...(event.target.files as FileList)];
               event.target.value = '';
-              if (files.length > 0) void importTrustRoots(files, t, onImportTrustRoots, setRootError);
+              if (files.length > 0) void importTrustRoots(files, t, onImportTrustRoots, onRootError);
             }}
           />
         </div>
@@ -817,13 +883,13 @@ export function PropertiesPanel({
         {/* Imported CRLs: the only revocation evidence the user supplies. Each is listed with the
             dates the verifier will hold it to, and removable, like the roots above. */}
         <div className="flex flex-col gap-1 border-t border-kumo-line pt-1.5">
-          <p className="text-[11px] text-kumo-subtle">{t('props.sig.crls.title')}</p>
+          <p className="text-xs text-kumo-subtle">{t('props.sig.crls.title')}</p>
           {revocationLists.length === 0 ? (
             <p className={META_CLASS}>{t('props.sig.crls.empty')}</p>
           ) : (
             <ul aria-label={t('props.sig.crls.title')} className="flex flex-col gap-1">
               {revocationLists.map((list) => (
-                <li key={list.id} className="flex items-center gap-2 text-[11px]">
+                <li key={list.id} className="flex items-center gap-2 text-xs">
                   <span className="min-w-0 flex-1 text-kumo-default">
                     {t('props.sig.crls.item', {
                       issuer: list.label,
@@ -840,7 +906,8 @@ export function PropertiesPanel({
                   <Button
                     variant="outline"
                     aria-label={t('props.sig.crls.removeNamed', { name: list.label })}
-                    onClick={() => onRemoveRevocationList?.(list.id)}
+                    aria-disabled={removing.includes(list.id)}
+                    onClick={() => void onRemove(list.id, onRemoveRevocationList)}
                   >
                     {t('props.sig.crls.remove')}
                   </Button>
@@ -853,7 +920,7 @@ export function PropertiesPanel({
             <Button variant="outline" onClick={() => crlInput.current?.click()}>
               {t('props.sig.crls.import')}
             </Button>
-            {crlError === null ? null : <span className="text-[11px] text-kumo-danger">{crlError}</span>}
+            {crlError === null ? null : <span className="text-xs text-kumo-danger">{crlError}</span>}
           </div>
           <input
             ref={crlInput}
@@ -865,12 +932,11 @@ export function PropertiesPanel({
             onChange={(event) => {
               const files = [...(event.target.files as FileList)];
               event.target.value = '';
-              if (files.length > 0)
-                void importRevocationLists(files, t, onImportRevocationLists, setCrlError);
+              if (files.length > 0) void importRevocationLists(files, t, onImportRevocationLists, onCrlError);
             }}
           />
         </div>
       </section>
-    </section>
+    </>
   );
 }

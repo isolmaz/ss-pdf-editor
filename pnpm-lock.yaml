@@ -321,9 +321,6 @@ importers:
       '@fontsource/great-vibes':
         specifier: 5.3.0
         version: 5.3.0
-      '@fontsource/space-grotesk':
-        specifier: 5.3.0
-        version: 5.3.0
 
   packages/shared: {}
 
@@ -732,9 +729,6 @@ packages:
 
   '@fontsource/great-vibes@5.3.0':
     resolution: {integrity: sha512-1w60cXzXnC9V4y943po8044O1mqRQBiTTK75h7OpZE+1VQtx+KlAAzoIyEE5KNzu05gUpxaCQg7cbL7ITSwegQ==}
-
-  '@fontsource/space-grotesk@5.3.0':
-    resolution: {integrity: sha512-ksnGizDPXIDuvqcTYTSrmZ+evx9sDlS8rp7+42BQ7wU+spt3twEoXfbJz672C+5CLg6VeUQwRy5RXshWb67LcQ==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -2535,8 +2529,6 @@ snapshots:
   '@fontsource/dm-sans@5.3.0': {}
 
   '@fontsource/great-vibes@5.3.0': {}
-
-  '@fontsource/space-grotesk@5.3.0': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:

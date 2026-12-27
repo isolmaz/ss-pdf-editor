@@ -12,6 +12,7 @@ import {
   closeRequested,
   conflictFound,
   conflictResolved,
+  currentPageChanged,
   currentViewer,
   initialSaveState,
   isSaveLocked,
@@ -19,7 +20,6 @@ import {
   saveLocked,
   saveReleased,
   saveStore,
-  setCurrentPage,
   useSave,
   viewerChanged,
   viewerRef,
@@ -42,6 +42,8 @@ describe('the save store', () => {
       closeRequest: null,
       closeTrigger: null,
       conflict: null,
+      downloaded: new Map(),
+      written: null,
     });
   });
 
@@ -70,11 +72,15 @@ describe('the save store', () => {
     expect(saveStore.get().layoutRevision).toBe(2);
   });
 
-  it('shows a page, or the page an update derives from the current one', () => {
-    setCurrentPage(4);
+  it('has the page the viewer reports, and the first one while there is no viewer', () => {
+    viewerChanged({} as ViewerApi);
+    currentPageChanged(4);
     expect(saveStore.get().currentPage).toBe(4);
-    setCurrentPage((page) => Math.min(page, 2));
-    expect(saveStore.get().currentPage).toBe(2);
+    // The viewer of the next version of the document reports its page before it is handed over.
+    viewerChanged({} as ViewerApi);
+    expect(saveStore.get().currentPage).toBe(4);
+    viewerChanged(null);
+    expect(saveStore.get().currentPage).toBe(0);
   });
 
   it('asks the close question with the element to give the focus back to, and ends it', () => {
@@ -107,7 +113,7 @@ describe('useSave', () => {
     render(<Zoom />);
     expect(screen.getByText('zoom 1')).toBeTruthy();
     const initial = renders;
-    act(() => setCurrentPage(3));
+    act(() => currentPageChanged(3));
     expect(renders).toBe(initial);
     act(() => zoomChanged(2));
     expect(screen.getByText('zoom 2')).toBeTruthy();

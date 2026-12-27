@@ -1,9 +1,8 @@
 /**
- * The keyboard shortcut list, the surface the Help menu and the
- * palette open.
+ * The keyboard shortcut list, the surface the settings menu, the settings dialog and the
+ * tool library open.
  *
- * Help is **not a document operation**: it answers with no tab open and in either
- * interface mode, so it is a bespoke dialog rather than an `OperationDialogSpec`
+ * Help is **not a document operation**: it answers with no tab open, so it is a bespoke dialog rather than an `OperationDialogSpec`
  * (there are no frozen bytes to run it against). It reuses the dialog boundary's own
  * primitives — Kumo's `Dialog`, which brings the modal focus trap, the accessible
  * name from `Dialog.Title`, `Escape` to dismiss and the focus return to the element
@@ -46,8 +45,7 @@ export function ShortcutsDialog({ t, open, groups, onClose }: ShortcutsDialogPro
     <Dialog.Root
       open={open}
       onOpenChange={(_open, details) => {
-        // The shell owns the open state (it also owns the focus return; there is no
-        // trigger), so the popup only ever asks to close: its own close is cancelled and
+        // The shell owns the open state, so the popup only ever asks to close: its own close is cancelled and
         // the unmount comes from the state — the same contract `CloseDocumentDialog` follows.
         details.cancel();
         onClose();
@@ -70,7 +68,7 @@ export function ShortcutsDialog({ t, open, groups, onClose }: ShortcutsDialogPro
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pe-1">
           {groups.map((section) => (
             <section key={section.group} className="flex flex-col gap-1.5">
-              <h3 className="text-[11px] font-medium tracking-wide text-kumo-subtle uppercase">
+              <h3 className="text-xs font-medium tracking-wide text-kumo-subtle uppercase">
                 {t(MENU_GROUP_KEYS[section.group])}
               </h3>
               <dl className="flex flex-col gap-1">
@@ -78,7 +76,7 @@ export function ShortcutsDialog({ t, open, groups, onClose }: ShortcutsDialogPro
                   <div key={row.id} className="flex items-baseline justify-between gap-4">
                     <dt className="min-w-0 text-xs text-kumo-default">{t(row.labelKey)}</dt>
                     <dd className="shrink-0">
-                      <kbd className="rounded border border-kumo-line/60 bg-kumo-recessed px-1.5 py-0.5 font-sans text-[11px] font-medium text-kumo-subtle tabular-nums">
+                      <kbd className="rounded border border-kumo-line/60 bg-kumo-recessed px-1.5 py-0.5 font-sans text-xs font-medium text-kumo-subtle tabular-nums">
                         {row.keys}
                       </kbd>
                     </dd>

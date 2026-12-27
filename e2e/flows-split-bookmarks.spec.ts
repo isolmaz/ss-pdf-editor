@@ -1,9 +1,8 @@
 import { readFileSync } from 'node:fs';
 import type { Page } from 'playwright/test';
-import { useAdvancedMode } from './settings';
 import { expect, test } from './test';
 import { labelledPdf, readProducedPageTexts } from './tool-fixture';
-import { applyForm } from './ui-helpers';
+import { applyForm, openPdf, runCommand } from './ui-helpers';
 
 /**
  * Split document, by bookmarks: one file per bookmark of the outline, named after it, with the
@@ -12,8 +11,6 @@ import { applyForm } from './ui-helpers';
  */
 
 test.use({ viewport: { width: 1440, height: 900 } });
-
-const CANVAS = '.pdfViewer[data-active-viewer] .page canvas';
 
 /**
  * Six pages, "Sheet 1" to "Sheet 6", with the bookmarks `Intro` (page 3) and
@@ -55,17 +52,8 @@ function bookmarkedPdf(): Uint8Array {
 }
 
 async function openSplitForm(page: Page, name: string, bytes: Uint8Array) {
-  await page.goto('/editor/');
-  await page
-    .locator('input[type="file"][accept*="application/pdf"]')
-    .first()
-    .setInputFiles({ name, mimeType: 'application/pdf', buffer: Buffer.from(bytes) });
-  await expect(page.locator(CANVAS).first()).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText('Opening the document…')).toHaveCount(0, { timeout: 30_000 });
-  await useAdvancedMode(page);
-  await page.keyboard.press('Control+k');
-  await page.getByRole('combobox').fill('Split document');
-  await page.keyboard.press('Enter');
+  await openPdf(page, name, bytes);
+  await runCommand(page, 'Split document');
   const form = page.getByRole('region', { name: 'Split document' });
   await expect(form).toBeVisible({ timeout: 30_000 });
   await form.getByRole('radio', { name: 'By bookmarks' }).check();

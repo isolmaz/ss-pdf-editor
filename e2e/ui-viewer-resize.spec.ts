@@ -39,11 +39,11 @@ test('fit width and fit page follow the window when it is resized; a fixed zoom 
   };
 
   // Fit width: the page keeps filling the pane as the window narrows and widens again.
-  await menuItem(page, 'View', 'Fit width');
+  await page.getByRole('button', { name: 'Fit width', exact: true }).click();
   await expect.poll(fitsWidth).toBe(true);
   const wide = await paneSize();
   await page.setViewportSize({ width: 1000, height: 900 });
-  // The pane is not narrower at 1000 px: the dock folds away below a breakpoint and gives it room.
+  // The pane is not narrower at 1000 px: the left panel folds away below a breakpoint and gives it room.
   await expect.poll(async () => Math.abs((await paneSize()).width - wide.width)).toBeGreaterThan(100);
   await expect.poll(fitsWidth).toBe(true);
   const resized = await paneSize();
@@ -57,7 +57,7 @@ test('fit width and fit page follow the window when it is resized; a fixed zoom 
     const [size, around] = [await pageSize(page), await paneSize()];
     return size.height > around.height - 60 && size.height <= around.height;
   };
-  await menuItem(page, 'View', 'Fit page');
+  await page.getByRole('button', { name: 'Fit page', exact: true }).click();
   await expect.poll(fitsPage).toBe(true);
   const tall = await paneSize();
   await page.setViewportSize({ width: 1100, height: 700 });
@@ -71,6 +71,20 @@ test('fit width and fit page follow the window when it is resized; a fixed zoom 
   await page.setViewportSize({ width: 1300, height: 700 });
   await expect.poll(async () => Math.abs((await paneSize()).width - small.width)).toBeGreaterThan(50);
   await expect.poll(async () => Math.round((await pageSize(page)).width)).toBe(Math.round((595 * 96) / 72));
+});
+
+test('two pages side by side fit the window a document opened in, and one page is never enlarged', async ({
+  page,
+}) => {
+  await openPdf(page);
+  const pane = scroller(page);
+  const overflow = () => pane.evaluate((element) => element.scrollWidth - element.clientWidth);
+  const opened = (await pageSize(page)).width;
+  await menuItem(page, 'View', 'Two pages');
+  await expect.poll(async () => (await pageSize(page)).width).toBeLessThan(opened - 50);
+  await expect.poll(overflow).toBe(0);
+  await menuItem(page, 'View', 'Single page');
+  await expect.poll(async () => Math.abs((await pageSize(page)).width - opened)).toBeLessThan(1);
 });
 
 test('a value typed into a form widget of the page is what the export holds', async ({ page }) => {

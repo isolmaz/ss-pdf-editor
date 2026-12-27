@@ -23,6 +23,7 @@ import type { OperationContext } from 'pdf-core/ops/types';
 import { createTranslator, ToolError } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ComparePanel, type ComparePanelProps } from './ComparePanel';
+import { keptWords } from './typed.fixtures';
 
 const { compareText, compareVisual } = vi.hoisted(() => ({ compareText: vi.fn(), compareVisual: vi.fn() }));
 vi.mock('pdf-core/ops/compare', async (importOriginal) => ({
@@ -467,12 +468,12 @@ describe('ComparePanel while comparing', () => {
     expect(screen.queryByText(/\(0\/0\)/)).toBeNull();
     // A label with counters of its own is filled with whole numbers, the count after it.
     act(() => onProgress?.({ phase: 'ocr', labelKey: 'ocr.running', done: 2.4, total: 10 }));
-    expect(screen.getByText('Recognizing page 3/10 (2/10)')).toBeTruthy();
+    expect(screen.getByText('Reading page 3 (2/10)')).toBeTruthy();
 
     await act(async () => pending.resolve(textResult([textPage(0)])));
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Compare text' }).hasAttribute('disabled')).toBe(false);
-    expect(screen.queryByText('Recognizing page 3/10 (2/10)')).toBeNull();
+    expect(screen.queryByText('Reading page 3 (2/10)')).toBeNull();
   });
 
   it('keeps the earlier table while a second comparison runs', async () => {
@@ -593,7 +594,7 @@ describe('ComparePanel failures', () => {
     expect(screen.getByRole('button', { name: 'Compare text' }).hasAttribute('disabled')).toBe(false);
   });
 
-  it('reports a failure of the open document without an engine message, and without a notice line', async () => {
+  it('reports a failure of the open document without an engine message, and without a listener for messages', async () => {
     const { user, container } = show({
       readDocument: async () => {
         throw new ToolError('unsupported', { engine: 'ui' });
@@ -635,5 +636,20 @@ describe('ComparePanel failures', () => {
     await run(user, 'text');
     await screen.findByRole('table');
     expect(screen.queryByText(t('error.unsupported.message'), { exact: false })).toBeNull();
+  });
+});
+
+describe('ComparePanel closed and opened again', () => {
+  it('still has the second document, and compares with it', async () => {
+    const kept = keptWords();
+    compareText.mockResolvedValue(textResult([]));
+    const first = show(kept.props());
+    await pick(first.user, first.container);
+    first.unmount();
+
+    const { user } = show(kept.props());
+    await screen.findByText('Selected: other.pdf');
+    await run(user, 'text');
+    await vi.waitFor(() => expect(compareText).toHaveBeenCalledWith(LEFT, RIGHT, expect.anything()));
   });
 });

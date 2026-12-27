@@ -79,7 +79,7 @@ describe('redactDialog', () => {
     const result = await runDialog(redactDialog, {}, bytes, { redactions: [FIRST_LINE] });
     expect((await pageTextsOf(bytesOf(result))).map((text) => text.trim())).toEqual(['Public line']);
     expect(result.files[0]?.name).toBe('doc.pdf');
-    expect(result.noticeKey).toBe('redact.verify.done');
+    expect([result.noticeKey, result.noticeParams]).toEqual(['redact.done', { count: 1 }]);
     const keys = result.report.notes.map((entry) => entry.key);
     expect(keys).toContain('redact.markCount');
     expect(keys.slice(-3)).toEqual(['redact.markCount', 'redact.verify.done', 'redact.warning.localTrace']);
@@ -125,7 +125,7 @@ describe('redactDialog', () => {
     for (const params of choices) {
       const erased = await redactDialog.run(params, await runContext(bytes, { redactions: [ON_PICTURE] }));
       expect(await greysOf(bytesOf(erased))).toContain(255);
-      expect(erased.noticeKey).toBe('redact.verify.done');
+      expect(erased.noticeKey).toBe('redact.done');
     }
 
     const left = await runDialog(redactDialog, { imageMethod: 'none' }, bytes, { redactions: [ON_PICTURE] });

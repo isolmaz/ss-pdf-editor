@@ -1,5 +1,4 @@
 export const stampPart = {
-  'stamp.title': 'Page numbers and headers/footers',
   'stamp.intro':
     'Stamps are drawn at the chosen position; on rotated pages, position is calculated according to on-screen orientation and renders upright.',
   'stamp.position': 'Position',

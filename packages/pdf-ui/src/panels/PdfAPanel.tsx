@@ -30,14 +30,15 @@ import { failureWords, type ToolError, toToolError } from 'pdf-shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button';
 import { PanelLoading, PanelMessage } from './PanelParts';
+import { type TypedProps, useTyped } from './typed';
 
-export interface PdfAPanelProps {
+export interface PdfAPanelProps extends TypedProps {
   readonly t: Translator;
   /** The current working bytes, read when the button is pressed. */
   readonly read: (context: OperationContext) => Promise<Uint8Array>;
   /** Open the "Save as PDF/A" dialog. */
   readonly onConvert?: () => void;
-  /** The shell's notice line; receives already-translated text. */
+  /** Says it in a message of the shell; receives already-translated text. */
   readonly onNotice?: (message: string) => void;
 }
 
@@ -65,9 +66,10 @@ interface PanelState {
 
 const INITIAL: PanelState = { report: null, busy: false, failure: null };
 
-export function PdfAPanel({ t, read, onConvert, onNotice }: PdfAPanelProps) {
+export function PdfAPanel({ t, read, onConvert, onNotice, typed, onTyped }: PdfAPanelProps) {
   const [state, setState] = useState<PanelState>(INITIAL);
-  const [target, setTarget] = useState<Target>('auto');
+  const [choices, setChoice] = useTyped({ typed, onTyped });
+  const target = (choices.target ?? 'auto') as Target;
   const alive = useRef(true);
   const handlers = useRef({ onNotice, t });
   handlers.current = { onNotice, t };
@@ -117,12 +119,12 @@ export function PdfAPanel({ t, read, onConvert, onNotice }: PdfAPanelProps) {
         )}
       </div>
       <div className="flex shrink-0 items-center gap-1.5 border-b border-kumo-line px-2 py-1.5">
-        <label className="flex min-w-0 flex-1 items-center gap-1.5 text-[11px] text-kumo-subtle">
+        <label className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-kumo-subtle">
           <span className="shrink-0">{t('pdfa.panel.target')}</span>
           <select
             value={target}
             disabled={state.busy}
-            onChange={(event) => setTarget(event.target.value as Target)}
+            onChange={(event) => setChoice('target', event.target.value)}
             className={`${FIELD_CLASS} min-w-0 flex-1`}
           >
             <option value="auto">{t('pdfa.panel.target.auto')}</option>
@@ -166,7 +168,7 @@ export function PdfAPanel({ t, read, onConvert, onNotice }: PdfAPanelProps) {
               </p>
             ) : null}
             {report.verdict === 'unreadable' ? null : (
-              <p className="px-1.5 pb-1 text-[11px] text-kumo-subtle">
+              <p className="px-1.5 pb-1 text-xs text-kumo-subtle">
                 {t('pdfa.panel.summary', {
                   pages: report.pageCount,
                   checked: report.checked.length,
@@ -187,7 +189,7 @@ export function PdfAPanel({ t, read, onConvert, onNotice }: PdfAPanelProps) {
               if (group.length === 0) return null;
               return (
                 <section key={state} className="pb-1">
-                  <h4 className={`px-1.5 pb-0.5 text-[11px] font-semibold ${tone}`}>
+                  <h4 className={`px-1.5 pb-0.5 text-xs font-semibold ${tone}`}>
                     {t(label)} ({group.length})
                   </h4>
                   <ul className="flex flex-col">
@@ -205,7 +207,7 @@ export function PdfAPanel({ t, read, onConvert, onNotice }: PdfAPanelProps) {
                         </p>
                         {state === 'fail' ? (
                           <>
-                            <p className="text-[11px] text-kumo-subtle">
+                            <p className="text-xs text-kumo-subtle">
                               {t('pdfa.panel.clause', {
                                 part: report.target.part === 1 ? 1 : 2,
                                 clause: clauseOf(rule, report.target.part),
@@ -217,7 +219,7 @@ export function PdfAPanel({ t, read, onConvert, onNotice }: PdfAPanelProps) {
                                   // The samples are an ordered, never-reordered list.
                                   // biome-ignore lint/suspicious/noArrayIndexKey: stable display order
                                   key={index}
-                                  className="flex items-baseline gap-1.5 text-[11px] text-kumo-subtle"
+                                  className="flex items-baseline gap-1.5 text-xs text-kumo-subtle"
                                 >
                                   {sample.pageIndex === undefined ? null : (
                                     <span className="shrink-0 tabular-nums">
@@ -230,7 +232,7 @@ export function PdfAPanel({ t, read, onConvert, onNotice }: PdfAPanelProps) {
                                 </li>
                               ))}
                               {rule.count > rule.samples.length ? (
-                                <li className="text-[11px] text-kumo-subtle">
+                                <li className="text-xs text-kumo-subtle">
                                   {t('pdfa.panel.more', { count: rule.count - rule.samples.length })}
                                 </li>
                               ) : null}
@@ -245,12 +247,12 @@ export function PdfAPanel({ t, read, onConvert, onNotice }: PdfAPanelProps) {
             })}
 
             <section className="border-t border-kumo-line pt-1 pb-1">
-              <h4 className="px-1.5 pb-0.5 text-[11px] font-semibold text-kumo-subtle">
+              <h4 className="px-1.5 pb-0.5 text-xs font-semibold text-kumo-subtle">
                 {t('pdfa.panel.notChecked')}
               </h4>
               <ul className="flex flex-col">
                 {report.notChecked.map((entry) => (
-                  <li key={entry} className="px-1.5 py-0.5 text-[11px] text-kumo-subtle">
+                  <li key={entry} className="px-1.5 py-0.5 text-xs text-kumo-subtle">
                     {t(entry as MessageKey)}
                   </li>
                 ))}
@@ -259,7 +261,7 @@ export function PdfAPanel({ t, read, onConvert, onNotice }: PdfAPanelProps) {
           </>
         )}
 
-        <p className="border-t border-kumo-line px-1.5 py-1.5 text-[11px] text-kumo-subtle">
+        <p className="border-t border-kumo-line px-1.5 py-1.5 text-xs text-kumo-subtle">
           {t('pdfa.panel.disclaimer')}
         </p>
       </div>

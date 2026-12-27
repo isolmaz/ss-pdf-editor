@@ -13,10 +13,14 @@
     "./dialog": "./src/dialogs/DialogSurface.tsx",
     "./tools": "./src/tools/ToolSurface.tsx",
     "./printing": "./src/printing/PrintSurface.tsx",
-    "./palette": "./src/commands/PaletteSurface.tsx",
+    "./library": "./src/commands/ToolLibrary.tsx",
     "./text-edit": "./src/ops/TextEditSurface.tsx",
     "./scan": "./src/scan/ScanDialog.tsx",
-    "./zoom": "./src/shell/ZoomMenu.tsx"
+    "./menu": "./src/components/Menu.tsx",
+    "./panel-surface": "./src/components/PanelSurface.tsx",
+    "./left-panel": "./src/panels/LeftPanel.tsx",
+    "./zoom": "./src/shell/ZoomMenu.tsx",
+    "./progress": "./src/components/ProgressView.tsx"
   },
   "dependencies": {
     "@cloudflare/kumo": "2.13.2",
@@ -34,8 +38,7 @@
   "devDependencies": {
     "@fontsource/dancing-script": "5.3.0",
     "@fontsource/dm-sans": "5.3.0",
-    "@fontsource/great-vibes": "5.3.0",
-    "@fontsource/space-grotesk": "5.3.0"
+    "@fontsource/great-vibes": "5.3.0"
   },
   "sideEffects": [
     "**/*.css"

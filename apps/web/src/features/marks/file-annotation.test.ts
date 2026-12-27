@@ -8,15 +8,10 @@ import { ToolError } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Operations from '../../operations';
 import { pendingOverlays } from '../../operations';
-import {
-  cancelOperation,
-  clearNotice,
-  coreStore,
-  isBusy,
-  operationRunning,
-  setBusy,
-} from '../core/core-store';
+import { cancelOperation, coreStore, isBusy, operationRunning, setBusy } from '../core/core-store';
 import { dropHandle, handleFor } from '../core/handles';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import { selectionStore } from '../selection/selection-store';
 import { writeFileAnnotation } from './file-annotation';
 import { deferred, type MarksWorld, marksWorld, setEditable, t, tick } from './marks-fixtures';
@@ -36,13 +31,14 @@ const outcome = (annotationId?: string) => ({
   report: { pageCount: 2, engine: 'mupdf', steps: ['stamp'] },
   ...(annotationId === undefined ? {} : { annotationId }),
 });
-const notice = () => coreStore.get().notice;
+const notice = toastText;
 
 let world: MarksWorld;
 const write = vi.fn();
 
 beforeEach(() => {
   vi.resetAllMocks();
+  clearToasts();
   mocks.applyProducedBytes.mockResolvedValue(produced);
   mocks.materializeBase.mockImplementation(async (_context, _options, steps: { id: string }[]) => {
     steps.push({ id: 'flatten' });
@@ -59,15 +55,15 @@ describe('what does not start', () => {
     expect(writeFileAnnotation(world.host, label, write, 'done')).toBe(false);
     world.session.closeTab(world.tab.id);
     expect(writeFileAnnotation(world.host, label, write, 'done')).toBe(false);
-    expect(coreStore.get().notice).not.toBe(t('op.busy'));
+    expect(toastText()).not.toBe(t('op.busy'));
     expect(write).not.toHaveBeenCalled();
   });
 
   it('refuses out loud while the document is held, or when it is read-only', () => {
     const refused = () => {
       expect(writeFileAnnotation(world.host, label, write, 'done')).toBe(false);
-      expect(coreStore.get().notice).toBe(t('op.busy'));
-      clearNotice();
+      expect(toastText()).toBe(t('op.busy'));
+      clearToasts();
     };
     setBusy(true);
     refused();
@@ -77,7 +73,7 @@ describe('what does not start', () => {
     coreStore.set({ operation: null });
     setEditable(world, false);
     expect(writeFileAnnotation(world.host, label, write, 'done')).toBe(false);
-    expect(coreStore.get().notice).toBe(t('open.progress'));
+    expect(toastText()).toBe(t('open.progress'));
     expect(write).not.toHaveBeenCalled();
   });
 });
@@ -129,6 +125,16 @@ describe('a write that goes through', () => {
     await tick();
     expect(isBusy()).toBe(false);
     expect(operationRunning()).toBe(false);
+  });
+
+  it('changes the waiting marks in the step of the write when the caller asks for it', async () => {
+    const before = pendingOverlays(world.session.active);
+    const added = { ...before, annotations: [] };
+    const pending = vi.fn(() => added);
+    writeFileAnnotation(world.host, label, write, 'done', undefined, undefined, pending);
+    await vi.waitFor(() => expect(notice()).toBe('done'));
+    expect(pending).toHaveBeenCalledExactlyOnceWith(before);
+    expect(mocks.applyProducedBytes.mock.calls[0]?.[7]).toBe(added);
   });
 
   it('selects nothing when the write names no annotation or the caller asked for no page', async () => {

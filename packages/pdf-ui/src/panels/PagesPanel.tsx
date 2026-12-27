@@ -1,63 +1,46 @@
 /**
- * Page list of the left dock.
+ * Page list of the left panel.
  *
- * Page management: the thumbnails are selectable (click, `Ctrl`/`Cmd`
- * toggle, `Shift` range, `Ctrl+A` while the list owns focus, `Escape`), movable
- * (drag, arrow keys, or an explicit "move to" field) and rotatable/deletable/
- * duplicatable/extractable as a set. Every one of those leaves the panel as a
- * `PageMoveAction` — the panel never touches the document or the engine, and selection is the shell's state
- * (`selectedPages` is a controlled prop), so the list and the commands that act
- * on it cannot disagree about what is selected.
+ * The thumbnails are selectable (click, `Ctrl`/`Cmd` toggle, `Shift` range, `Ctrl+A` while the list
+ * owns focus, `Escape`), movable (drag, `Alt`/`Ctrl` and an arrow) and removable (`Delete`). Every
+ * change leaves the panel as a `PageMoveAction` — the panel never touches the document or the engine,
+ * and selection is the shell's state (`selectedPages` is a controlled prop), so the list and the
+ * commands that act on it cannot disagree about what is selected.
  *
- * Four behaviours are deliberate:
+ * Three behaviours are deliberate:
  *
  * 1. **Laziness** — a 2000-page document must not start 2000 render tasks when
- *    the dock opens; each item observes itself and only then asks the engine for
+ *    the panel opens; each item observes itself and only then asks the engine for
  *    its page.
  * 2. **A fresh canvas per attempt, and an observer that stays attached** — a
  *    superseded render task writing into a reused node shows pages upside down,
  *    and disconnecting the observer after its first hit leaves aborted thumbnails
  *    black forever.
- * 3. **No hover-only affordance** — a per-card toolbar shown by `group-hover:flex` is
- *    unreachable on touch, and drag reordering needs a keyboard equivalent. The
- *    selection toolbar is always in flow when something is selected, and every reorder
- *    has two non-drag equivalents: `Alt`/`Ctrl` + arrows, and the "move to page" field.
- * 4. **One announcement** — the live region reports the selection only; the
+ * 3. **One announcement** — the live region reports the selection only; the
  *    action's own sentence is announced by the app when the action lands,
  *    so a click that both selects and moves cannot be
  *    announced twice.
  */
 
-import {
-  ArrowBendDownRight,
-  ArrowClockwise,
-  ArrowCounterClockwise,
-  ArrowDown,
-  ArrowUp,
-  Copy,
-  Export,
-  Trash,
-} from '@phosphor-icons/react';
+import { Check } from '@phosphor-icons/react';
 import type { PdfDocumentHandle } from 'pdf-core';
 import type { AnnotationMark } from 'pdf-core/ops/annotations';
 import type { Translator } from 'pdf-shared';
 import {
   memo,
   type DragEvent as ReactDragEvent,
-  type FormEvent as ReactFormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   useCallback,
   useEffect,
-  useId,
   useMemo,
   useRef,
   useState,
 } from 'react';
-import { Button } from '../components/Button';
 import { PageThumbnail } from './PageThumbnail';
 import { NO_MARKS, pageCaption, useMarksByPage, usePageLabels } from './page-info';
 import { clickSelection, dropIndex } from './page-select';
+import { usePageMove } from './use-page-move';
 
 /**
  * What the page list asks the app to do with the selection.
@@ -75,15 +58,17 @@ export type PageMoveAction =
   | {
       readonly kind: 'rotate';
       readonly direction: 'left' | 'right';
-      /** The pages to act on, when the control names them (a thumbnail's own button); else the selection. */
+      /** The pages to act on, when the control names them; else the selection. */
       readonly pages?: readonly number[];
     }
   | { readonly kind: 'delete'; readonly pages?: readonly number[] }
   | { readonly kind: 'duplicate' }
-  | { readonly kind: 'move'; readonly toIndex: number };
+  | { readonly kind: 'move'; readonly toIndex: number; readonly pages?: readonly number[] };
 
 export interface PagesPanelProps {
   readonly document: PdfDocumentHandle;
+  /** Which document this is, the same for all its versions; a picture stays only within it. */
+  readonly documentId: string;
   readonly t: Translator;
   /** Current page (0-based) — the list follows it. */
   readonly currentPage: number;
@@ -93,11 +78,8 @@ export interface PagesPanelProps {
   readonly onPageAction: (action: PageMoveAction) => void;
   /** False in viewing mode: selection stays available, every action is disabled. */
   readonly editing: boolean;
-  /**
-   * Opens the extract-pages dialog. Optional: a shell without a dialog host
-   * leaves the button disabled instead of shipping a control that does nothing.
-   */
-  readonly onExtract?: () => void;
+  /** A click adds or removes a page, as `Ctrl` does for a mouse: a finger has no `Ctrl`. */
+  readonly several?: boolean;
   readonly version?: string;
   /**
    * The session's marks the file does not hold yet. The main view draws them over the
@@ -107,27 +89,18 @@ export interface PagesPanelProps {
 }
 
 /** Thumbnail width; the page's own aspect ratio supplies the height. */
-const THUMBNAIL_WIDTH = 104;
+const THUMBNAIL_WIDTH = 112;
 
 /**
  * The drop indicator is a real element between two rows, in flow and always
  * present, so highlighting a gap cannot move the rows under the pointer while a
  * drag is in flight.
  */
-const GAP_CLASS = 'my-1 h-0.5 rounded-full';
-
-const INPUT_CLASS =
-  'h-6 w-14 rounded-sm border border-kumo-line bg-kumo-base px-1 text-xs text-kumo-default tabular-nums outline-none focus:ring-1 focus:ring-kumo-focus disabled:opacity-50';
+const GAP_CLASS = 'h-0.5 rounded-full';
 
 const gapClass = (active: boolean) => `${GAP_CLASS} ${active ? 'bg-pdf-accent' : 'bg-transparent'}`;
 
-const QUICK_ACTION_CLASS =
-  'pointer-events-auto flex size-6 items-center justify-center rounded text-kumo-default hover:bg-kumo-recessed transition-colors';
-
-/**
- * The page an event of the list is on, `null` on the list's own space. A drag can start on a text
- * node; React then gives the element around it as the target.
- */
+/** The page an event of the list is on, `null` on the list's own space. A drag can start on a text node. */
 function pageAt(target: EventTarget): { readonly page: number; readonly row: Element } | null {
   const row = (target as Element).closest('[data-page-option]');
   return row === null ? null : { page: Number(row.getAttribute('data-page-option')), row };
@@ -135,13 +108,14 @@ function pageAt(target: EventTarget): { readonly page: number; readonly row: Ele
 
 /**
  * One page of the list with the gap above it. It takes no callbacks: the list handles every event
- * (`data-page-option`, `data-page-action`), so a page change, a selection or a drag draws again
+ * (`data-page-option`), so a page change, a selection or a drag draws again
  * only the rows whose own state it changes, and not every row of a long document.
  */
 const PageRow = memo(function PageRow({
   page,
   document,
   t,
+  documentId,
   version,
   marks,
   caption,
@@ -150,10 +124,10 @@ const PageRow = memo(function PageRow({
   isTabStop,
   isDropGap,
   editing,
-  deletable,
 }: {
   readonly page: number;
   readonly document: PdfDocumentHandle;
+  readonly documentId: string;
   readonly t: Translator;
   readonly version: string | undefined;
   readonly marks: readonly AnnotationMark[];
@@ -163,7 +137,6 @@ const PageRow = memo(function PageRow({
   readonly isTabStop: boolean;
   readonly isDropGap: boolean;
   readonly editing: boolean;
-  readonly deletable: boolean;
 }) {
   return (
     <>
@@ -180,58 +153,35 @@ const PageRow = memo(function PageRow({
         tabIndex={isTabStop ? 0 : -1}
         draggable={editing}
         title={editing ? t('pages.dragHandle', { page: page + 1 }) : undefined}
-        className={`group relative block w-full cursor-pointer rounded-sm border p-1 text-center outline-none focus-visible:ring-2 focus-visible:ring-kumo-focus ${
-          isSelected
-            ? 'border-pdf-accent bg-kumo-tint'
-            : isActive
-              ? 'border-kumo-strong/60 bg-kumo-recessed/60 font-medium'
-              : 'border-kumo-line hover:border-kumo-subtle'
+        className={`relative block w-full cursor-pointer rounded-pdf-control pt-1.5 pb-0.5 text-center ${
+          isSelected && !isActive ? 'bg-pdf-accent-tint' : ''
         }`}
       >
-        {/* Floating quick-action pill on hover (Image #2) */}
-        {editing ? (
-          <div className="pointer-events-none absolute end-1.5 top-1.5 z-20 hidden group-hover:flex group-focus-within:flex flex-col items-center gap-0.5 rounded-md border border-kumo-line/80 bg-kumo-base/95 p-0.5 shadow-md backdrop-blur-xs">
-            <button
-              type="button"
-              data-page-action="right"
-              title={t('context.rotateCW')}
-              aria-label={t('pages.rotate.right')}
-              className={`${QUICK_ACTION_CLASS} hover:text-kumo-strong`}
-            >
-              <ArrowClockwise size={13} weight="bold" />
-            </button>
-            <button
-              type="button"
-              data-page-action="left"
-              title={t('context.rotateCCW')}
-              aria-label={t('pages.rotate.left')}
-              className={`${QUICK_ACTION_CLASS} hover:text-kumo-strong`}
-            >
-              <ArrowCounterClockwise size={13} weight="bold" />
-            </button>
-            <button
-              type="button"
-              data-page-action="delete"
-              title={t('pages.delete')}
-              aria-label={t('pages.delete')}
-              disabled={!deletable}
-              className={`${QUICK_ACTION_CLASS} hover:text-kumo-danger disabled:opacity-30`}
-            >
-              <Trash size={13} weight="bold" />
-            </button>
-          </div>
-        ) : null}
-
         <PageThumbnail
-          key={`${page}-${version ?? ''}`}
+          key={documentId}
           document={document}
           pageIndex={page}
+          version={version}
           marks={marks}
           width={THUMBNAIL_WIDTH}
-        />
+          edge={
+            isActive
+              ? 'rounded-sm outline-2 outline-offset-2 outline-pdf-accent'
+              : 'outline-1 outline-kumo-line'
+          }
+        >
+          {isSelected ? (
+            <span
+              aria-hidden="true"
+              className="absolute end-1 top-1 z-10 flex size-4.5 items-center justify-center rounded-sm bg-pdf-accent text-pdf-on-accent"
+            >
+              <Check size={12} weight="bold" />
+            </span>
+          ) : null}
+        </PageThumbnail>
         <span
-          className={`mt-1 block text-xs tabular-nums ${
-            isSelected || isActive ? 'font-medium text-kumo-strong' : 'text-kumo-subtle'
+          className={`mt-1.5 block text-xs tabular-nums ${
+            isSelected || isActive ? 'font-semibold' : 'text-kumo-subtle'
           }`}
         >
           {caption}
@@ -250,17 +200,17 @@ export function PagesPanel({
   onGoToPage,
   onPageAction,
   editing,
-  onExtract,
+  several = false,
+  documentId,
   version,
   marks,
 }: PagesPanelProps) {
   const listRef = useRef<HTMLDivElement | null>(null);
   const labels = usePageLabels(document);
   const marksByPage = useMarksByPage(marks);
-  const moveToId = useId();
   /**
    * The roving tab stop: exactly one option carries `tabIndex={0}`. It is the page the reader is
-   * looking at, so tabbing into the dock lands there, until the focus moves inside the list — and
+   * looking at, so tabbing into the panel lands there, until the focus moves inside the list — and
    * the reader's page again as soon as that changes.
    */
   const [moved, setMoved] = useState({ page: currentPage, from: currentPage });
@@ -272,7 +222,6 @@ export function PagesPanel({
   const [anchor, setAnchor] = useState<number | null>(null);
   const [dragPages, setDragPages] = useState<readonly number[] | null>(null);
   const [dropGap, setDropGap] = useState<number | null>(null);
-  const [moveTo, setMoveTo] = useState('');
 
   const pageCount = document.pageCount;
   const pages = useMemo(() => Array.from({ length: pageCount }, (_unused, page) => page), [pageCount]);
@@ -292,42 +241,37 @@ export function PagesPanel({
     }
   }, [pageCount, selection, onSelectionChange]);
 
-  const applySelection = useCallback(
-    (next: readonly number[]) => {
-      onSelectionChange([...new Set(next)].sort((a, b) => a - b));
-    },
-    [onSelectionChange],
-  );
+  const applySelection = (next: readonly number[]) => {
+    forgetMove();
+    onSelectionChange([...new Set(next)].sort((a, b) => a - b));
+  };
 
   const focusItem = useCallback((page: number) => {
     listRef.current?.querySelector<HTMLElement>(`[data-page-option="${page}"]`)?.focus();
   }, []);
 
-  /**
-   * Move `moving` to `toIndex` and keep the highlight on those pages. The shell's
-   * selection is index-based, so an action without the new indices would leave the
-   * outline on whichever pages slid into the old positions.
-   */
-  const moveSelection = useCallback(
-    (toIndex: number, moving: readonly number[]) => {
-      onPageAction({ kind: 'move', toIndex });
-      onSelectionChange(Array.from({ length: moving.length }, (_unused, offset) => toIndex + offset));
-    },
-    [onPageAction, onSelectionChange],
-  );
+  // Deleting the last pages takes the focused item away: the focus goes to the one now in its place.
+  const hadFocus = useRef(false);
+  useEffect(() => {
+    if (hadFocus.current && globalThis.document.activeElement === globalThis.document.body) {
+      focusItem(Math.min(focusPage, pageCount - 1));
+    }
+  }, [pageCount, focusPage, focusItem]);
+
+  const { move: movePages, forget: forgetMove } = usePageMove(selection, onPageAction, (toIndex) => {
+    if (listRef.current?.contains(globalThis.document.activeElement) !== true) return;
+    setFocusPage(toIndex);
+    focusItem(toIndex);
+  });
 
   /** One position up or down; the block swaps with exactly one neighbour. */
-  const moveBy = useCallback(
-    (direction: -1 | 1) => {
-      if (selection.length === 0) return;
-      const toIndex = firstSelected + direction;
-      if (toIndex < 0 || toIndex > remaining) return;
-      moveSelection(toIndex, selection);
-    },
-    [firstSelected, moveSelection, remaining, selection],
-  );
+  const moveBy = (direction: -1 | 1) => {
+    const toIndex = firstSelected + direction;
+    if (!editing || selection.length === 0 || toIndex < 0 || toIndex > remaining) return;
+    movePages(toIndex, selection);
+  };
 
-  /** A thumbnail's own button acts on that page alone, a thumbnail is selected, the list's own space clears. */
+  /** A thumbnail is selected, the list's own space clears. */
   const onListClick = (event: ReactMouseEvent<HTMLDivElement>) => {
     const hit = pageAt(event.target);
     if (hit === null) {
@@ -335,20 +279,7 @@ export function PagesPanel({
       applySelection([]);
       return;
     }
-    const action = (event.target as Element).closest('[data-page-action]')?.getAttribute('data-page-action');
-    if (action === undefined) {
-      selectPage(hit.page, event);
-      return;
-    }
-    // The page travels with the action: the selection set here is not committed yet when the
-    // action runs, so it would act on the old one.
-    const own = [hit.page];
-    onSelectionChange(own);
-    onPageAction(
-      action === 'delete'
-        ? { kind: 'delete', pages: own }
-        : { kind: 'rotate', direction: action as 'left' | 'right', pages: own },
-    );
+    selectPage(hit.page, event);
   };
 
   const selectPage = (page: number, event: ReactMouseEvent<HTMLDivElement>) => {
@@ -357,7 +288,7 @@ export function PagesPanel({
       anchor,
       page,
       shift: event.shiftKey,
-      toggle: event.ctrlKey || event.metaKey,
+      toggle: event.ctrlKey || event.metaKey || several,
     });
     setAnchor(next.anchor);
     if (next.plain) setFocusPage(page);
@@ -367,15 +298,14 @@ export function PagesPanel({
 
   /**
    * Keys arrive from the focused option — the only tab stop the list has — and are answered on
-   * the listbox, because `Escape`, `Ctrl+A` and the page moves belong to the list as a whole.
+   * the listbox, because `Ctrl+A` and the page moves belong to the list as a whole.
    */
   const onListKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const { key, altKey, ctrlKey, metaKey } = event;
 
+    // The shell's key: it puts the tool away first and clears the selection last.
     if (key === 'Escape') {
-      event.preventDefault();
       setAnchor(null);
-      applySelection([]);
       return;
     }
 
@@ -426,6 +356,15 @@ export function PagesPanel({
         onGoToPage(focusPage);
         return;
       }
+      case 'Delete':
+      case 'Backspace': {
+        // The selected pages, never every page; with nothing selected the key does nothing.
+        event.preventDefault();
+        if (editing && selection.length > 0 && selection.length < pageCount) {
+          onPageAction({ kind: 'delete', pages: selection });
+        }
+        return;
+      }
       default:
         return;
     }
@@ -468,15 +407,7 @@ export function PagesPanel({
     setDragPages(null);
     setDropGap(null);
     if (dragging === null) return;
-    moveSelection(dropIndex(dragging, gap, remaining), dragging);
-  };
-
-  const submitMoveTo = (event: ReactFormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    // The field's own `min`/`max` hold the value inside 1…remaining + 1 (the browser refuses to
-    // submit anything else), and the button is off while the field is empty.
-    setMoveTo('');
-    moveSelection(Number.parseInt(moveTo, 10) - 1, selection);
+    movePages(dropIndex(dragging, gap, remaining), dragging);
   };
 
   return (
@@ -489,120 +420,20 @@ export function PagesPanel({
         {t('pages.selected', { count: selection.length })}
       </p>
 
-      {selection.length > 0 ? (
-        <div
-          role="toolbar"
-          aria-label={t('panel.pages.selection', { count: selection.length })}
-          className="flex shrink-0 flex-col gap-1 border-b border-kumo-line bg-kumo-tint px-1.5 py-1"
-        >
-          <div className="flex flex-wrap items-center gap-1">
-            <Button
-              shape="square"
-              variant="secondary"
-              icon={ArrowCounterClockwise}
-              disabled={!editing}
-              aria-label={t('pages.rotate.left')}
-              title={t('pages.rotate.left')}
-              onClick={() => onPageAction({ kind: 'rotate', direction: 'left' })}
-            />
-            <Button
-              shape="square"
-              variant="secondary"
-              icon={ArrowClockwise}
-              disabled={!editing}
-              aria-label={t('pages.rotate.right')}
-              title={t('pages.rotate.right')}
-              onClick={() => onPageAction({ kind: 'rotate', direction: 'right' })}
-            />
-            <Button
-              shape="square"
-              variant="secondary"
-              icon={Copy}
-              disabled={!editing}
-              aria-label={t('pages.duplicate')}
-              title={t('pages.duplicate')}
-              onClick={() => onPageAction({ kind: 'duplicate' })}
-            />
-            <Button
-              shape="square"
-              variant="secondary-destructive"
-              icon={Trash}
-              // Deleting every page would leave no document, so the button never offers it.
-              disabled={!editing || selection.length >= pageCount}
-              aria-label={t('pages.delete')}
-              title={t('pages.delete')}
-              onClick={() => onPageAction({ kind: 'delete' })}
-            />
-            <Button
-              shape="square"
-              variant="secondary"
-              icon={Export}
-              disabled={!editing || onExtract === undefined}
-              aria-label={t('pages.extract.title')}
-              title={t('pages.extract.title')}
-              onClick={() => onExtract?.()}
-            />
-            <Button
-              shape="square"
-              variant="secondary"
-              icon={ArrowUp}
-              disabled={!editing || firstSelected === 0}
-              aria-label={t('pages.moveUp')}
-              title={t('pages.moveUp')}
-              onClick={() => moveBy(-1)}
-            />
-            <Button
-              shape="square"
-              variant="secondary"
-              icon={ArrowDown}
-              disabled={!editing || firstSelected + 1 > remaining}
-              aria-label={t('pages.moveDown')}
-              title={t('pages.moveDown')}
-              onClick={() => moveBy(1)}
-            />
-          </div>
-          {/*
-            The touch and keyboard path to a reorder: drag is the pointer shortcut,
-            this field is the one that works with a finger, a stylus or a keyboard
-            alone.
-          */}
-          <form className="flex items-center gap-1" onSubmit={submitMoveTo}>
-            <label className="text-xs text-kumo-subtle" htmlFor={moveToId}>
-              {t('pages.moveTo')}
-            </label>
-            <input
-              id={moveToId}
-              type="number"
-              min={1}
-              max={Math.max(1, remaining + 1)}
-              className={INPUT_CLASS}
-              value={moveTo}
-              disabled={!editing}
-              onChange={(event) => setMoveTo(event.target.value)}
-            />
-            <Button
-              type="submit"
-              shape="square"
-              variant="secondary"
-              icon={ArrowBendDownRight}
-              disabled={!editing || moveTo.trim() === ''}
-              aria-label={t('pages.moveTo')}
-              title={t('pages.moveTo')}
-            />
-          </form>
-        </div>
-      ) : null}
-
       <div
         ref={listRef}
         role="listbox"
         aria-multiselectable="true"
         aria-label={t('panel.pages')}
         data-owns-select-keys=""
-        className="min-h-0 flex-1 overflow-y-auto p-2"
+        className="focus-inset min-h-0 flex-1 overflow-y-auto px-2 pb-2"
         onClick={onListClick}
         onKeyDown={onListKeyDown}
+        onBlur={() => {
+          hadFocus.current = false;
+        }}
         onFocus={(event) => {
+          hadFocus.current = true;
           const hit = pageAt(event.target);
           if (hit !== null) setFocusPage(hit.page);
         }}
@@ -625,6 +456,7 @@ export function PagesPanel({
             key={page}
             page={page}
             document={document}
+            documentId={documentId}
             t={t}
             version={version}
             marks={marksByPage.get(page) ?? NO_MARKS}
@@ -634,7 +466,6 @@ export function PagesPanel({
             isTabStop={page === focusPage}
             isDropGap={dropGap === page}
             editing={editing}
-            deletable={pageCount > 1}
           />
         ))}
         <div data-gap={pageCount} aria-hidden="true" className={gapClass(dropGap === pageCount)} />

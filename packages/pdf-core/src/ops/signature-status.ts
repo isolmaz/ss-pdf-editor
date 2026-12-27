@@ -1595,11 +1595,11 @@ export async function verifySignatures(
   if (!raw.mentionsByteRange) return [];
 
   const mupdf = await loadMupdf();
-  const { doc, close } = openForReading(mupdf, bytes);
+  const { doc, locked, close } = openForReading(mupdf, bytes);
   let fields: readonly SignatureField[];
   let dss: DssData = { certs: [], crls: [], ocsps: [] };
   try {
-    if (doc.needsPassword()) {
+    if (locked) {
       throw new ToolError('encrypted-unsupported', {
         engine: 'mupdf',
         engineMessage: 'verify signatures: the document needs a password to be read',

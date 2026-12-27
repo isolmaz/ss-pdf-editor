@@ -2,7 +2,7 @@
  * How a running operation's progress becomes words.
  *
  * An operation reports `{ labelKey, done, total }` and the interface turns it into a
- * sentence in four places (the dialog's phase line, the floating activity bar, the compare
+ * sentence in four places (the dialog's phase line, the status bar, the compare
  * panel and a batch step). They share this one function because the report is not fit to
  * print as it stands:
  *

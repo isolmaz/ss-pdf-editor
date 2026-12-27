@@ -4,7 +4,7 @@
  *
  * Every tool has its own style: a ruler, a highlighter and a pen are different marks, and
  * choosing the pen's colour must not repaint the marker. The styles persist in `localStorage`
- * like the interface mode (`interface-mode.ts`): a blocked or full store costs the memory, never
+ * like the theme: a blocked or full store costs the memory, never
  * the application, and a stored value that is not valid for its field falls back to the default.
  */
 
@@ -22,6 +22,8 @@ export const STYLED_TOOLS = [
 ] as const;
 
 export type StyledTool = (typeof STYLED_TOOLS)[number];
+
+export const isStyledTool = (tool: string): tool is StyledTool => STYLED_TOOLS.some((own) => own === tool);
 
 export interface ToolStyle {
   /** The mark's colour; for typed text, the text's colour. */

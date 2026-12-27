@@ -27,7 +27,7 @@ import type { OperationDialogSpec } from '../dialogs/types';
  */
 export const protectDialog: OperationDialogSpec = {
   id: 'protect',
-  titleKey: 'security.title',
+  titleKey: 'tool.tools.security.label',
   introKey: 'security.intro',
   confirmKey: 'op.apply',
   // The encrypted copy is a file to hand over, not a new version of the open document: a

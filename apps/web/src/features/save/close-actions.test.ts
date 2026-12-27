@@ -11,8 +11,12 @@ import type { OperationDialogSpec } from 'pdf-ui/ui';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { keepOpenText, openTextOf } from '../annotations/open-text-boxes';
 import { coreStore, initialCoreState, operationRunning } from '../core/core-store';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import { dialogsStore, initialDialogsState } from '../dialogs/dialogs-store';
 import { initialOpenState, lockTab, openStore } from '../open/open-store';
+import { openEdit } from '../selection/text-edit-fixtures';
+import { initialTextToolState, paragraphOpened, textToolStore } from '../selection/text-tool-store';
 import {
   type CloseHost,
   cancelClose,
@@ -46,9 +50,11 @@ function open(name = 'a.pdf'): SessionTab {
 beforeEach(() => {
   vi.clearAllMocks();
   coreStore.set(initialCoreState());
+  clearToasts();
   saveStore.set(initialSaveState());
   dialogsStore.set(initialDialogsState());
   openStore.set(initialOpenState());
+  textToolStore.set(initialTextToolState());
   session = new SessionStore();
   mocks.handleFor.mockReturnValue(undefined);
   mocks.hasEngineEdits.mockReturnValue(false);
@@ -81,7 +87,7 @@ describe('discardDocument', () => {
     const { draftWrites } = await import('../persistence/persistence-store');
     await draftWrites.current;
     expect(forgetTabDraft).toHaveBeenCalledWith(tab.id);
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastText()).toBeNull();
   });
 
   it('forgets the password the closed tab was opened with, and keeps the other tabs’', () => {
@@ -123,7 +129,7 @@ describe('discardDocument', () => {
     discardDocument(host, tab.id);
     expect(destroy).toHaveBeenCalledTimes(1);
     await flush();
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastText()).toBeNull();
 
     const other = open('b.pdf');
     mocks.dropHandle.mockReturnValueOnce({
@@ -133,7 +139,7 @@ describe('discardDocument', () => {
     } as unknown as PdfDocumentHandle);
     discardDocument(host, other.id);
     await flush();
-    expect(coreStore.get().notice).toBe('notice.engineReleaseFailed');
+    expect(toastText()).toBe('notice.engineReleaseFailed');
   });
 
   it('says that a copy may stay when the vault inventory was incomplete', async () => {
@@ -142,7 +148,7 @@ describe('discardDocument', () => {
     discardDocument(host, tab.id);
     const { draftWrites } = await import('../persistence/persistence-store');
     await draftWrites.current;
-    expect(coreStore.get().notice).toBe('vault.copyUnchecked');
+    expect(toastText()).toBe('vault.copyUnchecked');
   });
 
   it('says so when forgetting the draft failed', async () => {
@@ -151,7 +157,7 @@ describe('discardDocument', () => {
     discardDocument(host, tab.id);
     const { draftWrites } = await import('../persistence/persistence-store');
     await draftWrites.current;
-    expect(coreStore.get().notice).toBe('error.write-failed.message');
+    expect(toastText()).toBe('error.write-failed.message');
   });
 });
 
@@ -166,12 +172,15 @@ describe('closeTab', () => {
   it.each([
     ['an operation is running', () => coreStore.set({ busy: true })],
     ['a save holds the controller', () => coreStore.set({ operation: new AbortController() })],
-    ['the operation in the tools panel is running', () => dialogsStore.set({ dialogRunning: true })],
+    [
+      'the operation in the right panel is running',
+      () => dialogsStore.set({ dialogRun: { progress: null, stopping: false, stop: null } }),
+    ],
   ])('is refused while %s', (_what, arrange) => {
     const tab = open();
     arrange();
     closeTab(host(), tab.id);
-    expect(coreStore.get().notice).toBe('op.busy');
+    expect(toastText()).toBe('op.busy');
     expect(discardTab).not.toHaveBeenCalled();
     expect(saveStore.get().closeRequest).toBeNull();
   });
@@ -181,13 +190,13 @@ describe('closeTab', () => {
     dialogsStore.set({ dialogSpec: { id: 'compress' } as unknown as OperationDialogSpec });
     closeTab(host(), tab.id);
     expect(discardTab).toHaveBeenCalledWith(tab.id);
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastText()).toBeNull();
   });
 
   it('ignores a tab that is gone', () => {
     closeTab(host(), 'gone');
     expect(discardTab).not.toHaveBeenCalled();
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastText()).toBeNull();
   });
 
   it('discards a tab with nothing unsaved at once', () => {
@@ -220,13 +229,11 @@ describe('closeTab', () => {
     expect(session.active?.id).toBe(second.id);
     const button = document.body.appendChild(document.createElement('button'));
     button.focus();
-    coreStore.set({ notice: 'stale' });
 
     closeTab(host(), first.id);
 
     expect(discardTab).not.toHaveBeenCalled();
     expect(session.active?.id).toBe(first.id);
-    expect(coreStore.get().notice).toBeNull();
     expect(saveStore.get()).toMatchObject({ closeRequest: first.id, closeTrigger: button });
   });
 
@@ -238,6 +245,28 @@ describe('closeTab', () => {
     expect(saveStore.get().closeRequest).toBe(tab.id);
     discardDocument({ session, translator: { current: t }, forgetTabDraft: async () => [] }, tab.id);
     expect(openTextOf(tab.id)).toBeNull();
+  });
+
+  it('asks first when a paragraph has words the file does not, open or waiting for its document', () => {
+    const tab = open();
+    const typed = openEdit(tab, 'New words');
+    paragraphOpened(typed);
+    closeTab(host(), tab.id);
+    expect(discardTab).not.toHaveBeenCalled();
+    expect(saveStore.get().closeRequest).toBe(tab.id);
+
+    saveStore.set(initialSaveState());
+    textToolStore.set({ ...initialTextToolState(), waiting: { [tab.id]: typed } });
+    closeTab(host(), tab.id);
+    expect(discardTab).not.toHaveBeenCalled();
+    expect(saveStore.get().closeRequest).toBe(tab.id);
+  });
+
+  it('closes at once when a paragraph is open as the file has it', () => {
+    const tab = open();
+    paragraphOpened(openEdit(tab));
+    closeTab(host(), tab.id);
+    expect(discardTab).toHaveBeenCalledWith(tab.id);
   });
 
   it('asks first when only the engine holds unsaved edits', () => {
@@ -316,7 +345,8 @@ describe('the answers to the close question', () => {
   });
 
   describe('Save and close', () => {
-    const host = () => ({ session, discardTab, saveActive });
+    const remindOfWaiting = vi.fn();
+    const host = () => ({ session, discardTab, saveActive, remindOfWaiting });
 
     it('closes the document once the save left it clean', async () => {
       const tab = open();
@@ -344,6 +374,19 @@ describe('the answers to the close question', () => {
       await saveAndClose(host(), tab.id);
       expect(discardTab).not.toHaveBeenCalled();
       expect(saveStore.get().closeRequest).toBe('tab-1');
+    });
+
+    it('keeps the document open when words were typed in a paragraph while the save ran', async () => {
+      const tab = open();
+      saveStore.set({ closeRequest: tab.id });
+      saveActive.mockImplementation(async () => {
+        paragraphOpened(openEdit(tab, 'Newer words'));
+        return true;
+      });
+      await saveAndClose(host(), tab.id);
+      expect(discardTab).not.toHaveBeenCalled();
+      expect(saveStore.get().closeRequest).toBe(tab.id);
+      expect(remindOfWaiting).toHaveBeenCalledWith(tab.id);
     });
 
     it('does nothing for a tab that went away while the save ran', async () => {

@@ -17,6 +17,8 @@ import {
   initialAnnotationsState,
 } from '../annotations/annotations-store';
 import { coreStore, initialCoreState } from '../core/core-store';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts, showResult } from '../core/toast-store';
 import { formsStore, initialFormsState } from '../forms/forms-store';
 import { initialOpenState, lockTab, openStore } from '../open/open-store';
 import { initialSaveState, saveStore, viewerChanged } from './save-store';
@@ -61,6 +63,7 @@ const settle = async () => {
 beforeEach(() => {
   vi.clearAllMocks();
   coreStore.set(initialCoreState());
+  clearToasts();
   saveStore.set(initialSaveState());
   formsStore.set(initialFormsState());
   openStore.set(initialOpenState());
@@ -136,13 +139,14 @@ describe('viewerReady', () => {
     viewerReady(host(), fakeViewer().api);
     await settle();
     expect(formsStore.get().existingInventory).toBeNull();
-    expect(coreStore.get().notice).toBe(t(new ToolError('unsupported', { engine: 'pdfjs' }).messageKey));
+    expect(toastText()).toBe(t(new ToolError('unsupported', { engine: 'pdfjs' }).messageKey));
 
     coreStore.set(initialCoreState());
+    clearToasts();
     mocks.readAnnotations.mockRejectedValueOnce(new Error('boom'));
     viewerReady(host(), fakeViewer().api);
     await settle();
-    expect(coreStore.get().notice).toBe(t(new ToolError('internal', { engine: 'pdfjs' }).messageKey));
+    expect(toastText()).toBe(t(new ToolError('internal', { engine: 'pdfjs' }).messageKey));
   });
 
   it('stays quiet about a failed read the viewer has already moved on from', async () => {
@@ -150,7 +154,7 @@ describe('viewerReady', () => {
     viewerReady(host(), fakeViewer().api);
     viewerChanged(null);
     await settle();
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastText()).toBeNull();
   });
 
   describe('a draft that carried engine-side values', () => {
@@ -166,9 +170,7 @@ describe('viewerReady', () => {
       expect(heldEngineValues(tab.id)).toBeUndefined();
       expect(takeEngineAnnotations).toHaveBeenCalledTimes(2);
       // A complete restoration still speaks when nothing else has.
-      expect(coreStore.get().notice).toBe(
-        noticeLine(engineValuesNotices({ applied: 1, carried: 1, dropped: 0 }), t),
-      );
+      expect(toastText()).toBe(noticeLine(engineValuesNotices({ applied: 1, carried: 1, dropped: 0 }), t));
     });
 
     it('applies the values the tab overlay carries when nothing is held', async () => {
@@ -185,29 +187,26 @@ describe('viewerReady', () => {
       holdEngineValues(tab.id, partial as never);
       viewerReady(host(), fakeViewer().api);
       await settle();
-      expect(coreStore.get().notice).toBe(
-        noticeLine(engineValuesNotices({ applied: 0, carried: 1, dropped: 0 }), t),
-      );
+      expect(toastText()).toBe(noticeLine(engineValuesNotices({ applied: 0, carried: 1, dropped: 0 }), t));
 
       coreStore.set(initialCoreState());
+      clearToasts();
       holdEngineValues(tab.id, { entries, dropped: 2 } as never);
       const viewer = fakeViewer();
       viewer.applyEngineValues.mockResolvedValue(1);
       viewerReady(host(), viewer.api);
       await settle();
-      expect(coreStore.get().notice).toBe(
-        noticeLine(engineValuesNotices({ applied: 1, carried: 1, dropped: 2 }), t),
-      );
+      expect(toastText()).toBe(noticeLine(engineValuesNotices({ applied: 1, carried: 1, dropped: 2 }), t));
     });
 
     it('keeps the result of an operation that already spoke when the restoration was complete', async () => {
-      coreStore.set({ notice: 'Rotated.' });
+      showResult('Rotated.');
       holdEngineValues(tab.id, pending as never);
       const viewer = fakeViewer();
       viewer.applyEngineValues.mockResolvedValue(1);
       viewerReady(host(), viewer.api);
       await settle();
-      expect(coreStore.get().notice).toBe('Rotated.');
+      expect(toastText()).toBe('Rotated.');
     });
 
     it('leaves the values staged when the viewer moved on before the engine took them', async () => {
@@ -231,7 +230,7 @@ describe('viewerReady', () => {
       viewerReady(host(), viewer.api);
       await settle();
       expect(heldEngineValues(tab.id)).toEqual(pending);
-      expect(coreStore.get().notice).toBe(failureLine(failure, t, 'write-failed'));
+      expect(toastText()).toBe(failureLine(failure, t, 'write-failed'));
     });
 
     it('stays quiet about a rejection the viewer has already moved on from', async () => {
@@ -243,7 +242,7 @@ describe('viewerReady', () => {
       });
       viewerReady(host(), viewer.api);
       await settle();
-      expect(coreStore.get().notice).toBeNull();
+      expect(toastText()).toBeNull();
     });
   });
 });
@@ -389,11 +388,12 @@ describe('markActiveDirty', () => {
     viewer.captureEngineValues.mockRejectedValueOnce(new ToolError('unsupported', { engine: 'pdfjs' }));
     markActiveDirty(host());
     await settle();
-    expect(coreStore.get().notice).toBe(t(new ToolError('unsupported', { engine: 'pdfjs' }).messageKey));
+    expect(toastText()).toBe(t(new ToolError('unsupported', { engine: 'pdfjs' }).messageKey));
 
+    clearToasts();
     viewer.captureEngineValues.mockRejectedValueOnce(new Error('boom'));
     markActiveDirty(host());
     await settle();
-    expect(coreStore.get().notice).toBe(t(new ToolError('internal', { engine: 'pdfjs' }).messageKey));
+    expect(toastText()).toBe(t(new ToolError('internal', { engine: 'pdfjs' }).messageKey));
   });
 });

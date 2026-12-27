@@ -1,7 +1,7 @@
 import { type Draft, type DraftInventory, isRestorable, lacksHistory, sortDrafts } from 'pdf-model';
-import { failureLine, ToolError, type Translator } from 'pdf-shared';
+import { ToolError, type Translator } from 'pdf-shared';
 import { useEffect } from 'react';
-import { showNotice } from '../core/core-store';
+import { showFailure, showProblem, showResult } from '../core/toast-store';
 import { hideStartScreen } from '../open/open-store';
 import { claimWithPatience, type RestoreHost, restoreDraft } from './draft-restore';
 import { forgetUnneededHandles, sweepVault } from './draft-vault';
@@ -31,21 +31,20 @@ export function useDraftRecovery({ store, translator, openAndFingerprint }: Reco
           ? await storage.readDraftInventory()
           : { drafts: await storage.readDrafts(), unreadable: [] };
       if (inventory.enumerationFailed === true) {
-        if (!disposed) showNotice(translator.current('error.write-failed.message'));
+        if (!disposed) showProblem(translator.current('error.write-failed.message'));
         return;
       }
       if (inventory.unreadable.length > 0 && !disposed) {
-        showNotice(translator.current('draft.corrupt', { count: inventory.unreadable.length }));
+        showProblem(translator.current('draft.corrupt', { count: inventory.unreadable.length }));
       }
       const drafts = sortDrafts(inventory.drafts);
       const isOpen = (id: string): boolean => store.getSnapshot().tabs.some((tab) => tab.id === id);
       let restored = 0;
       let withoutHistory = 0;
-      /** The last draft that did not come back: no later success may hide it. */
-      let failure: ToolError | null = null;
       /** Bring `batch` back and say what came of it; `false` when the shell went away meanwhile. */
       const restoreAll = async (batch: readonly Draft[]): Promise<boolean> => {
-        const before = { restored, failure };
+        const before = restored;
+        let failure: ToolError | null = null;
         for (const draft of batch) {
           // Each draft is read inside its own guard: the source of one that cannot be read is
           // reported and skipped, and the others still come back.
@@ -69,11 +68,11 @@ export function useDraftRecovery({ store, translator, openAndFingerprint }: Reco
               error instanceof ToolError ? error : new ToolError('corrupt-document', { engine: 'model' });
           }
         }
-        if (disposed || (restored === before.restored && failure === before.failure)) return true;
+        if (disposed) return true;
         if (failure !== null) {
-          showNotice(failureLine(failure, translator.current));
-        } else if (inventory.unreadable.length === 0) {
-          showNotice(
+          showFailure(failure, translator.current);
+        } else if (restored > before && inventory.unreadable.length === 0) {
+          showResult(
             withoutHistory === 0
               ? translator.current('draft.restored', { count: restored })
               : translator.current('draft.restoredNoHistory', { count: restored, withoutHistory }),
@@ -100,7 +99,7 @@ export function useDraftRecovery({ store, translator, openAndFingerprint }: Reco
     })().catch(() => {
       // The vault could not be read at all (not one draft: those are guarded above): the
       // failure is the user's to know, and never an unhandled rejection with no notice.
-      if (!disposed) showNotice(translator.current('error.write-failed.message'));
+      if (!disposed) showProblem(translator.current('error.write-failed.message'));
     });
     return () => {
       disposed = true;

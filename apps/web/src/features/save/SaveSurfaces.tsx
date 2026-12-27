@@ -8,7 +8,9 @@ import type { SessionStore } from 'pdf-model';
 import type { Translator } from 'pdf-shared';
 import { lazy, useSyncExternalStore } from 'react';
 import { useCore } from '../core/core-store';
+import { useToast } from '../core/toast-store';
 import { useSignaturePending } from '../facts/signature-prompt';
+import { remindOfWaiting } from '../selection/text-edit-actions';
 import { DialogBoundary } from '../shell/SurfaceBoundaries';
 import { discardAndClose, keepOpen, saveAndClose } from './close-actions';
 import { keepFile, saveAfterConflict } from './conflict-actions';
@@ -54,12 +56,14 @@ export function CloseDocumentHost({
   const closeRequest = useSave((state) => state.closeRequest);
   const conflict = useSave((state) => state.conflict);
   const busy = useCore((state) => state.busy);
-  const notice = useCore((state) => state.notice);
+  // The message is behind this question, so a failure is said in it too.
+  const notice = useToast((state) => (state.toast?.kind === 'problem' ? state.toast.text : null));
   const signaturePending = useSignaturePending();
   const { tabs } = useSyncExternalStore(session.subscribe, session.getSnapshot);
   // The file-changed question comes first: it is what stopped the save this one asked for.
   if (closeRequest === null || signaturePending || conflict !== null) return null;
   const tab = tabs.find((item) => item.id === closeRequest);
+  const remind = (id: string) => remindOfWaiting({ session, t }, id);
   return (
     <DialogBoundary t={t} onClose={() => keepOpen()}>
       <CloseDocumentDialog
@@ -70,8 +74,11 @@ export function CloseDocumentHost({
         notice={notice}
         onCancel={() => keepOpen()}
         onDiscard={() => discardAndClose({ discardTab }, closeRequest)}
-        onExport={() => void exportActive(closeRequest)}
-        onSave={() => void saveAndClose({ session, discardTab, saveActive }, closeRequest)}
+        // What is said last is in this question: that the file is there, or that it lacks typed text.
+        onExport={() => void exportActive(closeRequest).then(() => remind(closeRequest))}
+        onSave={() =>
+          void saveAndClose({ session, discardTab, saveActive, remindOfWaiting: remind }, closeRequest)
+        }
       />
     </DialogBoundary>
   );
@@ -97,7 +104,8 @@ export function SaveConflictHost({ t, session, discardTab, saveActive }: SaveCon
   const { tabs } = useSyncExternalStore(session.subscribe, session.getSnapshot);
   if (conflict === null) return null;
   const tab = tabs.find((item) => item.id === conflict.tabId);
-  const host = { session, discardTab, saveActive };
+  const remind = (id: string) => remindOfWaiting({ session, t }, id);
+  const host = { session, discardTab, saveActive, remindOfWaiting: remind };
   return (
     <DialogBoundary t={t} onClose={() => keepFile()}>
       <SaveConflictDialog

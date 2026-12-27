@@ -18,7 +18,7 @@ export interface MeasureState {
   /**
    * Which measurement is armed while the ruler owns the pointer. A *sub*-choice, not a second
    * active tool: `useMeasureMode()` is `null` unless the canvas tool is `'measure'`, so the
-   * strip and the menu check cannot disagree with the pointer.
+   * tool row and the library cannot disagree with the pointer.
    */
   readonly subMode: MeasureMode;
   /** The scale the document is drawn at. */
@@ -60,24 +60,12 @@ export function useMeasureMode(): MeasureMode | null {
 }
 
 /**
- * Arm the ruler with one measurement — the one value the rail, the palette, the menu and the
- * strip all write, so arming it from any of them cannot leave two answers behind.
+ * Arm the ruler with one measurement — the one value every way to the tool
+ * writes, so arming it from any of them cannot leave two answers behind.
  */
 export function armMeasure(mode: MeasureMode): void {
   measureStore.set({ subMode: mode });
   selectTool('measure');
-}
-
-/**
- * The strip's own toggle: it reports `null` when the armed mode is clicked again, which is the
- * same stop as its Stop button.
- */
-export function chooseMeasureMode(mode: MeasureMode | null): void {
-  if (mode === null) {
-    stopMeasure();
-    return;
-  }
-  armMeasure(mode);
 }
 
 export function stopMeasure(): void {

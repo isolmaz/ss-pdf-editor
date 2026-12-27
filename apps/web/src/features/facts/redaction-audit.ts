@@ -9,11 +9,11 @@ import type { RedactionAudit } from 'pdf-core';
 import type { SessionStore } from 'pdf-model';
 import type { Translator } from 'pdf-shared';
 import { auditRedactedDocument } from '../../lazy-ops';
-import { auditNotice, noticeLine } from '../../notices';
+import { auditNotice, renderNotice } from '../../notices';
 import { materializeBase, pendingOverlays, redactionNeedles } from '../../operations';
-import { showNotice } from '../core/core-store';
 import { runGatedOperation } from '../core/gated-operation';
 import { handleFor } from '../core/handles';
+import { showProblem, showResult } from '../core/toast-store';
 import { createStore, useStore } from '../store';
 
 /** An audit's findings, with the working version of the document they were read from. */
@@ -83,17 +83,10 @@ export async function runRedactionAudit({ store, t, erasedTerms }: RedactionAudi
       const needles = searchTerms([...erasedTerms(tab.id), ...pending]);
       const audit = await auditRedactedDocument(bytes, needles, signal);
       redactionAuditStore.set({ report: { workingId: tab.working.id, audit } });
-      showNotice(
-        noticeLine(
-          [
-            auditNotice({
-              terms: needles.length,
-              contentFindings: audit.findings.filter((finding) => finding.severity === 'content').length,
-            }),
-          ],
-          t,
-        ),
-      );
+      const contentFindings = audit.findings.filter((finding) => finding.severity === 'content').length;
+      const line = renderNotice(auditNotice({ terms: needles.length, contentFindings }), t);
+      if (contentFindings > 0) showProblem(line);
+      else showResult(line);
     } finally {
       redactionAuditStore.set({ loading: false });
     }

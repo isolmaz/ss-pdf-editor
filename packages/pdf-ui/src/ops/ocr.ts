@@ -7,8 +7,8 @@
  *    (`FieldSpec.number`'s range, the same rule `OcrOptions.dpi` enforces), so the
  *    value the user sees is the value tesseract gets;
  *  - the "existing text" mode is explicit, and in `skip` mode the dialog asks the
- *    engine which pages actually carry text (`detectScannedPages`) so the report can
- *    say how many pages were left alone instead of the user wondering.
+ *    engine which pages actually carry text (`detectScannedPages`): only the others are read, and
+ *    when there are none no recognition engine is loaded and the document stays as it is.
  */
 
 import {
@@ -130,18 +130,26 @@ export const ocrDialog: OperationDialogSpec = {
       existingText === 'skip' ? await detectScannedPages(context.bytes, operationContext) : [],
     );
     const skipped = existingText === 'skip' ? pages.filter((page) => !scanned.has(page)) : [];
-    // A result in which every page was left alone has nothing to apply.
     if (skipped.length === pages.length) {
-      throw new ToolError('text-present', {
-        engine: 'ui',
-        engineMessage: `ocr: all ${pages.length} selected pages have text`,
-      });
+      return {
+        files: [],
+        unchanged: 'ocr.notNeeded',
+        report: {
+          engine: 'pdfjs',
+          steps: [],
+          notes: [],
+          inputBytes: context.bytes.length,
+          outputBytes: context.bytes.length,
+          pageCount: context.pageCount,
+          incremental: true,
+        },
+      };
     }
 
     const outcome = await ocrDocument(
       context.bytes,
       {
-        pages,
+        pages: pages.filter((page) => !skipped.includes(page)),
         languages,
         quality: params.quality as OcrQuality,
         dpi: Number(params.dpi),

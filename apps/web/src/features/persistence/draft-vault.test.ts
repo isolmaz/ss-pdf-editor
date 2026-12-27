@@ -9,6 +9,8 @@ import { createTranslator } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addRecentDocument, loadRecentDocuments, saveRecentDocuments } from '../../recent';
 import { coreStore, initialCoreState } from '../core/core-store';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import {
   announceOpenKeys,
   forgetDocument,
@@ -47,11 +49,12 @@ const t = createTranslator('en');
 let storage: MemoryStorage;
 
 function notice(): string | null {
-  return coreStore.get().notice;
+  return toastText();
 }
 
 beforeEach(() => {
   coreStore.set(initialCoreState());
+  clearToasts();
   resetPersistence();
   handles.deleteRecentHandle.mockReset();
   handles.stored.clear();
@@ -209,7 +212,7 @@ describe('purgeActiveDocument', () => {
     expect(notice()).toBe(t('vault.incomplete'));
   });
 
-  it('words a failure on the notice line', async () => {
+  it('words a failure in a message', async () => {
     handles.deleteRecentHandle.mockRejectedValue(new Error('locked'));
     const session = new SessionStore();
     openTab(session);

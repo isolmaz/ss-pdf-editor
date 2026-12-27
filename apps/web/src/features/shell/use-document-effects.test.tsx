@@ -8,15 +8,10 @@ import { createTranslator } from 'pdf-shared';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import { useEffect, useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  clearNotice,
-  coreStore,
-  initialCoreState,
-  selectTool,
-  setBusy,
-  showNotice,
-} from '../core/core-store';
+import { coreStore, initialCoreState, selectTool, setBusy } from '../core/core-store';
 import { adoptHandle, dropHandle } from '../core/handles';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts, showResult, toastStore } from '../core/toast-store';
 import { existingInventoryRead, formsStore, initialFormsState } from '../forms/forms-store';
 import { fileAnnotation } from '../marks/marks-fixtures';
 import { currentMarkTargets, initialMarksState, marksStore } from '../marks/marks-store';
@@ -50,6 +45,7 @@ afterEach(cleanup);
 beforeEach(() => {
   vi.clearAllMocks();
   coreStore.set(initialCoreState());
+  clearToasts();
   saveStore.set(initialSaveState());
   marksStore.set(initialMarksState());
   formsStore.set(initialFormsState());
@@ -148,23 +144,23 @@ describe('the notice about steps that cannot be undone', () => {
     render(<DocumentEffects session={session} tier="desktop" t={t} />);
     apply(tab.id);
     apply(tab.id);
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastText()).toBeNull();
 
     // The operation still holds the document: its own result has yet to be said.
     act(() => setBusy(true));
     apply(tab.id);
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastText()).toBeNull();
     const action = { label: 'Details', run: vi.fn() };
     act(() => {
-      showNotice('Applied.', action);
+      showResult('Applied.', action);
       setBusy(false);
     });
-    expect(coreStore.get().notice).toBe(`Applied. ${limit}`);
-    expect(coreStore.get().noticeAction).toBe(action);
+    expect(toastText()).toBe(`Applied. ${limit}`);
+    expect(toastStore.get().toast).toMatchObject({ actions: [action] });
 
-    act(() => clearNotice());
+    act(() => clearToasts());
     apply(tab.id);
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastText()).toBeNull();
   });
 
   it('says nothing about memory when a step of an unknown kind is what cannot be undone', () => {
@@ -181,14 +177,14 @@ describe('the notice about steps that cannot be undone', () => {
     act(() => session.restoreHistory(tab.id, { journal: [entry], dirty: true } as unknown as Draft, []));
     render(<DocumentEffects session={session} tier="desktop" t={t} />);
     expect(session.getSnapshot().reach.undo).toBe(0);
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastText()).toBeNull();
   });
 
   it('stands alone on an empty line', () => {
     const tab = open('big.pdf');
     render(<DocumentEffects session={session} tier="desktop" t={t} />);
     for (let step = 0; step < 3; step += 1) apply(tab.id);
-    expect(coreStore.get().notice).toBe(limit);
+    expect(toastText()).toBe(limit);
   });
 });
 

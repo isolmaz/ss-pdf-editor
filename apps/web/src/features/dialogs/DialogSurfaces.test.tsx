@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * The modals the dialogs store opens: each is on screen exactly while the store says so, loads
- * on demand, and its own controls write the store (or the status line) back.
+ * on demand, and its own controls write the store (or say a message) back.
  */
 
 import { act, cleanup, render, screen } from '@testing-library/react';
@@ -11,6 +11,8 @@ import type { OperationDialogSpec, OpRunResult } from 'pdf-ui/ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SHELL_SHORTCUT_GROUPS } from '../../useShortcuts';
 import { coreStore, initialCoreState } from '../core/core-store';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import { BatchDialogHost, ReportDialogHost, ShortcutsDialogHost, StartDialogHost } from './DialogSurfaces';
 import {
   dialogsStore,
@@ -84,6 +86,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   dialogsStore.set(initialDialogsState());
   coreStore.set(initialCoreState());
+  clearToasts();
 });
 afterEach(cleanup);
 
@@ -125,7 +128,7 @@ describe('BatchDialogHost', () => {
     expect(dialog.getAttribute('data-open')).toBe('true');
   });
 
-  it('downloads its files, reports on the status line and closes itself', async () => {
+  it('downloads its files, says so in a message and closes itself', async () => {
     const user = userEvent.setup();
     render(<BatchDialogHost t={t} />);
     act(() => openBatchDialog());
@@ -134,7 +137,7 @@ describe('BatchDialogHost', () => {
     expect(mocks.downloadFiles).toHaveBeenCalledWith([{ name: 'a.pdf' }]);
 
     await user.click(screen.getByRole('button', { name: 'Notify batch' }));
-    expect(coreStore.get().notice).toBe('batch said');
+    expect(toastText()).toBe('batch said');
 
     await user.click(screen.getByRole('button', { name: 'Close batch' }));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -168,7 +171,7 @@ describe('ShortcutsDialogHost', () => {
     render(<ShortcutsDialogHost t={t} onClose={vi.fn()} />);
     expect(screen.queryByRole('dialog')).toBeNull();
 
-    act(() => shortcutsOpened(null));
+    act(() => shortcutsOpened());
     expect(await screen.findByRole('dialog', { name: 'Shortcuts' })).toBeTruthy();
     expect(screen.getByText(`${SHELL_SHORTCUT_GROUPS.length} groups`)).toBeTruthy();
   });
@@ -177,7 +180,7 @@ describe('ShortcutsDialogHost', () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     render(<ShortcutsDialogHost t={t} onClose={onClose} />);
-    act(() => shortcutsOpened(null));
+    act(() => shortcutsOpened());
 
     await user.click(await screen.findByRole('button', { name: 'Close shortcuts' }));
     expect(onClose).toHaveBeenCalledTimes(1);

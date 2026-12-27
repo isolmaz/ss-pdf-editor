@@ -8,6 +8,7 @@ import { type StampPlacement, StampPlacementLayer, type StampPlacementLayerProps
 import { lazy } from 'react';
 import { selectTool, useCore } from '../core/core-store';
 import { DialogBoundary } from '../shell/SurfaceBoundaries';
+import type { ShellActions } from '../shell/shell-actions';
 import { imageInputRef, onImagePicked, placeSignature } from './stamp-actions';
 import { closeSignatureDialog, forgetSavedSignature, useStamps } from './stamps-store';
 
@@ -50,9 +51,11 @@ export function StampPlacementHost({
 export function SignatureDialogHost({
   t,
   canRemember,
+  openDialog,
 }: {
   readonly t: Translator;
   readonly canRemember: boolean;
+  readonly openDialog: ShellActions['openDialog'];
 }) {
   const open = useStamps((state) => state.signatureOpen);
   const saved = useStamps((state) => state.savedSignatures);
@@ -65,6 +68,10 @@ export function SignatureDialogHost({
         canRemember={canRemember}
         onClose={closeSignatureDialog}
         onForget={forgetSavedSignature}
+        onCertificate={() => {
+          closeSignatureDialog();
+          openDialog('sign');
+        }}
         onPlace={(source, remember) => placeSignature(source, remember, canRemember, t)}
       />
     </DialogBoundary>

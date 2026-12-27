@@ -1,7 +1,7 @@
 /**
  * Native editors and the orphan sweep: when a restored gesture is committed, and the exact calls
  * the sweep makes (lock, materialise, mount) or refuses to make (busy, no document, a tab that
- * moved on, a cancel), with the one status line that reports a failure.
+ * moved on, a cancel), with the one message that reports a failure.
  */
 
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
@@ -18,6 +18,8 @@ import {
   setBusy,
 } from '../core/core-store';
 import { adoptHandle, dropHandle, handleFor } from '../core/handles';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import { annotationsStore, initialAnnotationsState, orphanSweepInFlight } from './annotations-store';
 import type { AnnotationHost } from './host';
 import { settleNativeEditors, sweepOrphanAnnotations } from './orphans';
@@ -30,7 +32,7 @@ vi.mock('../../operations', async (importOriginal) => ({
 }));
 
 const t = createTranslator('en');
-const notice = () => coreStore.get().notice;
+const notice = toastText;
 const bytes = new Uint8Array([9, 9]);
 
 let session: SessionStore;
@@ -56,6 +58,7 @@ const host = (api: ViewerApi | null = null): AnnotationHost => ({
 beforeEach(() => {
   vi.clearAllMocks();
   coreStore.set(initialCoreState());
+  clearToasts();
   annotationsStore.set(initialAnnotationsState());
   session = new SessionStore();
   session.openDocument({ name: 'a.pdf', bytes: new Uint8Array([1]), sha256: 'hash', pageCount: 2 });

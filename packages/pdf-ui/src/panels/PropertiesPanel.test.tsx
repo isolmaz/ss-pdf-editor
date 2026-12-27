@@ -112,15 +112,16 @@ describe('PropertiesPanel while loading', () => {
   it('shows only the skeleton', () => {
     const { container } = show({ loading: true, fonts: [font()] });
     expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
-    expect(screen.queryByRole('region', { name: t('props.title') })).toBeNull();
+    expect(screen.queryAllByRole('heading')).toEqual([]);
     expect(screen.queryByText('Helvetica')).toBeNull();
   });
 });
 
 describe('PropertiesPanel fonts', () => {
-  it('says when the font list is not read yet or empty', () => {
+  it('says that there are no fonts when the list is empty, and nothing when it is not known', () => {
     const { rerender } = show({ fonts: null });
-    expect(within(regionOf('Fonts')).getByText('No font resources found in document.')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Fonts' })).toBeNull();
+    expect(screen.queryByText('No font resources found in document.')).toBeNull();
     rerender(<PropertiesPanel {...baseProps} fonts={[]} />);
     expect(within(regionOf('Fonts')).getByText('No font resources found in document.')).toBeTruthy();
   });
@@ -280,7 +281,7 @@ describe('PropertiesPanel security', () => {
     for (const id of permissions) expect(names).not.toContain(id);
   });
 
-  it('shows an encrypted document with its permissions and the note', () => {
+  it('shows an encrypted document with what it allows, what it forbids and the note', () => {
     show({ security: { encrypted: true, permissions: ['print', 'copy'] } });
     const region = regionOf('Security');
     expect(within(region).getByText('Encrypted').className).toContain('text-kumo-success');
@@ -288,7 +289,16 @@ describe('PropertiesPanel security', () => {
       within(region)
         .getAllByRole('listitem')
         .map((item) => item.textContent),
-    ).toEqual(['Printing', 'Copying']);
+    ).toEqual([
+      'Printing',
+      'High quality printing · not allowed',
+      'Copying',
+      'Editing · not allowed',
+      'Adding annotations · not allowed',
+      'Form filling · not allowed',
+      'Page organization · not allowed',
+      'Accessibility extraction · not allowed',
+    ]);
     expect(within(region).getByText(t('props.security.note'))).toBeTruthy();
   });
 
@@ -900,6 +910,53 @@ describe('PropertiesPanel revocation lists', () => {
     fireEvent.change(crlPicker(), { target: { files: [] } });
     expect(onImportRevocationLists).not.toHaveBeenCalled();
   });
+
+  it('still says which files were refused after the facts were read again for the imported ones', async () => {
+    const lists = { onImportTrustRoots: vi.fn(), onImportRevocationLists: vi.fn() };
+    const { container, rerender } = show(lists);
+    const bad = new File(['nothing'], 'notes.pem');
+    const user = userEvent.setup();
+    const roots = container.querySelector('input[accept*=".crt"]') as HTMLInputElement;
+    await user.upload(roots, [new File([await crlFile('x')], 'x.crl'), bad]);
+    const noRoot = await screen.findByText(t('props.sig.roots.none'));
+    expect(noRoot).toBeTruthy();
+    await user.upload(crlPicker(), [
+      new File([await crlFile('Good CA')], 'good.crl'),
+      new File(['no'], 'bad.crl'),
+    ]);
+    const refused = t('props.sig.crls.addedRefused', { count: 1, refused: 1 });
+    expect(await screen.findByText(refused)).toBeTruthy();
+
+    rerender(<PropertiesPanel {...baseProps} {...lists} loading />);
+    rerender(<PropertiesPanel {...baseProps} {...lists} />);
+    expect(screen.getByText(refused)).toBeTruthy();
+    expect(screen.getByText(t('props.sig.roots.none'))).toBeTruthy();
+  });
+
+  it.each([
+    ['certificate', 'Remove'],
+    ['CRL', 'Remove CRL Test CA'],
+  ])('takes one %s back per press: its button waits until that is stored', async (_kind, name) => {
+    const stored = Promise.withResolvers<void>();
+    const remove = vi.fn(() => stored.promise);
+    show(
+      name === 'Remove'
+        ? { trustRoots: [{ id: 'root-a', label: 'Root A' }], onRemoveTrustRoot: remove }
+        : { revocationLists: [list()], onRemoveRevocationList: remove },
+    );
+    const button = screen.getByRole('button', { name });
+    const user = userEvent.setup();
+    await user.click(button);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    await user.click(button);
+    expect(remove).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(button);
+    // The browser refused to store it: the entry is still there and can be tried again.
+    stored.resolve();
+    await waitFor(() => expect(button.getAttribute('aria-disabled')).not.toBe('true'));
+    await user.click(button);
+    expect(remove).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('PropertiesPanel announcements', () => {
@@ -943,6 +1000,26 @@ describe('PropertiesPanel announcements', () => {
     expect(liveRegion(container)?.textContent).toBe('');
     rerender(<PropertiesPanel {...baseProps} fonts={[font(), font({ baseFont: 'Courier' })]} />);
     expect(liveRegion(container)?.textContent).toBe('Font list updated: 2');
+  });
+
+  it('stays while the facts are read again, and says only what is different after it', () => {
+    const attachments = [{ id: 'a', name: 'a', description: '', size: 1 }];
+    const { container, rerender } = show({ attachments, fonts: [font(), font({ baseFont: 'Courier' })] });
+    const region = liveRegion(container);
+    rerender(<PropertiesPanel {...baseProps} attachments={[]} fonts={null} loading />);
+    expect(liveRegion(container)).toBe(region);
+    expect(region?.textContent).toBe('');
+    rerender(<PropertiesPanel {...baseProps} attachments={attachments} fonts={[font()]} />);
+    expect(liveRegion(container)).toBe(region);
+    expect(region?.textContent).toBe('Font list updated: 1');
+  });
+
+  it('says nothing when the lists arrive in a panel that opened while they were read', () => {
+    const { container, rerender } = show({ loading: true, fonts: null });
+    rerender(<PropertiesPanel {...baseProps} signatures={[signature()]} fonts={[font()]} />);
+    expect(liveRegion(container)?.textContent).toBe('');
+    rerender(<PropertiesPanel {...baseProps} signatures={[]} fonts={[font()]} />);
+    expect(liveRegion(container)?.textContent).toBe('Signature list updated: 0');
   });
 
   it('does not announce the first font list, which has nothing to be compared with', () => {

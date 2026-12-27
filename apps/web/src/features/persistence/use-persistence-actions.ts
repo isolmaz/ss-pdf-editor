@@ -2,10 +2,11 @@ import type { SessionStore } from 'pdf-model';
 import type { Translator } from 'pdf-shared';
 import { useMemo } from 'react';
 import type { OptionalCapability } from '../../offline';
+import { showFailure } from '../core/toast-store';
 import { deleteLocalData } from './delete-local-data';
 import { toggleSensitiveSession } from './draft-persist';
 import { purgeActiveDocument } from './draft-vault';
-import { checkOffline, prepareOfflinePackages } from './offline-actions';
+import type * as OfflineCommands from './offline-actions';
 
 export interface PersistenceActions {
   /** Flip the active document's sensitive-session opt-out, removing what was stored when it turns on. */
@@ -20,6 +21,18 @@ export interface PersistenceActions {
   readonly prepareOfflinePackages: (extra?: OptionalCapability) => Promise<void>;
 }
 
+/** Loads the offline commands, which are no part of the first paint, and runs one of them. */
+async function withOffline(
+  t: Translator,
+  run: (commands: typeof OfflineCommands) => Promise<void>,
+): Promise<void> {
+  try {
+    await run(await import('./offline-actions'));
+  } catch (error) {
+    showFailure(error, t);
+  }
+}
+
 /** The persistence commands bound to the shell's session and translator. */
 export function usePersistenceActions(session: SessionStore, t: Translator): PersistenceActions {
   return useMemo(
@@ -27,8 +40,9 @@ export function usePersistenceActions(session: SessionStore, t: Translator): Per
       toggleSensitiveSession: () => toggleSensitiveSession(session, t),
       purgeActiveDocument: () => purgeActiveDocument(session, t),
       deleteLocalData: () => deleteLocalData(session, t),
-      checkOffline: () => checkOffline(t),
-      prepareOfflinePackages: (extra) => prepareOfflinePackages(t, extra),
+      checkOffline: () => withOffline(t, ({ checkOffline }) => checkOffline(t)),
+      prepareOfflinePackages: (extra) =>
+        withOffline(t, ({ prepareOfflinePackages }) => prepareOfflinePackages(t, extra)),
     }),
     [session, t],
   );

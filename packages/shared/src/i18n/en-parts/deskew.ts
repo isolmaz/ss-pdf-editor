@@ -3,7 +3,6 @@ export const deskewPart = {
   'deskew.intro':
     'Measures how far each scanned page is tilted and turns its content upright. The scan is not re-encoded and the page size stays; annotations stay in place.',
   'deskew.done': '{count} page(s) straightened.',
-  'home.tool.deskew': 'Measure and fix tilted scanned pages.',
   'op.progress.deskew': 'Measuring page tilt',
 
   'deskew.note.straightened': 'Page {page}: {angle:degrees} of tilt removed.',

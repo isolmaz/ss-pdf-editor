@@ -1,5 +1,5 @@
 /**
- * The document-information panel of the right dock: the font inventory, the embedded files
+ * The document information in the right panel: the font inventory, the embedded files
  * (sizes, save, add, remove), the security state and the verdicts on existing signatures.
  * What the panel says is read on screen; what its actions do is read back from the produced
  * and downloaded bytes.
@@ -28,14 +28,14 @@ import {
   withEmbedded,
   withFonts,
 } from './ui-document-helpers';
-import { applyForm, exportBytes, openDockTab, openPdf } from './ui-helpers';
+import { applyForm, chooseTool, exportBytes, openPdf } from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 180_000 });
 
 /** The panel, once its tab is open. */
 async function openProperties(page: Page): Promise<Locator> {
-  await openDockTab(page, 'Document information');
+  await chooseTool(page, 'Document tools', 'Document properties');
   const panel = page.getByRole('region', { name: 'Document information' });
   await expect(panel).toBeVisible();
   return panel;
@@ -166,27 +166,32 @@ test('adding and removing embedded files changes the document and is announced',
   ]);
 });
 
-test('security: a document with no restriction says so, and an owner-protected one lists what it grants', async ({
+test('security: a document with no restriction says so, and an owner-protected one lists what it grants and what it withholds', async ({
   page,
 }) => {
   await openPdf(page, 'plain.pdf');
   const plain = section(await openProperties(page), 'Security');
   await expect(plain).toContainText('Unencrypted');
-  await expect(plain.getByRole('listitem')).toHaveCount(8);
+  await expect(plain.getByText('No restrictions declared.')).toBeVisible();
+  await expect(plain.getByRole('listitem')).toHaveCount(0);
   await expect(plain).not.toContainText('Encrypted');
 
   // Everything but printing and accessibility is withheld.
   await openPdf(page, 'limited.pdf', await ownerProtected(-3904 | 0x4 | 0x200));
   const limited = section(await openProperties(page), 'Security');
   await expect(limited).toContainText('Encrypted');
-  await expect(limited.getByRole('listitem')).toHaveText(['Printing', 'Accessibility extraction']);
+  await expect(limited.getByRole('listitem')).toHaveCount(8);
+  await expect(limited.getByRole('listitem').filter({ hasNotText: 'not allowed' })).toHaveText([
+    'Printing',
+    'Accessibility extraction',
+  ]);
   await expect(limited.getByText(/./).last()).toBeVisible();
 
   // Nothing granted at all.
   await openPdf(page, 'locked.pdf', await ownerProtected(-3904));
   const locked = section(await openProperties(page), 'Security');
   await expect(locked).toContainText('Encrypted');
-  await expect(locked.getByText('No restrictions declared.')).toBeVisible();
+  await expect(locked.getByRole('listitem').filter({ hasText: 'not allowed' })).toHaveCount(8);
 });
 
 /* ------------------------------------------------------------------ *
@@ -619,15 +624,14 @@ test('signing the open document adds a row that says self-signed', async ({ page
   await expect(page.getByText('No signature fields in document.')).toBeVisible();
 
   const container = makeSignerContainer(test.info().outputPath('signer'));
-  await page.getByRole('menuitem', { name: 'Tools', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Sign document' }).click();
-  const form = page.getByRole('region', { name: /Sign document/ });
+  await chooseTool(page, 'Fill and sign', 'Sign with certificate');
+  const form = page.getByRole('region', { name: 'Sign with certificate', exact: true });
   await form.locator('input[type="file"]').setInputFiles(container);
   await form.getByRole('textbox', { name: 'PKCS#12 password' }).fill(SIGNER.password);
   await applyForm(form, 'Sign');
   await expect(notice(page, `Signature applied (${SIGNER.commonName})`)).toBeVisible({ timeout: 60_000 });
 
-  // The signing form took the dock's place; the panel reads the signed file when it is back.
+  // The signing form took the panel's place; it reads the signed file when it is back.
   await openProperties(page);
   await expect(signatureRows(page)).toHaveCount(1, { timeout: 30_000 });
   const row = signatureRows(page).first();
@@ -637,7 +641,7 @@ test('signing the open document adds a row that says self-signed', async ({ page
   await expect(fact(row, 'Modifications after signing')).toHaveText('Covers whole document');
 });
 
-test('opening a signed document while the panel is shown announces the new signature list', async ({
+test('opening a signed document puts the information away; opened on that document it lists the signature', async ({
   page,
 }) => {
   const { root, leaf } = await signingPki();
@@ -646,8 +650,8 @@ test('opening a signed document while the panel is shown announces the new signa
   await expect(signatureRows(page)).toHaveCount(0);
   await openPdf(page, 'signed.pdf', await signedDocument(cmsBy(leaf, [root], fromNow(-100))), {
     navigate: false,
-    advanced: false,
   });
+  await expect(panel).toHaveCount(0);
+  await openProperties(page);
   await expect(signatureRows(page)).toHaveCount(1);
-  await expect(announcement(panel)).toHaveText('Signature list updated: 1');
 });

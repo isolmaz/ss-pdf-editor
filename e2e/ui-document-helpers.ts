@@ -33,7 +33,9 @@ import {
   type IssueOptions,
   issueCertificate,
 } from '../packages/pdf-core/src/signature-trust.fixtures';
+import { expect } from './test';
 import { toolFixturePdf } from './tool-fixture';
+import { type LeftView, leftPanel, leftPanelTitle } from './ui-helpers';
 
 export interface EmbeddedSpec {
   /** The key of the name tree and the file name the specification carries. */
@@ -105,17 +107,38 @@ export function revokedUrls(page: Page): Promise<readonly string[]> {
 }
 
 /**
- * Click the named left-dock tabs back to back inside one task, so the second click lands
- * before anything the first one started has answered.
+ * Show a view of the left panel and close the panel in the microtask after the commit that shows
+ * the view, or the element `shown` in it, so leaving lands before the engine answers what the view
+ * asks at that moment.
  */
-export async function clickTabsTogether(page: Page, names: readonly string[]): Promise<void> {
-  await page.evaluate((labels) => {
-    for (const label of labels) {
-      const tab = document.querySelector<HTMLElement>(`[role="tab"][aria-label="${label}"]`);
-      if (tab === null) throw new Error(`no ${label} tab`);
-      tab.click();
-    }
-  }, names);
+export async function openAndLeaveView(page: Page, view: LeftView, shown?: string): Promise<void> {
+  await leftPanelTitle(page).click();
+  await expect(page.getByRole('menuitemradio', { name: view, exact: true })).toBeVisible();
+  await page.evaluate(
+    ([label, selector]) =>
+      new Promise<void>((resolve, reject) => {
+        const entry = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(
+          (item) => item.textContent === label,
+        );
+        const toggle = document.querySelector<HTMLElement>('button[aria-label="Show or hide left panel"]');
+        if (entry === undefined || toggle === null) {
+          reject(new Error(`no way to the ${label} view and back`));
+          return;
+        }
+        const watcher = new MutationObserver(() => {
+          const title = document.querySelector('section[aria-label="Left panel"] h2');
+          if (title?.textContent !== label) return;
+          if (selector !== undefined && document.querySelector(selector) === null) return;
+          watcher.disconnect();
+          toggle.click();
+          resolve();
+        });
+        watcher.observe(document.body, { childList: true, subtree: true, characterData: true });
+        entry.click();
+      }),
+    [view, shown] as const,
+  );
+  await expect(leftPanel(page)).toHaveCount(0);
 }
 
 /** `mupdf` is a dependency of `packages/pdf-core`, not of the repository root. */

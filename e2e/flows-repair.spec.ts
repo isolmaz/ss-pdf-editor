@@ -1,11 +1,11 @@
-import { readFileSync } from 'node:fs';
+import { notDownloaded } from './app-helpers';
 import { expect, test } from './test';
 import { labelledPdf, readProducedPageTexts } from './tool-fixture';
-import { reviewHeading, runForm } from './ui-helpers';
+import { exportBytes, reviewHeading, runCommand, runForm } from './ui-helpers';
 
 /**
  * Repair PDF: a file that was cut off before its cross-reference table is rebuilt into a clean
- * copy that opens in a new tab, and a file that cannot be opened at all points to the tool.
+ * copy that opens in a new tab, and a file that cannot be opened at all offers the repair.
  */
 
 // MuPDF reports a repair on the console while it rebuilds the table; that is the repair working.
@@ -27,8 +27,8 @@ test('repair: a file with no cross-reference table becomes a clean copy that ope
   page,
 }) => {
   await page.goto('/editor/');
-  await page.getByRole('tab', { name: 'All tools', exact: true }).click();
-  await page.getByRole('button', { name: /^Repair PDF/ }).click();
+  await expect(page.getByRole('button', { name: 'All tools' })).toBeVisible();
+  await runCommand(page, 'Repair PDF');
   const dialog = page.getByRole('dialog', { name: 'Repair PDF' });
   await expect(dialog).toBeVisible({ timeout: 30_000 });
   await dialog.locator('input[type="file"]').setInputFiles({
@@ -49,17 +49,12 @@ test('repair: a file with no cross-reference table becomes a clean copy that ope
     ),
   ).toBeVisible();
   await dialog.getByRole('button', { name: 'Open in new tab' }).click();
-  await expect(
-    page.getByRole('button', { name: 'cutoff-repaired.pdf Unsaved changes', exact: true }),
-  ).toBeVisible({
+  await expect(page.getByRole('button', { name: 'cutoff-repaired.pdf', exact: true })).toBeVisible({
     timeout: 30_000,
   });
+  await expect(notDownloaded(page)).toBeVisible();
 
-  const download = page.waitForEvent('download', { timeout: 120_000 });
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
-  const path = test.info().outputPath('repaired.pdf');
-  await (await download).saveAs(path);
-  const bytes = new Uint8Array(readFileSync(path));
+  const bytes = await exportBytes(page, 'repaired.pdf');
   const texts = await readProducedPageTexts(bytes);
   expect(texts.map((text) => text.trim())).toEqual(['Sheet 1', 'Sheet 2', 'Sheet 3']);
   // The copy carries a table of its own now, and its startxref points at it.
@@ -68,7 +63,7 @@ test('repair: a file with no cross-reference table becomes a clean copy that ope
   expect(source.slice(offset, offset + 4)).toMatch(/^(xref|\d+ 0)/);
 });
 
-test('a file that cannot be opened points to Repair PDF', async ({ page }) => {
+test('a file that cannot be opened offers the repair in its place', async ({ page }) => {
   await page.goto('/editor/');
   await page
     .locator('input[type="file"][accept*="application/pdf"]')
@@ -78,7 +73,7 @@ test('a file that cannot be opened points to Repair PDF', async ({ page }) => {
       mimeType: 'application/pdf',
       buffer: Buffer.from('%PDF-1.7\nnothing of the document is left'),
     });
-  await expect(
-    page.locator('[role="status"]').filter({ hasText: 'The document looks damaged' }),
-  ).toContainText('Try “Repair PDF” in the File menu.', { timeout: 30_000 });
+  const refused = page.getByRole('alert').filter({ hasText: 'bad.pdf could not be opened' });
+  await expect(refused).toContainText('The file looks damaged.', { timeout: 30_000 });
+  await expect(page.getByRole('button', { name: 'Try to repair', exact: true })).toBeFocused();
 });

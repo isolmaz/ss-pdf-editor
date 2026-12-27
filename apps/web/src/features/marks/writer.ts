@@ -10,40 +10,34 @@
  */
 
 import type { OperationOutcome } from 'pdf-core';
-import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
 import type { LayerWriteRequest } from 'pdf-core/ops/layer-write';
-import type { SessionTab } from 'pdf-model';
 import type { MessageKey } from 'pdf-shared';
 import { applyLayerWrite } from '../../lazy-ops';
 import { applyProducedBytes, materializeBase } from '../../operations';
 import { type SaveStepDescription, withStepWarnings } from '../../save-plan';
-import { showNotice } from '../core/core-store';
-import { documentContext } from '../core/document';
-import { runGatedOperation } from '../core/gated-operation';
-import { handleFor, swapHandle } from '../core/handles';
+import { swapHandle } from '../core/handles';
+import { showChange, showResult } from '../core/toast-store';
+import { type DocumentWrite, writeDocument } from '../core/write-document';
 import type { WriterHost } from './host';
 
 /**
  * A writer ran on the working document: journal it, swap the handle, and say what the
- * report said. `signal` is the running operation's: a Cancel pressed before the bytes land
- * keeps them out of the session.
+ * report said.
  */
 export async function applyWriterOutcome(
   host: WriterHost,
-  tab: SessionTab,
-  handle: PdfDocumentHandle,
+  { tab, context, signal }: DocumentWrite,
   outcome: OperationOutcome,
   labelKey: MessageKey,
-  signal: AbortSignal,
 ): Promise<void> {
   const { t } = host;
   if (outcome.report.incremental) {
     const unchanged = outcome.report.notes.find((entry) => entry.kind !== 'preserved');
-    showNotice(unchanged === undefined ? t(labelKey) : t(unchanged.key, unchanged.params ?? {}));
+    showResult(unchanged === undefined ? t(labelKey) : t(unchanged.key, unchanged.params ?? {}));
     return;
   }
   const next = await applyProducedBytes(
-    documentContext(host.session, t, tab, handle),
+    context,
     outcome.bytes,
     outcome.report.pageCount,
     { key: labelKey },
@@ -55,7 +49,7 @@ export async function applyWriterOutcome(
   const spoken = outcome.report.notes
     .filter((entry) => entry.kind !== 'preserved')
     .map((entry) => t(entry.key, entry.params ?? {}));
-  showNotice(spoken.length === 0 ? t(labelKey) : spoken.join(' '));
+  showChange(spoken.length === 0 ? t(labelKey) : spoken.join(' '), host.session, tab.id);
 }
 
 /**
@@ -68,16 +62,11 @@ export async function applyWriterOutcome(
  * so a layer write cannot drop an annotation the user has drawn but not yet saved.
  */
 export async function writeLayers(host: WriterHost, request: LayerWriteRequest): Promise<void> {
-  const tab = host.session.active;
-  const handle = tab === null ? null : (handleFor(tab.id) ?? null);
-  if (tab === null || handle === null) return;
-  // Read at call time, like every other control that replaces the handle: a panel
-  // rendered one commit earlier holds that commit's closure.
-  await runGatedOperation(host.t, async (signal) => {
+  await writeDocument(host, async (write) => {
+    const { context, signal } = write;
     const executed: SaveStepDescription[] = [];
-    const context = documentContext(host.session, host.t, tab, handle);
     const bytes = await materializeBase(context, { signal }, executed);
     const outcome = withStepWarnings(await applyLayerWrite(bytes, request, { signal }), executed);
-    await applyWriterOutcome(host, tab, handle, outcome, 'panel.layers', signal);
+    await applyWriterOutcome(host, write, outcome, 'panel.layers');
   });
 }

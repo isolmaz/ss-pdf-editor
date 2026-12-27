@@ -10,6 +10,8 @@ import { createTranslator } from 'pdf-shared';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { coreStore } from '../core/core-store';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import { ReadingLayers } from './ReadingLayers';
 import { openSnapshot, readingStore, setDocumentLanguage, toggleReading } from './reading-store';
 
@@ -32,6 +34,7 @@ function shell(viewer: ViewerApi | null, pageNumber = 0) {
 const pane = () => screen.queryByRole('region', { name: t('reading.toggle') });
 
 beforeEach(() => {
+  clearToasts();
   readingStore.set(initialReading);
   coreStore.set(initialCore);
 });
@@ -75,11 +78,11 @@ describe('ReadingLayers', () => {
     expect(goToPage.mock.calls).toEqual([[3], [1]]);
   });
 
-  it('reports a page it cannot read on the notice line', async () => {
+  it('reports a page it cannot read in a message', async () => {
     render(shell({ goToPage: vi.fn(), document: { pageCount: 1 } } as unknown as ViewerApi));
     act(() => toggleReading());
 
-    await waitFor(() => expect(coreStore.get().notice).toBe(t('error.internal.message')));
+    await waitFor(() => expect(toastText()).toBe(t('error.internal.message')));
   });
 
   it('looks for a voice in the document’s language, else the interface’s', () => {
@@ -98,6 +101,6 @@ describe('ReadingLayers', () => {
     act(() => openSnapshot());
 
     await waitFor(() => expect(readingStore.get().snapshotOpen).toBe(false));
-    expect(coreStore.get().notice).not.toBeNull();
+    expect(toastText()).not.toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 /**
  * Opening and running the operation dialogs: freeze the working bytes, load the capability's
- * spec, host it in the tools panel, and carry its result to the place the spec says
+ * spec, host it in the right panel, and carry its result to the place the spec says
  * (download, a new tab, or the working document); plus the standalone operations that start a
  * document, the shortcut list and the protected-file unlock.
  *
@@ -11,7 +11,7 @@
 
 import type { PdfImageInfo } from 'pdf-core/ops/image-edit';
 import { copyForEngine, type SessionStore, workingPageCount } from 'pdf-model';
-import { failureLine, ToolError, type Translator } from 'pdf-shared';
+import type { Translator } from 'pdf-shared';
 import type { FieldValue } from 'pdf-ui';
 import {
   dialogById,
@@ -31,27 +31,26 @@ import {
   redactionNeedles,
 } from '../../operations';
 import { heldByPendingRedactions, type SaveStepDescription, stepWarnings } from '../../save-plan';
-import { openTextNotice, openTextOf } from '../annotations/open-text-boxes';
-import {
-  beginOperation,
-  clearNotice,
-  endOperation,
-  isBusy,
-  openRightPanel,
-  operationRunning,
-  refuseBusy,
-  selectTool,
-  setBusy,
-  showNotice,
-} from '../core/core-store';
+import { beginOperation, coreStore, endOperation, isBusy, refuseBusy, selectTool } from '../core/core-store';
 import { documentContext } from '../core/document';
+import { runGatedOperation } from '../core/gated-operation';
 import { handleFor, swapHandle } from '../core/handles';
+import { showChange, showFailure, showProblem, showResult } from '../core/toast-store';
+import { type DocumentWrite, writeDocument } from '../core/write-document';
+import { showPendingRedactions } from '../marks/redaction';
 import { redactedWordsRead } from '../marks/redaction-store';
 import { openScanDialog, setProgress } from '../results/results-store';
+import { focusScreenIfLost } from '../shell/canvas-focus';
+import { panelOfDialog } from '../shell/right-panel';
+import { openRightPanel, shellStore } from '../shell/shell-store';
 import {
   closeStartDialog,
+  type DialogInput,
   dialogsStore,
   dismissOperationDialog,
+  type FormCopy,
+  operationApplied,
+  operationDialogDone,
   operationDialogOpened,
   reportOpened,
   shortcutsClosed,
@@ -67,6 +66,24 @@ export interface DialogOpenerDeps {
   readonly setImages: (images: readonly PdfImageInfo[] | null) => void;
 }
 
+/**
+ * Resolves once the form just opened has started its run, or will not: it is gone, or `signal`
+ * stopped it.
+ */
+function runStarted(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const look = (): void => {
+      const { dialogInput, dialogRun } = dialogsStore.get();
+      if (dialogRun === null && dialogInput !== null && !signal.aborted) return;
+      unsubscribe();
+      signal.removeEventListener('abort', look);
+      resolve();
+    };
+    const unsubscribe = dialogsStore.subscribe(look);
+    signal.addEventListener('abort', look);
+  });
+}
+
 export function createDialogOpeners(deps: DialogOpenerDeps) {
   const { t } = deps;
 
@@ -80,29 +97,22 @@ export function createDialogOpeners(deps: DialogOpenerDeps) {
       refuseBusy(t);
       return;
     }
-    clearNotice();
     void dialogById(id).then(
       (spec) => {
         if (spec !== undefined) startDialogOpened(spec);
       },
-      (error: unknown) => showNotice(failureLine(error, t)),
+      (error: unknown) => showFailure(error, t),
     );
   }
 
   /**
    * Dialog opening materialises the base **first**: the dialog's `run` receives
    * frozen bytes, so a form value typed a second earlier cannot be lost between
-   * opening the panel and pressing Apply. `adapt` changes the capability's spec for this one
-   * opening (the export dialog's compression downloads instead of replacing the document).
+   * opening the panel and pressing Apply. `copy` opens the operation's second form instead of its own.
    */
-  function openDialog(
-    id: string,
-    presets?: Readonly<Record<string, FieldValue>>,
-    adapt: (spec: OperationDialogSpec) => OperationDialogSpec = (spec) => spec,
-  ): void {
+  function openDialog(id: string, presets?: Readonly<Record<string, FieldValue>>, copy?: FormCopy): void {
     // The camera scanner is a modal of its own, not an operation dialog.
     if (id === 'scan-camera') {
-      clearNotice();
       openScanDialog();
       return;
     }
@@ -111,18 +121,24 @@ export function createDialogOpeners(deps: DialogOpenerDeps) {
       openStart(id);
       return;
     }
+    // Its form is at work out of sight: bring the panel back.
+    const open = dialogsStore.get();
+    const formId = copy?.id ?? id;
+    const panelId = panelOfDialog(formId);
+    if (open.dialogRun !== null && open.dialogSpec?.id === formId && panelId !== undefined) {
+      openRightPanel(panelId);
+      return;
+    }
     // The tab and its handle are read at call time, like every other entry
     // point: a control one render old must not freeze the previous handle.
     const tab = deps.session.active;
     const handle = tab === null ? null : (handleFor(tab.id) ?? null);
     if (tab === null || handle === null) return;
-    clearNotice();
-    if (isBusy() || operationRunning()) {
+    const controller = beginOperation();
+    if (controller === null) {
       refuseBusy(t);
       return;
     }
-    const controller = beginOperation();
-    setBusy(true);
     /**
      * The frozen bytes are only valid for the version they came from: a tab
      * switch, a close or an operation landing while this runs makes them an
@@ -134,9 +150,12 @@ export function createDialogOpeners(deps: DialogOpenerDeps) {
       const current = deps.session.active;
       if (controller.signal.aborted) return true;
       if (current?.id === tab.id && current.working.id === tab.working.id) return false;
-      showNotice(t('op.runDropped'));
+      showProblem(t('op.runDropped'));
       return true;
     };
+    const erasing = id === 'redact';
+    // A form still open after a failed erasure starts none by itself: a new one takes its place.
+    if (erasing) dismissOperationDialog();
     void (async () => {
       try {
         const executed: SaveStepDescription[] = [];
@@ -151,9 +170,10 @@ export function createDialogOpeners(deps: DialogOpenerDeps) {
         // first-paint bundle.
         const own = await dialogById(id);
         if (own === undefined || stale()) return;
-        const spec = adapt(own);
+        const spec = copy === undefined ? own : copy.of(own);
         if (heldByPendingRedactions(spec) && pendingOverlays(tab).redactions.length > 0) {
-          throw new ToolError('pending-redactions', { engine: 'model' });
+          showPendingRedactions(deps, tab, 'other');
+          return;
         }
         // The image dialog's target list is document data, so it is read here, from
         // the same frozen bytes the run receives (`pdf-core/ops/image-edit.ts`).
@@ -161,8 +181,17 @@ export function createDialogOpeners(deps: DialogOpenerDeps) {
           id === 'image-edit'
             ? await listPdfImages(bytes, { signal: controller.signal }).then((images) => images.images)
             : null;
+        // The form that erases by itself has to be there for that, or say why not.
+        if (erasing) await import('pdf-ui/dialog');
         if (stale()) return;
         deps.setImages(listing);
+        // Beside the document it will change. Modals are kept for the decisions that block (password,
+        // close, signature warning, print).
+        // Erasing asked for in the strip of a narrow window has nothing more to ask, and its sheet would
+        // cover the page: it works out of sight.
+        const outOfSight =
+          erasing && coreStore.get().compactViewport && shellStore.get().rightPanel.command !== panelId;
+        if (!outOfSight && panelId !== undefined) openRightPanel(panelId);
         operationDialogOpened(
           {
             tabId: tab.id,
@@ -174,57 +203,44 @@ export function createDialogOpeners(deps: DialogOpenerDeps) {
           },
           spec,
         );
-        // **Every operation opens in the tools panel**, beside the document it will
-        // change, whichever right-dock tab is showing: one capability in one place, with
-        // one set of buttons. Modals are kept for the decisions that block (password,
-        // close, signature warning, export choice, print).
-        openRightPanel('tools');
         // The run's own report knows only its input, not how the typed values got into it.
         const warning = warningLine(stepWarnings(executed), t);
-        if (warning !== null) showNotice(warning);
+        if (warning !== null) showProblem(warning);
+        if (!erasing) return;
+        // The form erases by itself. Until it does, the document stays held: a mark drawn now would
+        // change the version the form was opened for, and close it with nothing erased.
+        await runStarted(controller.signal);
+        if (dialogsStore.get().dialogRun !== null) return;
+        if (controller.signal.aborted) dismissOperationDialog();
+        else showProblem(t('op.runDropped'));
       } catch (error) {
         if (controller.signal.aborted) return;
-        showNotice(failureLine(error, t));
+        showFailure(error, t);
       } finally {
-        if (endOperation(controller)) setBusy(false);
+        endOperation(controller);
       }
     })();
   }
 
   /**
-   * The Help menu's shortcut list. It is deliberately not `openDialog`: that path
-   * freezes the open document's bytes for a run, and help has no document, no bytes
-   * and no run — it answers with no tab open, in either interface mode.
+   * The shortcut list. It is deliberately not `openDialog`: that path freezes the open
+   * document's bytes for a run, and help has no document, no bytes and no run — it answers
+   * with no tab open.
    *
    * A modal surface takes the pointer, so an armed tool is put away first, exactly as
-   * the palette does it: a measure overlay left armed under the dialog would swallow
+   * the tool library does it: a measure overlay left armed under the dialog would swallow
    * its clicks.
    */
   function showShortcuts(): void {
-    /**
-     * `document.activeElement` is `<body>` whenever nothing holds the focus, and `<body>`
-     * is an `HTMLElement` that stays connected for the life of the page: storing it would
-     * make the close path below "focus `<body>`" — the one outcome it exists to prevent.
-     * Only an element that was really focused counts as the opener.
-     */
-    const opener = document.activeElement;
     selectTool('select');
-    shortcutsOpened(opener instanceof HTMLElement && opener !== document.body ? opener : null);
+    shortcutsOpened();
   }
 
   function closeShortcuts(): void {
     shortcutsClosed();
-    /**
-     * Focus goes back where it came from, or to the shell's own first control: the
-     * opener is often a menu trigger that is still mounted, but the palette's search
-     * field is not, and a dialog that leaves focus on `<body>` costs the keyboard user
-     * their place. The same rule the close-tab prompt follows.
-     */
-    requestAnimationFrame(() => {
-      const target = dialogsStore.get().shortcutsTrigger;
-      if (target?.isConnected) target.focus();
-      else document.querySelector<HTMLElement>('[role="menubar"] [role="menuitem"], main button')?.focus();
-    });
+    // The dialog returns the focus to what had it. Nothing had it when the list was asked for in a
+    // library that was opened from the page body.
+    requestAnimationFrame(focusScreenIfLost);
   }
 
   return { openStart, openDialog, showShortcuts, closeShortcuts };
@@ -268,9 +284,9 @@ export function createDialogRuns(deps: DialogRunDeps) {
    * (`resultNeedsReview`) was not, and this is where the report stays reachable.
    */
   const deliveredNotice = (text: string, title: string, report: OpRunResult['report']): void =>
-    showNotice(text, { label: t('op.result.details'), run: () => reportOpened(title, report) });
+    showResult(text, { label: t('op.result.details'), run: () => reportOpened(title, report) });
 
-  /** The result of the operation open in the tools panel. */
+  /** The result of the operation open in the right panel. */
   async function dialogResult(result: OpRunResult): Promise<void> {
     const { dialogInput: input, dialogSpec: spec } = dialogsStore.get();
     if (input === null || spec === null) return;
@@ -288,37 +304,31 @@ export function createDialogRuns(deps: DialogRunDeps) {
       tab.working.id !== input.workingId ||
       deps.session.active?.id !== input.tabId
     ) {
-      showNotice(t('op.runDropped'));
+      showProblem(t('op.runDropped'));
       dismissOperationDialog();
       return;
     }
     const first = result.files[0];
     if (first === undefined) {
-      showNotice(emptyNotice(result));
-      dismissOperationDialog();
-      return;
-    }
-    if (isBusy() || operationRunning()) {
-      refuseBusy(t);
+      showResult(emptyNotice(result));
+      operationDialogDone({ tabId: input.tabId, id: spec.id });
       return;
     }
     const kind = result.deliver ?? spec.resultKind;
-    // The result was made without the words of an open text box, and their page may be gone in it:
-    // it waits in its review, which the form shows when nothing took the result.
-    if (kind === 'replace' && openTextOf(tab.id) !== null) {
-      showNotice(openTextNotice(tab.id, true, t));
+    if (kind === 'replace') {
+      // A result made beside text that is still being typed waits in its review, which the form shows
+      // when nothing took the result.
+      await writeDocument(deps, (write) => replaceDocument(write, first.bytes, result, input, spec), input);
       return;
     }
-    const controller = beginOperation();
-    setBusy(true);
     /**
      * The dialog is done the moment its result action has been taken, and it closes
      * here rather than waiting for a "Kapat" press. Two reasons: the outcome is
-     * already reported where the product says it belongs — the notice line, the
-     * History dock and the save report — and a dialog left mounted past its last action leaves an
+     * already reported where the product says it belongs — the message, the
+     * History panel and the save report — and a dialog left mounted past its last action leaves an
      * invisible Base UI backdrop over the shell, which swallows the next click anywhere in the app.
      */
-    try {
+    await runGatedOperation(t, async (signal) => {
       if (kind === 'download') {
         downloadFiles(result.files);
         deliveredNotice(
@@ -328,63 +338,65 @@ export function createDialogRuns(deps: DialogRunDeps) {
           t(spec.titleKey),
           result.report,
         );
-        dismissOperationDialog();
+        operationDialogDone({ tabId: input.tabId, id: spec.id });
         return;
       }
-      if (kind === 'new-tab') {
-        const warning = await deps.openProducedTab(first.name, first.bytes, controller.signal, tab.sensitive);
-        deliveredNotice(
-          appendWarning(
-            result.noticeKey === undefined
-              ? t('op.result.opened', { name: first.name })
-              : t(result.noticeKey, result.noticeParams ?? {}),
-            warning,
-          ),
-          t(spec.titleKey),
-          result.report,
-        );
-        dismissOperationDialog();
-        return;
-      }
-      const next = await applyProducedBytes(
-        documentContext(deps.session, t, tab, handle),
-        first.bytes,
-        result.report.pageCount,
-        { key: spec.titleKey },
-        result.report.engine,
-        result.report.steps,
-        { signal: controller.signal },
-        spec.id === 'redact' ? { annotations: [], measures: [], redactions: [] } : undefined,
-      );
-      swapHandle(t, tab.id, next);
-      if (spec.id === 'redact') {
-        /**
-         * The words this redaction removed, read from the bytes it ran on — the marks
-         * the run received are frozen in `dialogContext`, and `input.bytes` is the
-         * version they were measured against. Taken *before* the notice
-         * because the audit that needs them runs later, on bytes where those words are
-         * already gone.
-         */
-        const marks = deps.dialogContext?.redactions ?? [];
-        void redactionNeedles(input.bytes, marks, { signal: controller.signal })
-          .then((terms) => redactedWordsRead(tab.id, terms))
-          .catch(() => undefined);
-      }
+      const warning = await deps.openProducedTab(first.name, first.bytes, signal, tab.sensitive);
       deliveredNotice(
-        result.noticeKey === undefined
-          ? t('op.result.applied', { label: t(spec.titleKey) })
-          : `${t(result.noticeKey, result.noticeParams ?? {})} ${t('op.result.undoHint')}`,
+        appendWarning(
+          result.noticeKey === undefined
+            ? t('op.result.opened', { name: first.name })
+            : t(result.noticeKey, result.noticeParams ?? {}),
+          warning,
+        ),
         t(spec.titleKey),
         result.report,
       );
-      dismissOperationDialog();
-      return;
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      showNotice(failureLine(error, t));
-    } finally {
-      if (endOperation(controller)) setBusy(false);
+      operationDialogDone({ tabId: input.tabId, id: spec.id });
+    });
+  }
+
+  /** Make the result of `spec`'s run the document's next version. */
+  async function replaceDocument(
+    { tab, context, signal }: DocumentWrite,
+    bytes: Uint8Array,
+    result: OpRunResult,
+    input: DialogInput,
+    spec: OperationDialogSpec,
+  ): Promise<void> {
+    const next = await applyProducedBytes(
+      context,
+      bytes,
+      result.report.pageCount,
+      { key: spec.titleKey },
+      result.report.engine,
+      result.report.steps,
+      { signal },
+      spec.id === 'redact' ? { annotations: [], measures: [], redactions: [] } : undefined,
+    );
+    swapHandle(t, tab.id, next);
+    if (spec.id === 'redact') {
+      /**
+       * The words this redaction removed, read from the bytes it ran on — the marks
+       * the run received are frozen in `dialogContext`, and `input.bytes` is the
+       * version they were measured against. Taken *before* the notice
+       * because the audit that needs them runs later, on bytes where those words are
+       * already gone.
+       */
+      const marks = deps.dialogContext?.redactions ?? [];
+      void redactionNeedles(input.bytes, marks, { signal })
+        .then((terms) => redactedWordsRead(tab.id, terms))
+        .catch(() => undefined);
     }
+    operationApplied(tab.id, t(spec.titleKey), result.report);
+    showChange(
+      result.noticeKey === undefined
+        ? t('op.result.applied', { label: t(spec.titleKey) })
+        : t(result.noticeKey, result.noticeParams ?? {}),
+      deps.session,
+      tab.id,
+    );
+    operationDialogDone({ tabId: input.tabId, id: spec.id });
   }
 
   /**
@@ -396,7 +408,7 @@ export function createDialogRuns(deps: DialogRunDeps) {
     if (spec === null) return;
     const first = result.files[0];
     if (first === undefined) {
-      showNotice(emptyNotice(result));
+      showResult(emptyNotice(result));
       closeStartDialog();
       return;
     }
@@ -406,12 +418,11 @@ export function createDialogRuns(deps: DialogRunDeps) {
       closeStartDialog();
       return;
     }
-    if (isBusy() || operationRunning()) {
+    const controller = beginOperation();
+    if (controller === null) {
       refuseBusy(t);
       return;
     }
-    const controller = beginOperation();
-    setBusy(true);
     try {
       const warning = await deps.openProducedTab(first.name, first.bytes, controller.signal);
       closeStartDialog();
@@ -422,9 +433,9 @@ export function createDialogRuns(deps: DialogRunDeps) {
       );
     } catch (error) {
       if (controller.signal.aborted) return;
-      showNotice(failureLine(error, t));
+      showFailure(error, t);
     } finally {
-      if (endOperation(controller)) setBusy(false);
+      endOperation(controller);
     }
   }
 
@@ -432,11 +443,11 @@ export function createDialogRuns(deps: DialogRunDeps) {
   async function unlockActiveCopy(): Promise<void> {
     const tab = deps.session.active;
     const password = tab === null ? undefined : deps.lockedTabs.get(tab.id);
-    if (tab === null || password === undefined || isBusy()) return;
-    setBusy(true);
+    if (tab === null || password === undefined) return;
     // The progress overlay's Cancel aborts the running operation: registering the run is what
     // makes that button stop this work rather than nothing.
     const controller = beginOperation();
+    if (controller === null) return;
     try {
       // Loaded on demand: unlocking is reached by a gesture, so it stays off the first paint.
       const { unlockDocument } = await import('pdf-core/ops/security');
@@ -457,13 +468,12 @@ export function createDialogRuns(deps: DialogRunDeps) {
         .filter((entry) => entry.kind === 'lost')
         .map((entry) => t(entry.key, entry.params ?? {}))
         .join(' ');
-      showNotice(appendWarning(appendWarning(t('locked.done'), lost === '' ? null : lost), warning));
+      showResult(appendWarning(appendWarning(t('locked.done'), lost === '' ? null : lost), warning));
     } catch (error) {
-      showNotice(failureLine(error, t));
+      showFailure(error, t);
     } finally {
       endOperation(controller);
       setProgress(null);
-      setBusy(false);
     }
   }
 

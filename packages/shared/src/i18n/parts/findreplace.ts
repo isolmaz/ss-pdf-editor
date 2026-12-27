@@ -12,8 +12,6 @@ export const findReplacePart = {
   'findReplace.wholeWord': 'Yalnızca tam sözcük',
   'findReplace.done': '{count} eşleşme değiştirildi.',
   'findReplace.fromFindBar': 'Değiştir…',
-  'cmd.findReplace.label': 'Bul ve değiştir…',
-  'home.tool.findReplace': 'Eski metin silinir, yenisi aynı yere aynı boyut ve renkte yazılır.',
   'op.progress.findReplace.read': 'Sayfalar okunuyor',
   'op.note.findReplace.replaced': '{count} eşleşme değiştirildi (sayfa {pages}).',
   'op.note.findReplace.shrunk':

@@ -11,8 +11,9 @@ import type { Translator } from 'pdf-shared';
 import type { StampSource } from 'pdf-ui/dialog';
 import type { MarkTarget, StampPlacement } from 'pdf-ui/tools';
 import { addImageStamp, resizeImageStamp } from '../../lazy-ops';
-import { armStampTool, coreStore, selectTool, showNotice } from '../core/core-store';
+import { armStampTool, coreStore, selectTool } from '../core/core-store';
 import { refuseEdit } from '../core/document';
+import { showProblem, showResult } from '../core/toast-store';
 import type { WriteFileAnnotation } from '../marks/host';
 import { openSignatureDialog, signatureChosen } from './stamps-store';
 
@@ -29,7 +30,7 @@ export function stampKind(role: StampSource['role'], t: Translator): string {
 /** Arm the `stamp` tool with a picture; the next click on a page places it. */
 export function armStamp(source: StampSource, t: Translator): void {
   armStampTool(source);
-  showNotice(t('sig.placing'));
+  showResult(t('sig.placing'));
 }
 
 /** The click that places the armed picture: one `/Stamp`, one journal step, then selected. */
@@ -81,8 +82,8 @@ export function resizeStamp(
 ): void {
   const { t } = deps;
   const target = deps.targets.find((candidate) => candidate.key === key);
-  if (target === undefined || target.family !== 'existing' || target.resizable !== true) {
-    showNotice(t('stamp.notResizable'));
+  if (target === undefined || target.family !== 'existing' || target.resizable !== 'scaled') {
+    showProblem(t('stamp.notResizable'));
     return;
   }
   deps.writeFileAnnotation(
@@ -130,7 +131,7 @@ export async function onImagePicked(file: File, t: Translator): Promise<void> {
     source = null;
   }
   if (source === null) {
-    showNotice(t('img.add.failed', { name: file.name }));
+    showProblem(t('img.add.failed', { name: file.name }));
     return;
   }
   armStamp(source, t);
@@ -148,5 +149,5 @@ export function placeSignature(
 ): void {
   const kept = signatureChosen(source, remember, canRemember);
   armStamp(source, t);
-  if (!kept) showNotice(`${t('sig.placing')} ${t('sig.notRemembered')}`);
+  if (!kept) showResult(`${t('sig.placing')} ${t('sig.notRemembered')}`);
 }

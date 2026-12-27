@@ -32,6 +32,7 @@ import {
   planMarkRemoval,
   planMarkTransform,
   removalCount,
+  resizedMark,
   withThreadRecords,
 } from './annotation-interaction';
 
@@ -460,7 +461,7 @@ describe('buildMarkTargets geometry of the session’s own marks', () => {
         pageRotation: () => 0,
         labelFor: (_family, messageKey) => messageKey,
       })[0]?.resizable;
-    expect(resizable(fileAnnotation('s', { subtype: 'Stamp', kind: null }))).toBe(true);
+    expect(resizable(fileAnnotation('s', { subtype: 'Stamp', kind: null }))).toBe('scaled');
     expect(resizable(fileAnnotation('s', { subtype: 'Stamp', kind: null }), null)).toBeUndefined();
     expect(resizable(fileAnnotation('s', { subtype: 'Stamp', kind: null, rect: null }))).toBeUndefined();
     expect(resizable(fileAnnotation('h', { subtype: 'Highlight' }))).toBeUndefined();
@@ -518,6 +519,39 @@ describe('planMarkTransform with nothing to move', () => {
     const plan = planMarkTransform(input, targetsOf(input), ['measure:m0'], { dx: 5, dy: 5, rotation: 90 });
     expect(plan.measures[0]).toBe(empty);
     expect(plan.measures).toBe(input.measures);
+  });
+});
+
+describe('resizedMark', () => {
+  it('keeps the direction a line was drawn in, and a level line level', () => {
+    const line: AnnotationMark = {
+      ...highlight('l', [[100, 50, 300, 50]]),
+      kind: 'shapes',
+      shape: 'line',
+      rect: [300, 50, 100, 50],
+      strokes: [[300, 50, 100, 50]],
+    };
+    expect(resizedMark(line, [100, 50, 400, 50])).toEqual({
+      ...line,
+      quads: [[100, 50, 400, 50]],
+      rect: [400, 50, 100, 50],
+      strokes: [[400, 50, 100, 50]],
+    });
+  });
+
+  it('gives no box or strokes to a shape that has none', () => {
+    const square: AnnotationMark = { ...highlight('s', [[0, 0, 10, 10]]), kind: 'shapes', shape: 'square' };
+    expect(resizedMark(square, [0, 0, 30, 20])).toEqual({ ...square, quads: [[0, 0, 30, 20]] });
+  });
+
+  it.each([90, 270] as const)('fills the new box on the page with a mark turned by %d', (rotation) => {
+    const turned = { ...ink('i', [100, 100, 200, 140], [[100, 100, 200, 140]]), rotation };
+    // The 100 × 40 stroke is painted 40 wide and 100 high; its box is pulled to 80 wide.
+    const pulled = [130, 70, 210, 170] as const;
+    const after = resizedMark(turned, pulled);
+    expect(after.quads).toEqual([[120, 80, 220, 160]]);
+    expect(after.strokes).toEqual([[120, 80, 220, 160]]);
+    expect(targetsOf({ annotations: [after] })[0]?.boxes).toEqual([pulled]);
   });
 });
 

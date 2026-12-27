@@ -124,14 +124,21 @@ interface Spies {
   readonly onPageAction: Mock;
 }
 
+/** Where the pages of a move stand once it has run. */
+const shifted = ({ toIndex, pages = [] }: { toIndex: number; pages?: readonly number[] }) =>
+  pages.map((_page, offset) => toIndex + offset);
+
 function Host({
   spies,
   initial,
+  movesRun = true,
   ...props
 }: Partial<PagesPanelProps> & {
   readonly document: PdfDocumentHandle;
   readonly spies: Spies;
   readonly initial: readonly number[];
+  /** As the shell does, a move that runs selects the moved pages at their new place. */
+  readonly movesRun?: boolean;
 }) {
   const [selected, setSelected] = useState(initial);
   const onSelectionChange = useCallback(
@@ -141,21 +148,31 @@ function Host({
     },
     [spies],
   );
+  const onPageAction: PagesPanelProps['onPageAction'] = (action) => {
+    spies.onPageAction(action);
+    if (movesRun && action.kind === 'move') setSelected(shifted(action));
+  };
   return (
     <PagesPanel
+      documentId="a"
       t={t}
       currentPage={0}
       selectedPages={selected}
       onSelectionChange={onSelectionChange}
       onGoToPage={spies.onGoToPage}
-      onPageAction={spies.onPageAction}
+      onPageAction={onPageAction}
       editing
       {...props}
     />
   );
 }
 
-function show(props: Partial<PagesPanelProps> & { readonly initial?: readonly number[] } = {}) {
+function show(
+  props: Partial<PagesPanelProps> & {
+    readonly initial?: readonly number[];
+    readonly movesRun?: boolean;
+  } = {},
+) {
   const spies: Spies = { onSelectionChange: vi.fn(), onGoToPage: vi.fn(), onPageAction: vi.fn() };
   const { initial = [], document: given, ...rest } = props;
   const doc = given === undefined ? fakeDocument(5) : null;
@@ -184,7 +201,6 @@ const activeGaps = () =>
   gaps()
     .filter((gap) => gap.className.includes('bg-pdf-accent'))
     .map((gap) => Number(gap.getAttribute('data-gap')));
-const toolbar = (count: number) => screen.getByRole('toolbar', { name: `Selection: ${count} page(s)` });
 
 /* ---------------------------------------------------------------------------------------- */
 
@@ -434,16 +450,18 @@ describe('PagesPanel keyboard', () => {
     expect(onSelectionChange).toHaveBeenCalledTimes(2);
   });
 
-  it('clears the selection with Escape, from a page and from the list itself', async () => {
+  it('leaves Escape to the shell, which puts the tool away before it clears the selection', async () => {
     const { user, onSelectionChange } = show({ initial: [1, 2] });
     act(() => option(2).focus());
-    await user.keyboard('{Escape}');
-    expect(onSelectionChange).toHaveBeenLastCalledWith([]);
+    const taken = !fireEvent.keyDown(option(2), { key: 'Escape' });
+    expect(taken).toBe(false);
+    expect(onSelectionChange).not.toHaveBeenCalled();
 
-    fireEvent.click(option(1));
-    fireEvent.keyDown(listbox(), { key: 'Escape' });
-    expect(onSelectionChange).toHaveBeenLastCalledWith([]);
-    expect(selectedOptions()).toEqual([]);
+    // The range of the next Shift click starts anew.
+    await user.click(option(2));
+    fireEvent.keyDown(option(2), { key: 'Escape' });
+    fireEvent.click(option(4), { shiftKey: true });
+    expect(selectedOptions()).toEqual([4]);
   });
 
   it('selects every page with Ctrl+A pressed on the list itself', () => {
@@ -456,22 +474,34 @@ describe('PagesPanel keyboard', () => {
     const { user, onPageAction, onSelectionChange } = show({ initial: [2] });
     act(() => option(3).focus());
     await user.keyboard('{Alt>}{ArrowUp}{/Alt}');
-    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 1 });
-    expect(onSelectionChange).toHaveBeenLastCalledWith([1]);
+    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 1, pages: [2] });
+    expect(selectedOptions()).toEqual([2]);
+    // The focus follows the page.
+    expect(document.activeElement).toBe(option(2));
 
     await user.keyboard('{Control>}{ArrowDown}{ArrowDown}{/Control}');
-    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 3 });
-    expect(onSelectionChange).toHaveBeenLastCalledWith([3]);
+    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 3, pages: [2] });
+    expect(selectedOptions()).toEqual([4]);
     fireEvent.keyDown(option(4), { key: 'ArrowUp', metaKey: true });
-    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 2 });
+    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 2, pages: [3] });
+    // The shell selects the moved pages; the list only asks for the move.
+    expect(onSelectionChange).not.toHaveBeenCalled();
   });
 
   it('moves a block of pages together', async () => {
-    const { user, onPageAction, onSelectionChange } = show({ initial: [1, 2] });
+    const { user, onPageAction } = show({ initial: [1, 2] });
     act(() => option(2).focus());
     await user.keyboard('{Alt>}{ArrowDown}{/Alt}');
-    expect(onPageAction).toHaveBeenCalledExactlyOnceWith({ kind: 'move', toIndex: 2 });
-    expect(onSelectionChange).toHaveBeenLastCalledWith([2, 3]);
+    expect(onPageAction).toHaveBeenCalledExactlyOnceWith({ kind: 'move', toIndex: 2, pages: [1, 2] });
+    expect(selectedOptions()).toEqual([3, 4]);
+  });
+
+  it('leaves the selection and the focus where they are while a move waits, or when it is refused', async () => {
+    const { user } = show({ initial: [2], movesRun: false });
+    act(() => option(3).focus());
+    await user.keyboard('{Alt>}{ArrowUp}{/Alt}');
+    expect(selectedOptions()).toEqual([3]);
+    expect(document.activeElement).toBe(option(3));
   });
 
   it('does not move past either end, and does not move an empty selection', async () => {
@@ -493,154 +523,50 @@ describe('PagesPanel keyboard', () => {
   });
 });
 
-describe('PagesPanel selection toolbar', () => {
-  it('appears only with a selection, and names its size', () => {
-    const empty = show();
-    expect(screen.queryByRole('toolbar')).toBeNull();
-    empty.unmount();
-
-    show({ initial: [0, 1] });
-    expect(toolbar(2)).toBeTruthy();
-  });
-
-  it('turns the selection into one action each', async () => {
-    const onExtract = vi.fn();
-    const { user, onPageAction } = show({ initial: [1, 2], onExtract });
-    const bar = within(toolbar(2));
-    await user.click(bar.getByRole('button', { name: 'Rotate left' }));
-    await user.click(bar.getByRole('button', { name: 'Rotate right' }));
-    await user.click(bar.getByRole('button', { name: 'Duplicate pages' }));
-    await user.click(bar.getByRole('button', { name: 'Delete pages' }));
-    await user.click(bar.getByRole('button', { name: 'Extract pages' }));
+describe('PagesPanel deleting with the keyboard', () => {
+  it('deletes the selection with Delete or Backspace, but never every page', async () => {
+    const { user, onPageAction } = show({ initial: [0, 1] });
+    act(() => option(2).focus());
+    await user.keyboard('{Delete}{Backspace}');
     expect(onPageAction.mock.calls).toEqual([
-      [{ kind: 'rotate', direction: 'left' }],
-      [{ kind: 'rotate', direction: 'right' }],
-      [{ kind: 'duplicate' }],
-      [{ kind: 'delete' }],
+      [{ kind: 'delete', pages: [0, 1] }],
+      [{ kind: 'delete', pages: [0, 1] }],
     ]);
-    expect(onExtract).toHaveBeenCalledOnce();
+    await user.keyboard('{Control>}a{/Control}{Delete}');
+    expect(onPageAction).toHaveBeenCalledTimes(2);
   });
 
-  it('moves the selection up or down one place with its buttons', async () => {
-    const { user, onPageAction, onSelectionChange } = show({ initial: [2] });
-    const bar = within(toolbar(1));
-    await user.click(bar.getByRole('button', { name: 'Move up' }));
-    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 1 });
-    expect(onSelectionChange).toHaveBeenLastCalledWith([1]);
-    await user.click(bar.getByRole('button', { name: 'Move down' }));
-    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'move', toIndex: 2 });
-    expect(onSelectionChange).toHaveBeenLastCalledWith([2]);
+  it('deletes nothing without a selection or while viewing', async () => {
+    const none = show();
+    act(() => option(1).focus());
+    await none.user.keyboard('{Delete}');
+    expect(none.onPageAction).not.toHaveBeenCalled();
+    none.unmount();
+
+    const viewing = show({ initial: [0], editing: false });
+    act(() => option(1).focus());
+    await viewing.user.keyboard('{Delete}{Alt>}{ArrowDown}{/Alt}');
+    expect(viewing.onPageAction).not.toHaveBeenCalled();
   });
 
-  it('offers no move beyond the first or last place, and no delete of every page', () => {
-    const first = show({ initial: [0] });
-    expect(within(toolbar(1)).getByRole('button', { name: 'Move up' }).hasAttribute('disabled')).toBe(true);
-    expect(within(toolbar(1)).getByRole('button', { name: 'Move down' }).hasAttribute('disabled')).toBe(
-      false,
-    );
-    first.unmount();
-
-    const last = show({ initial: [3, 4] });
-    expect(within(toolbar(2)).getByRole('button', { name: 'Move down' }).hasAttribute('disabled')).toBe(true);
-    expect(within(toolbar(2)).getByRole('button', { name: 'Move up' }).hasAttribute('disabled')).toBe(false);
-    last.unmount();
-
-    show({ initial: [0, 1, 2, 3, 4] });
-    expect(within(toolbar(5)).getByRole('button', { name: 'Delete pages' }).hasAttribute('disabled')).toBe(
-      true,
-    );
-  });
-
-  it('disables every action while viewing, and extraction without a dialog', () => {
-    const viewing = show({ initial: [1], editing: false, onExtract: () => {} });
-    for (const name of [
-      'Rotate left',
-      'Rotate right',
-      'Duplicate pages',
-      'Delete pages',
-      'Extract pages',
-      'Move up',
-      'Move down',
-    ]) {
-      expect(within(toolbar(1)).getByRole('button', { name }).hasAttribute('disabled')).toBe(true);
-    }
-    expect(within(toolbar(1)).getByRole('spinbutton').hasAttribute('disabled')).toBe(true);
-    viewing.unmount();
-
-    show({ initial: [1] });
-    expect(within(toolbar(1)).getByRole('button', { name: 'Extract pages' }).hasAttribute('disabled')).toBe(
-      true,
-    );
+  it('puts the focus on the last page when the one that had it was deleted', () => {
+    const spies: Spies = { onSelectionChange: vi.fn(), onGoToPage: vi.fn(), onPageAction: vi.fn() };
+    const { rerender } = render(<Host spies={spies} initial={[4]} document={fakeDocument(5).handle} />);
+    act(() => option(5).focus());
+    rerender(<Host spies={spies} initial={[4]} document={fakeDocument(4).handle} />);
+    expect(document.activeElement).toBe(option(4));
   });
 });
 
-describe('PagesPanel "move to"', () => {
-  const field = () => within(toolbar(1)).getByRole('spinbutton', { name: 'Move to' }) as HTMLInputElement;
-  const submit = () => within(toolbar(1)).getByRole('button', { name: 'Move to' });
-
-  it('bounds the field by the places that remain', () => {
-    show({ initial: [0, 1] });
-    const input = within(toolbar(2)).getByRole('spinbutton') as HTMLInputElement;
-    expect([input.min, input.max]).toEqual(['1', '4']);
-  });
-
-  it('keeps the field at least one wide when every page is selected', () => {
-    show({ initial: [0, 1, 2, 3, 4] });
-    const input = within(toolbar(5)).getByRole('spinbutton') as HTMLInputElement;
-    expect(input.max).toBe('1');
-  });
-
-  it('moves the selection to the typed place, keeps it selected and clears the field', async () => {
-    const { user, onPageAction, onSelectionChange } = show({ initial: [0] });
-    expect(submit().hasAttribute('disabled')).toBe(true);
-    await user.type(field(), '3');
-    expect(submit().hasAttribute('disabled')).toBe(false);
-    await user.click(submit());
-    expect(onPageAction).toHaveBeenCalledExactlyOnceWith({ kind: 'move', toIndex: 2 });
-    expect(onSelectionChange).toHaveBeenLastCalledWith([2]);
-    expect(field().value).toBe('');
-  });
-
-  it('submits with Enter in the field', async () => {
-    const { user, onPageAction } = show({ initial: [1, 2] });
-    await user.type(within(toolbar(2)).getByRole('spinbutton'), '1{Enter}');
-    expect(onPageAction).toHaveBeenCalledExactlyOnceWith({ kind: 'move', toIndex: 0 });
-  });
-
-  it('offers nothing to submit for a blank field', async () => {
-    const { user } = show({ initial: [0] });
-    await user.type(field(), '   ');
-    expect(submit().hasAttribute('disabled')).toBe(true);
-  });
-});
-
-describe('PagesPanel quick actions on a thumbnail', () => {
-  it('rotates or deletes that page alone, without selecting it through the click', async () => {
-    const { user, onPageAction, onSelectionChange, onGoToPage } = show({ initial: [0, 1] });
-    const card = within(option(4));
-    await user.click(card.getByRole('button', { name: 'Rotate right' }));
-    expect(onSelectionChange).toHaveBeenLastCalledWith([3]);
-    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'rotate', direction: 'right', pages: [3] });
-
-    await user.click(card.getByRole('button', { name: 'Rotate left' }));
-    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'rotate', direction: 'left', pages: [3] });
-
-    await user.click(card.getByRole('button', { name: 'Delete pages' }));
-    expect(onPageAction).toHaveBeenLastCalledWith({ kind: 'delete', pages: [3] });
-    expect(onPageAction).toHaveBeenCalledTimes(3);
+describe('PagesPanel choosing several', () => {
+  it('adds and removes a page with a plain click, without walking anywhere', async () => {
+    const { user, onGoToPage } = show({ several: true });
+    await user.click(option(1));
+    await user.click(option(3));
+    expect(selectedOptions()).toEqual([1, 3]);
+    await user.click(option(1));
+    expect(selectedOptions()).toEqual([3]);
     expect(onGoToPage).not.toHaveBeenCalled();
-  });
-
-  it('cannot delete the only page', () => {
-    show({ document: fakeDocument(1).handle });
-    expect(within(option(1)).getByRole('button', { name: 'Delete pages' }).hasAttribute('disabled')).toBe(
-      true,
-    );
-  });
-
-  it('is not there while viewing', () => {
-    show({ editing: false });
-    expect(within(option(1)).queryByRole('button')).toBeNull();
   });
 });
 
@@ -726,31 +652,31 @@ describe('PagesPanel dragging', () => {
   });
 
   it('moves the dragged page to the gap it is dropped on, counting the places that remain', () => {
-    const { onPageAction, onSelectionChange } = show();
+    const { onPageAction } = show();
     dnd.dragStart(option(1), { dataTransfer: transfer() });
     frame(4);
     dnd.dragOver(option(4), { clientY: 180, dataTransfer: transfer() });
     expect(dnd.drop(option(4), { dataTransfer: transfer() })).toBe(false);
-    expect(onPageAction).toHaveBeenCalledExactlyOnceWith({ kind: 'move', toIndex: 3 });
-    expect(onSelectionChange).toHaveBeenLastCalledWith([3]);
+    expect(onPageAction).toHaveBeenCalledExactlyOnceWith({ kind: 'move', toIndex: 3, pages: [0] });
+    expect(selectedOptions()).toEqual([4]);
     expect(activeGaps()).toEqual([]);
   });
 
   it('moves a dragged block together, and a drop above it lands before the pages that follow', () => {
-    const { onPageAction, onSelectionChange } = show({ initial: [3, 4] });
+    const { onPageAction } = show({ initial: [3, 4] });
     dnd.dragStart(option(4), { dataTransfer: transfer() });
     frame(1);
     dnd.dragOver(option(1), { clientY: 120, dataTransfer: transfer() });
     dnd.drop(option(1), { dataTransfer: transfer() });
-    expect(onPageAction).toHaveBeenCalledExactlyOnceWith({ kind: 'move', toIndex: 0 });
-    expect(onSelectionChange).toHaveBeenLastCalledWith([0, 1]);
+    expect(onPageAction).toHaveBeenCalledExactlyOnceWith({ kind: 'move', toIndex: 0, pages: [3, 4] });
+    expect(selectedOptions()).toEqual([1, 2]);
   });
 
   it('drops on the page itself when no gap was shown', () => {
     const { onPageAction } = show();
     dnd.dragStart(option(5), { dataTransfer: transfer() });
     dnd.drop(option(2), { dataTransfer: transfer() });
-    expect(onPageAction).toHaveBeenCalledExactlyOnceWith({ kind: 'move', toIndex: 1 });
+    expect(onPageAction).toHaveBeenCalledExactlyOnceWith({ kind: 'move', toIndex: 1, pages: [4] });
   });
 
   it('drops on the list itself at the shown gap, or at the end when none is shown', () => {
@@ -759,13 +685,13 @@ describe('PagesPanel dragging', () => {
     frame(2);
     dnd.dragOver(option(2), { clientY: 120, dataTransfer: transfer() });
     dnd.drop(listbox(), { dataTransfer: transfer() });
-    expect(first.onPageAction).toHaveBeenCalledExactlyOnceWith({ kind: 'move', toIndex: 1 });
+    expect(first.onPageAction).toHaveBeenCalledExactlyOnceWith({ kind: 'move', toIndex: 1, pages: [4] });
     first.unmount();
 
     const second = show();
     dnd.dragStart(option(1), { dataTransfer: transfer() });
     dnd.drop(listbox(), { dataTransfer: transfer() });
-    expect(second.onPageAction).toHaveBeenCalledExactlyOnceWith({ kind: 'move', toIndex: 4 });
+    expect(second.onPageAction).toHaveBeenCalledExactlyOnceWith({ kind: 'move', toIndex: 4, pages: [0] });
   });
 
   it('does nothing for a drop that did not start here', () => {
@@ -834,10 +760,10 @@ describe('PagesPanel thumbnails', () => {
     ];
     expect(pageIndex).toBe(1);
     expect(canvas).toBe(holderOf(2).querySelector('canvas'));
-    expect([canvas.width, canvas.height]).toEqual([104, 156]);
-    expect(renderOptions.scale).toBe(104 / 200);
+    expect([canvas.width, canvas.height]).toEqual([112, 168]);
+    expect(renderOptions.scale).toBe(112 / 200);
     expect(renderOptions.signal.aborted).toBe(false);
-    expect((holderOf(2).parentElement as HTMLElement).style.height).toBe('156px');
+    expect((holderOf(2).parentElement as HTMLElement).style.height).toBe('168px');
     expect(holderOf(1).querySelector('canvas')).toBeNull();
 
     reveal(holderOf(2));
@@ -850,7 +776,7 @@ describe('PagesPanel thumbnails', () => {
     reveal(holderOf(2));
     await waitFor(() => expect(holderOf(2).querySelector('canvas')).not.toBeNull());
     const first = holderOf(2).querySelector('canvas') as HTMLCanvasElement;
-    expect(first.width).toBe(104);
+    expect(first.width).toBe(112);
     expect(option(2).querySelectorAll('[data-thumbnail-marks] > div')).toHaveLength(1);
 
     reveal(holderOf(2), false);
@@ -859,7 +785,7 @@ describe('PagesPanel thumbnails', () => {
     expect([first.width, first.height]).toEqual([0, 0]);
     expect(option(2).querySelector('[data-thumbnail-marks]')).toBeNull();
     // The item keeps its height, so the list does not move under the reader.
-    expect((holderOf(2).parentElement as HTMLElement).style.height).toBe('156px');
+    expect((holderOf(2).parentElement as HTMLElement).style.height).toBe('168px');
 
     reveal(holderOf(2));
     await waitFor(() => expect(holderOf(2).querySelector('canvas')).not.toBeNull());
@@ -913,7 +839,7 @@ describe('PagesPanel thumbnails', () => {
     reveal(holderOf(1));
     await waitFor(() => expect(holderOf(1).querySelector('canvas')).not.toBeNull());
     const drawn = holderOf(1).querySelector('canvas') as HTMLCanvasElement;
-    expect(drawn.width).toBe(104);
+    expect(drawn.width).toBe(112);
 
     // A new revision of the document draws over the picture, and the old buffer is let go.
     const next = fakeDocument(2);
@@ -1024,17 +950,60 @@ describe('PagesPanel thumbnails', () => {
     await waitFor(() => expect(second.renderPage).toHaveBeenCalledOnce());
   });
 
-  it('starts a fresh thumbnail when the document version changes', async () => {
+  it('shows no picture of the document before when another one takes its place', async () => {
+    const spies: Spies = { onSelectionChange: vi.fn(), onGoToPage: vi.fn(), onPageAction: vi.fn() };
+    const host = (documentId: string) => (
+      <Host
+        spies={spies}
+        initial={[]}
+        document={fakeDocument(1).handle}
+        documentId={documentId}
+        version="source"
+      />
+    );
+    const { rerender } = render(host('a'));
+    reveal(holderOf(1));
+    await waitFor(() => expect(holderOf(1).querySelector('canvas')).not.toBeNull());
+
+    rerender(host('b'));
+    expect(holderOf(1).querySelector('canvas')).toBeNull();
+  });
+
+  it('draws a new document version in the same element, with the old picture up until then', async () => {
     const doc = fakeDocument(1);
     const spies: Spies = { onSelectionChange: vi.fn(), onGoToPage: vi.fn(), onPageAction: vi.fn() };
     const { rerender } = render(<Host spies={spies} initial={[]} document={doc.handle} version="a" />);
     reveal(holderOf(1));
     await waitFor(() => expect(holderOf(1).querySelector('canvas')).not.toBeNull());
 
+    // What a press lands on: the browser sends no click when it is gone before the release.
+    const pressed = option(1).querySelector('[data-thumbnail-page]');
+    const old = holderOf(1).querySelector('canvas');
     rerender(<Host spies={spies} initial={[]} document={doc.handle} version="b" />);
-    expect(holderOf(1).querySelector('canvas')).toBeNull();
+    expect(option(1).querySelector('[data-thumbnail-page]')).toBe(pressed);
+    expect(holderOf(1).querySelector('canvas')).toBe(old);
     reveal(holderOf(1));
-    await waitFor(() => expect(doc.renderPage).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(holderOf(1).querySelector('canvas')).not.toBe(old));
+    expect(doc.renderPage).toHaveBeenCalledTimes(2);
+    expect(holderOf(1).className).toContain('pointer-events-none');
+  });
+
+  it('shows no picture rather than the old one when a new version cannot be drawn', async () => {
+    let broken = false;
+    const doc = fakeDocument(1, {
+      renderPage: async () => {
+        if (broken) throw new Error('cannot draw');
+      },
+    });
+    const spies: Spies = { onSelectionChange: vi.fn(), onGoToPage: vi.fn(), onPageAction: vi.fn() };
+    const { rerender } = render(<Host spies={spies} initial={[]} document={doc.handle} version="a" />);
+    reveal(holderOf(1));
+    await waitFor(() => expect(holderOf(1).querySelector('canvas')).not.toBeNull());
+
+    broken = true;
+    rerender(<Host spies={spies} initial={[]} document={doc.handle} version="b" />);
+    reveal(holderOf(1));
+    await waitFor(() => expect(holderOf(1).querySelector('canvas')).toBeNull());
   });
 
   it('stops watching a thumbnail that is gone', () => {

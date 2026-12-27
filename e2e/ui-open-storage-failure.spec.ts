@@ -20,7 +20,7 @@ import { recordNotices } from './app-helpers';
 import { injectEngineFaults, requestCount } from './engine-faults';
 import { expect, test } from './test';
 import { labelledPdf } from './tool-fixture';
-import { CANVAS, encodePng, openPdf } from './ui-helpers';
+import { CANVAS, encodePng, menuButton, openPdf } from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
 
@@ -68,7 +68,7 @@ async function waitForSourceWrites(page: Page, attempts: number): Promise<void> 
  * The attempt is counted as it is made, and what the application does with the refusal is a
  * promise chain that ends in one state update, run before the page's next task. Two animation
  * frames are the page's own signal that this update has been drawn, so an assertion about what the
- * notice line says now is made after the refusal was handled and not after a guessed delay.
+ * message says now is made after the refusal was handled and not after a guessed delay.
  */
 async function afterRefusalHandled(page: Page): Promise<void> {
   await page.evaluate(
@@ -79,17 +79,15 @@ async function afterRefusalHandled(page: Page): Promise<void> {
   );
 }
 
-const notices = (page: Page) => page.locator('[role="status"]');
+/** What the application says: a result as a status, a problem as an alert. */
+const notices = (page: Page) => page.locator('[role="status"], [role="alert"]');
 
-/** How many documents the switcher says are open. */
+/** How many documents the document menu says are open. */
 async function openDocuments(page: Page): Promise<number> {
-  await page
-    .getByRole('button', { name: /^[^\s].*\.pdf/ })
-    .first()
-    .click();
-  const heading = page.getByText(/^Open documents \(\d+\)$/);
-  await expect(heading).toBeVisible();
-  const count = Number(/\((\d+)\)/.exec((await heading.textContent()) ?? '')?.[1]);
+  await menuButton(page, 'Document').click();
+  const open = page.getByRole('group', { name: 'Open documents' }).getByRole('menuitemradio');
+  await expect(open.first()).toBeVisible();
+  const count = await open.count();
   await page.keyboard.press('Escape');
   return count;
 }
@@ -99,7 +97,7 @@ test('a file whose recovery copy cannot be stored still opens, once, with the st
 }) => {
   await page.goto('/editor/');
   await failSourceWrites(page);
-  await openPdf(page, 'kept.pdf', labelledPdf('Kept', 3), { navigate: false, advanced: false });
+  await openPdf(page, 'kept.pdf', labelledPdf('Kept', 3), { navigate: false });
 
   await expect(page.locator(CANVAS).first()).toBeVisible();
   await expect(page.getByText('/ 3', { exact: true })).toBeVisible();
@@ -170,7 +168,7 @@ test('a fingerprint that fails after the engine opened the file releases the eng
     });
 
   // Nothing opened: the failure is an open failure, with no tab registered.
-  await expect(notices(page).filter({ hasText: 'The document looks damaged.' })).toBeVisible();
+  await expect(notices(page).filter({ hasText: 'The file looks damaged.' })).toBeVisible();
   await expect(page.locator(CANVAS)).toHaveCount(0);
   await expect.poll(() => requestCount(page, 'Terminate')).toBeGreaterThan(before);
 });
@@ -207,7 +205,7 @@ test('storage that stays full: the autosave keeps the warning, and the file stay
   await page.goto('/editor/');
   await failSourceWrites(page, true);
   const noticesSeen = await recordNotices(page);
-  await openPdf(page, 'full.pdf', labelledPdf('Full', 2), { navigate: false, advanced: false });
+  await openPdf(page, 'full.pdf', labelledPdf('Full', 2), { navigate: false });
   await expect(notices(page).filter({ hasText: SENTENCE })).toBeVisible();
 
   // The open's own write, then the autosave's: both were refused.

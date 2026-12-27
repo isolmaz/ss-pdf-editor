@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * The comments tab of the right dock: its own name stands in while the panel chunk loads, then
+ * The comments in the right panel: its own name stands in while the panel chunk loads, then
  * the panel gets exactly the props the shell passed. The panel itself is `pdf-ui`'s and is tested
  * there; importing the real `pdf-ui/panels` barrel here would load every panel of the app, so a
  * small stand-in marks the boundary.

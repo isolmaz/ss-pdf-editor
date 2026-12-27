@@ -3,7 +3,6 @@
  */
 
 export const stampPart = {
-  'stamp.title': 'Sayfa numarası ve üst/alt bilgi',
   'stamp.intro':
     'Damga, seçilen konuma çizilir; sayfa döndürmesi olan belgelerde konum ekrandaki görünüşe göre hesaplanır, damga düz okunur.',
   'stamp.position': 'Konum',

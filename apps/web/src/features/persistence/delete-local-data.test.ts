@@ -10,6 +10,8 @@ import { createTranslator } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { annotationsStore, initialAnnotationsState } from '../annotations/annotations-store';
 import { armStampTool, coreStore, initialCoreState, selectTool } from '../core/core-store';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import { trustStore } from '../facts/trust-store';
 import { stampsStore } from '../stamps/stamps-store';
 import { deleteLocalData } from './delete-local-data';
@@ -89,10 +91,11 @@ let failing: Set<string>;
 let cacheNames: Set<string>;
 let removeEntry: ReturnType<typeof vi.fn>;
 
-const notice = () => coreStore.get().notice;
+const notice = toastText;
 
 beforeEach(() => {
   coreStore.set(initialCoreState());
+  clearToasts();
   annotationsStore.set({ ...initialAnnotationsState(), author: 'Ada' });
   trustStore.set({
     roots: [{ id: 'root' }] as never,
@@ -218,6 +221,35 @@ describe('deleteLocalData', () => {
     selectTool('ink');
     await deleteLocalData(new SessionStore(), t);
     expect(coreStore.get().canvasTool).toBe('ink');
+  });
+
+  it('deletes the offline files only once each worker has ended its copy', async () => {
+    const ended: string[] = [];
+    const worker = (name: string) => ({
+      postMessage: (message: unknown, [port]: MessagePort[]) => {
+        expect(message).toEqual({ type: 'STOP_COPIES' });
+        setTimeout(() => {
+          // What the copy wrote last, before it ended.
+          cacheNames.add(`pdf-editor-static-${name}`);
+          ended.push(name);
+          port?.postMessage({ type: 'COPIES_STOPPED' });
+        }, 20);
+      },
+    });
+    vi.stubGlobal('navigator', {
+      storage: { getDirectory: async () => ({ removeEntry }) },
+      serviceWorker: {
+        getRegistration: async () => ({
+          active: worker('old'),
+          waiting: worker('new'),
+          installing: worker('newest'),
+        }),
+      },
+    });
+    await deleteLocalData(new SessionStore(), t);
+    expect(ended.sort()).toEqual(['new', 'newest', 'old']);
+    expect([...cacheNames]).toEqual(['landing-1']);
+    expect(notice()).toBe(t('vault.allDeleted'));
   });
 
   it('creates no store for the language models where none was left', async () => {

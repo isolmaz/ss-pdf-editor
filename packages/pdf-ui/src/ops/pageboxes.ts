@@ -32,7 +32,7 @@ const A4_HEIGHT = 842;
 
 export const pageBoxesDialog: OperationDialogSpec = {
   id: 'page-boxes',
-  titleKey: 'boxes.dialog.title',
+  titleKey: 'tool.page.boxes.label',
   introKey: 'boxes.dialog.intro',
   confirmKey: 'op.apply',
   resultKind: 'replace',

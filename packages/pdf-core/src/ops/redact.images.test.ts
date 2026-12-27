@@ -193,6 +193,34 @@ describe('redactDocument: images under a mark', () => {
     expect((await verifyRedaction(source, [PICTURE_MARK])).imagesLeft).toEqual([]);
   });
 
+  it.each([
+    ['no', 0, [0]],
+    ['yes', 2, []],
+  ] as const)(
+    'says that a picture of one colour is still there unless it was to be erased (%s)',
+    async (_label, imageMethod, imagesLeft) => {
+      const source = await build([TWO_LINES], (doc) => {
+        const plain = imageObject(doc, new Uint8Array(SIDE * SIDE * 3).fill(240));
+        drawOnPage(doc, drawImage('Im', 100, 100), { XObject: { Im: plain } });
+      });
+      const outcome = await redactDocument(source, { ...ERASE, imageMethod, marks: [PICTURE_MARK] }, run);
+      expect(outcome.verification.imagesLeft).toEqual(imagesLeft);
+      expect(notesOf(outcome).includes('op.note.redact.verified')).toBe(imagesLeft.length === 0);
+      expect(notesOf(outcome).includes('op.note.redact.imagesLeft')).toBe(imagesLeft.length > 0);
+    },
+  );
+
+  it('does not count a picture beside the mark as left, although its box reaches under it', async () => {
+    const turned = await build([TWO_LINES], (doc) => {
+      drawOnPage(doc, 'q 60 60 -60 60 200 100 cm /Im Do Q', { XObject: { Im: imageObject(doc) } });
+    });
+    const left = async (rect: readonly [number, number, number, number]) =>
+      (await redactDocument(turned, { ...ERASE, imageMethod: 0, marks: [mark(rect)] }, run)).verification
+        .imagesLeft;
+    expect(await left([142, 282, 155, 295])).toEqual([]);
+    expect(await left([190, 330, 210, 350])).toEqual([0]);
+  });
+
   it('checks the pixels under the mark itself on an image drawn at an angle', async () => {
     const turned = await build([TWO_LINES], (doc) => {
       drawOnPage(doc, 'q 60 60 -60 60 200 100 cm /Im Do Q', { XObject: { Im: imageObject(doc) } });

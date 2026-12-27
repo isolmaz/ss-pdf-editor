@@ -75,7 +75,7 @@ export function RedactionAuditPanel({ t, audit, loading = false, onRerun }: Reda
           </Button>
         </div>
         {/* Always in the tree: see the live-region rule in this file's header. */}
-        <p aria-live="polite" className="min-h-[1.1rem] text-[11px] tabular-nums text-kumo-subtle">
+        <p aria-live="polite" className="min-h-[1.1rem] text-xs tabular-nums text-kumo-subtle">
           {audit === null
             ? ''
             : t('audit.summary' as MessageKey, {
@@ -104,7 +104,7 @@ export function RedactionAuditPanel({ t, audit, loading = false, onRerun }: Reda
             const tone = SEVERITY_TONE[severity];
             return (
               <div key={severity} className="pb-1">
-                <h4 id={headingId} className={`px-1.5 pb-0.5 text-[11px] font-semibold ${tone.heading}`}>
+                <h4 id={headingId} className={`px-1.5 pb-0.5 text-xs font-semibold ${tone.heading}`}>
                   {t(SEVERITY_HEADING[severity])}
                 </h4>
                 <ul aria-labelledby={headingId} className="flex flex-col">
@@ -121,7 +121,7 @@ export function RedactionAuditPanel({ t, audit, loading = false, onRerun }: Reda
                       {/* PDF notation (`object 12 0 R`, `byte 1042`), not copy: it is
                           shown as the engine wrote it, in either language. */}
                       {finding.where === undefined ? null : (
-                        <span className="shrink-0 text-[11px] tabular-nums text-kumo-subtle">
+                        <span className="shrink-0 text-xs tabular-nums text-kumo-subtle">
                           {finding.where}
                         </span>
                       )}

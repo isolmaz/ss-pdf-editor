@@ -5,16 +5,10 @@ import type { SessionStore } from 'pdf-model';
 import type { Translator } from 'pdf-shared';
 import { markTargetKey } from 'pdf-ui/tools';
 import { knownExistingAnnotations, orphanSweepInFlight } from '../annotations/annotations-store';
-import {
-  coreStore,
-  isBusy,
-  openRightPanel,
-  operationRunning,
-  refuseBusy,
-  selectTool,
-} from '../core/core-store';
+import { coreStore, isBusy, operationRunning, refuseBusy, selectTool } from '../core/core-store';
 import { currentMarkTargets } from '../marks/marks-store';
-import { selectedMarkKeys, selectMarks } from './selection-store';
+import { openRightPanel, shellStore } from '../shell/shell-store';
+import { selectedMarkKeys, selectMarks, writeNote } from './selection-store';
 
 /** What the selection handlers need from the shell: the pieces it still owns. */
 export interface SelectionHost {
@@ -37,7 +31,8 @@ export interface SelectionHost {
  */
 export function deleteMarkSelection(host: SelectionHost): boolean {
   const keys = selectedMarkKeys();
-  if (keys.length === 0) return false;
+  // The page organiser covers the marks: the key is not about something out of sight.
+  if (keys.length === 0 || shellStore.get().task === 'pages') return false;
   if (orphanSweepInFlight() === null && (isBusy() || operationRunning())) {
     refuseBusy(host.t);
     return false;
@@ -53,7 +48,7 @@ export function deleteMarkSelection(host: SelectionHost): boolean {
  * stealing it.
  */
 export function selectAllMarks(session: SessionStore): boolean {
-  if (coreStore.get().canvasTool !== 'select') return false;
+  if (coreStore.get().canvasTool !== 'select' || shellStore.get().task === 'pages') return false;
   if (session.active === null || knownExistingAnnotations() === null) return false;
   const keys = currentMarkTargets().map((target) => target.key);
   if (keys.length === 0) return false;
@@ -61,9 +56,9 @@ export function selectAllMarks(session: SessionStore): boolean {
   return true;
 }
 
-/** Opens the note the common layer just created: selected, visible, contents editable. */
+/** Opens the note that was just placed: selected, with the field for its words. */
 export function openNote(mark: AnnotationMark): void {
   selectTool('select');
-  selectMarks([markTargetKey('annotation', mark.id, mark.pageIndex)]);
-  openRightPanel('comments');
+  writeNote(mark.id, markTargetKey('annotation', mark.id, mark.pageIndex));
+  openRightPanel('panel.comments');
 }

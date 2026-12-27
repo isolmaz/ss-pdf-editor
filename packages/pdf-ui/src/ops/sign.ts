@@ -92,7 +92,7 @@ async function identityFrom(params: Readonly<Record<string, unknown>>, context: 
 
 export const signDialog: OperationDialogSpec = {
   id: 'sign',
-  titleKey: 'sign.title',
+  titleKey: 'tool.tools.sign.label',
   introKey: 'sign.intro',
   confirmKey: 'sign.confirm',
   resultKind: 'replace',

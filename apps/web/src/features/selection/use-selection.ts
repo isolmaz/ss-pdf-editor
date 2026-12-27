@@ -30,7 +30,7 @@ export function useSelectionActions(host: SelectionHost): SelectionActions {
 /**
  * A selection never outlives what it names. **Leaving the common layer's modes** clears it
  * outright — a selection made with the select tool has no meaning under a highlighter, and the
- * strip must not offer to delete marks the user is not looking at — and changing the document
+ * settings must not offer to delete marks the user is not looking at — and changing the document
  * clears it too, because one document's marks are not another's. A selection that survives into
  * a new walking version keeps only the keys that are still there: a removal removes its own
  * keys, an undo can bring others back.

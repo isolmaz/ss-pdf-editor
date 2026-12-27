@@ -1,19 +1,20 @@
 /** Freezing the working bytes the text tool reads its page model from. */
 
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
-import type { SessionStore, SessionTab } from 'pdf-model';
-import { failureLine, type Translator } from 'pdf-shared';
+import { type SessionStore, type SessionTab, workingBytesKey } from 'pdf-model';
+import type { Translator } from 'pdf-shared';
 import { useEffect } from 'react';
 import { materializeBase } from '../../operations';
-import { selectTool, showNotice, useCore } from '../core/core-store';
+import { selectTool, useCore } from '../core/core-store';
 import { documentContext } from '../core/document';
+import { showFailure } from '../core/toast-store';
 import { textToolBytesFrozen } from './text-tool-store';
 
 /**
  * Freeze the working bytes for the text tool the moment it is armed. Arming is a user gesture,
  * so this is one engine pass per tool activation — not a per-render cost — and the model cannot
- * describe a document the user has already changed. A document that cannot be read says why on
- * the status line and returns the user to the select tool.
+ * describe a document the user has already changed. A document that cannot be read says why in
+ * a message and returns the user to the select tool.
  */
 export function useTextToolBytes(
   session: SessionStore,
@@ -33,11 +34,11 @@ export function useTextToolBytes(
         const bytes = await materializeBase(documentContext(session, t, tab, handle), {
           signal: new AbortController().signal,
         });
-        if (!cancelled) textToolBytesFrozen(bytes);
+        if (!cancelled) textToolBytesFrozen(bytes, workingBytesKey(tab));
       } catch (error) {
         if (cancelled) return;
         textToolBytesFrozen(null);
-        showNotice(failureLine(error, t));
+        showFailure(error, t);
         selectTool('select');
       }
     })();

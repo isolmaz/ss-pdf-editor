@@ -60,6 +60,7 @@ import { type DragEvent, type KeyboardEvent, useCallback, useEffect, useMemo, us
 import { Button } from '../components/Button';
 import { PanelLoading, PanelMessage } from './PanelParts';
 import type { WrittenOutcome } from './PdfUaView';
+import { type PanelSteps, usePanelSteps } from './panel-steps';
 import {
   type OverlayItem,
   type OverlayPage,
@@ -67,12 +68,15 @@ import {
   readingOrderStore,
   useReadingOrder,
 } from './reading-order-store';
+import { type Taken, type TypedProps, useTyped, whenTaken } from './typed';
 import { useAbortableRuns } from './useAbortableRuns';
 
 const key = (value: string): MessageKey => value as MessageKey;
 
-export interface TagsViewProps {
+export interface TagsViewProps extends TypedProps {
   readonly t: Translator;
+  /** Names the version of the document `read` gives. */
+  readonly version?: string;
   readonly read: (context: OperationContext) => Promise<Uint8Array>;
   /** Written as `/Lang` when an untagged file is tagged and has none. */
   readonly language: string;
@@ -80,8 +84,10 @@ export interface TagsViewProps {
   readonly currentPage: number;
   readonly canEdit: boolean;
   readonly onGoToPage?: (pageIndex: number) => void;
-  readonly onWritten?: (outcome: WrittenOutcome) => void;
+  readonly onWritten?: (outcome: WrittenOutcome) => Taken;
   readonly onNotice?: (message: string) => void;
+  /** The steps of the edits that are not applied, for the shell's Undo and Redo. */
+  readonly onSteps?: ((steps: PanelSteps | null) => void) | undefined;
 }
 
 type Loaded =
@@ -221,6 +227,14 @@ function elementKidsOf(model: StructureModel, parent: StructNode | null): readon
   return parent === null ? model.roots : elementKids(parent);
 }
 
+/** The number of the first `n…` key no edit has given to a new element yet. */
+function firstFreeKey(edits: readonly StructEdit[]): number {
+  return edits.reduce(
+    (free, edit) => ('newKey' in edit ? Math.max(free, Number(edit.newKey.slice(1)) + 1) : free),
+    1,
+  );
+}
+
 function TaggedEditor({
   t,
   bytes,
@@ -230,22 +244,36 @@ function TaggedEditor({
   onGoToPage,
   onWritten,
   onNotice,
+  version = '',
+  typed,
+  onTyped,
+  onSteps,
 }: TaggedEditorProps) {
   const base = view.model;
+  // The edits name elements of this very version: on another one they could change something else.
+  const stepsId = `tags:${version}`;
+  const [busy, setBusy] = useState(false);
   /** The draft, one entry for each thing the user did: Undo takes back a whole action. */
-  const [steps, setSteps] = useState<readonly (readonly StructEdit[])[]>([]);
+  const {
+    steps,
+    take,
+    undo: undoStep,
+  } = usePanelSteps(() => (typed?.[stepsId] ?? []) as readonly (readonly StructEdit[])[], {
+    busy,
+    onChange: (next) => onTyped?.(stepsId, next.length === 0 ? undefined : next),
+    onSteps,
+  });
   const edits = useMemo(() => steps.flat(), [steps]);
   const [scope, setScope] = useState<'page' | 'all'>(view.pageCount > 1 ? 'page' : 'all');
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => initialCollapsed(base));
-  const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ToolError | null>(null);
-  const [altDraft, setAltDraft] = useState<Readonly<Record<string, string>>>({});
+  const [altDraft, setAltDraft] = useTyped({ typed, onTyped });
   const [dropTarget, setDropTarget] = useState<{
     readonly key: string;
     readonly zone: 'before' | 'into' | 'after';
   } | null>(null);
   const [groupRole, setGroupRole] = useState('Sect');
-  const counter = useRef(1);
+  const counter = useRef(firstFreeKey(edits));
   const runs = useAbortableRuns();
   const treeRef = useRef<HTMLDivElement | null>(null);
   const { selectedKeys } = useReadingOrder();
@@ -368,21 +396,18 @@ function TaggedEditor({
   }, [draft, scope, currentPage, collapsed]);
 
   /* ---- editing ---- */
-  const attempt = useCallback(
-    (next: readonly StructEdit[]): boolean => {
-      try {
-        applyStructureEdits(base, [...edits, ...next]);
-      } catch (error) {
-        // The model is in memory: `applyStructureEdits` refuses with a StructEditError and nothing else.
-        const refusal = error as StructEditError;
-        onNotice?.(t(key(`tags.err.${refusal.reason}`)));
-        return false;
-      }
-      setSteps((current) => [...current, next]);
-      return true;
-    },
-    [base, edits, onNotice, t],
-  );
+  const attempt = (next: readonly StructEdit[]): boolean => {
+    try {
+      applyStructureEdits(base, [...edits, ...next]);
+    } catch (error) {
+      // The model is in memory: `applyStructureEdits` refuses with a StructEditError and nothing else.
+      const refusal = error as StructEditError;
+      onNotice?.(t(key(`tags.err.${refusal.reason}`)));
+      return false;
+    }
+    take([...steps, next]);
+    return true;
+  };
 
   const parentKeyOf = (parent: StructNode | null): string => (parent === null ? '<root>' : parent.key);
 
@@ -481,7 +506,10 @@ function TaggedEditor({
     try {
       const outcome = await editStructure(bytes, edits, { signal: controller.signal });
       if (controller.signal.aborted) return;
-      onWritten?.({ bytes: outcome.bytes, notes: outcome.report.notes, steps: outcome.report.steps });
+      whenTaken(
+        onWritten?.({ bytes: outcome.bytes, notes: outcome.report.notes, steps: outcome.report.steps }),
+        () => onTyped?.(stepsId, undefined),
+      );
     } catch (error) {
       if (controller.signal.aborted) return;
       const mapped = toToolError(error, 'ui');
@@ -532,7 +560,10 @@ function TaggedEditor({
       ?.scrollIntoView?.({ block: 'nearest' });
   }, [selectedKeys]);
 
-  const altValue = (node: StructNode): string => altDraft[node.key] ?? node.alt ?? '';
+  // Only an element that is an object of the file is known by the same key in its next version.
+  const altId = (node: StructNode): string =>
+    `tag-alt:${node.key.startsWith('o') ? '' : version}:${node.key}:${String(node.pageIndex)}`;
+  const altValue = (node: StructNode): string => altDraft[altId(node)] ?? node.alt ?? '';
 
   const needsAlt = (node: StructNode): boolean =>
     (node.standard === 'Figure' || node.standard === 'Formula') &&
@@ -544,7 +575,7 @@ function TaggedEditor({
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-tags-mode="tagged">
       <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-kumo-line px-2 py-1.5">
-        <label className="flex items-center gap-1 text-[11px] text-kumo-subtle">
+        <label className="flex items-center gap-1 text-xs text-kumo-subtle">
           <span className="sr-only">{t(key('tags.scope.label'))}</span>
           <select
             value={scope}
@@ -692,13 +723,13 @@ function TaggedEditor({
                 <span className="size-4 shrink-0" aria-hidden="true" />
               )}
               <span
-                className={`w-4 shrink-0 text-end text-[10px] tabular-nums ${number === undefined ? 'text-transparent' : 'text-kumo-subtle'}`}
+                className={`w-4 shrink-0 text-end text-xs tabular-nums ${number === undefined ? 'text-transparent' : 'text-kumo-subtle'}`}
                 aria-hidden="true"
               >
                 {number ?? 0}
               </span>
               <span
-                className={`shrink-0 rounded-sm border px-1 text-[10px] font-semibold ${
+                className={`shrink-0 rounded-sm border px-1 text-xs font-semibold ${
                   node.standard === null
                     ? 'border-kumo-danger text-kumo-danger'
                     : 'border-kumo-line text-kumo-strong'
@@ -714,7 +745,7 @@ function TaggedEditor({
               <span className="min-w-0 flex-1 truncate">{label}</span>
               {needsAlt(node) ? (
                 <span
-                  className="shrink-0 text-[10px] font-semibold text-kumo-warning"
+                  className="shrink-0 text-xs font-semibold text-kumo-warning"
                   title={t(key('tags.noAlt'))}
                 >
                   {t(key('tags.noAlt.short'))}
@@ -724,16 +755,14 @@ function TaggedEditor({
           );
         })}
         {hiddenRows > 0 ? (
-          <p className="p-1.5 text-[11px] text-kumo-subtle">
-            {t(key('tags.moreRows'), { count: hiddenRows })}
-          </p>
+          <p className="p-1.5 text-xs text-kumo-subtle">{t(key('tags.moreRows'), { count: hiddenRows })}</p>
         ) : null}
       </div>
 
       {/* The selected element(s). */}
       <div className="shrink-0 border-t border-kumo-line p-2 text-xs">
         {selectedNodes.length === 0 ? (
-          <p className="text-[11px] text-kumo-subtle">{t(key('tags.select.hint'))}</p>
+          <p className="text-xs text-kumo-subtle">{t(key('tags.select.hint'))}</p>
         ) : single === null ? (
           <MultiSelection
             t={t}
@@ -748,7 +777,7 @@ function TaggedEditor({
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center gap-1">
               <label className="flex min-w-0 flex-1 items-center gap-1">
-                <span className="shrink-0 text-[11px] text-kumo-subtle">{t(key('tags.type'))}</span>
+                <span className="shrink-0 text-xs text-kumo-subtle">{t(key('tags.type'))}</span>
                 <select
                   value={single.node.role}
                   disabled={busy || !canEdit || !single.node.editable}
@@ -790,10 +819,7 @@ function TaggedEditor({
                     placeholder={t(key('tags.alt.label'))}
                     disabled={busy || !canEdit || !single.node.editable}
                     data-tags-alt=""
-                    onChange={(event) => {
-                      const value = event.target.value;
-                      setAltDraft((current) => ({ ...current, [single.node.key]: value }));
-                    }}
+                    onChange={(event) => setAltDraft(altId(single.node), event.target.value)}
                     className="min-w-0 flex-1 rounded-sm border border-kumo-line bg-kumo-base px-1.5 py-1 text-xs text-kumo-default"
                   />
                 </label>
@@ -807,10 +833,7 @@ function TaggedEditor({
                   }
                   onClick={() => {
                     if (attempt([{ op: 'alt', key: single.node.key, alt: altValue(single.node) }])) {
-                      setAltDraft((current) => {
-                        const { [single.node.key]: _removed, ...rest } = current;
-                        return rest;
-                      });
+                      setAltDraft(altId(single.node), undefined);
                     }
                   }}
                 >
@@ -820,7 +843,7 @@ function TaggedEditor({
             ) : null}
             {single.node.standard === 'TH' ? (
               <label className="flex items-center gap-1">
-                <span className="shrink-0 text-[11px] text-kumo-subtle">{t(key('tags.scope.th'))}</span>
+                <span className="shrink-0 text-xs text-kumo-subtle">{t(key('tags.scope.th'))}</span>
                 <select
                   value={single.node.scope ?? ''}
                   disabled={busy || !canEdit || !single.node.editable}
@@ -873,7 +896,7 @@ function TaggedEditor({
       {/* The draft. */}
       <div className="flex shrink-0 items-center gap-1 border-t border-kumo-line px-2 py-1.5">
         <span
-          className="min-w-0 flex-1 text-[11px] text-kumo-subtle"
+          className="min-w-0 flex-1 text-xs text-kumo-subtle"
           aria-live="polite"
           data-tags-draft={edits.length}
         >
@@ -881,14 +904,10 @@ function TaggedEditor({
             ? t(key('tags.draft.none'))
             : t(key('tags.draft.count'), { count: edits.length })}
         </span>
-        <Button
-          variant="outline"
-          disabled={busy || edits.length === 0}
-          onClick={() => setSteps((current) => current.slice(0, -1))}
-        >
+        <Button variant="outline" disabled={busy || edits.length === 0} onClick={undoStep}>
           {t(key('tags.undo'))}
         </Button>
-        <Button variant="outline" disabled={busy || edits.length === 0} onClick={() => setSteps([])}>
+        <Button variant="outline" disabled={busy || edits.length === 0} onClick={() => take([])}>
           {t(key('tags.discard'))}
         </Button>
         <Button
@@ -965,7 +984,7 @@ function MultiSelection({
 }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <p className="text-[11px] text-kumo-subtle">{t(key('tags.multi'), { count })}</p>
+      <p className="text-xs text-kumo-subtle">{t(key('tags.multi'), { count })}</p>
       <div className="flex flex-wrap items-center gap-1">
         <Button variant="outline" disabled={disabled} onClick={onGroup}>
           {t(key('tags.group'))}
@@ -1035,6 +1054,15 @@ interface PagePlanState {
   alts: Record<string, string>;
 }
 
+type Plan = Readonly<Record<number, PagePlanState>>;
+
+interface PlanStep {
+  /** The plan after the step. */
+  readonly plan: Plan;
+  /** The block whose description is typed: its words are one step, not one for each key. */
+  readonly describes: string | null;
+}
+
 /** Roles a block can be given in the untagged editor, with `Artifact` for decoration. */
 const PLAN_ROLES: readonly string[] = [
   ...EDITOR_ROLES.slice(0, 8),
@@ -1056,8 +1084,9 @@ function UntaggedEditor({
   canEdit,
   onWritten,
   onNotice,
+  onSteps,
 }: UntaggedEditorProps) {
-  const [plan, setPlan] = useState<Readonly<Record<number, PagePlanState>>>(() => {
+  const [firstPlan] = useState<Plan>(() => {
     const initial: Record<number, PagePlanState> = {};
     for (const page of candidates.pages) {
       initial[page.pageIndex] = {
@@ -1072,6 +1101,9 @@ function UntaggedEditor({
   });
   const [artifactPaths, setArtifactPaths] = useState(true);
   const [busy, setBusy] = useState(false);
+  const { steps, take } = usePanelSteps<PlanStep>(() => [], { busy, onSteps });
+  const lastStep = steps.at(-1);
+  const plan = lastStep?.plan ?? firstPlan;
   const [failure, setFailure] = useState<ToolError | null>(null);
   const [dropOn, setDropOn] = useState<string | null>(null);
   const runs = useAbortableRuns();
@@ -1115,8 +1147,17 @@ function UntaggedEditor({
   }, [candidates, plan]);
 
   // Only the page on screen is edited, and it is listed (so planned) only when it has candidates.
-  const update = (pageIndex: number, change: (value: PagePlanState) => PagePlanState) =>
-    setPlan((current) => ({ ...current, [pageIndex]: change(current[pageIndex] as PagePlanState) }));
+  const update = (
+    pageIndex: number,
+    change: (value: PagePlanState) => PagePlanState,
+    describes: string | null = null,
+  ) => {
+    const before = plan[pageIndex] as PagePlanState;
+    const after = change(before);
+    if (after === before) return;
+    const typingOn = describes !== null && lastStep?.describes === describes;
+    take([...(typingOn ? steps.slice(0, -1) : steps), { plan: { ...plan, [pageIndex]: after }, describes }]);
+  };
 
   // A button is disabled at the end it would move past, so the target place exists.
   const move = (id: string, delta: -1 | 1) =>
@@ -1187,12 +1228,12 @@ function UntaggedEditor({
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-tags-mode="untagged">
       <div className="shrink-0 border-b border-kumo-line px-2 py-1.5">
-        <p className="text-[11px] text-kumo-default">{t(key('tags.untagged.title'))}</p>
-        <p className="text-[10px] text-kumo-subtle">{t(key('tags.untagged.explain'))}</p>
+        <p className="text-xs text-kumo-default">{t(key('tags.untagged.title'))}</p>
+        <p className="text-xs text-kumo-subtle">{t(key('tags.untagged.explain'))}</p>
       </div>
       {failure !== null ? <PanelMessage text={failureWords(failure, t).message} /> : null}
       <div className="min-h-0 flex-1 overflow-y-auto p-1">
-        <p className="px-1.5 pb-1 text-[11px] font-semibold text-kumo-strong">
+        <p className="px-1.5 pb-1 text-xs font-semibold text-kumo-strong">
           {t(key('tags.untagged.page'), { page: currentPage + 1, count: pageCount })}
         </p>
         {page === undefined || state === undefined ? (
@@ -1221,7 +1262,7 @@ function UntaggedEditor({
                   } ${dropOn === row.id ? 'border-t-2 border-pdf-accent' : ''}`}
                 >
                   <div className="flex items-center gap-1">
-                    <span className="w-4 shrink-0 text-end text-[10px] text-kumo-subtle tabular-nums">
+                    <span className="w-4 shrink-0 text-end text-xs text-kumo-subtle tabular-nums">
                       {row.number ?? '–'}
                     </span>
                     <button
@@ -1249,7 +1290,7 @@ function UntaggedEditor({
                           roles: { ...value.roles, [row.id]: event.target.value },
                         }))
                       }
-                      className="w-20 shrink-0 rounded-sm border border-kumo-line bg-kumo-base px-0.5 py-0.5 text-[11px] text-kumo-default"
+                      className="w-20 shrink-0 rounded-sm border border-kumo-line bg-kumo-base px-0.5 py-0.5 text-xs text-kumo-default"
                     >
                       {(PLAN_ROLES.includes(row.role) ? PLAN_ROLES : [row.role, ...PLAN_ROLES]).map(
                         (role) => (
@@ -1283,10 +1324,11 @@ function UntaggedEditor({
                         disabled={busy || !canEdit}
                         onChange={(event) => {
                           const value = event.target.value;
-                          update(currentPage, (current) => ({
-                            ...current,
-                            alts: { ...current.alts, [row.id]: value },
-                          }));
+                          update(
+                            currentPage,
+                            (current) => ({ ...current, alts: { ...current.alts, [row.id]: value } }),
+                            row.id,
+                          );
                         }}
                         className="min-w-0 flex-1 rounded-sm border border-kumo-line bg-kumo-base px-1.5 py-0.5 text-xs text-kumo-default"
                       />
@@ -1298,12 +1340,12 @@ function UntaggedEditor({
           </ol>
         )}
         {page !== undefined && page.skipped > 0 ? (
-          <p className="px-1.5 pt-1 text-[11px] text-kumo-warning">
+          <p className="px-1.5 pt-1 text-xs text-kumo-warning">
             {t(key('tags.untagged.skipped'), { count: page.skipped })}
           </p>
         ) : null}
         {candidates.notes.length > 0 ? (
-          <ul className="px-1.5 pt-2 text-[10px] text-kumo-subtle">
+          <ul className="px-1.5 pt-2 text-xs text-kumo-subtle">
             {candidates.notes.map((entry, index) => (
               <li key={`${entry.key}-${String(index)}`}>{t(entry.key, entry.params)}</li>
             ))}
@@ -1311,7 +1353,7 @@ function UntaggedEditor({
         ) : null}
       </div>
       <div className="flex shrink-0 flex-col gap-1 border-t border-kumo-line px-2 py-1.5">
-        <label className="flex items-start gap-1.5 text-[11px] text-kumo-default">
+        <label className="flex items-start gap-1.5 text-xs text-kumo-default">
           <input
             type="checkbox"
             checked={artifactPaths}
@@ -1322,7 +1364,7 @@ function UntaggedEditor({
           <span>{t(key('tags.untagged.artifactPaths'))}</span>
         </label>
         <div className="flex items-center gap-1">
-          <span className="min-w-0 flex-1 text-[10px] text-kumo-subtle">
+          <span className="min-w-0 flex-1 text-xs text-kumo-subtle">
             {t(key('tags.untagged.language'), { lang: language })}
           </span>
           <Button

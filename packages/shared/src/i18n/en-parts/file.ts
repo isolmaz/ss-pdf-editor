@@ -28,7 +28,6 @@ export const filePart = {
   'file.createImages.orientation.auto': 'Auto apply',
   'file.createImages.orientation.ignore': 'Ignore',
 
-  'export.images.title': 'Export pages as images',
   'export.images.intro':
     'Each page is rendered as an individual image file; text layers, links and annotations are not included.',
   'export.images.format': 'Format',

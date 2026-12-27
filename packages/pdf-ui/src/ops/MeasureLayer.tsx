@@ -9,7 +9,7 @@
  *    draws the grid when it is on, snaps the pointer, and hands the finished mark
  *    to the app. It never touches the document (state changes go
  *    through the model).
- *  - **`MeasureSettings`** — the tool's own settings strip: mode, scale, unit,
+ *  - **`MeasureSettings`** — the tool's own settings: mode, scale, unit,
  *    grid spacing, snapping, colour/opacity/thickness, and the readout.
  *    The shell mounts it once and owns the state it edits.
  *
@@ -61,9 +61,19 @@ import {
   measureMark,
   parseScale,
   scaleForRatio,
+  squareCorners,
 } from 'pdf-core/ops/measure';
 import type { MessageKey, Translator } from 'pdf-shared';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  CheckField,
+  ColorField,
+  FIELD_CLASS,
+  Field,
+  NumberField,
+  Segmented,
+  SliderField,
+} from '../tools/SettingControls';
 import type { ViewerApi } from '../viewer/PdfViewerPane';
 import { holdsKeyboard, type PageFrames, readPagesAt } from './mark-interaction';
 
@@ -93,8 +103,6 @@ const MEASURE_KEYS = {
   color: 'ann.tool.color',
   opacity: 'ann.tool.opacity',
   thickness: 'ann.tool.thickness',
-  stop: 'ann.tool.stop',
-  close: 'op.close',
 } as const;
 
 /**
@@ -117,7 +125,7 @@ function unitSymbol(unit: MeasureUnit): string {
 // props
 // ---------------------------------------------------------------------------
 
-/** What the strip shows while the chain is being clicked. */
+/** What the settings show while the chain is being clicked. */
 export interface MeasureReading {
   /** The primary value: the distance, the chain's length or the area. */
   readonly primary: string;
@@ -128,7 +136,7 @@ export interface MeasureReading {
   readonly points: number;
   /**
    * Why there is no value to act on, when there is not one: an area polygon whose edges
-   * cross has no area, and the strip says so instead of reading `—`.
+   * cross has no area, and the settings say so instead of reading `—`.
    */
   readonly warning?: string;
 }
@@ -157,21 +165,21 @@ export interface MeasureLayerProps {
   readonly gridSpacing?: number;
   readonly snapGrid?: boolean;
   readonly snapPoints?: boolean;
-  /** The live reading, for the settings strip. */
+  /** The live reading, for the settings. */
   readonly onReading?: (reading: MeasureReading | null) => void;
   /**
    * End the tool. Escape calls it once the chain is empty — an overlay that covers the
    * viewer and swallows every pointer event must have a way out that is not “find the
-   * settings strip” (with the tool armed, the command palette underneath it is unclickable, and the
-   * palette is the shell's own route to everything).
+   * settings” (with the tool armed, the tool library underneath it is unclickable, and the
+   * library is the shell's own route to everything).
    */
   readonly onStop?: () => void;
 }
 
 export interface MeasureSettingsProps {
   readonly t: Translator;
-  readonly mode: MeasureMode | null;
-  readonly onMode: (mode: MeasureMode | null) => void;
+  readonly mode: MeasureMode;
+  readonly onMode: (mode: MeasureMode) => void;
   readonly scale: MeasureScale;
   readonly onScale: (scale: MeasureScale) => void;
   readonly grid: boolean;
@@ -190,7 +198,6 @@ export interface MeasureSettingsProps {
   readonly onThickness: (thickness: number) => void;
   /** The chain being clicked, as the layer reports it. */
   readonly reading: MeasureReading | null;
-  readonly onStop: () => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -207,12 +214,8 @@ const MAX_GRID_PAGES = 24;
 const MIN_CHAIN_POINTS = 2;
 const DEFAULT_GRID_SPACING = 10;
 
-/** Grid spacings the strip offers, in page points. */
+/** Grid spacings the settings offer, in page points. */
 const GRID_SPACINGS: readonly number[] = [5, 10, 20, 25, 50, 100];
-
-const PANEL_CLASS =
-  'flex h-full min-w-max flex-nowrap items-center gap-1.5 whitespace-nowrap px-1.5 text-[11px] text-kumo-subtle';
-const FIELD_CLASS = 'rounded-sm border border-kumo-line bg-kumo-base px-1 text-[11px] text-kumo-default';
 
 // ---------------------------------------------------------------------------
 // the overlay
@@ -361,7 +364,7 @@ export function MeasureLayer({
   }, [chain, cursor, frames, mode]);
 
   useEffect(() => {
-    // The interface's own locale, so the numbers read in the language the strip is in; the
+    // The interface's own locale, so the numbers read in the language the settings are in; the
     // page's `/UserUnit`, so the secondary length converts as the measurement itself does.
     const locale = t.locale;
     const crossed = preview?.measurement.selfIntersecting === true || refused;
@@ -404,7 +407,7 @@ export function MeasureLayer({
       if (points.length < MIN_CHAIN_POINTS) return;
       const frame = frameOf(chain.pageIndex);
       // An area whose edges cross has no area to write: the polygon stays open for the user
-      // to fix (Backspace removes the last point) and the strip says why nothing happened.
+      // to fix (Backspace removes the last point) and the settings say why nothing happened.
       if (mode === 'area' && chainCrosses(frame, points)) {
         setRefused(true);
         return;
@@ -433,15 +436,18 @@ export function MeasureLayer({
 
   // Escape, Enter and Backspace are the tool's own keys: a click chain needs its
   // own keyboard path (the shell's shortcut layer only knows single-shot tools).
-  // They are the tool's only while the keyboard is not in a field: the strip's own
+  // They are the tool's only while the keyboard is not in a field: the settings' own
   // Scale input sits on the same page, and a Backspace taken from them
   // would leave a typo that cannot be deleted (Enter would write the chain, Escape
-  // end the tool, from inside a text box).
+  // end the tool, from inside a text box). Only an unfinished line hears Escape from there too:
+  // the shell would put the tool away, and the line with it.
   useEffect(() => {
     if (mode === null) return undefined;
     const onKey = (event: KeyboardEvent) => {
-      if (holdsKeyboard(event.target)) return;
+      const dropsLine = event.key === 'Escape' && chain !== null && !event.defaultPrevented;
+      if (holdsKeyboard(event.target) && !dropsLine) return;
       if (event.key === 'Escape') {
+        event.preventDefault();
         // First Escape clears the chain, a second one ends the tool: two different
         // intentions, two different keys pressed, never one action that guesses.
         if (chain === null) onStop?.();
@@ -569,9 +575,14 @@ function MarkShape({
   readonly frame: PageFrame | null;
 }) {
   if (frame === null) return null;
-  const screen = mark.points.map((point) => toScreen(frame, point));
+  // An area of two points is the rectangle they span, as it is measured and written.
+  const outline =
+    mark.mode === 'area' && mark.points.length === 2
+      ? squareCorners(...(mark.points as readonly [MeasurePoint, MeasurePoint]))
+      : mark.points;
+  const screen = outline.map((point) => toScreen(frame, point));
   // `measureMarkQuiet` throws for fewer than two points, so a mark that is drawn has a last one.
-  const end = screen[screen.length - 1] as { readonly x: number; readonly y: number };
+  const end = toScreen(frame, mark.points[mark.points.length - 1] as MeasurePoint);
   const value = formatMeasurement(
     // The readout on the page is the mark's own; the geometry is recomputed from
     // the same points the writer will use, so a page made dirty by another edit
@@ -615,7 +626,7 @@ function MarkShape({
         )}
       </svg>
       <span
-        className="pdf-floating-shadow pointer-events-none absolute whitespace-nowrap rounded-sm bg-kumo-base px-1 text-[10px] text-kumo-default"
+        className="shadow-pdf-overlay pointer-events-none absolute whitespace-nowrap rounded-sm bg-kumo-base px-1 text-xs text-kumo-default"
         style={{ left: end.x, top: end.y - 14 }}
       >
         {value}
@@ -709,7 +720,7 @@ function GridOverlay({
     >
       {pages.map((frame) => {
         // A grid denser than a few pixels is noise, not a guide: it is skipped, and
-        // the strip's spacing control is the way out.
+        // the spacing in the settings is the way out.
         if (step * frame.scale < MIN_GRID_PIXELS) return null;
         const box = frame.geometry.box;
         const horizontal: string[] = [];
@@ -750,15 +761,10 @@ function modeKey(mode: MeasureMode): 'distance' | 'perimeter' | 'area' {
 }
 
 // ---------------------------------------------------------------------------
-// the settings strip
+// the settings
 // ---------------------------------------------------------------------------
 
-/**
- * The tool's own settings strip (the density of a professional
- * tool — one row, no dialog). The shell mounts it where it mounts the annotation
- * styles; every control edits state the shell owns, so a value never disappears
- * while switching docks.
- */
+/** The measuring tool's settings; every control edits state the shell owns. */
 export function MeasureSettings({
   t,
   mode,
@@ -780,10 +786,10 @@ export function MeasureSettings({
   thickness,
   onThickness,
   reading,
-  onStop,
 }: MeasureSettingsProps) {
   const [text, setText] = useState(scale.expression);
   const [unreadable, setUnreadable] = useState(false);
+  const errorId = useId();
 
   const commitScale = useCallback(
     (value: string) => {
@@ -798,72 +804,69 @@ export function MeasureSettings({
   );
 
   return (
-    <fieldset className={PANEL_CLASS} aria-label={label(t, MEASURE_KEYS.readout)}>
-      {MEASURE_MODES.map((value) => (
-        <button
-          key={value}
-          type="button"
-          aria-pressed={mode === value}
-          aria-label={label(t, MEASURE_KEYS[modeKey(value)])}
-          onClick={() => onMode(mode === value ? null : value)}
-          className={`rounded-sm border px-1.5 py-0.5 text-[11px] ${
-            mode === value
-              ? 'border-kumo-focus bg-kumo-focus/10 text-kumo-default'
-              : 'border-kumo-line text-kumo-subtle'
-          }`}
-        >
-          {label(t, MEASURE_KEYS[modeKey(value)])}
-        </button>
-      ))}
-
-      <label className="flex items-center gap-1">
-        {label(t, MEASURE_KEYS.scale)}
-        <input
-          type="text"
-          value={text}
-          aria-invalid={unreadable}
-          aria-label={label(t, MEASURE_KEYS.scale)}
-          title={label(t, MEASURE_KEYS.scaleHint)}
-          onChange={(event) => commitScale(event.target.value)}
-          size={10}
-          className={`${FIELD_CLASS} w-24 ${unreadable ? 'border-kumo-danger' : ''}`}
-        />
-      </label>
-
-      <label className="flex items-center gap-1">
-        {label(t, MEASURE_KEYS.unit)}
-        <select
-          value={scale.unit}
-          aria-label={label(t, MEASURE_KEYS.unit)}
-          onChange={(event) => {
-            const unit = event.target.value;
-            // The ratio is what the user typed; only the real-world unit changes, so
-            // the scale keeps its meaning and the readout changes its unit.
-            if (isMeasureUnit(unit)) onScale(scaleForRatio(scale.ratio, unit));
-          }}
-          className={FIELD_CLASS}
-        >
-          {MEASURE_UNITS.map((unit) => (
-            <option key={unit} value={unit}>
-              {unitSymbol(unit)}
-            </option>
-          ))}
-        </select>
-      </label>
-
-      {unreadable ? (
-        <span role="status" className="text-kumo-danger">
-          {label(t, MEASURE_KEYS.scaleUnreadable)}
-        </span>
-      ) : null}
-
-      <label className="flex items-center gap-1">
-        <input type="checkbox" checked={grid} onChange={(event) => onGrid(event.target.checked)} />
-        {label(t, MEASURE_KEYS.grid)}
-      </label>
-
-      <label className="flex items-center gap-1">
-        {label(t, MEASURE_KEYS.gridGap)}
+    <>
+      <Segmented
+        label={label(t, MEASURE_KEYS.readout)}
+        options={MEASURE_MODES.map((value) => ({ value, label: label(t, MEASURE_KEYS[modeKey(value)]) }))}
+        value={mode}
+        onChange={onMode}
+      />
+      {/* The value the finished annotation will carry, live. */}
+      <output
+        aria-live="polite"
+        aria-label={label(t, MEASURE_KEYS.readout)}
+        className="rounded-pdf-control bg-kumo-tint px-2.5 py-2"
+      >
+        {reading === null
+          ? label(t, MEASURE_KEYS.scaleHint)
+          : (reading.warning ??
+            `${reading.primary}${reading.secondary === null ? '' : ` · ${reading.secondary}`} · ${reading.angle}`)}
+      </output>
+      <div className="flex flex-col gap-1.5">
+        <div className="grid grid-cols-2 gap-3">
+          <Field label={label(t, MEASURE_KEYS.scale)}>
+            <input
+              type="text"
+              value={text}
+              aria-invalid={unreadable}
+              aria-describedby={unreadable ? errorId : undefined}
+              aria-label={label(t, MEASURE_KEYS.scale)}
+              onChange={(event) => commitScale(event.target.value)}
+              className={`${FIELD_CLASS} aria-invalid:border-kumo-danger`}
+            />
+          </Field>
+          <Field label={label(t, MEASURE_KEYS.unit)}>
+            <select
+              value={scale.unit}
+              aria-label={label(t, MEASURE_KEYS.unit)}
+              onChange={(event) => {
+                const unit = event.target.value;
+                // The ratio is what the user typed; only the real-world unit changes, so
+                // the scale keeps its meaning and the readout changes its unit.
+                if (isMeasureUnit(unit)) onScale(scaleForRatio(scale.ratio, unit));
+              }}
+              className={FIELD_CLASS}
+            >
+              {MEASURE_UNITS.map((unit) => (
+                <option key={unit} value={unit}>
+                  {unitSymbol(unit)}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+        {unreadable ? (
+          <p id={errorId} role="status" className="text-kumo-danger">
+            {label(t, MEASURE_KEYS.scaleUnreadable)}
+          </p>
+        ) : null}
+      </div>
+      <div className="flex flex-col gap-1">
+        <CheckField label={label(t, MEASURE_KEYS.grid)} checked={grid} onChange={onGrid} />
+        <CheckField label={label(t, MEASURE_KEYS.snapGrid)} checked={snapGrid} onChange={onSnapGrid} />
+        <CheckField label={label(t, MEASURE_KEYS.snapPoints)} checked={snapPoints} onChange={onSnapPoints} />
+      </div>
+      <Field label={label(t, MEASURE_KEYS.gridGap)}>
         <select
           value={String(GRID_SPACINGS.includes(gridSpacing) ? gridSpacing : DEFAULT_GRID_SPACING)}
           aria-label={label(t, MEASURE_KEYS.gridGap)}
@@ -876,79 +879,27 @@ export function MeasureSettings({
             </option>
           ))}
         </select>
-      </label>
-
-      <label className="flex items-center gap-1">
-        <input type="checkbox" checked={snapGrid} onChange={(event) => onSnapGrid(event.target.checked)} />
-        {label(t, MEASURE_KEYS.snapGrid)}
-      </label>
-
-      <label className="flex items-center gap-1">
-        <input
-          type="checkbox"
-          checked={snapPoints}
-          onChange={(event) => onSnapPoints(event.target.checked)}
-        />
-        {label(t, MEASURE_KEYS.snapPoints)}
-      </label>
-
-      <label className="flex items-center gap-1">
-        {label(t, MEASURE_KEYS.color)}
-        <input
-          type="color"
-          value={color}
-          onChange={(event) => onColor(event.target.value)}
-          className="size-6 rounded-sm border border-kumo-line bg-kumo-base"
-        />
-      </label>
-
-      <label className="flex items-center gap-1">
-        {label(t, MEASURE_KEYS.opacity)}
-        <input
-          type="range"
-          min={0.05}
-          max={1}
-          step={0.05}
-          value={opacity}
-          onChange={(event) => onOpacity(Number(event.target.value))}
-          className="w-16 accent-kumo-focus"
-        />
-      </label>
-
-      <label className="flex items-center gap-1">
-        {label(t, MEASURE_KEYS.thickness)}
-        <input
-          type="number"
+      </Field>
+      <div className="grid grid-cols-2 gap-3">
+        <ColorField label={label(t, MEASURE_KEYS.color)} value={color} onChange={onColor} />
+        <NumberField
+          label={label(t, MEASURE_KEYS.thickness)}
+          unit={label(t, 'unit.pt')}
           min={1}
           max={24}
-          step={1}
           value={thickness}
-          onChange={(event) => onThickness(Number(event.target.value))}
-          className={`${FIELD_CLASS} w-12`}
+          onChange={onThickness}
         />
-      </label>
-
-      {/* The readout: the value the finished annotation will carry, live. */}
-      <output
-        aria-live="polite"
-        aria-label={label(t, MEASURE_KEYS.readout)}
-        className="rounded-sm border border-kumo-line px-1.5 py-0.5 text-[11px] text-kumo-default"
-      >
-        {reading === null
-          ? label(t, MEASURE_KEYS.scaleHint)
-          : (reading.warning ??
-            `${reading.primary}${reading.secondary === null ? '' : ` · ${reading.secondary}`} · ${reading.angle}`)}
-      </output>
-
-      <button
-        type="button"
-        onClick={onStop}
-        className="rounded-sm border border-kumo-line px-1.5 py-0.5 text-[11px]"
-        aria-label={label(t, MEASURE_KEYS.close)}
-        title={label(t, MEASURE_KEYS.stop)}
-      >
-        {label(t, MEASURE_KEYS.stop)}
-      </button>
-    </fieldset>
+      </div>
+      <SliderField
+        label={label(t, MEASURE_KEYS.opacity)}
+        text={t('ann.tool.opacityValue', { value: Math.round(opacity * 100) })}
+        min={0.05}
+        max={1}
+        step={0.05}
+        value={opacity}
+        onChange={onOpacity}
+      />
+    </>
   );
 }

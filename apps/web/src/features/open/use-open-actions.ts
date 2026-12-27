@@ -6,9 +6,6 @@ import { createOpenActions, type OpenActions, type OpenDeps } from './open-actio
  * the identity the shortcut and command memos depend on.
  */
 export function useOpenActions(deps: OpenDeps): OpenActions {
-  const { session, t, tier, setCurrentPage } = deps;
-  return useMemo(
-    () => createOpenActions({ session, t, tier, setCurrentPage }),
-    [session, t, tier, setCurrentPage],
-  );
+  const { session, t, tier } = deps;
+  return useMemo(() => createOpenActions({ session, t, tier }), [session, t, tier]);
 }

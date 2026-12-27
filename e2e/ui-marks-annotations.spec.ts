@@ -6,7 +6,7 @@
  */
 
 import { expect, test } from './test';
-import { drag, dragPage, exportBytes, openPdf, rail, toClient } from './ui-helpers';
+import { chooseTool, drag, dragPage, exportBytes, openPdf, rightPanel, toClient } from './ui-helpers';
 import { clickAt, expectNear, framed, ofSubtype, readAnnotations } from './ui-layers-helpers';
 import { dragFrom, exported, freeTextAppearances } from './ui-marks-helpers';
 
@@ -15,12 +15,12 @@ test.describe.configure({ timeout: 120_000 });
 
 const SAVED_NOTE = 'Saved source note body';
 
-test('a free text box keeps the colour and size chosen in the strip, and a drag moves it with its undo', async ({
+test('a free text box keeps the colour and size chosen in its settings, and a drag moves it with its undo', async ({
   page,
 }) => {
   await openPdf(page);
   await framed(page);
-  await rail(page, 'Add text').click();
+  await chooseTool(page, 'Edit', 'Add text');
   await page.getByLabel('Color', { exact: true }).first().fill('#ff0000');
   await page.getByLabel('Size', { exact: true }).fill('24');
   await clickAt(page, 100, 300);
@@ -66,12 +66,13 @@ test('a note is moved by a drag and its comment re-worded in the panel; the file
 }) => {
   await openPdf(page);
   await framed(page);
-  await rail(page, 'Add note').click();
+  await chooseTool(page, 'Annotate', 'Add note');
+  await expect(rightPanel(page, 'Note')).toBeVisible();
   await clickAt(page, 250, 300);
-  await page.getByRole('tab', { name: 'Comments' }).click();
   const row = page.locator('ul[aria-label="Comments"] > li').filter({ hasText: 'unsaved' }).first();
-  await row.getByRole('button', { name: 'Edit comment' }).click();
-  const body = page.getByLabel('Comment text').first();
+  // The placed note opens the comments with the field for its words.
+  const body = page.getByLabel('Comment text');
+  await expect(body).toBeFocused();
   await body.fill('First wording');
   await body.blur();
   await expect(row).toContainText('First wording');
@@ -113,8 +114,9 @@ test('a shape is moved by a drag, an interrupted drag leaves it where it was, an
   page,
 }) => {
   await openPdf(page);
+  await chooseTool(page, 'Annotate', 'Draw shape');
+  await expect(rightPanel(page, 'Shape')).toBeVisible();
   const frame = await framed(page);
-  await rail(page, 'Draw shape').click();
   await dragPage(page, [380, 360], [500, 400]);
   const squares = (name: string) => exported(page, name, 'Square');
   const [placed] = await squares('square-1.pdf');
@@ -169,12 +171,12 @@ test('a Shift-marquee adds what it covers to the selection; Delete removes the f
   await framed(page);
   // The saved note on the right, taken by a marquee over its box.
   await dragPage(page, [385, 545], [575, 612]);
-  await expect(page.getByRole('status', { name: 'Selection' })).toHaveText('1 mark(s) selected');
+  await expect(page.getByRole('heading', { name: 'Selected note' })).toBeVisible();
   // A Shift-marquee over the highlight's right end keeps the note and adds the highlight.
   await page.keyboard.down('Shift');
   await dragPage(page, [230, 736], [330, 795]);
   await page.keyboard.up('Shift');
-  await expect(page.getByRole('status', { name: 'Selection' })).toHaveText('3 mark(s) selected');
+  await expect(page.getByRole('heading', { name: '3 marks selected' })).toBeVisible();
 
   await page.keyboard.press('Delete');
   // What is left of those kinds is the second page's own highlight.

@@ -10,6 +10,7 @@ import {
 } from './app-helpers';
 import { expect, test } from './test';
 import { labelledPdf, readProducedEntry } from './tool-fixture';
+import { openHistory } from './ui-helpers';
 
 /**
  * What a reload brings back: the document with its unsaved edit, shown at once rather than behind
@@ -26,7 +27,7 @@ const MOBILE_AGENT =
 
 /** Rotate the page, wait for the autosave that records it, and reload onto the stored draft. */
 async function editAndReload(page: Page, name: string): Promise<void> {
-  await openApp(page, name, labelledPdf('Report', 2), { advanced: false });
+  await openApp(page, name, labelledPdf('Report', 2));
   await rotateCurrentPage(page);
   await expect
     .poll(async () => (await readDraftManifests(page)).some((text) => text.includes('"dirty":true')))
@@ -43,9 +44,9 @@ test('a reload brings the edit back with its history, and one undo leads back to
   ).toBeVisible({ timeout: 30_000 });
   // The restored document is in front: the start screen does not wait for a click on "Back to document".
   await expect(page.locator(CANVAS).first()).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Back to document (report.pdf)' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Back to document', exact: true })).toHaveCount(0);
 
-  await page.getByRole('tab', { name: 'History' }).click();
+  await openHistory(page);
   await expect(page.getByText(/step\(s\) can be undone/)).toHaveText(
     '1 step(s) can be undone · 0 step(s) can be redone',
   );
@@ -69,7 +70,7 @@ test.describe('on the smaller tier', () => {
     ).toBeVisible({ timeout: 30_000 });
     await expect(page.locator(CANVAS).first()).toBeVisible();
 
-    await page.getByRole('tab', { name: 'History' }).click();
+    await openHistory(page);
     await expect(page.getByText(/step\(s\) can be undone/)).toHaveText(
       '0 step(s) can be undone · 0 step(s) can be redone',
     );

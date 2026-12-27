@@ -1,6 +1,6 @@
 import type { SessionSnapshot } from 'pdf-model';
 import { useEffect } from 'react';
-import { dismissOperationDialog, useDialogs } from './dialogs-store';
+import { dismissOperationDialog, keepTypedOf, useDialogs } from './dialogs-store';
 
 /**
  * A dialog belongs to the version it froze. When the active tab changes — the
@@ -11,6 +11,7 @@ import { dismissOperationDialog, useDialogs } from './dialogs-store';
  */
 export function useStaleDialogDismissal(session: SessionSnapshot, onDismissed: () => void): void {
   const dialogInput = useDialogs((state) => state.dialogInput);
+  useEffect(() => keepTypedOf(new Set(session.tabs.map((tab) => tab.id))), [session.tabs]);
   useEffect(() => {
     const input = dialogInput;
     if (input === null) return;

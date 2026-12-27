@@ -1,11 +1,13 @@
 /**
- * What the shell shows while documents are being opened: the start screen, the "opening"
- * overlay, the password question, which tabs were opened with a password, the pages ticked in
+ * What the shell shows while documents are being opened: the start screen, the file being read, the
+ * files that did not open, the password question, which tabs were opened with a password, the pages ticked in
  * the page panel, and the tool a start-screen pick is waiting to run. None of it is document
- * data — it belongs to the window, so a tab switch leaves it alone (the page selection is
- * cleared by the gestures that mean "another document").
+ * data — it belongs to the window, so a tab switch leaves it alone. Only the ticked pages go with
+ * the document they are pages of (`followPageSelection`).
  */
 
+import type { SessionStore } from 'pdf-model';
+import type { ToastAction } from '../core/toast-store';
 import { createStore, type Equality, useStore } from '../store';
 
 /** A protected file waiting for its open password. */
@@ -17,10 +19,28 @@ export interface PasswordPrompt {
   readonly incorrect: boolean;
 }
 
-/** What one file of an open had to say: a failure, a warning, a note on how it was opened. */
-export interface OpenLine {
+/** What there is to say about a file that opened: a warning, a note on how it was opened. */
+export interface OpenNote {
   readonly name: string;
-  readonly line: string;
+  readonly text: string;
+  readonly action?: ToastAction;
+}
+
+/** A file that did not open. */
+export interface OpenFailure {
+  readonly name: string;
+  /** Why, in the interface language. */
+  readonly reason: string;
+  /** The file itself when it is damaged and a repair may help. */
+  readonly damaged?: File;
+}
+
+/** The file being opened now. */
+export interface Opening {
+  readonly name: string;
+  readonly repairing: boolean;
+  /** Gives it up; `null` once its document is on screen. */
+  readonly cancel: (() => void) | null;
 }
 
 /** The files being opened: one at a time, a later one waiting for the one before it. */
@@ -28,14 +48,18 @@ export interface OpenQueue {
   /** Settles when the last file in the queue has been handled. */
   readonly tail: Promise<void>;
   readonly fileCount: number;
-  readonly lines: readonly OpenLine[];
+  readonly notes: readonly OpenNote[];
+  readonly failures: readonly OpenFailure[];
 }
 
 export interface OpenState {
   /** The start screen covers the editor (it always does while no document is open). */
   readonly showHomeScreen: boolean;
-  /** A file is being read and parsed: the overlay says so until its tab exists. */
-  readonly opening: boolean;
+  readonly opening: Opening | null;
+  /** The files of the last open that failed, shown by the start screen until the next one. */
+  readonly failures: readonly OpenFailure[];
+  /** Files are being dragged over the window. */
+  readonly dropping: boolean;
   /** A protected file waiting for its open password, and whether the last one was refused. */
   readonly passwordPrompt: PasswordPrompt | null;
   /** The protected files whose password is asked for after `passwordPrompt`'s, in order. */
@@ -44,8 +68,8 @@ export interface OpenState {
   readonly promptsAnswered: number;
   /** The open in progress, or `null` while no file is being opened. */
   readonly queue: OpenQueue | null;
-  /** What the last open said when it ended with a password question: the answer's own line joins it. */
-  readonly unanswered: Pick<OpenQueue, 'fileCount' | 'lines'> | null;
+  /** What the last open said when it ended with a password question: the answer's own note joins it. */
+  readonly unanswered: Pick<OpenQueue, 'fileCount' | 'notes'> | null;
   /**
    * Tabs opened with a password, and that password — **in memory only**, never in a draft.
    * Such a tab is read-only: a protected file cannot be rewritten without dropping or
@@ -65,7 +89,9 @@ const NO_PAGES: readonly number[] = [];
 
 export const initialOpenState = (): OpenState => ({
   showHomeScreen: true,
-  opening: false,
+  opening: null,
+  failures: [],
+  dropping: false,
   passwordPrompt: null,
   waitingPrompts: [],
   promptsAnswered: 0,
@@ -90,16 +116,26 @@ export function showStartScreen(): void {
 
 /** A document is on screen: the start screen steps aside. */
 export function hideStartScreen(): void {
-  openStore.set({ showHomeScreen: false });
+  openStore.set({ showHomeScreen: false, failures: [] });
 }
 
-/** A file is being read; the overlay says so. */
-export function beginOpening(): void {
-  openStore.set({ opening: true });
+/** A file is being read. */
+export function beginOpening(opening: Opening): void {
+  openStore.set({ opening });
 }
 
 export function endOpening(): void {
-  openStore.set({ opening: false });
+  openStore.set({ opening: null });
+}
+
+/** These files did not open. */
+export function openingFailed(failures: readonly OpenFailure[]): void {
+  openStore.set({ failures });
+}
+
+/** Files entered (`true`) or left (`false`) the window in a drag. */
+export function filesDragged(dropping: boolean): void {
+  if (openStore.get().dropping !== dropping) openStore.set({ dropping });
 }
 
 /** Ask for `file`'s open password, after the questions already waiting; `incorrect` when the last one was refused. */
@@ -146,6 +182,20 @@ export function selectAllPages(pageCount: number): void {
 
 export function clearPageSelection(): void {
   openStore.set({ selectedPages: NO_PAGES });
+}
+
+/**
+ * The ticked pages belong to the document in front: another one that comes there, on whichever way,
+ * starts with none. Returns the stop function.
+ */
+export function followPageSelection(session: Pick<SessionStore, 'subscribe' | 'getSnapshot'>): () => void {
+  let front = session.getSnapshot().activeId;
+  return session.subscribe(() => {
+    const { activeId } = session.getSnapshot();
+    if (activeId === front) return;
+    front = activeId;
+    clearPageSelection();
+  });
 }
 
 /**

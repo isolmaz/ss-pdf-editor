@@ -6,7 +6,7 @@
 
 export const errorsPart = {
   'error.pending-redactions.message':
-    'Uygulanmamış karartma işaretleri var; kaydetme, dışa aktarma, yazdırma ve dosya üreten ya da sayfaları taşıyan her araç durduruldu.',
+    'Karartma işaretleri henüz uygulanmadı. Şimdilik kaydetme, indirme, yazdırma, dosya oluşturma, sayfa ekleme, değiştirme ve kırpma kapalı. Sayfaları döndürebilir, taşıyabilir ve silebilirsiniz.',
   'error.pending-redactions.hint':
     'Hiçbir şey yazılmadı. Karartmaları uygulayın veya işaretleri temizleyip yeniden deneyin; uygulanmamış işaretli dosya, silinecek içeriği hâlâ taşır.',
   'error.range-invalid.message': 'Sayfa aralığı okunamadı.',
@@ -23,13 +23,15 @@ export const errorsPart = {
   'error.no-match.message': 'Aranan metin seçilen sayfalarda bulunamadı.',
   'error.no-match.hint':
     'Yazımı kontrol edin; büyük/küçük harf ve tam sözcük seçeneklerini kapatıp yeniden deneyin. Taranmış sayfalarda önce OCR gerekir.',
+  'error.document-changed.message': 'Hiçbir şey uygulanmadı: işlem sürerken belge değişti.',
+  'error.document-changed.hint': 'Gerekiyorsa yeniden çalıştırın.',
   'error.no-xfa.message': 'Bu belgede XFA formu yok.',
   'error.no-xfa.hint': 'Bu işlem yalnızca XFA içeren PDF formlarında çalışır.',
   'error.no-bookmarks.message': 'Bu belgede bölünecek yer imi yok.',
   'error.no-bookmarks.hint': 'Belgeyi bölmek için başka bir yöntem seçin.',
   'error.xfa-dynamic.message': 'Bu dinamik bir XFA formu: içeriği yalnızca XFA şablonunda duruyor.',
   'error.xfa-dynamic.hint':
-    'Formu “XFA formunu doldur” ile açın ya da “XFA formunu normal PDF’ye dönüştür” işlemini kullanın.',
+    'Formu “XFA formunu doldur” ile açın ya da “XFA’yı normal PDF yap” işlemini kullanın.',
   'error.xfa-static.message': 'Bu statik bir XFA formu: sayfaları zaten PDF’nin içinde.',
   'error.xfa-static.hint':
     'Alanları “Form alanlarını düzleştir” ile düzleştirin ya da “XFA’yı kaldır” ile yalnızca standart form alanlarını bırakın.',
@@ -38,9 +40,6 @@ export const errorsPart = {
     'Metni kısaltın ya da yazı boyutunu veya satır aralığını küçültün. Belgeniz değişmedi.',
   'error.ocr-language-empty.message': 'Tanıma dili seçilmedi.',
   'error.ocr-language-empty.hint': 'En az bir dil seçip yeniden deneyin.',
-  'error.text-present.message': 'Seçilen sayfaların hepsinde zaten metin var.',
-  'error.text-present.hint':
-    'Okunacak bir şey yoktu. Yine de okutmak için “Mevcut metin” altında “Yeniden oku” seçeneğini seçin.',
   'error.glyph-missing.message': 'Yazıda hiçbir yazı tipinde bulunmayan karakterler var: {chars}',
   'error.glyph-missing.hint':
     'Bu karakterleri metinden çıkarın ya da yazı tipinde bulunan karakterlerle değiştirin. Hiçbir şey yazılmadı; belgeniz değişmedi.',

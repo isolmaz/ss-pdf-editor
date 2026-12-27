@@ -8,7 +8,7 @@
  * ```
  * idle ──run──▶ running ──┬──▶ done       (result published)
  *                         ├──▶ error      (ToolError → Turkish message + hint)
- *                         └──▶ cancelled  (cancel(), or the dialog unmounted)
+ *                         └──▶ stopping ──▶ cancelled  (cancel(), then the engine let go)
  * ```
  *
  * Four properties are the point of the hook:
@@ -16,10 +16,10 @@
  *  - **The hook owns the `AbortController`.** The dialog's `context` arrives from
  *    the shell with a placeholder signal; `run` replaces it, so cancellation is
  *    wired to the dialog's own lifetime rather than to whatever the shell passed.
- *  - **Cancellation is immediate and final.** `cancel()` publishes `cancelled` at
- *    once — the user gets an answer to the click — and every late write checks
- *    `signal.aborted`, so a slow engine that ignores the signal can never publish
- *    a result behind a cancellation.
+ *  - **Cancellation is final, and confirmed.** `cancel()` publishes `stopping` at once — the
+ *    user gets an answer to the click — and `cancelled` when the engine has let go. Every late
+ *    write checks `signal.aborted`, so an engine that ignores the signal can never publish a
+ *    result behind a cancellation.
  *  - **A result waits for the clicks made before it.** An engine can hold the main thread, and
  *    a Cancel pressed meanwhile is delivered only when it lets go. The result is published one
  *    task later, so that press still finds a run to cancel.
@@ -33,7 +33,7 @@ import { failureWords, type ToolError, toToolError } from 'pdf-shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DialogParams, OperationDialogSpec, OperationRunContext, OpRunResult } from './types';
 
-export type OperationRunStatus = 'idle' | 'running' | 'done' | 'error' | 'cancelled';
+export type OperationRunStatus = 'idle' | 'running' | 'stopping' | 'done' | 'error' | 'cancelled';
 
 /** A `ToolError` already read through the dictionary — the two sentences a user needs. */
 export interface OperationFailure {
@@ -121,12 +121,17 @@ export function useOperationRun(): OperationRunState {
           },
         });
         await new Promise((resolve) => setTimeout(resolve, 0));
-        if (signal.aborted) return;
+        if (signal.aborted) {
+          setSnapshot(CANCELLED);
+          return;
+        }
         setSnapshot({ status: 'done', progress: null, result, error: null });
       } catch (cause) {
-        // An abort is control flow, not a failure: `cancel()` has already
-        // published the terminal state and printed the dictionary's sentence.
-        if (signal.aborted) return;
+        // An abort is control flow, not a failure.
+        if (signal.aborted) {
+          setSnapshot(CANCELLED);
+          return;
+        }
         const failure = toToolError(cause, 'ui');
         setSnapshot({
           status: 'error',
@@ -139,19 +144,20 @@ export function useOperationRun(): OperationRunState {
           },
         });
       } finally {
-        // Identity check, not a null write: a run started after a cancel must keep
-        // its own controller.
-        if (controllerRef.current === controller) controllerRef.current = null;
+        controllerRef.current = null;
       }
     })();
   }, []);
 
   const cancel = useCallback(() => {
     controllerRef.current?.abort();
-    controllerRef.current = null;
     // `done` too: the button that cancels a run is on screen until the result has replaced it.
     setSnapshot((previous) =>
-      previous.status === 'running' || previous.status === 'done' ? CANCELLED : previous,
+      previous.status === 'running'
+        ? { ...previous, status: 'stopping' }
+        : previous.status === 'done'
+          ? CANCELLED
+          : previous,
     );
   }, []);
 

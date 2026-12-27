@@ -8,6 +8,8 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { createTranslator } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { coreStore, initialCoreState } from '../core/core-store';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import {
   type EditorSurfaces,
   editorStore,
@@ -26,6 +28,7 @@ const t = createTranslator('en');
 beforeEach(() => {
   editorStore.set(initialEditorState());
   coreStore.set(initialCoreState());
+  clearToasts();
 });
 afterEach(() => {
   cleanup();
@@ -43,7 +46,6 @@ describe('loadEditor', () => {
     expect(second).toBe(first);
     const surfaces = await first;
     expect(typeof surfaces.EditorSurface).toBe('function');
-    expect(typeof surfaces.ToolStrip).toBe('function');
     expect(editorStore.get().surfaces).toBe(surfaces);
     expect(await loadEditor()).toBe(surfaces);
   });
@@ -72,7 +74,7 @@ describe('requestEditor', () => {
       await editorStore.get().loading;
     });
     expect(editorStore.get().surfaces).not.toBeNull();
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastText()).toBeNull();
   });
 
   /** Run `requestEditor` against a chunk the browser cannot fetch, with the network as given. */
@@ -94,14 +96,12 @@ describe('requestEditor', () => {
 
   it('turns a chunk the browser could not fetch, offline, into the offline notice', async () => {
     await requestWithFailingChunk(false);
-    expect(coreStore.get().notice).toBe(
-      `${t('error.asset-offline.message')} ${t('error.asset-offline.hint')}`,
-    );
+    expect(toastText()).toBe(`${t('error.asset-offline.message')} ${t('error.asset-offline.hint')}`);
   });
 
   it('turns a chunk the browser could not fetch, online, into the notice to reload the updated app', async () => {
     await requestWithFailingChunk(true);
-    expect(coreStore.get().notice).toBe(`${t('error.asset-stale.message')} ${t('error.asset-stale.hint')}`);
+    expect(toastText()).toBe(`${t('error.asset-stale.message')} ${t('error.asset-stale.hint')}`);
   });
 });
 

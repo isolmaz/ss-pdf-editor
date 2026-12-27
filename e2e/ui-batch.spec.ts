@@ -6,7 +6,6 @@
 
 import { readFileSync } from 'node:fs';
 import type { Download, Locator, Page } from 'playwright/test';
-import { useAdvancedMode } from './settings';
 import { expect, test } from './test';
 import { labelledPdf, readProducedEntry, readProducedPageTexts, readProducedPdf } from './tool-fixture';
 import { pdfFile } from './ui-helpers';
@@ -19,17 +18,16 @@ const STEPS = [
   'Reduce file size',
   'Text recognition (OCR)',
   'Page labels',
-  'Page numbers and headers/footers',
+  'Page numbers, headers, footers',
   'Document properties',
   'Export text',
-  'Protect with password',
+  'Add password',
 ] as const;
 
 async function openBatch(page: Page): Promise<Locator> {
   await page.goto('/editor/');
-  await useAdvancedMode(page);
-  await page.getByRole('button', { name: 'Search commands (Ctrl+K)' }).click();
-  await page.getByRole('combobox').fill('Batch operations');
+  await page.getByRole('button', { name: 'All tools' }).click();
+  await page.getByRole('dialog').getByRole('combobox').fill('Batch processing');
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Batch operations' });
   await expect(dialog).toBeVisible();
@@ -125,7 +123,7 @@ test('extract, label and describe: every file gets each step, in order, and the 
 test('Header / Footer: the format template and the start number reach every file', async ({ page }) => {
   const dialog = await openBatch(page);
   await queue(dialog, [{ name: 'memo.pdf', bytes: labelledPdf('Memo', 2) }]);
-  await onlySteps(dialog, ['Page numbers and headers/footers']);
+  await onlySteps(dialog, ['Page numbers, headers, footers']);
   await dialog.getByRole('textbox', { name: 'Format' }).fill('Leaf {page} of {total}');
   await dialog.getByRole('spinbutton', { name: 'Starting page number' }).fill('5');
   await dialog.getByRole('checkbox', { name: 'Skip first page' }).check();
@@ -164,7 +162,7 @@ test('Export Text: a text file comes with the finished PDF', async ({ page }) =>
 test('Security without an owner password generates one and still encrypts every file', async ({ page }) => {
   const dialog = await openBatch(page);
   await queue(dialog, [{ name: 'memo.pdf', bytes: labelledPdf('Memo', 2) }]);
-  await onlySteps(dialog, ['Protect with password']);
+  await onlySteps(dialog, ['Add password']);
   await dialog.getByLabel('Open password').fill('s3cret');
   await dialog.getByRole('button', { name: 'Run batch' }).click();
   await expect(dialog.getByText('1 completed, 0 failed, 0 skipped').first()).toBeVisible({
@@ -182,7 +180,7 @@ test('Security: the finished PDF is encrypted with the open password and the cho
 }) => {
   const dialog = await openBatch(page);
   await queue(dialog, [{ name: 'memo.pdf', bytes: labelledPdf('Memo', 2) }]);
-  await onlySteps(dialog, ['Protect with password']);
+  await onlySteps(dialog, ['Add password']);
   await dialog.getByLabel('Open password').fill('s3cret');
   await dialog.getByLabel('Owner password').fill('0wner');
   await dialog.getByRole('checkbox', { name: 'Printing', exact: true }).setChecked(true);

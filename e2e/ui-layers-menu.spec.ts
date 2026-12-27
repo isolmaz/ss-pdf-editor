@@ -6,14 +6,13 @@
  */
 
 import type { Page } from 'playwright/test';
+import { notice } from './app-helpers';
 import { expect, test } from './test';
-import { PAGE_ONE_LINES, readProducedEntry } from './tool-fixture';
-import { drag, exportBytes, openPdf, pageFrame, rail, toClient } from './ui-helpers';
+import { labelledPdf, PAGE_ONE_LINES, readProducedEntry, readProducedPageTexts } from './tool-fixture';
+import { drag, exportBytes, openPdf, pageFrame, pageOptions, toClient, toolButton } from './ui-helpers';
 import { clickAt, expectNear, ofSubtype, readAnnotations } from './ui-layers-helpers';
 
 test.use({ viewport: { width: 1440, height: 1000 } });
-
-const REDACT_TOOL = 'Permanent redaction';
 
 async function rightClick(page: Page, x: number, y: number) {
   await clickAt(page, x, y, { button: 'right' });
@@ -51,10 +50,7 @@ test('the menu without a selection offers the page actions, stays inside the win
   // A press anywhere else closes it without running anything.
   await page.mouse.click(600, 500);
   await expect(menu).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Freehand drawing', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'false',
-  );
+  await expect(toolButton(page, 'Select')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('the menu takes focus as it opens, walks with the arrow keys and closes on Escape or Tab', async ({
@@ -85,7 +81,7 @@ test('the menu takes focus as it opens, walks with the arrow keys and closes on 
   await expect(items.nth(3)).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(menu).toHaveCount(0);
-  await expect(rail(page, 'Add text')).toHaveAttribute('aria-pressed', 'true');
+  await expect(toolButton(page, 'Add text')).toHaveAttribute('aria-pressed', 'true');
 
   await rightClick(page, 300, 300);
   await page.keyboard.press('Tab');
@@ -97,14 +93,17 @@ test('a menu asked for with the keyboard opens beside the focused element, and g
 }) => {
   await openPdf(page);
   await page.keyboard.press('Control+f');
-  const bar = page.getByRole('search');
-  const box = bar.getByRole('textbox', { name: 'Find in document' });
-  await expect(box).toBeFocused();
-  const field = await box.boundingBox();
-  if (field === null) throw new Error('the find field has no box');
+  const search = page.getByRole('search');
+  await search.getByRole('textbox', { name: 'Find in document' }).fill('line');
+  const link = page.locator('.pdfViewer[data-active-viewer] .page').first().getByRole('link').first();
+  await link.focus();
+  await expect(link).toBeFocused();
+  await pageFrame(page);
+  const field = await link.boundingBox();
+  if (field === null) throw new Error('the link has no box');
 
   // What the Menu key sends: a context menu event with no pointer position.
-  await box.evaluate((element) => {
+  await link.evaluate((element) => {
     element.dispatchEvent(
       new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 0, clientY: 0 }),
     );
@@ -116,11 +115,11 @@ test('a menu asked for with the keyboard opens beside the focused element, and g
   expect(shown?.y).toBeCloseTo(field.y + field.height, 0);
   await expect(menu.getByRole('menuitem').first()).toBeFocused();
 
-  // Escape belongs to the menu: it closes, the find bar stays, and the field has focus again.
+  // Escape belongs to the menu: it closes, the search stays, and the link has focus again.
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
-  await expect(bar).toBeVisible();
-  await expect(box).toBeFocused();
+  await expect(search.getByRole('button', { name: 'Close find' })).toBeVisible();
+  await expect(link).toBeFocused();
 });
 
 test('rotate, delete and the tool entries run the page action or arm the tool, and close the menu', async ({
@@ -132,25 +131,25 @@ test('rotate, delete and the tool entries run the page action or arm the tool, a
   await rightClick(page, 300, 300);
   await menu.getByRole('menuitem', { name: 'Freehand drawing' }).click();
   await expect(menu).toHaveCount(0);
-  await expect(rail(page, 'Freehand drawing')).toHaveAttribute('aria-pressed', 'true');
+  await expect(toolButton(page, 'Freehand')).toHaveAttribute('aria-pressed', 'true');
 
   await rightClick(page, 300, 300);
   await menu.getByRole('menuitem', { name: 'Add text' }).click();
-  await expect(rail(page, 'Add text')).toHaveAttribute('aria-pressed', 'true');
+  await expect(toolButton(page, 'Add text')).toHaveAttribute('aria-pressed', 'true');
 
   await rightClick(page, 300, 300);
   await menu.getByRole('menuitem', { name: 'Edit text' }).click();
-  await expect(rail(page, 'Edit text')).toHaveAttribute('aria-pressed', 'true');
+  await expect(toolButton(page, 'Edit text')).toHaveAttribute('aria-pressed', 'true');
 
   await rightClick(page, 300, 300);
   await menu.getByRole('menuitem', { name: 'Fit width' }).click();
   await expect(page.getByRole('button', { name: /^Zoom level \(\d+%\)$/ })).toBeVisible();
 
-  await rightClick(page, 300, 300);
+  await rightClick(page, 300, 700);
   await menu.getByRole('menuitem', { name: 'Rotate right' }).click();
-  await rightClick(page, 300, 300);
+  await rightClick(page, 300, 700);
   await menu.getByRole('menuitem', { name: 'Rotate right' }).click();
-  await rightClick(page, 300, 300);
+  await rightClick(page, 300, 700);
   await menu.getByRole('menuitem', { name: 'Rotate left' }).click();
   await expect(menu).toHaveCount(0);
 
@@ -165,6 +164,35 @@ test('Delete Current Page removes the page on screen from the exported file', as
   await page.getByRole('menu').getByRole('menuitem', { name: 'Delete this page' }).click();
   const bytes = await exportBytes(page, 'deleted.pdf');
   expect(await readProducedEntry(bytes, null, 'Pages', 'Count')).toBe('1');
+});
+
+test('“this page” is the page under the pointer, whichever page the page list has selected', async ({
+  page,
+}) => {
+  await openPdf(page, 'six.pdf', labelledPdf('Doc', 6));
+  const number = page.getByRole('textbox', { name: 'Page number' });
+  await pageOptions(page).nth(1).click();
+  await expect(number).toHaveValue('2');
+  await number.fill('5');
+  await number.press('Enter');
+  await expect(number).toHaveValue('5');
+
+  const fifth = page.locator('.pdfViewer[data-active-viewer] .page[data-page-number="5"]');
+  const menu = page.getByRole('menu');
+  await expect(fifth.locator('canvas')).toBeVisible();
+  await fifth.click({ button: 'right', position: { x: 200, y: 200 } });
+  await menu.getByRole('menuitem', { name: 'Rotate right' }).click();
+  await expect(notice(page, '1 page(s) rotated')).toBeVisible();
+  const turned = await exportBytes(page, 'turned-five.pdf');
+  expect(await readProducedEntry(turned, 4, 'Rotate')).toBe('90');
+  expect(await readProducedEntry(turned, 1, 'Rotate')).toMatch(/^0?$/);
+
+  await expect(fifth.locator('canvas')).toBeVisible();
+  await fifth.click({ button: 'right', position: { x: 200, y: 200 } });
+  await menu.getByRole('menuitem', { name: 'Delete this page' }).click();
+  await expect(pageOptions(page)).toHaveCount(5);
+  const texts = await readProducedPageTexts(await exportBytes(page, 'without-five.pdf'));
+  expect(texts.map((text) => text.trim())).toEqual(['Doc 1', 'Doc 2', 'Doc 3', 'Doc 4', 'Doc 6']);
 });
 
 test('with words selected the menu marks, copies and redacts that selection', async ({ page, context }) => {
@@ -182,7 +210,7 @@ test('with words selected the menu marks, copies and redacts that selection', as
     await drag(
       page,
       { x: box.x + 2, y: box.y + box.height / 2 },
-      { x: box.x + box.width - 0.25, y: box.y + box.height / 2 },
+      { x: box.x + box.width - 2, y: box.y + box.height / 2 },
     );
     await expect.poll(() => page.evaluate(() => window.getSelection()?.toString() ?? '')).toContain(line);
   };
@@ -225,19 +253,20 @@ test('with words selected the menu marks, copies and redacts that selection', as
   expect(Math.abs((shown?.x ?? 0) - left)).toBeLessThan(4);
   expect(shown?.width).toBeGreaterThan(100 * frame.scale);
   expect(shown?.width).toBeLessThan(200 * frame.scale);
-  await expect(rail(page, REDACT_TOOL)).toHaveAttribute('aria-pressed', 'true');
+  await expect(toolButton(page, 'Redact')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('Highlight in the menu marks the selected line in the exported file', async ({ page }) => {
   const menu = page.getByRole('menu');
   await openPdf(page);
   const line: string = PAGE_ONE_LINES[3].text;
+  await pageFrame(page);
   const box = await page.locator('.textLayer span').filter({ hasText: line }).first().boundingBox();
   if (box === null) throw new Error('the fixture text layer produced no line to select');
   await drag(
     page,
     { x: box.x + 2, y: box.y + box.height / 2 },
-    { x: box.x + box.width - 0.25, y: box.y + box.height / 2 },
+    { x: box.x + box.width - 2, y: box.y + box.height / 2 },
   );
   await expect.poll(() => page.evaluate(() => window.getSelection()?.toString() ?? '')).toContain(line);
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });

@@ -1,54 +1,17 @@
-/**
- * The surfaces that carry the document out of the window or act on the pointer's place in it —
- * the export dialog and the canvas context menu — wired to the export store. The dialog loads
- * on demand: it is reached by a gesture, so it does not belong in the first paint.
- */
+/** The canvas context menu, wired to the export store: it acts on the pointer's place in the document. */
 
 import type { RedactRect } from 'pdf-core/ops/redact';
-import type { SessionTab } from 'pdf-model';
 import type { Translator } from 'pdf-shared';
-import type { ExportOptions } from 'pdf-ui/dialog';
 import { selectionBoxes } from 'pdf-ui/tools';
 import { ContextMenu } from 'pdf-ui/ui';
 import type { ViewerApi } from 'pdf-ui/viewer';
-import { lazy } from 'react';
 import type { MarkedRedaction } from '../../annotation-interaction';
 import type { PageAction } from '../../operations';
-import { pickTool, selectTool } from '../core/core-store';
+import { selectTool } from '../core/core-store';
 import type { OverlayChange } from '../core/overlays';
-import { DialogBoundary } from '../shell/SurfaceBoundaries';
-import { closeContextMenu, closeExportDialog, useExport } from './export-store';
-
-const ExportDialog = lazy(async () => {
-  const module = await import('pdf-ui/dialog');
-  return { default: module.ExportDialog };
-});
-
-export interface ExportDialogHostProps {
-  readonly t: Translator;
-  /** The active tab; the dialog is on screen only while there is one. */
-  readonly tab: SessionTab | null;
-  /** Run the export the dialog chose. */
-  readonly onExport: (options: ExportOptions) => void;
-}
-
-/** Mounted only while the store says the dialog is open and a document is. */
-export function ExportDialogHost({ t, tab, onExport }: ExportDialogHostProps) {
-  const exportOpen = useExport((state) => state.exportOpen);
-  if (!exportOpen || tab === null) return null;
-  return (
-    <DialogBoundary t={t} onClose={closeExportDialog}>
-      <ExportDialog
-        open={exportOpen}
-        t={t}
-        fileName={tab.name}
-        fileSize={(tab.working.produced?.bytes ?? tab.source.master).byteLength}
-        onClose={closeExportDialog}
-        onExport={onExport}
-      />
-    </DialogBoundary>
-  );
-}
+import { useSave } from '../save/save-store';
+import { startCanvasTool } from '../shell/shell-store';
+import { closeContextMenu, useExport } from './export-store';
 
 /**
  * The browser's text selection as pending redaction areas, one per selected line, in
@@ -81,7 +44,10 @@ export function ContextMenuHost({
   onPageAction,
 }: ContextMenuHostProps) {
   const contextMenu = useExport((state) => state.contextMenu);
+  const currentPage = useSave((state) => state.currentPage);
   if (contextMenu === null) return null;
+  // "This page" is the one the menu was opened on, whatever pages are selected in the page list.
+  const pages = [contextMenu.pageIndex ?? currentPage];
   return (
     <ContextMenu
       x={contextMenu.x}
@@ -98,7 +64,7 @@ export function ContextMenuHost({
       }}
       onRedact={() => {
         // The selected words become pending redaction areas at once; the tool stays
-        // armed so the strip offers the explicit Apply.
+        // armed so its settings offer the explicit Apply.
         const viewerNow = viewer.current;
         if (viewerNow !== null) {
           const areas = selectionRedactAreas(viewerNow);
@@ -110,15 +76,15 @@ export function ContextMenuHost({
             window.getSelection()?.removeAllRanges();
           }
         }
-        selectTool('redact');
+        startCanvasTool('redact');
       }}
-      onAddNote={() => pickTool('note')}
-      onRotateRight={() => onPageAction({ kind: 'rotate', direction: 'right' })}
-      onRotateLeft={() => onPageAction({ kind: 'rotate', direction: 'left' })}
-      onDeletePage={() => onPageAction({ kind: 'delete' })}
-      onAddText={() => pickTool('freetext')}
-      onEditText={() => pickTool('text')}
-      onDrawInk={() => pickTool('ink')}
+      onAddNote={() => startCanvasTool('note')}
+      onRotateRight={() => onPageAction({ kind: 'rotate', direction: 'right', pages })}
+      onRotateLeft={() => onPageAction({ kind: 'rotate', direction: 'left', pages })}
+      onDeletePage={() => onPageAction({ kind: 'delete', pages })}
+      onAddText={() => startCanvasTool('freetext')}
+      onEditText={() => startCanvasTool('text')}
+      onDrawInk={() => startCanvasTool('ink')}
       onFitWidth={() => viewer.current?.setZoom('page-width')}
       onClose={closeContextMenu}
     />

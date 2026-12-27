@@ -16,8 +16,9 @@ import { type FormFieldInfo, type FormFieldKind, fieldValueText as valueText } f
 import type { Translator } from 'pdf-shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PanelLoading, PanelMessage } from './PanelParts';
+import { type Taken, type TypedProps, whenTaken } from './typed';
 
-export interface FormPanelProps {
+export interface FormPanelProps extends TypedProps {
   readonly t: Translator;
   readonly fields: readonly FormFieldInfo[];
   readonly loading?: boolean;
@@ -25,8 +26,8 @@ export interface FormPanelProps {
   readonly selectedName?: string | null;
   /** Fires when a row is chosen; the shell walks the viewer to its page. */
   readonly onSelect?: (name: string) => void;
-  /** A committed value. The panel does not apply it — the host does. */
-  readonly onFill?: (name: string, value: string | boolean) => void;
+  /** A committed value. The panel does not apply it — the host does; a refused one stays in its field. */
+  readonly onFill?: (name: string, value: string | boolean) => Taken;
   readonly disabled?: boolean;
 }
 
@@ -47,11 +48,25 @@ function isEditableKind(kind: FormFieldKind): boolean {
   return kind === 'text' || kind === 'dropdown' || kind === 'optionlist' || kind === 'radio';
 }
 
-export function FormPanel({ t, fields, loading, selectedName, onSelect, onFill, disabled }: FormPanelProps) {
-  const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
+export function FormPanel({
+  t,
+  fields,
+  loading,
+  selectedName,
+  onSelect,
+  onFill,
+  disabled,
+  typed,
+  onTyped,
+}: FormPanelProps) {
+  const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>(
+    () => (typed ?? {}) as Readonly<Record<string, string>>,
+  );
   const [focusIndex, setFocusIndex] = useState(0);
   const listRef = useRef<HTMLUListElement | null>(null);
-  const changedFields = useRef(new Set<string>());
+  const changedFields = useRef(new Set(Object.keys(drafts)));
+  /** Fields that hold words the document was not given, or did not take. They say so, and do not take the focus. */
+  const [unwritten, setUnwritten] = useState<ReadonlySet<string>>(() => new Set(Object.keys(drafts)));
 
   // A draft that matches the document's value is kept across `fields` changes. Every
   // draft *starts* matching — the seed below takes the document's own value — so
@@ -77,18 +92,37 @@ export function FormPanel({ t, fields, loading, selectedName, onSelect, onFill, 
     );
   }, [fields, selectedName]);
 
+  const written = useCallback(
+    (name: string) => setUnwritten((current) => new Set([...current].filter((other) => other !== name))),
+    [],
+  );
+
   const commit = useCallback(
     (name: string, value: string | boolean) => {
       // Clear synchronously: submitting can also blur the input in the same turn.
       const changed = typeof value === 'boolean' || changedFields.current.delete(name);
+      written(name);
       setDrafts((current) => {
         const next = { ...current };
         delete next[name];
         return next;
       });
-      if (changed) onFill?.(name, value);
+      if (!changed) return;
+      whenTaken(
+        onFill?.(name, value),
+        () => {
+          // Typed again while the value was being written: those words are not in the document.
+          if (!changedFields.current.has(name)) onTyped?.(name, undefined);
+        },
+        () => {
+          if (typeof value === 'boolean' || changedFields.current.has(name)) return;
+          changedFields.current.add(name);
+          setUnwritten((current) => new Set(current).add(name));
+          setDrafts((current) => ({ ...current, [name]: value }));
+        },
+      );
     },
-    [onFill],
+    [onFill, onTyped, written],
   );
 
   const onListKeyDown = useCallback(
@@ -166,23 +200,23 @@ export function FormPanel({ t, fields, loading, selectedName, onSelect, onFill, 
                 >
                   <span className="min-w-0 flex-1 truncate text-xs text-kumo-default">{field.name}</span>
                   {field.readOnly ? (
-                    <span className="shrink-0 text-[10px] text-kumo-subtle" title={t('form.field.readOnly')}>
+                    <span className="shrink-0 text-xs text-kumo-subtle" title={t('form.field.readOnly')}>
                       🔒
                     </span>
                   ) : null}
                   {field.required ? (
-                    <span className="shrink-0 text-[10px] text-kumo-danger" title={t('form.field.required')}>
+                    <span className="shrink-0 text-xs text-kumo-danger" title={t('form.field.required')}>
                       *
                     </span>
                   ) : null}
-                  <span className="shrink-0 text-[10px] text-kumo-subtle">
+                  <span className="shrink-0 text-xs text-kumo-subtle">
                     {t(KIND_KEYS[field.kind] as Parameters<typeof t>[0])}
                   </span>
                 </button>
 
                 <div className="mt-0.5">
                   {field.kind === 'checkbox' ? (
-                    <label className="flex items-center gap-1.5 text-[11px] text-kumo-subtle">
+                    <label className="flex items-center gap-1.5 text-xs text-kumo-subtle">
                       <input
                         type="checkbox"
                         disabled={disabled === true || field.readOnly}
@@ -205,19 +239,25 @@ export function FormPanel({ t, fields, loading, selectedName, onSelect, onFill, 
                       <input
                         id={`form-${field.name}`}
                         // biome-ignore lint/a11y/noAutofocus: the field was just activated by the user.
-                        autoFocus
+                        autoFocus={!unwritten.has(field.name)}
+                        aria-describedby={
+                          unwritten.has(field.name) ? `form-unwritten-${field.name}` : undefined
+                        }
                         type="text"
                         value={draft}
                         list={field.options === null ? undefined : `form-options-${field.name}`}
                         onChange={(event) => {
                           changedFields.current.add(field.name);
                           setDrafts((current) => ({ ...current, [field.name]: event.target.value }));
+                          onTyped?.(field.name, event.target.value);
                         }}
                         onBlur={() => commit(field.name, draft)}
                         onKeyDown={(event) => {
                           if (event.key === 'Escape') {
                             event.stopPropagation();
                             changedFields.current.delete(field.name);
+                            written(field.name);
+                            onTyped?.(field.name, undefined);
                             setDrafts((current) => {
                               const next = { ...current };
                               delete next[field.name];
@@ -225,8 +265,13 @@ export function FormPanel({ t, fields, loading, selectedName, onSelect, onFill, 
                             });
                           }
                         }}
-                        className="mt-0.5 w-full rounded-sm border border-kumo-line bg-kumo-base px-1 py-0.5 text-[11px] text-kumo-default outline-none focus:ring-1 focus:ring-kumo-focus"
+                        className="mt-0.5 w-full rounded-sm border border-kumo-line bg-kumo-base px-1 py-0.5 text-xs text-kumo-default outline-none focus:ring-1 focus:ring-kumo-focus"
                       />
+                      {unwritten.has(field.name) ? (
+                        <p id={`form-unwritten-${field.name}`} className="mt-0.5 text-xs text-kumo-danger">
+                          {t('form.field.unwritten')}
+                        </p>
+                      ) : null}
                       {field.options === null ? null : (
                         <datalist id={`form-options-${field.name}`}>
                           {field.options.map((option) => (
@@ -241,12 +286,12 @@ export function FormPanel({ t, fields, loading, selectedName, onSelect, onFill, 
                       onClick={() =>
                         setDrafts((current) => ({ ...current, [field.name]: valueText(field.value) }))
                       }
-                      className="mt-0.5 w-full truncate rounded-sm border border-kumo-line px-1 py-0.5 text-start text-[11px] text-kumo-default hover:bg-kumo-base"
+                      className="mt-0.5 w-full truncate rounded-sm border border-kumo-line px-1 py-0.5 text-start text-xs text-kumo-default hover:bg-kumo-base"
                     >
                       {valueText(field.value).length === 0 ? t('form.field.empty') : valueText(field.value)}
                     </button>
                   ) : (
-                    <span className="mt-0.5 block truncate px-1 text-[11px] text-kumo-subtle">
+                    <span className="mt-0.5 block truncate px-1 text-xs text-kumo-subtle">
                       {valueText(field.value).length === 0 ? t('form.field.empty') : valueText(field.value)}
                     </span>
                   )}

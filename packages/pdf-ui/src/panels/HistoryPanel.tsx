@@ -1,11 +1,11 @@
 /**
- * The step list (right dock: "History (labelled step list, e.g. “Rotated page 3”)",
+ * The step list (right panel: "History (labelled step list, e.g. “Rotated page 3”)",
  * with live-region announcements).
  *
  * The journal is data, not functions (`pdf-model/journal.ts`): each entry carries
  * an i18n key plus JSON params, so the panel can only render what the entry
  * declared — it cannot invent a sentence, and an untranslated label is a compile
- * error rather than an English string in the dock.
+ * error rather than an English string in the panel.
  *
  * The list is a log, not a widget: nothing inside it is focusable, the current
  * position is marked with `aria-current="step"`, and the two controls that do
@@ -48,6 +48,11 @@ function labelParams(value: JsonValue | undefined): Readonly<Record<string, stri
   return Object.keys(params).length === 0 ? undefined : params;
 }
 
+/** What a step did, in the interface language. */
+export function stepLabel(t: Translator, entry: JournalEntry): string {
+  return t(entry.labelKey as MessageKey, labelParams(entry.labelParams));
+}
+
 /**
  * Undo or redo. With no step left it says so with `aria-disabled` and does nothing: `disabled` would
  * take the focus from the reader whose press used the last step up.
@@ -88,7 +93,7 @@ export function HistoryPanel({ t, entries, cursor, undoable, redoable, onUndo, o
         </StepButton>
       </div>
 
-      <p className="shrink-0 px-2 py-1 text-[11px] tabular-nums text-kumo-subtle">
+      <p className="shrink-0 px-2 py-1 text-xs tabular-nums text-kumo-subtle">
         {t('panel.history.undoable', { count: undoable })}
         {' · '}
         {t('panel.history.redoable', { count: redoable })}
@@ -108,7 +113,7 @@ export function HistoryPanel({ t, entries, cursor, undoable, redoable, onUndo, o
                 aria-current={index === cursor - 1 ? 'step' : undefined}
                 className="flex items-baseline gap-1.5 rounded-sm px-1.5 py-1"
               >
-                <span className="shrink-0 text-[11px] tabular-nums text-kumo-subtle">{index + 1}</span>
+                <span className="shrink-0 text-xs tabular-nums text-kumo-subtle">{index + 1}</span>
                 {/* Not truncated: the label *is* the record of what happened, and a
                     clipped sentence ("Rotated page …") is a hidden fact. */}
                 <span
@@ -116,10 +121,10 @@ export function HistoryPanel({ t, entries, cursor, undoable, redoable, onUndo, o
                     applied ? 'text-kumo-default' : 'text-kumo-subtle'
                   }`}
                 >
-                  {t(entry.labelKey as MessageKey, labelParams(entry.labelParams))}
+                  {stepLabel(t, entry)}
                 </span>
                 {index < cursor - undoable ? (
-                  <span className="shrink-0 text-[11px] text-kumo-subtle">{t('panel.history.final')}</span>
+                  <span className="shrink-0 text-xs text-kumo-subtle">{t('panel.history.final')}</span>
                 ) : null}
               </li>
             );

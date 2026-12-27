@@ -23,12 +23,12 @@ interface Rig {
   readonly setSpreadMode: Mock;
   readonly spread: { mode: 'single' | 'book' | 'book-even' };
   readonly goToPage: Mock;
-  readonly state: { zoom: number; scrollTop: number; pageWidth: number };
+  readonly state: { zoom: number; fit: ReturnType<ViewerApi['getFit']>; scrollTop: number };
   readonly fullscreen: { element: Element | null };
 }
 
 /** `.overflow-auto > .pdfViewer[data-active-viewer] > .page[data-page-number] > canvas`, laid out by `state`. */
-function mountRig(pageCount = 3, state = { zoom: 1.5, scrollTop: 0, pageWidth: 500 }): Rig {
+function mountRig(pageCount = 3, state: Rig['state'] = { zoom: 1.5, fit: null, scrollTop: 0 }): Rig {
   document.body.innerHTML = '';
   const container = document.createElement('div');
   container.className = 'overflow-auto';
@@ -46,7 +46,7 @@ function mountRig(pageCount = 3, state = { zoom: 1.5, scrollTop: 0, pageWidth: 5
     const canvas = document.createElement('canvas');
     canvas.width = 100;
     canvas.height = 100;
-    canvas.getBoundingClientRect = () => new DOMRect(0, 0, state.pageWidth, PAGE_HEIGHT);
+    canvas.getBoundingClientRect = () => new DOMRect(0, 0, 500, PAGE_HEIGHT);
     page.append(canvas);
     root.append(page);
   }
@@ -57,6 +57,7 @@ function mountRig(pageCount = 3, state = { zoom: 1.5, scrollTop: 0, pageWidth: 5
   Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => fullscreen.element });
   const setZoom = vi.fn((value: number | string) => {
     state.zoom = typeof value === 'number' ? value : 1.2;
+    state.fit = typeof value === 'number' ? null : (value as Rig['state']['fit']);
   });
   const spread: Rig['spread'] = { mode: 'single' };
   const setSpreadMode = vi.fn((mode: Rig['spread']['mode']) => {
@@ -67,6 +68,7 @@ function mountRig(pageCount = 3, state = { zoom: 1.5, scrollTop: 0, pageWidth: 5
   });
   const viewer = {
     getZoom: () => state.zoom,
+    getFit: () => state.fit,
     setZoom,
     getSpreadMode: () => spread.mode,
     setSpreadMode,
@@ -252,44 +254,14 @@ describe('leaving presentation', () => {
     expect(rig.spread.mode).toBe(mode);
   });
 
-  it('asks for the width fit again when the pane was showing one', () => {
-    const rig = mountRig(3, { zoom: 1.5, scrollTop: 0, pageWidth: 799 });
-    const { result } = mountHook(rig);
-    act(() => result.current.enter());
-    rig.setZoom.mockClear();
-    act(() => result.current.exit());
-    expect(rig.setZoom).toHaveBeenCalledExactlyOnceWith('page-width');
-  });
-
-  it.each([
-    ['a page not yet rendered', 0],
-    ['a page narrower than the container', 600],
-  ])('does not take %s for a width fit', (_name, pageWidth) => {
-    const rig = mountRig(3, { zoom: 1.5, scrollTop: 0, pageWidth });
-    const { result } = mountHook(rig);
-    act(() => result.current.enter());
-    rig.setZoom.mockClear();
-    act(() => result.current.exit());
-    expect(rig.setZoom).toHaveBeenCalledExactlyOnceWith(1.5);
-  });
-
-  it('does not take a viewer without pages for a width fit', () => {
-    const rig = mountRig(0);
-    const { result } = mountHook(rig);
-    act(() => result.current.enter());
-    rig.setZoom.mockClear();
-    act(() => result.current.exit());
-    expect(rig.setZoom).toHaveBeenCalledExactlyOnceWith(1.5);
-  });
-
-  it('does not take a page without a bitmap for a width fit', () => {
+  it.each(['page-width', 'page-fit', 'auto'] as const)('asks for %s again when it was in force', (fit) => {
     const rig = mountRig();
-    rig.container.querySelector('canvas')?.remove();
+    rig.state.fit = fit;
     const { result } = mountHook(rig);
     act(() => result.current.enter());
     rig.setZoom.mockClear();
     act(() => result.current.exit());
-    expect(rig.setZoom).toHaveBeenCalledExactlyOnceWith(1.5);
+    expect(rig.setZoom).toHaveBeenCalledExactlyOnceWith(fit);
   });
 
   it('is a no-op while not presenting', () => {

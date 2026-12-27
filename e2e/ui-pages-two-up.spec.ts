@@ -9,12 +9,19 @@ import { notice } from './app-helpers';
 import { expect, test } from './test';
 import { tidyPdf } from './tidy-fixture';
 import { readProducedEntry, readProducedPageTexts } from './tool-fixture';
-import { applyForm, closeEmptyReview, exportBytes, openPdf, reviewHeading, runCommand } from './ui-helpers';
+import {
+  applyForm,
+  closeEmptyReview,
+  exportBytes,
+  openPdf,
+  pageOptions,
+  reviewHeading,
+  runCommand,
+} from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 180_000 });
 
-const thumbs = (page: Page) => page.getByRole('option');
 const form = (page: Page) => page.getByRole('region', { name: 'Split two-up scans' });
 
 test('cuts landscape pages into left and right pages, keeps a portrait page whole, and undoes it', async ({
@@ -33,7 +40,7 @@ test('cuts landscape pages into left and right pages, keeps a portrait page whol
   await expect(notice(page, /2 page\(s\) split into a left and a right page \(pages 1, 3\)/)).toBeVisible({
     timeout: 60_000,
   });
-  await expect(thumbs(page)).toHaveCount(5);
+  await expect(pageOptions(page)).toHaveCount(5);
 
   const bytes = await exportBytes(page, 'halves.pdf');
   // The text sits at the left edge of its spread: it stays on the left page.
@@ -49,7 +56,7 @@ test('cuts landscape pages into left and right pages, keeps a portrait page whol
   expect(await readProducedEntry(bytes, 2, 'MediaBox')).toBe('[0 0 595 842]');
 
   await page.keyboard.press('Control+z');
-  await expect(thumbs(page)).toHaveCount(3);
+  await expect(pageOptions(page)).toHaveCount(3);
 });
 
 test('says so and leaves the document alone when no page is landscape', async ({ page }) => {
@@ -62,5 +69,5 @@ test('says so and leaves the document alone when no page is landscape', async ({
   );
   await expect(form(page)).toContainText('2 page(s) that are not landscape were left as they are.');
   await closeEmptyReview(form(page));
-  await expect(thumbs(page)).toHaveCount(2);
+  await expect(pageOptions(page)).toHaveCount(2);
 });

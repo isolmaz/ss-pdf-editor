@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * What the user does with a stamp: the exact write each gesture makes into pdf-core, what the
- * status line says, which tool is armed afterwards, and which gate refuses a busy or read-only
+ * message says, which tool is armed afterwards, and which gate refuses a busy or read-only
  * document before anything opens.
  */
 
@@ -12,8 +12,10 @@ import type { StampSource } from 'pdf-ui/dialog';
 import type { MarkTarget, StampPlacement } from 'pdf-ui/tools';
 import type { ViewerApi } from 'pdf-ui/viewer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearNotice, coreStore, initialCoreState, setBusy } from '../core/core-store';
+import { coreStore, initialCoreState, setBusy } from '../core/core-store';
 import { adoptHandle } from '../core/handles';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import type { WriteFileAnnotation } from '../marks/host';
 import { lockTab } from '../open/open-store';
 import { viewerChanged } from '../save/save-store';
@@ -58,6 +60,7 @@ const placement: StampPlacement = { pageIndex: 2, center: { x: 100, y: 200 }, wi
 
 beforeEach(() => {
   coreStore.set(initialCoreState());
+  clearToasts();
   stampsStore.set(initialStampsState());
   imageInputRef.current = null;
   vi.clearAllMocks();
@@ -78,8 +81,8 @@ describe('armStamp', () => {
     expect(coreStore.get()).toMatchObject({
       canvasTool: 'stamp',
       pendingStamp: picture,
-      notice: t('sig.placing'),
     });
+    expect(toastText()).toBe(t('sig.placing'));
   });
 });
 
@@ -139,16 +142,16 @@ describe('placeStamp', () => {
 
 describe('resizeStamp', () => {
   const rect = [10, 20, 110, 70] as const;
-  const stamp = { key: 'k1', family: 'existing', id: 'a1', pageIndex: 3, resizable: true } as MarkTarget;
+  const stamp = { key: 'k1', family: 'existing', id: 'a1', pageIndex: 3, resizable: 'scaled' } as MarkTarget;
 
   it.each([
     ['an unknown key', [stamp], 'missing'],
     ['a mark of another family', [{ ...stamp, family: 'pending' } as unknown as MarkTarget], 'k1'],
-    ['a mark that cannot be resized', [{ ...stamp, resizable: false } as MarkTarget], 'k1'],
+    ['a mark that is not a picture', [{ ...stamp, resizable: 'free' } as MarkTarget], 'k1'],
   ])('says it is not resizable for %s and writes nothing', (_name, targets, key) => {
     const writeFileAnnotation = vi.fn<WriteFileAnnotation>(() => true);
     resizeStamp(key, rect, { targets, writeFileAnnotation, t });
-    expect(coreStore.get().notice).toBe(t('stamp.notResizable'));
+    expect(toastText()).toBe(t('stamp.notResizable'));
     expect(writeFileAnnotation).not.toHaveBeenCalled();
   });
 
@@ -198,7 +201,7 @@ describe('the gate in front of the signature dialog and the image picker', () =>
     openSignature(gate(false));
     pickImage(gate(false));
     expect(stampsStore.get().signatureOpen).toBe(false);
-    expect(coreStore.get().notice).toBeNull();
+    expect(toastText()).toBeNull();
   });
 
   it('refuses while an operation holds the document', () => {
@@ -206,10 +209,10 @@ describe('the gate in front of the signature dialog and the image picker', () =>
     imageInputRef.current = { click } as unknown as HTMLInputElement;
     setBusy(true);
     openSignature(gate());
-    expect(coreStore.get().notice).toBe(t('op.busy'));
-    clearNotice();
+    expect(toastText()).toBe(t('op.busy'));
+    clearToasts();
     pickImage(gate());
-    expect(coreStore.get().notice).toBe(t('op.busy'));
+    expect(toastText()).toBe(t('op.busy'));
     expect(stampsStore.get().signatureOpen).toBe(false);
     expect(click).not.toHaveBeenCalled();
   });
@@ -218,7 +221,7 @@ describe('the gate in front of the signature dialog and the image picker', () =>
     const readOnly = gate();
     lockTab(readOnly.session.active?.id ?? '', 'pw');
     openSignature(readOnly);
-    expect(coreStore.get().notice).toBe(t('locked.banner'));
+    expect(toastText()).toBe(t('locked.banner'));
     expect(stampsStore.get().signatureOpen).toBe(false);
   });
 
@@ -241,7 +244,7 @@ describe('onImagePicked', () => {
   it('names the file when it cannot be read as a picture', async () => {
     pdfCore.imageFromFile.mockResolvedValue(null);
     await onImagePicked(file, t);
-    expect(coreStore.get().notice).toBe(t('img.add.failed', { name: 'logo.png' }));
+    expect(toastText()).toBe(t('img.add.failed', { name: 'logo.png' }));
     expect(coreStore.get().pendingStamp).toBeNull();
   });
 
@@ -249,7 +252,7 @@ describe('onImagePicked', () => {
     // The picker's change handler never awaits this: a rejection would be unhandled and silent.
     pdfCore.imageFromFile.mockRejectedValue(new Error('canvas.toBlob failed'));
     await expect(onImagePicked(file, t)).resolves.toBeUndefined();
-    expect(coreStore.get().notice).toBe(t('img.add.failed', { name: 'logo.png' }));
+    expect(toastText()).toBe(t('img.add.failed', { name: 'logo.png' }));
     expect(coreStore.get()).toMatchObject({ canvasTool: 'select', pendingStamp: null });
   });
 });
@@ -260,12 +263,12 @@ describe('placeSignature', () => {
       throw new DOMException('full', 'QuotaExceededError');
     });
     placeSignature(source('signature'), true, true, t);
-    expect(coreStore.get().notice).toBe(`${t('sig.placing')} ${t('sig.notRemembered')}`);
+    expect(toastText()).toBe(`${t('sig.placing')} ${t('sig.notRemembered')}`);
     expect(stampsStore.get().savedSignatures).toEqual([]);
     write.mockRestore();
 
     placeSignature(source('signature'), true, true, t);
-    expect(coreStore.get().notice).toBe(t('sig.placing'));
+    expect(toastText()).toBe(t('sig.placing'));
     expect(stampsStore.get().savedSignatures).toHaveLength(1);
   });
 

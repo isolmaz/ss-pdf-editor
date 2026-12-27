@@ -1,7 +1,7 @@
 /**
  * The decisions behind a page action and an undo/redo press: what a gate answers for every
  * combination of the four facts it reads, which pages an action means, which queued steps may
- * carry on, and which sentence the status line says.
+ * carry on, and which sentence the message says.
  */
 
 import { createTranslator } from 'pdf-shared';

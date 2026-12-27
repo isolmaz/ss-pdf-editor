@@ -1,9 +1,7 @@
 export const boxesPart = {
-  'boxes.title': 'Page boxes and size',
   'op.progress.boxes': 'Writing page boxes',
   'op.progress.labels': 'Writing page labels',
   'op.progress.boxes.measure': 'Measuring content boundaries',
-  'boxes.dialog.title': 'Page boxes and size',
   'boxes.dialog.intro':
     'MediaBox is the paper, CropBox the visible area. Auto-crop trims white margins around the printed content; box changes do not move existing annotations.',
   'boxes.dialog.done': '{count} page(s) updated.',

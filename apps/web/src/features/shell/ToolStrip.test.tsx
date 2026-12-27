@@ -1,351 +1,172 @@
 // @vitest-environment happy-dom
 /**
- * The strip under the header shows what the armed tool offers (or the protected-copy notice) and
- * the XFA banner. The tool settings and the ruler's strip are pdf-ui's and the measure feature's
- * own; here they are stand-ins that expose the props the shell wires. The XFA banner is real.
+ * The strip of a narrow window: what the armed tool waits for, what is selected, and which areas
+ * wait to be erased, each with the way on.
  */
 
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
-import { SessionStore } from 'pdf-model';
-import { createTranslator } from 'pdf-shared';
+import { SessionStore, type SessionTab } from 'pdf-model';
+import { markTargetKey } from 'pdf-ui/tools';
 import type { ViewerApi } from 'pdf-ui/viewer';
-import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
-import { defaultToolStyles } from '../annotations/annotation-style';
-import { annotationsStore, initialAnnotationsState } from '../annotations/annotations-store';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { coreStore, initialCoreState, selectTool } from '../core/core-store';
-import { adoptHandle } from '../core/handles';
-import {
-  existingInventoryRead,
-  formInventoryKey,
-  formInventoryRead,
-  formsStore,
-  initialFormsState,
-} from '../forms/forms-store';
-import { writeRedactions } from '../marks/redaction';
-import { armMeasure, initialMeasureState, measureStore } from '../measure/measure-store';
-import { hideStartScreen, initialOpenState, lockTab, openStore } from '../open/open-store';
+import { adoptHandle, dropHandle } from '../core/handles';
+import { toastStore } from '../core/toast-store';
+import { annotationMark, redactionMark, t, writeMarks } from '../marks/marks-fixtures';
+import { initialMarksState, marksStore } from '../marks/marks-store';
+import { redactionChoicesChanged } from '../marks/redaction-store';
 import { initialSaveState, saveStore, viewerChanged } from '../save/save-store';
-import { initialSelectionState, selectionStore, selectMarks } from '../selection/selection-store';
+import { initialSelectionState, selectionStore } from '../selection/selection-store';
+import { openEdit } from '../selection/text-edit-fixtures';
+import {
+  initialTextToolState,
+  paragraphOpened,
+  paragraphRefused,
+  textToolStore,
+} from '../selection/text-tool-store';
+import { initialShellState, shellStore } from './shell-store';
 import { ToolStrip } from './ToolStrip';
 
-vi.mock('pdf-ui/tools', async (original) => {
-  const { createElement } = await import('react');
-  type Handler<A extends unknown[] = []> = (...args: A) => void;
-  return {
-    ...(await original<typeof import('pdf-ui/tools')>()),
-    ToolProperties: (props: {
-      tool: string;
-      color: string;
-      opacity: number;
-      thickness: number;
-      shape: string;
-      textColor: string;
-      fontSize: number;
-      redactionCount: number;
-      selectedCount: number;
-      disabled: boolean;
-      onApplyRedaction: Handler;
-      onTool: Handler<[string]>;
-      onColor: Handler<[string]>;
-      onOpacity: Handler<[number]>;
-      onThickness: Handler<[number]>;
-      onTextColor: Handler<[string]>;
-      onFontSize: Handler<[number]>;
-      onShape: Handler<[string]>;
-      onDeleteSelection: Handler;
-      onRotateSelection: Handler;
-      onMoveSelection: Handler<[number, number]>;
-      onClearSelection: Handler;
-    }) =>
-      createElement(
-        'section',
-        {
-          'aria-label': 'tool properties',
-          'data-tool': props.tool,
-          'data-color': props.color,
-          'data-opacity': String(props.opacity),
-          'data-thickness': String(props.thickness),
-          'data-shape': props.shape,
-          'data-text-color': props.textColor,
-          'data-font-size': String(props.fontSize),
-          'data-redactions': String(props.redactionCount),
-          'data-selected': String(props.selectedCount),
-          'data-disabled': String(props.disabled),
-        },
-        createElement('button', { type: 'button', onClick: props.onApplyRedaction }, 'apply redaction'),
-        createElement('button', { type: 'button', onClick: () => props.onTool('ink') }, 'tool ink'),
-        createElement('button', { type: 'button', onClick: () => props.onColor('#112233') }, 'color'),
-        createElement('button', { type: 'button', onClick: () => props.onOpacity(0.7) }, 'opacity'),
-        createElement('button', { type: 'button', onClick: () => props.onThickness(5) }, 'thickness'),
-        createElement(
-          'button',
-          { type: 'button', onClick: () => props.onTextColor('#445566') },
-          'text color',
-        ),
-        createElement('button', { type: 'button', onClick: () => props.onFontSize(18) }, 'font size'),
-        createElement('button', { type: 'button', onClick: () => props.onShape('circle') }, 'shape'),
-        createElement('button', { type: 'button', onClick: props.onDeleteSelection }, 'delete selection'),
-        createElement('button', { type: 'button', onClick: props.onRotateSelection }, 'rotate selection'),
-        createElement(
-          'button',
-          { type: 'button', onClick: () => props.onMoveSelection(5, 6) },
-          'move selection',
-        ),
-        createElement('button', { type: 'button', onClick: props.onClearSelection }, 'clear selection'),
-      ),
-  };
-});
-vi.mock('../measure/MeasureSettingsStrip', async () => {
-  const { createElement } = await import('react');
-  return {
-    MeasureSettingsStrip: (props: {
-      color: string;
-      opacity: number;
-      thickness: number;
-      onColor: (color: string) => void;
-      onOpacity: (opacity: number) => void;
-      onThickness: (thickness: number) => void;
-    }) =>
-      createElement(
-        'section',
-        {
-          'aria-label': 'measure settings',
-          'data-color': props.color,
-          'data-opacity': String(props.opacity),
-          'data-thickness': String(props.thickness),
-        },
-        createElement('button', { type: 'button', onClick: () => props.onColor('#aabbcc') }, 'measure color'),
-        createElement('button', { type: 'button', onClick: () => props.onOpacity(0.9) }, 'measure opacity'),
-        createElement('button', { type: 'button', onClick: () => props.onThickness(7) }, 'measure thickness'),
-      ),
-  };
-});
-
-const t = createTranslator('en');
-const handle = { id: 'h' } as unknown as PdfDocumentHandle;
-const viewer = { document: handle } as unknown as ViewerApi;
 let session: SessionStore;
-let actions: {
-  openDialog: Mock;
-  openXfaForm: Mock;
-  unlockActiveCopy: Mock;
-  removeTargets: Mock;
-  transformTargets: Mock;
-};
-
-function openTab() {
-  const tab = session.openDocument({ name: 'a.pdf', bytes: new Uint8Array([1]), sha256: 'a', pageCount: 2 });
-  adoptHandle(tab.id, handle);
-  hideStartScreen();
-  return tab;
-}
-
-function mount() {
-  return render(<ToolStrip session={session} tier="desktop" t={t} actions={actions} />);
-}
-
-afterEach(cleanup);
+let tabId = '';
+const actions = { openDialog: vi.fn(), removeTargets: vi.fn(() => true) };
+const button = (name: string) => screen.getByRole('button', { name });
 
 beforeEach(() => {
   vi.clearAllMocks();
-  coreStore.set(initialCoreState());
+  coreStore.set({ ...initialCoreState(), compactViewport: true });
+  marksStore.set(initialMarksState());
   saveStore.set(initialSaveState());
-  openStore.set(initialOpenState());
-  formsStore.set(initialFormsState());
-  annotationsStore.set(initialAnnotationsState());
-  measureStore.set(initialMeasureState());
   selectionStore.set(initialSelectionState());
+  shellStore.set(initialShellState());
+  textToolStore.set(initialTextToolState());
   session = new SessionStore();
-  actions = {
-    openDialog: vi.fn(),
-    openXfaForm: vi.fn(),
-    unlockActiveCopy: vi.fn(async () => undefined),
-    removeTargets: vi.fn(async () => undefined),
-    transformTargets: vi.fn(async () => undefined),
-  };
+  const handle = { numPages: 1 } as unknown as PdfDocumentHandle;
+  tabId = session.openDocument({ name: 'a.pdf', bytes: new Uint8Array([1]), sha256: 'h', pageCount: 1 }).id;
+  adoptHandle(tabId, handle);
+  viewerChanged({ document: handle } as unknown as ViewerApi);
+});
+afterEach(() => {
+  cleanup();
+  dropHandle(tabId);
 });
 
+const show = () => render(<ToolStrip session={session} tier="desktop" t={t} actions={actions} />);
+const markAreas = (count: number) =>
+  writeMarks(session, tabId, {
+    annotations: [],
+    measures: [],
+    redactions: Array.from({ length: count }, (_, at) => redactionMark(`r${at}`, 0)),
+  });
+
 describe('ToolStrip', () => {
-  it('shows nothing with no document, behind the start screen or before the engine has opened it', () => {
-    mount();
-    expect(screen.queryByLabelText('tool properties')).toBeNull();
-    cleanup();
-    session.openDocument({ name: 'a.pdf', bytes: new Uint8Array([1]), sha256: 'a', pageCount: 2 });
-    hideStartScreen();
-    mount();
-    expect(screen.queryByLabelText('tool properties')).toBeNull();
-    cleanup();
-    openTab();
-    openStore.set({ showHomeScreen: true });
-    mount();
-    expect(screen.queryByLabelText('tool properties')).toBeNull();
+  it('is there only in a narrow window and while there is something to say', () => {
+    const { container } = show();
+    expect(container.firstChild).toBeNull();
+    act(() => selectTool('highlight'));
+    expect(container.firstChild).not.toBeNull();
+    act(() => coreStore.set({ compactViewport: false }));
+    expect(container.firstChild).toBeNull();
   });
 
-  it('shows the armed tool, its own style, the shape and the counts', () => {
-    openTab();
-    coreStore.set({ canvasTool: 'ink', shape: 'line' });
-    annotationsStore.set({
-      styles: {
-        ...defaultToolStyles(),
-        ink: { color: '#abcdef', opacity: 0.5, thickness: 3, fontSize: 14 },
-        highlight: { color: '#111111', opacity: 0.2, thickness: 9, fontSize: 40 },
-      },
+  it('says what the armed tool waits for, and opens its settings only when asked', async () => {
+    selectTool('highlight');
+    show();
+    expect(screen.getByText(t('tool.tools.highlight.hint'))).toBeTruthy();
+    expect(shellStore.get().rightPanel.command).toBeNull();
+    await userEvent.click(button(t('shell.menu.settings')));
+    expect(shellStore.get().rightPanel.command).toBe('tools.highlight');
+    expect(coreStore.get().canvasTool).toBe('highlight');
+  });
+
+  it('lets a tool without settings be put away', async () => {
+    selectTool('link');
+    show();
+    await userEvent.click(button(t('op.cancel')));
+    expect(coreStore.get().canvasTool).toBe('select');
+  });
+
+  it('deletes the selected mark', async () => {
+    writeMarks(session, tabId, { annotations: [annotationMark('a1')], measures: [], redactions: [] });
+    const key = markTargetKey('annotation', 'a1', 0);
+    marksStore.set({
+      targets: [{ key, family: 'annotation', id: 'a1', pageIndex: 0, boxes: [[0, 0, 1, 1]], label: 'Note' }],
     });
-    selectMarks(['a', 'b']);
-    writeRedactions(session, [{ id: 'r1', mark: { page: 0, x: 0, y: 0, width: 1, height: 1 } } as never]);
-    mount();
-    const properties = screen.getByLabelText('tool properties');
-    expect(properties.getAttribute('data-tool')).toBe('ink');
-    expect(properties.getAttribute('data-shape')).toBe('line');
-    expect(properties.getAttribute('data-color')).toBe('#abcdef');
-    expect(properties.getAttribute('data-text-color')).toBe('#abcdef');
-    expect(properties.getAttribute('data-font-size')).toBe('14');
-    expect(properties.getAttribute('data-opacity')).toBe('0.5');
-    expect(properties.getAttribute('data-thickness')).toBe('3');
-    expect(properties.getAttribute('data-selected')).toBe('2');
-    expect(properties.getAttribute('data-redactions')).toBe('1');
+    selectionStore.set({ selectedKeys: [key] });
+    show();
+    await userEvent.click(button(t('mark.delete')));
+    expect(actions.removeTargets).toHaveBeenCalledExactlyOnceWith([key]);
   });
 
-  it('writes the tool settings through to the armed tool`s style and the core store', async () => {
-    const user = userEvent.setup();
-    openTab();
-    coreStore.set({ canvasTool: 'ink' });
-    const before = annotationsStore.get().styles;
-    mount();
-    await user.click(screen.getByRole('button', { name: 'color' }));
-    await user.click(screen.getByRole('button', { name: 'opacity' }));
-    await user.click(screen.getByRole('button', { name: 'thickness' }));
-    await user.click(screen.getByRole('button', { name: 'text color' }));
-    await user.click(screen.getByRole('button', { name: 'font size' }));
-    // 'text color' comes last and is the style's colour as well: typed text has no second colour.
-    expect(annotationsStore.get().styles.ink).toEqual({
-      color: '#445566',
-      opacity: 0.7,
-      thickness: 5,
-      fontSize: 18,
+  it('counts the marked areas, erases them, and leads to their list', async () => {
+    selectTool('redact');
+    markAreas(2);
+    // Chosen in the panel, which is closed again.
+    redactionChoicesChanged(tabId, { imageMethod: 'remove', clean: ['info', 'attachments'] });
+    show();
+    expect(screen.getByText(t('redact.count', { count: 2 }))).toBeTruthy();
+    await userEvent.click(button(t('op.apply')));
+    expect(actions.openDialog).toHaveBeenCalledExactlyOnceWith('redact', {
+      imageMethod: 'remove',
+      clean: ['info', 'attachments'],
     });
-    expect(annotationsStore.get().styles.highlight).toBe(before.highlight);
-    await user.click(screen.getByRole('button', { name: 'shape' }));
-    expect(coreStore.get().shape).toBe('circle');
-    await user.click(screen.getByRole('button', { name: 'tool ink' }));
-    expect(coreStore.get().canvasTool).toBe('ink');
+    await userEvent.click(button(t('redact.review')));
+    expect(shellStore.get().rightPanel.command).toBe('tools.redact');
   });
 
-  it('opens the redaction dialog and routes the selection actions to the marks', async () => {
-    const user = userEvent.setup();
-    openTab();
-    selectMarks(['a', 'b']);
-    mount();
-    await user.click(screen.getByRole('button', { name: 'apply redaction' }));
-    expect(actions.openDialog).toHaveBeenCalledWith('redact');
-    await user.click(screen.getByRole('button', { name: 'delete selection' }));
-    expect(actions.removeTargets).toHaveBeenCalledWith(['a', 'b']);
-    await user.click(screen.getByRole('button', { name: 'rotate selection' }));
-    expect(actions.transformTargets).toHaveBeenLastCalledWith(['a', 'b'], { dx: 0, dy: 0, rotation: 90 });
-    await user.click(screen.getByRole('button', { name: 'move selection' }));
-    expect(actions.transformTargets).toHaveBeenLastCalledWith(['a', 'b'], { dx: 5, dy: 6, rotation: 0 });
-    await user.click(screen.getByRole('button', { name: 'clear selection' }));
-    expect(selectionStore.get().selectedKeys).toEqual([]);
-    expect(screen.getByLabelText('tool properties').getAttribute('data-selected')).toBe('0');
-  });
-
-  it('disables the settings until the document can be edited and, in select, its annotations are read', () => {
-    const tab = openTab();
-    mount();
-    // No viewer yet: the document cannot be edited.
-    expect(screen.getByLabelText('tool properties').getAttribute('data-disabled')).toBe('true');
-    act(() => viewerChanged(viewer));
-    // Editable, but the select tool needs the file's annotation inventory.
-    expect(screen.getByLabelText('tool properties').getAttribute('data-disabled')).toBe('true');
-    act(() => selectTool('ink'));
-    expect(screen.getByLabelText('tool properties').getAttribute('data-disabled')).toBe('false');
-    act(() => selectTool('select'));
-    expect(screen.getByLabelText('tool properties').getAttribute('data-disabled')).toBe('true');
-    act(() => existingInventoryRead({ tabId: tab.id, bytesKey: 'source', annotations: [] }));
-    expect(screen.getByLabelText('tool properties').getAttribute('data-disabled')).toBe('false');
-    act(() => coreStore.set({ busy: true }));
-    expect(screen.getByLabelText('tool properties').getAttribute('data-disabled')).toBe('true');
-  });
-
-  it('offers the ruler its own settings, which edit the ruler`s style and not the marker`s', async () => {
-    const user = userEvent.setup();
-    openTab();
-    viewerChanged(viewer);
-    armMeasure('area');
-    mount();
-    expect(screen.queryByLabelText('tool properties')).toBeNull();
-    expect(screen.getByLabelText('measure settings').getAttribute('data-color')).toBe('#ffd400');
-    await user.click(screen.getByRole('button', { name: 'measure color' }));
-    await user.click(screen.getByRole('button', { name: 'measure opacity' }));
-    await user.click(screen.getByRole('button', { name: 'measure thickness' }));
-    expect(annotationsStore.get().styles.measure).toMatchObject({
-      color: '#aabbcc',
-      opacity: 0.9,
-      thickness: 7,
+  it('says that areas wait beside whatever else there is to say, and leads back to them', async () => {
+    writeMarks(session, tabId, {
+      annotations: [annotationMark('a1')],
+      measures: [],
+      redactions: [redactionMark('r0', 0)],
     });
-    expect(annotationsStore.get().styles.highlight).toEqual(defaultToolStyles().highlight);
-    const settings = screen.getByLabelText('measure settings');
-    expect(settings.getAttribute('data-color')).toBe('#aabbcc');
+    const waiting = () => screen.queryByText(t('redact.waiting', { count: 1 }));
+    show();
+    expect(waiting()).toBeTruthy();
+    expect(screen.queryByRole('button', { name: t('op.apply') })).toBeNull();
+    act(() => selectTool('highlight'));
+    expect(waiting()).toBeTruthy();
+    expect(screen.getByText(t('tool.tools.highlight.hint'))).toBeTruthy();
+    act(() => {
+      selectTool('select');
+      selectionStore.set({ selectedKeys: [markTargetKey('annotation', 'a1', 0)] });
+    });
+    expect(waiting()).toBeTruthy();
+    expect(button(t('mark.delete'))).toBeTruthy();
+    await userEvent.click(button(t('redact.review')));
+    expect(coreStore.get().canvasTool).toBe('redact');
+    // The tool's own row counts them now.
+    expect(waiting()).toBeNull();
   });
 
-  it('keeps the tool settings while the ruler has no viewer to measure on', () => {
-    openTab();
-    armMeasure('distance');
-    mount();
-    expect(screen.queryByLabelText('measure settings')).toBeNull();
-    expect(screen.getByLabelText('tool properties').getAttribute('data-tool')).toBe('measure');
+  it('holds the settings, cancel and apply of the paragraph being typed in', async () => {
+    const tab = session.active as SessionTab;
+    selectTool('text');
+    show();
+    expect(screen.getByText(t('tool.tools.text-edit.hint'))).toBeTruthy();
+    act(() => paragraphOpened(openEdit(tab, 'New words')));
+    expect(screen.getByText(t('text.title'))).toBeTruthy();
+    await userEvent.click(button(t('shell.menu.settings')));
+    expect(shellStore.get().rightPanel.command).toBe('tools.text-edit');
+    await userEvent.click(button(t('op.cancel')));
+    expect(textToolStore.get().edit).toBeNull();
+    expect(toastStore.get().toast?.text).toBe(t('text.discarded'));
+    // A paragraph that is as it was is simply left.
+    act(() => paragraphOpened(openEdit(tab)));
+    await userEvent.click(button(t('op.apply')));
+    expect(textToolStore.get().edit).toBeNull();
+    expect(coreStore.get().canvasTool).toBe('text');
   });
 
-  it('says a protected copy is read-only and offers to unlock a copy, unless an operation runs', async () => {
-    const user = userEvent.setup();
-    const tab = openTab();
-    viewerChanged(viewer);
-    armMeasure('area');
-    lockTab(tab.id, 'secret');
-    mount();
-    expect(screen.getByRole('status').textContent).toContain(t('locked.banner'));
-    expect(screen.queryByLabelText('tool properties')).toBeNull();
-    expect(screen.queryByLabelText('measure settings')).toBeNull();
-    const unlock = screen.getByRole('button', { name: t('locked.unlockCopy') });
-    await user.click(unlock);
-    expect(actions.unlockActiveCopy).toHaveBeenCalledTimes(1);
-    act(() => coreStore.set({ busy: true }));
-    expect((screen.getByRole('button', { name: t('locked.unlockCopy') }) as HTMLButtonElement).disabled).toBe(
-      true,
-    );
-  });
-
-  it('wires the XFA banner to the form opener and the operation dialogs', async () => {
-    const user = userEvent.setup();
-    const tab = openTab();
-    viewerChanged(viewer);
-    formInventoryRead({
-      tabId: tab.id,
-      key: formInventoryKey(tab),
-      fields: [],
-      xfa: { kind: 'dynamic' },
-    } as never);
-    mount();
-    expect(screen.getByTestId('xfa-banner')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: t('xfa.banner.fill') }));
-    expect(actions.openXfaForm).toHaveBeenCalledTimes(1);
-    await user.click(screen.getByRole('button', { name: t('xfa.banner.flatten') }));
-    expect(actions.openDialog).toHaveBeenLastCalledWith('xfa-flatten');
-    await user.click(screen.getByRole('button', { name: t('xfa.banner.data') }));
-    expect(actions.openDialog).toHaveBeenLastCalledWith('xfa-data');
-    // Only an editable document may change the XFA form.
-    act(() => coreStore.set({ busy: true }));
-    expect(
-      (screen.getByRole('button', { name: t('xfa.banner.flatten') }) as HTMLButtonElement).disabled,
-    ).toBe(true);
-  });
-
-  it('shows no XFA banner for a form without XFA', () => {
-    const tab = openTab();
-    formInventoryRead({ tabId: tab.id, key: formInventoryKey(tab), fields: [] } as never);
-    mount();
-    expect(screen.queryByTestId('xfa-banner')).toBeNull();
+  it('says why a paragraph cannot be edited, and lets the tool be put away', async () => {
+    selectTool('text');
+    paragraphRefused('textedit.reason.type3');
+    show();
+    expect(screen.getByText(t('textedit.reason.type3'))).toBeTruthy();
+    expect(screen.queryByRole('button', { name: t('op.apply') })).toBeNull();
+    await userEvent.click(button(t('op.cancel')));
+    expect(coreStore.get().canvasTool).toBe('select');
   });
 });

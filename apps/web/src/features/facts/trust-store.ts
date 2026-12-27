@@ -35,7 +35,7 @@ import { useEffect, useRef } from 'react';
 import { readAppFile, writeAppFile } from '../../drafts';
 import { storageReasonKey } from '../../notices';
 import { lockManager } from '../../vault-channel';
-import { showNotice } from '../core/core-store';
+import { showProblem, showResult } from '../core/toast-store';
 import { createStore, type Equality, useStore } from '../store';
 
 const ROOTS_FILE = 'trust-roots.json';
@@ -99,7 +99,7 @@ function useStoredFile(name: string, keep: (raw: unknown) => void, t: Translator
         if (live) keep(raw);
       })
       .catch(() => {
-        if (live) showNotice(translator.current('props.sig.storeUnreadable'));
+        if (live) showProblem(translator.current('props.sig.storeUnreadable'));
       });
     return () => {
       live = false;
@@ -146,7 +146,7 @@ async function change<File>(
     });
     return true;
   } catch (error) {
-    showNotice(t('props.sig.storeFailed', { reason: t(storageReasonKey(error)) }));
+    showProblem(t('props.sig.storeFailed', { reason: t(storageReasonKey(error)) }));
     return false;
   }
 }
@@ -166,7 +166,7 @@ const changeLists = (
  */
 export async function importTrustRoots(imported: readonly TrustRoot[], t: Translator): Promise<void> {
   const landed = await changeRoots((file) => imported.reduce(addTrustRoot, file), t);
-  if (landed) showNotice(t('props.sig.roots.added', { count: imported.length }));
+  if (landed) showResult(t('props.sig.roots.added', { count: imported.length }));
 }
 
 export async function removeTrustRootById(id: string, t: Translator): Promise<void> {
@@ -179,7 +179,7 @@ export async function importRevocationLists(
   t: Translator,
 ): Promise<void> {
   const landed = await changeLists((file) => imported.reduce(addRevocationList, file), t);
-  if (landed) showNotice(t('props.sig.crls.added', { count: imported.length }));
+  if (landed) showResult(t('props.sig.crls.added', { count: imported.length }));
 }
 
 export async function removeRevocationListById(id: string, t: Translator): Promise<void> {

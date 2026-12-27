@@ -58,7 +58,7 @@ const box = () => screen.getByRole('textbox', { name: 'Find in document' });
 describe('SearchResultsPanel', () => {
   it('asks for a query before it searches anything', () => {
     show();
-    expect(screen.getByText('No matches.')).toBeTruthy();
+    expect(screen.getByText('Type the word you are looking for.')).toBeTruthy();
     expect(searchPdfText).not.toHaveBeenCalled();
   });
 
@@ -79,8 +79,8 @@ describe('SearchResultsPanel', () => {
     expect(rows.map((row) => row.textContent)).toEqual(['1the quick fox', '3a fox jumps']);
     expect(rows.map((row) => row.getAttribute('title'))).toEqual(['Go to page 1', 'Go to page 3']);
     expect(rows.map((row) => row.getAttribute('aria-current'))).toEqual([null, 'page']);
-    expect(rows[0]?.querySelector('span > span')?.textContent).toBe('quick');
-    expect(rows[1]?.querySelector('span > span')?.textContent).toBe('fox');
+    expect(rows[0]?.querySelector('strong')?.textContent).toBe('quick');
+    expect(rows[1]?.querySelector('strong')?.textContent).toBe('fox');
   });
 
   it('shows the searching state until the scan answers', async () => {
@@ -137,7 +137,8 @@ describe('SearchResultsPanel', () => {
     await user.clear(box());
     await user.keyboard('{Enter}');
     expect(screen.queryByText('0 matches')).toBeNull();
-    expect(screen.getByText('No matches.')).toBeTruthy();
+    expect(screen.queryByText('No matches.')).toBeNull();
+    expect(screen.getByText('Type the word you are looking for.')).toBeTruthy();
   });
 
   it('ignores keys other than Enter until the typing pause settles the query', async () => {
@@ -194,6 +195,36 @@ describe('SearchResultsPanel', () => {
     pending.resolve([match(1, { snippet: 'second document hit', snippetOffset: 0, length: 6 })]);
     expect(await screen.findByRole('button', { name: /second document hit/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /first document hit/ })).toBeNull();
+  });
+
+  it('shows no match of the last query under another one, typed or asked for, until its own are found', async () => {
+    const pending = deferred<PdfSearchMatch[]>();
+    searchPdfText.mockResolvedValueOnce([match(0)]).mockReturnValue(pending.promise);
+    const { user, rerender, onGoToPage } = show({ initialQuery: 'fox' });
+    const listed = () => screen.queryAllByRole('listitem').length;
+    await screen.findByText('1 matches');
+    await user.type(box(), 'y');
+    expect(listed()).toBe(0);
+    expect(screen.getByText('Searching…')).toBeTruthy();
+    // Back on the word that has its answer before the pause is over.
+    await user.type(box(), '{Backspace}');
+    expect(listed()).toBe(1);
+    expect(searchPdfText).toHaveBeenCalledOnce();
+
+    rerender(
+      <SearchResultsPanel
+        document={DOCUMENT}
+        t={t}
+        initialQuery="hound"
+        currentPage={0}
+        onGoToPage={onGoToPage}
+      />,
+    );
+    expect(listed()).toBe(0);
+    await waitFor(() => expect(searchPdfText).toHaveBeenCalledTimes(2));
+    expect(listed()).toBe(0);
+    await act(async () => pending.resolve([match(1), match(2)]));
+    expect(listed()).toBe(2);
   });
 
   it('says what failed and tells the shell when the scan fails', async () => {

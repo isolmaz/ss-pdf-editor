@@ -1,22 +1,25 @@
 import { createHash } from 'node:crypto';
-import type { Page } from 'playwright/test';
 import {
+  alerts,
   CANVAS,
+  closeDocument,
+  dismissNotice,
+  documentButton,
   dragOnPage,
   installPickers,
-  menu,
   notice,
   openApp,
   openStaged,
-  palette,
   readFile,
   rotateCurrentPage,
+  runTool,
   stageFile,
+  startScreen,
 } from './app-helpers';
-import { useAdvancedMode } from './settings';
 import { holdSavePicker, offerHugeFile } from './shell-flow-helpers';
 import { expect, test } from './test';
 import { labelledPdf, readProducedEntry } from './tool-fixture';
+import { chooseTool, menuItem, rightPanel } from './ui-helpers';
 
 /**
  * Refusals and failures in the shell: what the user is told when the shell is busy, when a
@@ -27,7 +30,7 @@ test.use({ viewport: { width: 1440, height: 900 } });
 test.describe.configure({ timeout: 180_000 });
 
 const PENDING =
-  'Unapplied redaction marks; saving, exporting, printing and every tool that produces a file or moves pages are held.';
+  'Redaction marks are not applied yet. Until then you cannot save, download, print or create another file, nor insert, replace or crop pages. You can still rotate, move and delete pages.';
 
 const BUSY = 'Another operation is running — wait for it to complete.';
 
@@ -38,10 +41,10 @@ test('a second Save while the save picker is still open is refused, and the firs
 }) => {
   await installPickers(page);
   await holdSavePicker(page);
-  await openApp(page, 'held.pdf', labelledPdf('Held', 2), { advanced: false });
+  await openApp(page, 'held.pdf', labelledPdf('Held', 2));
   await rotateCurrentPage(page);
   await stageFile(page, 'save', 'target.pdf', new Uint8Array(0));
-  await expect(page.getByRole('button', { name: 'Save as…', exact: true })).toBeEnabled({ timeout: 30_000 });
+  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled({ timeout: 30_000 });
 
   await page.keyboard.press('Control+s');
   await expect.poll(() => page.evaluate(() => Reflect.get(window, '__saveCalls'))).toBe(1);
@@ -56,11 +59,7 @@ test('a second Save while the save picker is still open is refused, and the firs
   // Save's line is still up, so it is dismissed first: the close's own refusal is then the
   // line that shows again, which is the proof that the close handler ran and refused.
   await dismissNotice(page, BUSY);
-  await page
-    .getByRole('button', { name: /^held\.pdf/ })
-    .first()
-    .click();
-  await page.getByRole('button', { name: 'Close tab' }).click();
+  await closeDocument(page, 'held.pdf');
   await expect(notice(page, BUSY)).toBeVisible();
   // A refused close asks nothing: the edited document's "Close" question never comes up.
   await expect(page.getByRole('dialog', { name: /Close "held.pdf"/ })).toHaveCount(0);
@@ -70,9 +69,9 @@ test('a second Save while the save picker is still open is refused, and the firs
     const release: () => void = Reflect.get(window, '__releaseSave');
     release();
   });
-  // The document goes on as the file the picker made: the line and the tab carry its name.
-  await expect(notice(page, 'Saved: target.pdf')).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByRole('button', { name: 'target.pdf', exact: true }).first()).toBeVisible();
+  // The document goes on as the file the picker made: the line and the top bar carry its name.
+  await expect(notice(page, 'target.pdf saved.')).toBeVisible({ timeout: 60_000 });
+  await expect(documentButton(page, 'target.pdf')).toBeVisible();
   expect(await readProducedEntry(await readFile(page, 'target.pdf'), 0, 'Rotate')).toBe('90');
 });
 
@@ -83,12 +82,12 @@ test('a file over the size limit is refused with the limit named, and no documen
   // One byte over the 300 MiB desktop ceiling.
   await offerHugeFile(page, 'huge.pdf', 300 * 1024 * 1024 + 1);
   await expect(
-    notice(page, 'The file exceeds the size limit. Reduce the file size and try again.'),
+    alerts(page).filter({ hasText: 'The file exceeds the size limit. Reduce the file size and try again.' }),
   ).toBeVisible({
     timeout: 60_000,
   });
   await expect(page.locator(CANVAS)).toHaveCount(0);
-  await expect(page.getByRole('tab', { name: 'Start', exact: true })).toBeVisible();
+  await expect(startScreen(page)).toBeVisible();
 });
 
 test('a document with more pages than the limit is refused after it is read, and nothing opens', async ({
@@ -103,11 +102,13 @@ test('a document with more pages than the limit is refused after it is read, and
       mimeType: 'application/pdf',
       buffer: Buffer.from(labelledPdf('Endless', 2001)),
     });
-  await expect(notice(page, 'The document exceeds the page limit. Open it in parts.')).toBeVisible({
+  await expect(
+    alerts(page).filter({ hasText: 'The document exceeds the page limit. Open it in parts.' }),
+  ).toBeVisible({
     timeout: 120_000,
   });
   await expect(page.locator(CANVAS)).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /^endless\.pdf/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'endless.pdf', exact: true })).toHaveCount(0);
 });
 
 test('a picked file that is not a picture is reported by name and arms no tool', async ({ page }) => {
@@ -130,58 +131,61 @@ test('Save is held back while a redaction mark is unapplied, and the file on dis
   const original = labelledPdf('Marked', 1);
   await stageFile(page, 'open', 'marked.pdf', original);
   await openStaged(page);
-  await useAdvancedMode(page);
   await rotateCurrentPage(page);
 
-  await page.getByRole('button', { name: 'Permanent redaction' }).click();
+  await chooseTool(page, 'Redact and protect', 'Redact');
+  await expect(rightPanel(page, 'Redact')).toBeVisible();
   await dragOnPage(page, [60, 700], [330, 660]);
   // The inspection of the new version has to land before the save reaches the marks, so the
   // press is repeated until the refusal that names them shows.
   await expect(async () => {
     await page.keyboard.press('Control+s');
-    await expect(notice(page, PENDING)).toBeVisible({
+    await expect(notice(page, 'Not downloaded: 1 redaction area(s) not applied yet.')).toBeVisible({
       timeout: 2_000,
     });
   }).toPass({ timeout: 60_000 });
   expect(sha(await readFile(page, 'marked.pdf'))).toBe(sha(original));
 });
 
-test('Word and text export, Print and Snapshot are held back while a redaction mark is unapplied, as Export is', async ({
+test('Word and text export, Print and Snapshot are held back while a redaction mark is unapplied, as Download is', async ({
   page,
 }) => {
   await openApp(page, 'marked.pdf', labelledPdf('Marked', 1));
-  await page.getByRole('button', { name: 'Permanent redaction' }).click();
+  await chooseTool(page, 'Redact and protect', 'Redact');
+  await expect(rightPanel(page, 'Redact')).toBeVisible();
   await dragOnPage(page, [60, 700], [330, 660]);
   await expect(page.locator('[data-mark-family="redaction"]')).toHaveCount(1);
 
-  for (const tool of ['Export to Word, Excel or CSV', 'Export text']) {
-    await palette(page, tool);
+  for (const [entry, tool] of [
+    ['As Word, Excel or CSV…', 'Word, Excel or CSV'],
+    ['As text…', 'Download as text'],
+  ] as const) {
+    await menuItem(page, 'Download', entry);
+    await expect(notice(page, PENDING), entry).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('region', { name: tool })).toHaveCount(0);
+    await dismissNotice(page, PENDING);
+    await runTool(page, tool);
     await expect(notice(page, PENDING)).toBeVisible({
       timeout: 30_000,
     });
     // The form that would write the marked words into a file never opens.
     await expect(page.getByRole('region', { name: tool })).toHaveCount(0);
-    await dismissNotice(page);
+    await dismissNotice(page, PENDING);
   }
 
   // Print and Snapshot render the engine document, which carries no staged marks: every way
   // in is refused with the same notice, and neither dialog opens.
   const entries: ReadonlyArray<readonly [string, () => Promise<void>]> = [
     ['Ctrl+P', () => page.keyboard.press('Control+p')],
-    ['File > Print', () => menu(page, 'File', /^Print/)],
-    ['palette Print', () => palette(page, 'Print')],
-    ['View > Snapshot', () => menu(page, 'View', /^Snapshot/)],
-    ['palette Snapshot', () => palette(page, 'Snapshot')],
+    ['Download menu > Print', () => menuItem(page, 'Download', 'Print…')],
+    ['library Print', () => runTool(page, 'Print')],
+    ['View > Snapshot', () => menuItem(page, 'View', 'Snapshot')],
+    ['library Snapshot', () => runTool(page, 'Snapshot')],
   ];
   for (const [entry, open] of entries) {
     await open();
     await expect(notice(page, PENDING), entry).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('dialog', { name: /^(Print|Snapshot)$/ }), entry).toHaveCount(0);
-    await dismissNotice(page);
+    await dismissNotice(page, PENDING);
   }
 });
-
-async function dismissNotice(page: Page, text: string = PENDING): Promise<void> {
-  await notice(page, text).getByRole('button', { name: 'Close' }).click();
-  await expect(notice(page, text)).toHaveCount(0);
-}

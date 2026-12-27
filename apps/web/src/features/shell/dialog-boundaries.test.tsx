@@ -10,7 +10,11 @@ import { SessionStore, type SessionTab } from 'pdf-model';
 import { createTranslator, loadLocale } from 'pdf-shared';
 import type { ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { recordingHost } from '../../command-host.fixtures';
+import { buildCommands } from '../../commands';
 import { coreStore, initialCoreState } from '../core/core-store';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import {
   BatchDialogHost,
   ReportDialogHost,
@@ -26,14 +30,10 @@ import {
   shortcutsOpened,
   startDialogOpened,
 } from '../dialogs/dialogs-store';
-import { ExportDialogHost } from '../export/ExportSurfaces';
-import { exportStore, initialExportState, openExportDialog } from '../export/export-store';
 import { SignatureWarningPrompt } from '../facts/SignatureWarningPrompt';
 import { confirmSignature, signaturePrompt } from '../facts/signature-prompt';
 import { XfaFormDialogHost } from '../forms/FormsSurface';
 import { formsStore, initialFormsState, xfaFormOpened } from '../forms/forms-store';
-import { MeasureSettingsStrip } from '../measure/MeasureSettingsStrip';
-import { chooseMeasureMode, initialMeasureState, measureStore } from '../measure/measure-store';
 import { PasswordPromptHost } from '../open/OpenSurfaces';
 import { askPassword, initialOpenState, openStore } from '../open/open-store';
 import { PrintDialogHost, ScanDialogHost } from '../results/ResultsSurfaces';
@@ -42,8 +42,8 @@ import { CloseDocumentHost, SaveConflictHost } from '../save/SaveSurfaces';
 import { closeRequested, conflictFound, initialSaveState, saveStore } from '../save/save-store';
 import { SignatureDialogHost } from '../stamps/StampSurface';
 import { initialStampsState, openSignatureDialog, stampsStore } from '../stamps/stamps-store';
-import { PaletteHost, SettingsHost } from './ShellOverlays';
-import { initialShellState, openPalette, openSettings, shellStore } from './shell-store';
+import { LibraryHost, SettingsHost } from './ShellOverlays';
+import { initialShellState, openLibrary, openSettings, shellStore } from './shell-store';
 
 /** Every lazily loaded surface: rendering it throws what a chunk the browser cannot fetch throws. */
 const failing = vi.hoisted(() => (names: readonly string[]) => {
@@ -56,7 +56,6 @@ vi.mock('pdf-ui/dialog', () =>
   failing([
     'BatchDialog',
     'CloseDocumentDialog',
-    'ExportDialog',
     'PasswordDialog',
     'ReportDialog',
     'SaveConflictDialog',
@@ -68,13 +67,9 @@ vi.mock('pdf-ui/dialog', () =>
     'XfaFormDialog',
   ]),
 );
-vi.mock('pdf-ui/palette', () => failing(['CommandPalette']));
+vi.mock('pdf-ui/library', () => failing(['ToolLibrary']));
 vi.mock('pdf-ui/printing', () => failing(['PrintDialog']));
 vi.mock('pdf-ui/scan', () => failing(['ScanDialog']));
-vi.mock('pdf-ui', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  ...failing(['MeasureSettings']),
-}));
 
 const t = createTranslator('en');
 const OFFLINE = `${t('error.asset-offline.message')} ${t('error.asset-offline.hint')}`;
@@ -84,16 +79,13 @@ let tab: SessionTab;
 
 beforeAll(async () => {
   await loadLocale('en');
-  // The ruler's settings live in a dynamic chunk: resolve it up front so no test races its first import.
-  await import('pdf-ui');
 }, 120_000);
 
 beforeEach(() => {
   coreStore.set(initialCoreState());
+  clearToasts();
   dialogsStore.set(initialDialogsState());
-  exportStore.set(initialExportState());
   formsStore.set(initialFormsState());
-  measureStore.set(initialMeasureState());
   openStore.set(initialOpenState());
   resultsStore.set(initialResultsState());
   saveStore.set(initialSaveState());
@@ -121,25 +113,26 @@ async function openUnloadable(host: ReactNode, open: () => void): Promise<void> 
     </div>,
   );
   act(open);
-  await vi.waitFor(() => expect(coreStore.get().notice).toBe(OFFLINE));
+  await vi.waitFor(() => expect(toastText()).toBe(OFFLINE));
   expect(screen.getByText('the document')).toBeTruthy();
 }
 
 const unused = vi.fn();
+const ALL_COMMANDS = buildCommands(recordingHost().host);
 
 describe('a dialog that cannot be loaded', () => {
   it.each<[string, () => ReactNode, () => void, () => unknown]>([
     [
       'the signature dialog',
-      () => <SignatureDialogHost t={t} canRemember />,
+      () => <SignatureDialogHost t={t} canRemember openDialog={unused} />,
       openSignatureDialog,
       () => stampsStore.get().signatureOpen,
     ],
     [
-      'the command palette',
-      () => <PaletteHost t={t} commands={[]} changeMode={unused} />,
-      openPalette,
-      () => shellStore.get().paletteOpen,
+      'the tool library',
+      () => <LibraryHost session={session} tier="desktop" t={t} commands={ALL_COMMANDS} runTool={unused} />,
+      openLibrary,
+      () => shellStore.get().libraryOpen,
     ],
     [
       'the settings dialog',
@@ -168,14 +161,8 @@ describe('a dialog that cannot be loaded', () => {
     [
       'the shortcuts dialog',
       () => <ShortcutsDialogHost t={t} onClose={shortcutsClosed} />,
-      () => shortcutsOpened(null),
+      () => shortcutsOpened(),
       () => dialogsStore.get().shortcutsOpen,
-    ],
-    [
-      'the export dialog',
-      () => <ExportDialogHost t={t} tab={tab} onExport={unused} />,
-      openExportDialog,
-      () => exportStore.get().exportOpen,
     ],
     [
       'the form dialog',
@@ -198,22 +185,6 @@ describe('a dialog that cannot be loaded', () => {
   ])('closes %s with a notice and keeps the document', async (_name, host, open, isOpen) => {
     await openUnloadable(host(), open);
     expect(isOpen()).toBe(false);
-  });
-
-  it('puts the ruler away when its settings cannot be loaded', async () => {
-    await openUnloadable(
-      <MeasureSettingsStrip
-        t={t}
-        color="#000000"
-        onColor={unused}
-        opacity={1}
-        onOpacity={unused}
-        thickness={1}
-        onThickness={unused}
-      />,
-      () => chooseMeasureMode('distance'),
-    );
-    expect(coreStore.get().canvasTool).toBe('select');
   });
 
   it('answers the signature warning with no', async () => {
@@ -258,7 +229,7 @@ describe('a dialog that cannot be loaded', () => {
 
   it('opens no locked file when its password cannot be asked for', async () => {
     const onSubmit = vi.fn();
-    await openUnloadable(<PasswordPromptHost t={t} onSubmit={onSubmit} />, () =>
+    await openUnloadable(<PasswordPromptHost t={t} onSubmit={onSubmit} onGivenUp={vi.fn()} />, () =>
       askPassword({ file: new File(['x'], 'locked.pdf'), incorrect: false }),
     );
     expect(openStore.get().passwordPrompt).toBeNull();
@@ -266,7 +237,7 @@ describe('a dialog that cannot be loaded', () => {
   });
 
   it('answers the question of every locked file when none can be asked', async () => {
-    await openUnloadable(<PasswordPromptHost t={t} onSubmit={unused} />, () => {
+    await openUnloadable(<PasswordPromptHost t={t} onSubmit={unused} onGivenUp={unused} />, () => {
       askPassword({ file: new File(['x'], 'one.pdf'), incorrect: false });
       askPassword({ file: new File(['x'], 'two.pdf'), incorrect: false });
     });

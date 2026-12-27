@@ -1,7 +1,7 @@
 /**
- * The organize grid (the Organize pages command): every page as a large thumbnail over the editor.
+ * The page organiser, the canvas of the Pages task: every page as a large thumbnail over the editor.
  * Selection by click and Ctrl, a drag that moves the whole selection, the keyboard route (Alt and
- * an arrow, Escape, Enter), the actions of the toolbar, undo, and the phone layout. Every change is
+ * an arrow, Escape, Enter), the actions of the tool row, undo, and the phone layout. Every change is
  * checked on the file the app exports, read back page by page.
  */
 
@@ -9,7 +9,7 @@ import type { Locator, Page } from 'playwright/test';
 import { notice } from './app-helpers';
 import { expect, test } from './test';
 import { labelledPdf, readProducedEntry, readProducedPageTexts } from './tool-fixture';
-import { exportBytes, openPdf, runCommand } from './ui-helpers';
+import { exportBytes, openPdf, openTask, runCommand, toolButton } from './ui-helpers';
 
 test.describe.configure({ timeout: 180_000 });
 
@@ -17,8 +17,6 @@ const grid = (page: Page): Locator => page.getByRole('listbox', { name: 'Organiz
 const cards = (page: Page): Locator => grid(page).getByRole('option');
 const card = (page: Page, number: number): Locator =>
   grid(page).getByRole('option', { name: `Page ${number}`, exact: true });
-const toolbar = (page: Page): Locator =>
-  page.getByRole('region', { name: 'Organize pages' }).getByRole('toolbar');
 const pageNumber = (page: Page): Locator => page.getByRole('textbox', { name: 'Page number' });
 
 /** The text of every page of the exported file, trimmed: the order the user would read. */
@@ -49,7 +47,7 @@ test.describe('on a desktop', () => {
     await card(page, 2).click();
     await card(page, 3).click({ modifiers: ['Control'] });
     expect(await selectedPages(page)).toEqual([2, 3]);
-    await expect(page.getByText('2 of 6 page(s) selected')).toBeVisible();
+    await expect(page.getByText('2 page(s) selected').filter({ visible: true }).first()).toBeVisible();
 
     // Dropped on the right half of page 5: after it.
     const target = card(page, 5);
@@ -67,7 +65,7 @@ test.describe('on a desktop', () => {
     expect(await order(page, 'undone.pdf')).toEqual(['Doc 1', 'Doc 2', 'Doc 3', 'Doc 4', 'Doc 5', 'Doc 6']);
   });
 
-  test('moves with Alt and the arrows, acts on the selection from the toolbar, and closes with Escape', async ({
+  test('moves with Alt and the arrows, acts on the selection from the tool row, clears it with Escape, and gives the document back', async ({
     page,
   }) => {
     await openPdf(page, 'five.pdf', labelledPdf('Doc', 5));
@@ -87,23 +85,28 @@ test.describe('on a desktop', () => {
     await expect(card(page, 4)).toBeFocused();
     expect(await order(page, 'alt.pdf')).toEqual(['Doc 1', 'Doc 2', 'Doc 4', 'Doc 3', 'Doc 5']);
 
-    await toolbar(page).getByRole('button', { name: 'Rotate right' }).click();
+    await toolButton(page, 'Rotate right').click();
     await expect(notice(page, '1 page(s) rotated')).toBeVisible();
     const rotated = await exportBytes(page, 'rotated.pdf');
     expect(await readProducedEntry(rotated, 3, 'Rotate')).toBe('90');
     expect(await readProducedEntry(rotated, 2, 'Rotate')).toMatch(/^0?$/);
 
-    await toolbar(page).getByRole('button', { name: 'Delete pages' }).click();
+    await toolButton(page, 'Delete').click();
     await expect(cards(page)).toHaveCount(4);
 
-    // Escape leaves for the document, on the page it was on.
+    // Escape clears the selection and stays; the task gives the document back, on the page it was on.
+    await card(page, 2).click();
+    expect(await selectedPages(page)).toEqual([2]);
     await page.keyboard.press('Escape');
+    expect(await selectedPages(page)).toEqual([]);
+    await expect(cards(page)).toHaveCount(4);
+    await openTask(page, 'Edit');
     await expect(grid(page)).toHaveCount(0);
     await expect(page.locator('[inert]')).toHaveCount(0);
     await expect(pageNumber(page)).toHaveValue('3');
   });
 
-  test('opens the page that is chosen with Enter, and the button gives the document back', async ({
+  test('opens the page that is chosen with Enter, and another task gives the document back', async ({
     page,
   }) => {
     await openPdf(page, 'four.pdf', labelledPdf('Doc', 4));
@@ -112,9 +115,18 @@ test.describe('on a desktop', () => {
     await page.keyboard.press('Enter');
     await expect(grid(page)).toHaveCount(0);
     await expect(pageNumber(page)).toHaveValue('4');
+    // The pages have the focus, so the keys that scroll them work at once.
+    const scroller = page.locator('[data-page-scroller]');
+    await expect(scroller).toBeFocused();
+    await page.keyboard.press('Control+Home');
+    const top = await scroller.evaluate((element) => element.scrollTop);
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(() => scroller.evaluate((element) => element.scrollTop)).toBeGreaterThan(top);
+    await pageNumber(page).fill('4');
+    await pageNumber(page).press('Enter');
 
     await runCommand(page, 'Organize pages');
-    await page.getByRole('button', { name: 'Back to document' }).click();
+    await openTask(page, 'Edit');
     await expect(grid(page)).toHaveCount(0);
     await expect(pageNumber(page)).toHaveValue('4');
   });
@@ -141,9 +153,7 @@ test.describe('on a desktop', () => {
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 375, height: 812 }, hasTouch: true });
 
-  test('shows two columns, selects with the "Select several" mode and moves without dragging', async ({
-    page,
-  }) => {
+  test('shows two columns, selects by tapping and moves without dragging', async ({ page }) => {
     await openPdf(page, 'six.pdf', labelledPdf('Doc', 6));
     await runCommand(page, 'Organize pages');
     await expect(cards(page)).toHaveCount(6);
@@ -154,17 +164,17 @@ test.describe('on a phone', () => {
     // Nothing spills sideways.
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 
-    await page.getByRole('button', { name: 'Select several' }).click();
     await card(page, 1).tap();
     await card(page, 2).tap();
     expect(await selectedPages(page)).toEqual([1, 2]);
 
-    await toolbar(page).getByRole('button', { name: 'Move later' }).tap();
+    await page.getByRole('spinbutton', { name: 'Move to position' }).fill('2');
+    await page.getByRole('button', { name: 'Move', exact: true }).tap();
     await expect(notice(page, '2 page(s) moved')).toBeVisible();
     await expect.poll(() => selectedPages(page)).toEqual([2, 3]);
     expect(await order(page, 'phone.pdf')).toEqual(['Doc 3', 'Doc 1', 'Doc 2', 'Doc 4', 'Doc 5', 'Doc 6']);
 
-    await page.getByRole('button', { name: 'Back to document' }).tap();
+    await openTask(page, 'Edit');
     await expect(grid(page)).toHaveCount(0);
   });
 });

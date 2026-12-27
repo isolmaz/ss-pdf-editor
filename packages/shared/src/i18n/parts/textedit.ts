@@ -13,17 +13,29 @@
  *    under the same limit; saying so before the edit is the honest version.
  */
 export const texteditPart = {
+  'text.title': 'Paragraf',
+  'text.help': 'Metni doğrudan sayfada yazın. Sayfanın geri kalanı yerinde kalır.',
+  'text.uprightAfter': 'Bu paragraf eğik yazıyla yazılmış; uygulayınca dik yazılır.',
+  'text.hyphenate': 'Satır sonunda hecele',
+  'text.delete': 'Paragrafı sil',
+  'text.deleted': 'Paragraf silindi.',
+  'text.discarded': 'Metin değişikliği bırakıldı.',
+  'text.restore': 'Geri getir',
+  'text.appliedBehind': '{name} belgesinde metin güncellendi.',
+  'text.notApplied': '{name} belgesine yazdığınız metin uygulanmadı. {reason}',
+  'text.missing':
+    'Yazdığınız paragraf {name} belgesinin bu sürümünde yok. Metniniz saklanıyor: metni kopyalayın ya da paragrafı kaldıran değişikliği geri alın.',
+  'text.unfinished':
+    'Yazdığınız paragraf henüz belgede değil. Uygulayın ya da paragrafta Esc tuşuna basın, sonra yeniden deneyin.',
+  'text.copy': 'Metni kopyala',
+  'text.copied': 'Metniniz kopyalandı.',
+  'text.copyFailed': 'Tarayıcı kopyalamaya izin vermedi. Metniniz hâlâ saklanıyor.',
   'textedit.title': 'Metni düzenle',
-  'textedit.intro':
-    'Düzenlemek istediğiniz paragrafa tıklayın. Metin kendi kutusu içinde yeniden akıtılır; sayfanın geri kalanı değişmez.',
-  'textedit.field.text': 'Metin',
-  'textedit.field.textHint': 'Boş bırakırsanız paragraf tamamen silinir.',
   'textedit.field.align': 'Hizalama',
   'textedit.field.fontSize': 'Yazı boyutu',
   'textedit.field.leading': 'Satır aralığı',
   'textedit.field.font': 'Yazı tipi',
   'textedit.field.color': 'Renk',
-  'textedit.field.hyphenate': 'Heceleme ile böl',
   'textedit.align.left': 'Sola',
   'textedit.align.center': 'Ortaya',
   'textedit.align.right': 'Sağa',

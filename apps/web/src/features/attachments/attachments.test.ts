@@ -1,6 +1,6 @@
 /**
  * Embedded files: what the properties panel lists, and the exact calls the add / remove / read-out
- * handlers and the attachments panel's write make into the engine, the session and the status line.
+ * handlers and the attachments panel's write make into the engine, the session and the messages.
  */
 
 import type { PdfDocumentHandle } from 'pdf-core/engines/pdfjs-handle';
@@ -9,6 +9,8 @@ import { ToolError, type Translator } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cancelOperation, coreStore, initialCoreState, operationRunning } from '../core/core-store';
 import { adoptHandle, dropHandle, handleFor } from '../core/handles';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
 import { createAttachmentActions, measuredAttachments } from './attachments';
 
 const mocks = vi.hoisted(() => ({
@@ -42,7 +44,7 @@ const handle = { name: 'handle' } as unknown as PdfDocumentHandle;
 const produced = { name: 'produced' } as unknown as PdfDocumentHandle;
 const base = new Uint8Array([1, 2, 3]);
 const report = { engine: 'mupdf', steps: ['step'], incremental: false, notes: [], pageCount: 1 };
-const notice = () => coreStore.get().notice;
+const notice = toastText;
 
 function file(name: string, content: string, type: string): File {
   return new File([content], name, { type });
@@ -63,6 +65,7 @@ function actions() {
 beforeEach(() => {
   vi.clearAllMocks();
   coreStore.set(initialCoreState());
+  clearToasts();
   session = new SessionStore();
   session.openDocument({ name: 'a.pdf', bytes: new Uint8Array([1, 2, 3]), sha256: 'hash', pageCount: 4 });
   tab = session.active as SessionTab;
@@ -143,8 +146,7 @@ describe('a typed form value with characters that show as boxes', () => {
     mocks.addAttachments.mockResolvedValue({ bytes: new Uint8Array([9]), added: ['a'], report });
     await actions().write({ add: [file('a.txt', 'hi', '')] });
     expect(applyWriterOutcome).toHaveBeenCalledWith(
-      tab,
-      handle,
+      expect.objectContaining({ tab, handle, signal: expect.any(AbortSignal) }),
       expect.objectContaining({
         report: expect.objectContaining({
           notes: expect.arrayContaining([
@@ -153,7 +155,6 @@ describe('a typed form value with characters that show as boxes', () => {
         }),
       }),
       'panel.attachments',
-      expect.any(AbortSignal),
     );
   });
 });
@@ -288,7 +289,8 @@ describe('removing a file from the properties panel', () => {
     await actions().removeFromDocument('a.txt');
     expect(notice()).toBe('op.busy');
 
-    coreStore.set({ busy: false, notice: null });
+    coreStore.set({ busy: false });
+    clearToasts();
     dropHandle(tab.id);
     await actions().removeFromDocument('a.txt');
     expect(notice()).toBeNull();
@@ -334,10 +336,12 @@ describe('reading one file out', () => {
     expect(coreStore.get().busy).toBe(true);
   });
 
-  it('does nothing for a name the document does not carry, or without a handle', async () => {
+  it('does nothing for a name the document does not carry, or without a handle or a document', async () => {
     mocks.listPdfAttachments.mockResolvedValue([{ filename: 'a.txt', description: '' }]);
     await actions().readOut('missing.txt');
     dropHandle(tab.id);
+    await actions().readOut('a.txt');
+    session.closeTab(tab.id);
     await actions().readOut('a.txt');
 
     expect(mocks.readPdfAttachment).not.toHaveBeenCalled();
@@ -377,11 +381,9 @@ describe('the attachments panel’s write', () => {
       { signal: expect.any(AbortSignal) },
     );
     expect(applyWriterOutcome).toHaveBeenCalledWith(
-      tab,
-      handle,
+      expect.objectContaining({ tab, handle, signal: expect.any(AbortSignal) }),
       outcome,
       'panel.attachments',
-      expect.any(AbortSignal),
     );
     expect(coreStore.get().busy).toBe(false);
   });
@@ -396,11 +398,9 @@ describe('the attachments panel’s write', () => {
       signal: expect.any(AbortSignal),
     });
     expect(applyWriterOutcome).toHaveBeenCalledWith(
-      tab,
-      handle,
+      expect.objectContaining({ tab, handle, signal: expect.any(AbortSignal) }),
       outcome,
       'panel.attachments',
-      expect.any(AbortSignal),
     );
   });
 
@@ -419,7 +419,8 @@ describe('the attachments panel’s write', () => {
     await actions().write({ remove: ['a.txt'] });
     expect(notice()).toBe('op.busy');
 
-    coreStore.set({ busy: false, notice: null });
+    coreStore.set({ busy: false });
+    clearToasts();
     dropHandle(tab.id);
     await actions().write({ remove: ['a.txt'] });
     expect(mocks.materializeBase).not.toHaveBeenCalled();
@@ -493,7 +494,7 @@ describe('Cancel', () => {
     let signal: AbortSignal | undefined;
     mocks.removeAttachments.mockResolvedValue({ bytes: base, removed: ['a.txt'], missing: [], report });
     applyWriterOutcome.mockImplementationOnce(async (...args: unknown[]) => {
-      signal = args[4] as AbortSignal;
+      signal = (args[0] as { signal: AbortSignal }).signal;
       expect(operationRunning()).toBe(true);
       cancelOperation();
       expect(signal.aborted).toBe(true);

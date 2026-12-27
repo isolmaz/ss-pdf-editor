@@ -5,7 +5,16 @@
  */
 
 import type { Locator, Page } from 'playwright/test';
-import { openApp, rotateCurrentPage } from './app-helpers';
+import {
+  closeDocument,
+  documentButton,
+  notDownloaded,
+  notice,
+  openApp,
+  rotateCurrentPage,
+  startScreen,
+} from './app-helpers';
+import { openSettings } from './settings';
 import { expect, test } from './test';
 import {
   encryptedToolFixturePdf,
@@ -13,14 +22,11 @@ import {
   readProducedEntry,
   readProducedPageTexts,
 } from './tool-fixture';
-import { CANVAS, encodePng, exportBytes, openPdf, pdfFile } from './ui-helpers';
+import { CANVAS, encodePng, exportBytes, menuButton, openHistory, openPdf, pdfFile } from './ui-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-const notice = (page: Page, text: string | RegExp): Locator =>
-  page.locator('[role="status"]').filter({ hasText: text });
-
-/** Offer a non-PDF file to the home screen's file input. */
+/** Offer a non-PDF file to the start screen's file input. */
 async function offer(page: Page, file: { name: string; mimeType: string; buffer: Buffer }): Promise<void> {
   await page.goto('/editor/');
   await page.locator('input[type="file"][accept*="application/pdf"]').first().setInputFiles(file);
@@ -43,7 +49,8 @@ test('a text file is converted and opens as a PDF tab with its words and a notic
   await expect(notice(page, /The TXT file was converted to PDF and opened in a new tab\./)).toBeVisible({
     timeout: 60_000,
   });
-  await expect(page.getByRole('button', { name: 'notes.pdf Unsaved changes', exact: true })).toBeVisible();
+  await expect(documentButton(page, 'notes.pdf')).toBeVisible();
+  await expect(notDownloaded(page)).toBeVisible();
   const shape = await pageShape(page);
   expect(shape.height).toBeGreaterThan(shape.width);
   const texts = await readProducedPageTexts(await exportBytes(page, 'notes-out.pdf'));
@@ -59,7 +66,8 @@ test('a CSV file becomes a landscape table', async ({ page }) => {
     buffer: Buffer.from('region,total\nNorth,120\nSouth,340\n'),
   });
   await expect(notice(page, /The CSV file was converted to PDF/)).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByRole('button', { name: 'sales.pdf Unsaved changes', exact: true })).toBeVisible();
+  await expect(documentButton(page, 'sales.pdf')).toBeVisible();
+  await expect(notDownloaded(page)).toBeVisible();
   const shape = await pageShape(page);
   expect(shape.width).toBeGreaterThan(shape.height);
   const text = (await readProducedPageTexts(await exportBytes(page, 'sales-out.pdf'))).join(' ');
@@ -75,7 +83,8 @@ test('a picture opens as one PDF page', async ({ page }) => {
   await expect(notice(page, 'The image was opened as a PDF page in a new tab.')).toBeVisible({
     timeout: 60_000,
   });
-  await expect(page.getByRole('button', { name: 'photo.pdf Unsaved changes', exact: true })).toBeVisible();
+  await expect(documentButton(page, 'photo.pdf')).toBeVisible();
+  await expect(notDownloaded(page)).toBeVisible();
   await expect(page.getByText('/ 1', { exact: true })).toBeVisible();
 });
 
@@ -90,11 +99,10 @@ test('a converted file opens beside the document that was open', async ({ page }
       buffer: Buffer.from('Memo body'),
     });
   await expect(notice(page, /The TXT file was converted/)).toBeVisible({ timeout: 60_000 });
-  await page
-    .getByRole('button', { name: /^memo\.pdf/ })
-    .first()
-    .click();
-  await expect(page.getByRole('button', { name: 'first.pdf', exact: true })).toBeVisible();
+  await expect(documentButton(page, 'memo.pdf')).toBeVisible();
+  await menuButton(page, 'Document').click();
+  await expect(page.getByRole('menuitemradio', { name: 'memo.pdf', exact: true })).toBeChecked();
+  await expect(page.getByRole('menuitemradio', { name: 'first.pdf', exact: true })).toBeVisible();
 });
 
 /* ------------------------------------------------------------------ *
@@ -108,14 +116,14 @@ test('the History panel lists the steps, its buttons undo and redo them, and the
   await rotateCurrentPage(page);
   await expect(notice(page, '1 page(s) rotated')).toBeVisible();
   await rotateCurrentPage(page);
-  await page.getByRole('tab', { name: 'History' }).click();
-  const steps = page.getByRole('list', { name: 'History' });
-  const counts = page.getByText(/step\(s\) can be undone/);
+  const history = await openHistory(page);
+  const steps = history.getByRole('list', { name: 'History' });
+  const counts = history.getByText(/step\(s\) can be undone/);
   await expect(steps.getByRole('listitem')).toHaveCount(2);
   await expect(counts).toHaveText('2 step(s) can be undone · 0 step(s) can be redone');
   await expect(steps.getByRole('listitem').nth(1)).toHaveAttribute('aria-current', 'step');
-  const undo = page.getByRole('button', { name: 'Undo', exact: true });
-  const redo = page.getByRole('button', { name: 'Redo', exact: true });
+  const undo = history.getByRole('button', { name: 'Undo', exact: true });
+  const redo = history.getByRole('button', { name: 'Redo', exact: true });
   await expect(redo).toBeDisabled();
 
   await undo.click();
@@ -141,8 +149,7 @@ test('two undo presses in a row undo two steps, and the redo shortcut brings one
   await rotateCurrentPage(page);
   await rotateCurrentPage(page);
   await rotateCurrentPage(page);
-  await page.getByRole('tab', { name: 'History' }).click();
-  const counts = page.getByText(/step\(s\) can be undone/);
+  const counts = (await openHistory(page)).getByText(/step\(s\) can be undone/);
   await expect(counts).toHaveText('3 step(s) can be undone · 0 step(s) can be redone');
   await page.keyboard.press('Control+z');
   await page.keyboard.press('Control+z');
@@ -158,10 +165,7 @@ test('two undo presses in a row undo two steps, and the redo shortcut brings one
 
 async function openOfflineSettings(page: Page): Promise<Locator> {
   await page.goto('/editor/');
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: /Settings/ });
-  await expect(dialog).toBeVisible();
-  return dialog;
+  return await openSettings(page);
 }
 
 test('Prepare fills the offline cache, and Check status then reports every package ready', {
@@ -212,7 +216,7 @@ test('a document opened with its password offers an unlocked copy, which opens i
   await prompt.getByLabel('Document open password').fill('parola');
   await prompt.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(
-    page.getByRole('main').getByText('Protected document: you can read, search and print it.'),
+    notice(page, 'Protected document: you can read, search and print it. To edit, create an unlocked copy.'),
   ).toBeVisible({
     timeout: 30_000,
   });
@@ -226,7 +230,8 @@ test('a document opened with its password offers an unlocked copy, which opens i
   expect(await readProducedEntry(bytes, 'trailer', 'Encrypt')).toBe('');
   expect((await readProducedPageTexts(bytes))[0]).toContain('Fixture line one reads clearly');
   // The protected original is still its own tab.
-  await expect(page.getByRole('button', { name: /^sealed/ }).first()).toBeVisible();
+  await menuButton(page, 'Document').click();
+  await expect(page.getByRole('menuitemradio', { name: 'sealed.pdf', exact: true })).toBeVisible();
 });
 
 /* ------------------------------------------------------------------ *
@@ -266,9 +271,7 @@ test('Settings deletes the stored copies of the open document, and carries no ro
   await expect.poll(async () => (await readVault(page)).drafts.length, { timeout: 30_000 }).toBe(1);
   expect((await readVault(page)).sources).toHaveLength(1);
 
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: /Settings/ });
-  await expect(dialog).toBeVisible();
+  const dialog = await openSettings(page);
   await expect(dialog.getByText('Save draft now')).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Clean up', exact: true })).toHaveCount(0);
 
@@ -291,8 +294,7 @@ test('Settings deletes everything stored in the browser after a question, and an
     await writable.close();
   });
 
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: /Settings/ });
+  const dialog = await openSettings(page);
   await dialog.getByRole('button', { name: 'Delete everything…', exact: true }).click();
   await expect(dialog.getByRole('alert')).toContainText('This cannot be undone.');
   expect((await readVault(page)).drafts).toHaveLength(2);
@@ -312,22 +314,18 @@ test('Settings deletes everything stored in the browser after a question, and an
  * Tabs: closing an untouched document
  * ------------------------------------------------------------------ */
 
-test('closing an untouched document asks nothing, shows the other document, and the last close returns home', async ({
+test('closing an untouched document asks nothing, shows the other document, and the last close returns to the start screen', async ({
   page,
 }) => {
-  await openApp(page, 'first.pdf', labelledPdf('First', 1), { advanced: false });
-  await openApp(page, 'second.pdf', labelledPdf('Second', 2), { advanced: false, navigate: false });
+  await openApp(page, 'first.pdf', labelledPdf('First', 1));
+  await openApp(page, 'second.pdf', labelledPdf('Second', 2), { navigate: false });
   await expect(page.getByText('/ 2', { exact: true })).toBeVisible();
 
-  await page
-    .getByRole('button', { name: /^second\.pdf/ })
-    .first()
-    .click();
-  await page.getByRole('button', { name: 'Close tab' }).last().click();
+  await closeDocument(page, 'second.pdf');
   // No question: nothing was changed. The remaining document is the one on screen.
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /^first\.pdf/ }).first()).toBeVisible();
-  await expect(page.getByRole('button', { name: /^second\.pdf/ })).toHaveCount(0);
+  await expect(documentButton(page, 'first.pdf')).toBeVisible();
+  await expect(documentButton(page, 'second.pdf')).toHaveCount(0);
   await expect(page.getByText('/ 1', { exact: true })).toBeVisible();
   await expect
     .poll(() =>
@@ -337,15 +335,7 @@ test('closing an untouched document asks nothing, shows the other document, and 
     )
     .toContain('First 1');
 
-  // The list of open documents may still be open from the first close.
-  const close = page.getByRole('button', { name: 'Close tab' });
-  if ((await close.count()) === 0) {
-    await page
-      .getByRole('button', { name: /^first\.pdf/ })
-      .first()
-      .click();
-  }
-  await close.click();
+  await closeDocument(page, 'first.pdf');
   await expect(page.locator(CANVAS)).toHaveCount(0);
-  await expect(page.getByRole('tab', { name: 'Start', exact: true })).toBeVisible();
+  await expect(startScreen(page)).toBeVisible();
 });

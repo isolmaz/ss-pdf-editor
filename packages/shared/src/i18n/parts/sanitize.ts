@@ -1,7 +1,6 @@
 /** Sanitise the document (`pdf-core/ops/sanitize.ts`). */
 
 export const sanitizePart = {
-  'sanitize.title': 'Belgeyi temizle',
   'sanitize.intro':
     'Sayfalarda görünmeyen ama dosyada duran içeriği kaldırın: betikler, ekler, üst veri, gizli katmanlar. Sonuç doğrulanır; dijital imzalar geçersiz olur.',
   'sanitize.remove': 'Kaldırılacaklar',
@@ -23,10 +22,6 @@ export const sanitizePart = {
   'sanitize.forms.flatten': 'Sayfaya işle',
   'sanitize.forms.remove': 'Kaldır',
   'sanitize.done': 'Belge temizlendi: {count} öğe kaldırıldı.',
-  'tools.sanitize': 'Belgeyi temizle',
-  'tools.sanitizeDesc': 'Betik, ek dosya, üst veri ve gizli içeriği tek adımda kaldırın',
-  'home.tool.sanitize':
-    'Betikleri, ekli dosyaları, üst veriyi ve gizli katmanları kaldırın; çıktı doğrulanır.',
 
   'op.progress.sanitize.scan': 'Belge taranıyor ve temizleniyor',
   'op.progress.sanitize.save': 'Dosya yazılıyor',

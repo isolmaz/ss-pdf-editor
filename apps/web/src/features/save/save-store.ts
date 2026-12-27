@@ -3,13 +3,14 @@
  * zoom and page the viewer reports, the close-document question, the file-changed question and
  * the layout counter.
  *
- * None of it is document data. The viewer API is what the shortcut layer, the dock panels and
+ * None of it is document data. The viewer API is what the shortcut layer, the side panels and
  * the save handlers reach the engine's view through; a handler reads it with `currentViewer()`
  * **at call time**, and a component that has to re-render when it arrives reads `viewer` with
  * `useSave`.
  */
 
 import type { ViewerApi } from 'pdf-ui/viewer';
+import type { WriteVerification } from '../../operations';
 import { createStore, type Equality, useStore } from '../store';
 
 /**
@@ -20,6 +21,14 @@ import { createStore, type Equality, useStore } from '../store';
 export interface SaveConflict {
   readonly tabId: string;
   readonly target: FileSystemFileHandle;
+}
+
+/** A saved or downloaded file: what was checked in it, and its size beside that of the file opened. */
+export interface WrittenFile {
+  readonly name: string;
+  readonly verification: WriteVerification;
+  readonly before: number;
+  readonly after: number;
 }
 
 export interface SaveState {
@@ -34,7 +43,7 @@ export interface SaveState {
   readonly viewer: ViewerApi | null;
   /** The scale the viewer reports. */
   readonly zoom: number;
-  /** The page being read, 0-based. */
+  /** The page being read, 0-based. The viewer alone says which; without one it is the first. */
   readonly currentPage: number;
   /**
    * Counts the viewer's layout changes (zoom, fit-width on a resize, a spread change, a rewritten
@@ -52,6 +61,13 @@ export interface SaveState {
    * is asked.
    */
   readonly conflict: SaveConflict | null;
+  /**
+   * The state of each document its last download holds. A download is a copy: the document can stay
+   * unsaved (`dirty`) after it, but its changes have left the editor.
+   */
+  readonly downloaded: ReadonlyMap<string, string>;
+  /** The file written last, for the details of its message. */
+  readonly written: WrittenFile | null;
 }
 
 export const initialSaveState = (): SaveState => ({
@@ -63,6 +79,8 @@ export const initialSaveState = (): SaveState => ({
   closeRequest: null,
   closeTrigger: null,
   conflict: null,
+  downloaded: new Map(),
+  written: null,
 });
 
 export const saveStore = createStore<SaveState>(initialSaveState());
@@ -101,18 +119,27 @@ export function saveReleased(): void {
   saveStore.set({ saveLock: false });
 }
 
+export function fileWritten(written: WrittenFile): void {
+  saveStore.set({ written });
+}
+
+/** A download of the document `tabId` in the state `stateId` left the editor. */
+export function documentDownloaded(tabId: string, stateId: string): void {
+  saveStore.set(({ downloaded }) => ({ downloaded: new Map(downloaded).set(tabId, stateId) }));
+}
+
 /** The viewer handed back its API for a document (or `null` as it went away). */
 export function viewerChanged(viewer: ViewerApi | null): void {
-  saveStore.set({ viewer });
+  saveStore.set(viewer === null ? { viewer, currentPage: 0 } : { viewer });
 }
 
 export function zoomChanged(zoom: number): void {
   saveStore.set({ zoom });
 }
 
-/** Show page `page`, or the page `update` derives from the current one. */
-export function setCurrentPage(page: number | ((current: number) => number)): void {
-  saveStore.set((state) => ({ currentPage: typeof page === 'function' ? page(state.currentPage) : page }));
+/** The viewer shows page `currentPage`. */
+export function currentPageChanged(currentPage: number): void {
+  saveStore.set({ currentPage });
 }
 
 /** The viewer's layout changed: the overlays that measure the pages render again. */

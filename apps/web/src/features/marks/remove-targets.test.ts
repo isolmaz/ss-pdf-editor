@@ -11,7 +11,6 @@ import type * as Operations from '../../operations';
 import { pendingOverlays } from '../../operations';
 import { orphanSweepStarted } from '../annotations/annotations-store';
 import {
-  beginOperation,
   cancelOperation,
   coreStore,
   endOperation,
@@ -20,6 +19,9 @@ import {
   setBusy,
 } from '../core/core-store';
 import { adoptHandle, dropHandle, handleFor } from '../core/handles';
+import { toastText } from '../core/toast.fixtures';
+import { clearToasts } from '../core/toast-store';
+import { holdDocument } from '../core/write.fixtures';
 import { lockTab } from '../open/open-store';
 import {
   annotationMark,
@@ -62,12 +64,13 @@ const outcome = {
   steps: ['strip'],
   overlays: { kept: 1 },
 };
-const notice = () => coreStore.get().notice;
+const notice = toastText;
 const redactionIds = (tab: SessionTab | null) => pendingOverlays(tab).redactions.map((item) => item.id);
 
 let world: MarksWorld;
 
 beforeEach(() => {
+  clearToasts();
   vi.resetAllMocks();
   mocks.hasEngineEdits.mockReturnValue(false);
   mocks.applyProducedBytes.mockResolvedValue(produced);
@@ -105,6 +108,7 @@ describe('removing marks that are only pending', () => {
     setEditable(world, false);
     expect(removeTargets(world.host, [redactionTarget('r1').key])).toBe(false);
     expect(notice()).toBe(t('open.progress'));
+    clearToasts();
     setEditable(world, true);
     lockTab(world.tab.id, 'pw');
     expect(removeTargets(world.host, [redactionTarget('r1').key])).toBe(false);
@@ -124,14 +128,12 @@ describe('removing marks that are only pending', () => {
 /** The sweep as it runs: it holds the document until `finish`, which first does what it wrote. */
 function runningSweep() {
   const sweep = deferred();
-  const controller = beginOperation();
-  setBusy(true);
+  const controller = holdDocument();
   orphanSweepStarted(sweep.promise);
   return {
     finish: (wrote: () => void = () => undefined) => {
       wrote();
       endOperation(controller);
-      setBusy(false);
       sweep.resolve();
     },
   };
@@ -231,7 +233,7 @@ describe('removing while the engine holds edits', () => {
   it('refuses when another operation holds the document', () => {
     coreStore.set({ operation: new AbortController() });
     expect(removeTargets(world.host, [redactionTarget('r1').key])).toBe(false);
-    expect(coreStore.get().notice).toBe(t('op.busy'));
+    expect(toastText()).toBe(t('op.busy'));
     expect(redactionIds(world.session.active)).toEqual(['r1', 'r2']);
   });
 
@@ -239,10 +241,10 @@ describe('removing while the engine holds edits', () => {
     const sweep = deferred();
     orphanSweepStarted(sweep.promise);
     expect(removeTargets(world.host, [redactionTarget('r1').key])).toBe(true);
-    expect(coreStore.get().notice).not.toBe(t('op.busy'));
+    expect(toastText()).not.toBe(t('op.busy'));
     sweep.resolve();
     await vi.waitFor(() => expect(redactionIds(world.session.active)).toEqual(['r2']));
-    expect(coreStore.get().notice).not.toBe(t('op.busy'));
+    expect(toastText()).not.toBe(t('op.busy'));
   });
 
   it('refuses after the sweep when the document is held by then', async () => {
@@ -251,7 +253,7 @@ describe('removing while the engine holds edits', () => {
     expect(removeTargets(world.host, [redactionTarget('r1').key])).toBe(true);
     setBusy(true);
     sweep.resolve();
-    await vi.waitFor(() => expect(coreStore.get().notice).toBe(t('op.busy')));
+    await vi.waitFor(() => expect(toastText()).toBe(t('op.busy')));
     expect(redactionIds(world.session.active)).toEqual(['r1', 'r2']);
     expect(operationRunning()).toBe(false);
     expect(isBusy()).toBe(true);
@@ -379,15 +381,16 @@ describe('removing marks the file already carries', () => {
     expect(notice()).toBe(t('op.runDropped'));
   });
 
-  it('applies nothing, and says so, when the marks changed while the writer ran', async () => {
-    mocks.removeMarkTargets.mockImplementation(async () => {
+  it('is made again with the marks as they are when they changed while the writer ran', async () => {
+    mocks.applyProducedBytes.mockImplementationOnce(async () => {
       writeMarks(world.session, world.tab.id, { annotations: [], measures: [], redactions: [] });
-      return outcome;
+      throw new ToolError('document-changed', { engine: 'model' });
     });
     removeTargets(world.host, [existingTarget('e1').key]);
     await vi.waitFor(() => expect(isBusy()).toBe(false));
-    expect(mocks.applyProducedBytes).not.toHaveBeenCalled();
-    expect(notice()).toBe(t('op.runDropped'));
+    expect(mocks.removeMarkTargets).toHaveBeenCalledTimes(2);
+    expect(mocks.removeMarkTargets.mock.calls[1]?.[4]).toMatchObject({ redactions: [] });
+    expect(notice()).toBe(t('ann.removed', { count: 1 }));
   });
 
   it('says what went wrong when the writer fails with a known error', async () => {

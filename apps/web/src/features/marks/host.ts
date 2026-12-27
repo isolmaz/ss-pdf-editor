@@ -3,6 +3,7 @@
 import type { OperationOutcome } from 'pdf-core';
 import type { SessionStore } from 'pdf-model';
 import type { MessageKey, Translator } from 'pdf-shared';
+import type { PendingOverlays } from '../../operations';
 
 /** What a writer that changes a file's bytes needs: the session and the translator. */
 export interface WriterHost {
@@ -25,4 +26,8 @@ export type WriteFileAnnotation = (
   ) => Promise<OperationOutcome & { readonly annotationId?: string }>,
   done: string,
   selectOnPage?: number,
+  /** Called once the change is in the document. */
+  written?: () => void,
+  /** The marks still waiting after the write, from those before it: they change in the same step. */
+  pending?: (before: PendingOverlays) => PendingOverlays,
 ) => boolean;

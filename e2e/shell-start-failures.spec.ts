@@ -1,3 +1,4 @@
+import { startScreen } from './app-helpers';
 import { expect, test } from './test';
 
 /** The page before any document: what it does when part of it cannot be fetched. */
@@ -20,8 +21,8 @@ test.describe('the interface language cannot be fetched', () => {
     });
     await page.goto('/editor/');
     // Nothing translated Turkish is in memory, so the interface names its controls by their keys.
-    await expect(page.getByRole('tablist', { name: 'home.start.title' })).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole('tab', { name: 'home.tab.start' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'start.heading' })).toBeAttached({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { name: 'start.recent', exact: true })).toBeVisible();
     expect(refused).toBeGreaterThan(0);
   });
 });
@@ -52,10 +53,10 @@ test('started offline, the shell fetches its idle chunks when the network comes 
   });
   const chunks: string[] = [];
   page.on('request', (request) => {
-    if (/\/assets\/(PaletteSurface|PrintSurface)-/.test(request.url())) chunks.push(request.url());
+    if (/\/assets\/(LibrarySurface|PrintSurface)-/.test(request.url())) chunks.push(request.url());
   });
   await page.goto('/editor/');
-  await expect(page.getByRole('tab', { name: 'Start', exact: true })).toBeVisible();
+  await expect(startScreen(page)).toBeVisible();
   // The idle callback's own timeout is 3 s: the warm-up has had its chance and held back.
   await expect
     .poll(() => page.evaluate(() => Reflect.get(window, '__onlineWaits')), { timeout: 15_000 })
@@ -69,19 +70,9 @@ test('started offline, the shell fetches its idle chunks when the network comes 
   await expect.poll(() => chunks.length, { timeout: 30_000 }).toBeGreaterThan(0);
 });
 
-test('the Start tab comes back after All tools, and a file dialog closed with no file opens nothing', async ({
-  page,
-}) => {
+test('a file dialog closed with no file opens nothing', async ({ page }) => {
   await page.goto('/editor/');
-  const start = page.getByRole('tab', { name: 'Start', exact: true });
-  const tools = page.getByRole('tab', { name: 'All tools', exact: true });
-  await tools.click();
-  await expect(tools).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('searchbox', { name: 'Search tools…' })).toBeVisible();
-
-  await start.click();
-  await expect(start).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('button', { name: 'Open a PDF or drop it here' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Choose file', exact: true })).toBeVisible();
 
   // The input reports a change with an empty selection (the user cleared it): nothing opens.
   await page
@@ -91,6 +82,7 @@ test('the Start tab comes back after All tools, and a file dialog closed with no
       input.dispatchEvent(new Event('change', { bubbles: true }));
     });
   await expect(page.locator('.pdfViewer[data-active-viewer] .page canvas')).toHaveCount(0);
-  await expect(page.getByText('Opening the document…')).toHaveCount(0);
+  await expect(page.getByText(/^Opening /)).toHaveCount(0);
+  await expect(startScreen(page)).toBeVisible();
   await expect(page.locator('[role="status"]').filter({ hasText: /\S/ })).toHaveCount(0);
 });

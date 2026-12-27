@@ -1,15 +1,14 @@
 /**
- * The outline view of the left dock and the tab strip around the dock's views: the bookmark
- * tree of the file as nested entries that go to their page (an entry with no destination
- * cannot), the page the viewer shows marked as current, the way into the outline editor, and
- * the views the simple mode keeps.
+ * The outline view of the left panel: the bookmark tree of the file as nested entries that go to
+ * their page (an entry with no destination cannot), the page the viewer shows marked as current,
+ * and the way into the outline editor.
  */
 
 import type { Locator, Page } from 'playwright/test';
 import { expect, test } from './test';
 import { labelledPdf } from './tool-fixture';
 import { withOutline } from './ui-document-helpers';
-import { openDockTab, openPdf } from './ui-helpers';
+import { openLeftView, openPdf } from './ui-helpers';
 import { viewingOnlyFixture } from './ui-tags-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -17,7 +16,6 @@ test.describe.configure({ timeout: 180_000 });
 
 const outline = (page: Page): Locator => page.getByRole('navigation', { name: 'Outline' });
 const pageNumber = (page: Page): Locator => page.getByRole('textbox', { name: 'Page number' });
-const settings = (page: Page): Locator => page.getByRole('dialog', { name: /Settings/ });
 
 const BOOKMARKS = [
   {
@@ -35,7 +33,7 @@ test('the bookmarks are shown nested; an entry goes to its page and marks it, on
   page,
 }) => {
   await openPdf(page, 'book.pdf', await withOutline(labelledPdf('Doc', 3), BOOKMARKS));
-  await openDockTab(page, 'Outline');
+  await openLeftView(page, 'Outline');
   await expect(outline(page).getByRole('button')).toHaveText([
     'Chapter one',
     'Section 1.1',
@@ -70,7 +68,7 @@ test('the bookmarks are shown nested; an entry goes to its page and marks it, on
 
 test('a document with no bookmarks says so, and Edit outline opens the editor on it', async ({ page }) => {
   await openPdf(page, 'plain.pdf', labelledPdf('Doc', 2));
-  await openDockTab(page, 'Outline');
+  await openLeftView(page, 'Outline');
   await expect(page.getByText('This document has no outline.')).toBeVisible();
   await expect(outline(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'Edit outline' }).click();
@@ -87,37 +85,8 @@ test.describe('a document that is only viewed', () => {
 
   test('keeps the bookmarks readable but cannot edit them', async ({ page }) => {
     await openPdf(page, 'long.pdf', await withOutline(await viewingOnlyFixture(), BOOKMARKS));
-    await openDockTab(page, 'Outline');
+    await openLeftView(page, 'Outline');
     await expect(outline(page).getByRole('button', { name: 'Chapter one' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Edit outline' })).toBeDisabled();
   });
-});
-
-test('the simple mode keeps Pages, Outline and Results; a view it drops gives way to the first', async ({
-  page,
-}) => {
-  await openPdf(page, 'book.pdf', await withOutline(labelledPdf('Doc', 3), BOOKMARKS));
-  await expect(page.getByRole('tab', { name: 'Layers', exact: true })).toBeVisible();
-
-  await page
-    .getByRole('button', { name: /^(Settings|Ayarlar)$/ })
-    .first()
-    .click();
-  await settings(page)
-    .getByRole('radio', { name: /Simple mode|Basit mod/ })
-    .check();
-  await settings(page)
-    .getByRole('button', { name: /^(Close|Kapat)$/ })
-    .click();
-  await expect(settings(page)).toBeHidden();
-
-  await expect(page.getByRole('tab', { name: 'Attachments', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('tab', { name: 'Layers', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('tab', { name: 'Pages', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
-  await expect(page.getByRole('tab', { name: 'Outline', exact: true })).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'Results', exact: true })).toBeVisible();
-  await expect(page.getByRole('listbox', { name: 'Pages' })).toBeVisible();
 });

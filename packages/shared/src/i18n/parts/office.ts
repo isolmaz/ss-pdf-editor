@@ -1,7 +1,6 @@
 /** PDF to Word, Excel and CSV (`pdf-core/ops/export-office.ts`). */
 
 export const officePart = {
-  'export.office.title': 'Word, Excel ya da CSV olarak dışa aktar',
   'export.office.intro':
     'Metin, tablo ve görselleri düzenlenebilir bir Word belgesine, tabloları bir Excel çalışma kitabına ya da CSV dosyasına aktarın. Her şey bu tarayıcıda yapılır.',
   'export.office.format': 'Biçim',
@@ -32,11 +31,6 @@ export const officePart = {
   'export.office.sheet.table': 'Tablo {n}',
   'export.office.sheet.page': 'Sayfa {n}',
   'export.office.option': 'Word, Excel ya da CSV',
-  'export.office.download': 'Word, Excel ya da CSV olarak indir',
-  'tools.exportOffice': 'Word, Excel ya da CSV olarak dışa aktar',
-  'tools.exportOfficeDesc': 'PDF’yi Word, Excel ya da CSV dosyasına aktarın',
-  'home.tool.exportOffice':
-    'PDF’yi düzenlenebilir Word belgesine, tablolarını Excel ya da CSV dosyasına aktarın.',
 
   'op.progress.exportOffice.read': 'Sayfa düzeni okunuyor',
   'op.progress.exportOffice.write': 'Dosya yazılıyor',

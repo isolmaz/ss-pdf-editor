@@ -100,7 +100,7 @@ function persistenceModules(mocks = {}) {
   const modules = loader({
     // The store helper's React side is never rendered here.
     react: { useSyncExternalStore: () => undefined },
-    '../core/core-store': { showNotice() {}, showNoticeOnce() {} },
+    '../core/core-store': {},
     ...mocks,
   });
   return (name) => modules(path.join(ROOT, 'apps/web/src/features/persistence', name));
@@ -117,6 +117,22 @@ function saveModules(mocks = {}) {
     ...mocks,
   });
   return (name) => modules(path.join(ROOT, 'apps/web/src/features/save', name));
+}
+/**
+ * Record what `modules` tells the user into `notices`: every message their toast store takes, with
+ * the lines `details` finds behind its button.
+ */
+function recordToasts(modules, notices, details = () => []) {
+  const { toastStore } = modules('../core/toast-store.ts');
+  const told = new Set();
+  toastStore.subscribe(() => {
+    const { toast, waiting } = toastStore.get();
+    for (const item of toast === null ? waiting : [toast, ...waiting]) {
+      if (told.has(item)) continue;
+      told.add(item);
+      notices.push([item.text, ...details()].join(' '));
+    }
+  });
 }
 const results = [];
 // Report detached failures too, including when auditing the original checkout.
@@ -232,8 +248,6 @@ async function saveHarness({ target, picker, prepare, saveAs = false } = {}) {
   // line, the busy flag and the download are the doubles. The save lock is the real store's.
   const modules = saveModules({
     '../core/core-store': {
-      showNotice: (value) => notices.push(value),
-      clearNotice: () => notices.push(null),
       setBusy: (value) => {
         busyRef.current = value;
       },
@@ -252,6 +266,11 @@ async function saveHarness({ target, picker, prepare, saveAs = false } = {}) {
     '../../operations': { downloadFiles: (files) => downloads.push(...files) },
   });
   const saveStore = modules('save-store.ts');
+  // "Details" lists what was compared in the written file (`DownloadDetails.tsx`).
+  recordToasts(modules, notices, () => {
+    const { written } = saveStore.saveStore.get();
+    return written ? _appNotices.verificationGroups(written.verification).map(({ key }) => key) : [];
+  });
   const saveLock = {
     get current() {
       return saveStore.isSaveLocked();
@@ -307,9 +326,18 @@ function swHarness({
   networkStatus = 200,
   languages = ['tr-TR'],
   windows = [],
+  capabilities = {
+    core: ['/engines/core.js'],
+    app: ['/editor/assets/index-1.js', '/editor/assets/pdf-1.js'],
+  },
 } = {}) {
   const handlers = new Map();
   const cached = new Map();
+  /** Per URL, the promise its answer waits for: a file that is still on its way. */
+  const held = new Map();
+  /** The options of each request the worker made with any, by URL. */
+  const options = new Map();
+  const registrationHandlers = new Map();
   /** What the cache of the previous release (`pdf-editor-static-old`) holds, which answers before this one in creation order. */
   const stale = new Map();
   /** Another application's cache on the same origin (`another-app-v1`), created before both. */
@@ -328,8 +356,9 @@ function swHarness({
     async keys() {
       return [...cached.keys()].map((url) => ({ url: new URL(url, 'https://local.test').href }));
     },
-    async addAll(urls) {
-      for (const url of urls) await cache.put(url, await context.fetch(url));
+    async delete(request) {
+      const key = [...cached.keys()].find((url) => new URL(url, 'https://local.test').href === request.url);
+      return cached.delete(key);
     },
   };
   const context = {
@@ -337,12 +366,18 @@ function swHarness({
     Request,
     Response,
     Headers,
+    AbortController,
+    performance,
+    setTimeout,
     console,
     self: {
       location: { origin: 'https://local.test' },
       navigator: { languages },
       addEventListener: (kind, fn) => handlers.set(kind, fn),
-      registration: { scope: 'https://local.test/editor/' },
+      registration: {
+        scope: 'https://local.test/editor/',
+        addEventListener: (kind, fn) => registrationHandlers.set(kind, fn),
+      },
       clients: {
         claim: async () => {
           claims += 1;
@@ -368,20 +403,24 @@ function swHarness({
         return true;
       },
     },
-    fetch: async (request) => {
+    fetch: async (request, init) => {
       const url = typeof request === 'string' ? request : request.url;
       requests.push(url);
+      if (init !== undefined) options.set(url, init);
       if (!online) throw new Error('offline');
+      if (held.has(url)) {
+        const stopped = new Promise((_, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal.reason));
+        });
+        await Promise.race([held.get(url), stopped]);
+      }
       // The build's manifest is what the worker reads before it is willing to cache
       // anything: only paths listed there may enter the static cache.
       if (String(url).includes('/offline-manifest.json')) {
         return new Response(
           JSON.stringify({
             version: swManifestVersion,
-            capabilities: {
-              core: ['/engines/core.js'],
-              app: ['/editor/assets/index-1.js', '/editor/assets/pdf-1.js'],
-            },
+            capabilities,
             shell: ['/editor/assets/en-1.js', 'https://remote.test/x.js', '/elsewhere/tr.js'],
           }),
           {
@@ -413,7 +452,23 @@ function swHarness({
   const goOffline = () => {
     online = false;
   };
-  return { dispatch, cached, stale, foreign, deleted, requests, goOffline, claims: () => claims };
+  const goOnline = () => {
+    online = true;
+  };
+  return {
+    dispatch,
+    cached,
+    stale,
+    foreign,
+    deleted,
+    requests,
+    held,
+    options,
+    goOffline,
+    goOnline,
+    claims: () => claims,
+    updateFound: () => registrationHandlers.get('updatefound')(),
+  };
 }
 
 async function main() {
@@ -679,8 +734,11 @@ async function main() {
       assert.equal(response.headers.get('X-Offline-Missing'), 'true');
       return response.text();
     };
-    const turkish = 'Çevrimdışı: Bu paket henüz hazırlanmadı.';
-    const english = 'Offline: this package has not been prepared yet.';
+    // What is missing, and the two ways to get it.
+    const turkish =
+      'Çevrimdışı: Bu parça henüz bu cihazda yok. Bir kez internete bağlanın ya da Ayarlar > Çevrimdışı paketler > Hazırla yolunu kullanın.';
+    const english =
+      'Offline: this part is not on this device yet. Connect to the internet once, or use Settings > Offline packages > Prepare.';
     assert.equal(await answer(['en-GB', 'tr']), english);
     assert.equal(await answer(['de-DE', 'EN-us', 'tr']), english);
     assert.equal(await answer(['tr-TR', 'en']), turkish);
@@ -696,7 +754,8 @@ async function main() {
     const response = await event.response();
     // Only `pdf-editor-static-*` may answer: the landing pages' cache is not an editor build.
     assert.equal(response.status, 503);
-    assert.equal(await response.text(), 'Çevrimdışı: Bu paket henüz hazırlanmadı.');
+    assert.equal(response.headers.get('X-Offline-Missing'), 'true');
+    assert.notEqual(await response.text(), 'another application shell');
   });
   await check('offline hard refresh preserves cached content and isolation', async () => {
     const h = swHarness({ online: false });
@@ -816,6 +875,149 @@ async function main() {
       '/editor/assets/pdf-1.js',
     ]);
     assert.equal(reply.count, 3);
+  });
+  const PARTS = {
+    core: ['/engines/core.js'],
+    app: ['/editor/assets/index-1.js', '/editor/assets/pdf-1.js'],
+    convert: ['/editor/assets/office-1.js'],
+  };
+  const pathsHeld = (h) =>
+    [...h.cached.keys()]
+      .map((url) => new URL(url, 'https://local.test').pathname)
+      .filter((path) => path !== '/offline-manifest.json')
+      .sort();
+  const fill = (h) => h.dispatch('message', { data: { type: 'FILL_CACHE', capabilities: ['core', 'app'] } });
+  await check(
+    'the automatic preparation fetches only what the named capabilities lack, behind everything else',
+    async () => {
+      const h = swHarness({ capabilities: PARTS });
+      h.cached.set('/editor/assets/index-1.js', new Response('held'));
+      await Promise.all(fill(h).lifetimes);
+      assert.deepEqual(fetchedBeyondManifest(h), ['/engines/core.js', '/editor/assets/pdf-1.js']);
+      assert.equal(h.options.get('/editor/assets/pdf-1.js').priority, 'low');
+      assert.deepEqual(pathsHeld(h), [...PARTS.app, ...PARTS.core].sort());
+      // A complete copy costs no file at the next start.
+      await Promise.all(fill(h).lifetimes);
+      assert.equal(fetchedBeyondManifest(h).length, 2);
+    },
+  );
+  await check('the automatic preparation of two windows fetches each file once', async () => {
+    const h = swHarness({ capabilities: PARTS });
+    await Promise.all([...fill(h).lifetimes, ...fill(h).lifetimes]);
+    assert.deepEqual(fetchedBeyondManifest(h), [...PARTS.core, ...PARTS.app]);
+  });
+  await check('the automatic preparation that lost its connection goes on at the next start', async () => {
+    const h = swHarness({ capabilities: PARTS });
+    const answer = Promise.withResolvers();
+    h.held.set('/editor/assets/index-1.js', answer.promise);
+    const first = fill(h);
+    await tick();
+    h.goOffline();
+    answer.reject(new TypeError('network error'));
+    await Promise.all(first.lifetimes);
+    assert.deepEqual(pathsHeld(h), ['/engines/core.js']);
+    h.held.clear();
+    h.goOnline();
+    await Promise.all(fill(h).lifetimes);
+    assert.deepEqual(pathsHeld(h), [...PARTS.app, ...PARTS.core].sort());
+  });
+  await check(
+    'the automatic preparation takes no file from an origin that serves another release',
+    async () => {
+      const h = swHarness({ capabilities: PARTS });
+      swManifestVersion = 'v2';
+      try {
+        await Promise.all(fill(h).lifetimes);
+      } finally {
+        swManifestVersion = 'v1';
+      }
+      assert.deepEqual(fetchedBeyondManifest(h), []);
+      assert.deepEqual(pathsHeld(h), []);
+    },
+  );
+  await check('the automatic preparation lets a page finish its own request first', async () => {
+    const h = swHarness({ capabilities: PARTS });
+    const url = 'https://local.test/engines/viewer.js';
+    const answer = Promise.withResolvers();
+    h.held.set(url, answer.promise);
+    const page = h.dispatch('fetch', { request: { method: 'GET', url, cache: 'default', mode: 'cors' } });
+    await tick();
+    const filling = fill(h);
+    await tick();
+    assert.deepEqual(fetchedBeyondManifest(h), [url]);
+    answer.resolve();
+    assert.equal(await (await page.response()).text(), 'network');
+    await Promise.all(page.lifetimes);
+    // The page asks for its next file only once it has read this one: that one goes first too.
+    const next = 'https://local.test/engines/worker.js';
+    await tick();
+    h.dispatch('fetch', { request: { method: 'GET', url: next, cache: 'default', mode: 'cors' } });
+    await Promise.all(filling.lifetimes);
+    assert.deepEqual(fetchedBeyondManifest(h), [url, next, ...PARTS.core, ...PARTS.app]);
+  });
+  await check('an update ends the automatic preparation, so that it holds nothing back', async () => {
+    const h = swHarness({ capabilities: PARTS });
+    h.held.set('/editor/assets/index-1.js', new Promise(() => {}));
+    const filling = fill(h);
+    await tick();
+    h.updateFound();
+    // Settles only because the file on its way was given up: its answer never comes.
+    await Promise.all(filling.lifetimes);
+    assert.deepEqual(pathsHeld(h), ['/engines/core.js']);
+  });
+  await check(
+    'a page that deletes the cache is answered once the automatic preparation has ended',
+    async () => {
+      const h = swHarness({ capabilities: PARTS });
+      h.held.set('/editor/assets/index-1.js', new Promise(() => {}));
+      const filling = fill(h);
+      await tick();
+      assert.equal((await askWorker(h, { type: 'STOP_COPIES' })).type, 'COPIES_STOPPED');
+      h.cached.clear();
+      h.held.clear();
+      await Promise.all(filling.lifetimes);
+      await tick();
+      assert.equal(h.cached.size, 0);
+      // The next start is not taken for the one that was ended, and none running is answered too.
+      await Promise.all(fill(h).lifetimes);
+      assert.deepEqual(pathsHeld(h), [...PARTS.app, ...PARTS.core].sort());
+      assert.equal((await askWorker(h, { type: 'STOP_COPIES' })).type, 'COPIES_STOPPED');
+    },
+  );
+  await check('a page that deletes the cache ends a preparation the user asked for too', async () => {
+    const h = swHarness({ capabilities: PARTS });
+    h.held.set('/editor/assets/pdf-1.js', new Promise(() => {}));
+    const answers = [];
+    const preparing = h.dispatch('message', {
+      data: { type: 'PREPARE_PACKAGE' },
+      ports: [{ postMessage: (message) => answers.push(message.type) }],
+    });
+    await tick();
+    assert.equal((await askWorker(h, { type: 'STOP_COPIES' })).type, 'COPIES_STOPPED');
+    h.cached.clear();
+    await Promise.all(preparing.lifetimes);
+    // Neither "prepared" nor "failed": what followed the file on its way was not asked for.
+    assert.deepEqual(answers, ['PREPARE_STOPPED']);
+    assert.equal(h.requests.includes('/editor/assets/office-1.js'), false);
+    assert.equal(h.cached.size, 0);
+  });
+  await check("a page of the next release is not stored over this release's own", async () => {
+    const h = swHarness();
+    const url = 'https://local.test/editor/';
+    h.cached.set(url, new Response('this release'));
+    for (const cache of ['default', 'reload']) {
+      const event = h.dispatch('fetch', { request: { method: 'GET', url, cache, mode: 'navigate' } });
+      assert.equal(await (await event.response()).text(), 'network');
+      await Promise.all(event.lifetimes);
+      assert.equal(await h.cached.get(url).clone().text(), 'this release', cache);
+    }
+  });
+  await check('Prepare keeps the chunks of every capability and drops those of no capability', async () => {
+    const h = swHarness({ capabilities: PARTS });
+    await askWorker(h, { type: 'PREPARE_PACKAGE' });
+    h.cached.set('/editor/assets/gone-1.js', new Response('of another build'));
+    await askWorker(h, { type: 'PREPARE_PACKAGE', capabilities: ['app'] });
+    assert.deepEqual(pathsHeld(h), Object.values(PARTS).flat().sort());
   });
   await check(
     'readiness requires every chunk of the editor build until preparation has cached it',
@@ -1032,6 +1234,84 @@ async function main() {
     assert.equal(h.requests.includes('https://remote.test/x.js'), false);
     assert.equal(h.requests.includes('/elsewhere/tr.js'), false);
   });
+  await check('service-worker install stores nothing when the origin moves to another release', async () => {
+    const install = async (h, whileArriving) => {
+      const lifetime = Promise.all(h.dispatch('install').lifetimes);
+      const outcome = lifetime.then(
+        () => 'installed',
+        (error) => error.message,
+      );
+      await tick();
+      whileArriving();
+      return outcome;
+    };
+    const deploy = () => {
+      swManifestVersion = 'v2';
+    };
+    const refused = 'the origin serves release v2, not v1';
+    const stored = (h) => [...h.cached.keys()];
+    try {
+      // Between the shell's first file and its last.
+      const during = swHarness();
+      const last = Promise.withResolvers();
+      during.held.set('/theme-boot.js', last.promise);
+      const outcome = await install(during, () => {
+        deploy();
+        last.resolve();
+      });
+      assert.equal(outcome, refused);
+      assert.deepEqual(stored(during), []);
+      // Between `sw.js` and the shell.
+      const before = swHarness();
+      assert.equal(await install(before, () => {}), refused);
+      assert.deepEqual(stored(before), []);
+    } finally {
+      swManifestVersion = 'v1';
+    }
+  });
+  await check('a page that deletes the cache ends an install, which then fails', async () => {
+    // A page of the shell, before anything is stored, and a catalogue, after the pages are.
+    for (const path of ['/theme-boot.js', '/editor/assets/en-1.js']) {
+      const h = swHarness();
+      h.held.set(path, new Promise(() => {}));
+      let outcome = 'under way';
+      Promise.all(h.dispatch('install').lifetimes).then(
+        () => {
+          outcome = 'installed';
+        },
+        () => {
+          outcome = 'failed';
+        },
+      );
+      await tick();
+      assert.equal((await askWorker(h, { type: 'STOP_COPIES' })).type, 'COPIES_STOPPED', path);
+      h.cached.clear();
+      await tick();
+      assert.equal(outcome, 'failed', path);
+      assert.equal(h.cached.size, 0, path);
+    }
+  });
+  await check(
+    'service-worker install goes through without a font or a list, not without a page',
+    async () => {
+      const lose = (path) => {
+        const h = swHarness();
+        const lost = Promise.reject(new TypeError('network error'));
+        lost.catch(() => {});
+        h.held.set(path, lost);
+        return { h, done: Promise.all(h.dispatch('install').lifetimes) };
+      };
+      for (const path of ['/engines/core.js', '/offline-manifest.json']) {
+        const { h, done } = lose(path);
+        await done;
+        assert.ok(h.cached.has('/editor/index.html'), path);
+        assert.equal(h.cached.has('/engines/core.js'), false, path);
+      }
+      const { h, done } = lose('/editor/');
+      await assert.rejects(done, /the shell is incomplete: \/editor\//);
+      assert.equal(h.cached.has('/editor/index.html'), false);
+    },
+  );
   await check('message work extends the service-worker lifetime', async () => {
     const h = swHarness();
     const event = h.dispatch('message', { data: { type: 'CHECK_READINESS' }, ports: [] });
@@ -1076,7 +1356,7 @@ async function main() {
     // that callback over the real `features/persistence` functions (the vault's removal is the
     // one double) and queues it the way the autosave does.
     const modules = persistenceModules({
-      '../core/core-store': { showNotice: (notice) => notices.push(notice), showNoticeOnce() {} },
+      '../core/core-store': {},
       './draft-vault': {
         ...persistenceModules()('draft-vault.ts'),
         forgetDraft: async (_session, id) => {
@@ -1087,6 +1367,7 @@ async function main() {
       },
       '../core/handles': { handleFor: (id) => new Map([[tab.id, { raw: {} }]]).get(id) },
     });
+    recordToasts(modules, notices);
     const persistence = modules('persistence-store.ts');
     persistence.persistenceStore.set({ draftStorage: storage });
     persistence.draftWrites.current = queue;
@@ -1479,7 +1760,7 @@ async function main() {
     // document's facts and forms, the engine's byte operations and the prompt are the doubles.
     const savePlan = load(path.join(ROOT, 'apps/web/src/save-plan.ts'));
     const modules = saveModules({
-      '../core/core-store': { showNotice: (notice) => notices.push(notice) },
+      '../core/core-store': {},
       '../core/document': { documentContext: (_session, _t, tab, handle) => ({ tab, handle }) },
       '../core/handles': { handleFor: (id) => new Map([[tab.id, handle]]).get(id) },
       '../facts/facts-store': {
@@ -1526,6 +1807,7 @@ async function main() {
         planSaveExecution: () => ({ plan: { incremental: false }, steps: [], appliedSteps: [] }),
       },
     });
+    recordToasts(modules, notices);
     const bindings = {
       store,
       t: (key) => key,
@@ -1548,7 +1830,7 @@ async function main() {
     // bytes, and it must tell the user why (a silent `null` would hide the refusal).
     assert.equal(await h.run(h.tab.id, new AbortController()), null);
     assert.equal(h.materialized(), 0);
-    assert.ok(h.notices.some((notice) => String(notice).includes('pending-redactions')));
+    assert.ok(h.notices.some((notice) => String(notice).includes('redact.blocked')));
   });
   await check('Save/Export preparation still accepts a document without pending redactions', async () => {
     const h = preparationHarness(false);
@@ -1658,8 +1940,6 @@ async function main() {
     const operation = { current: null };
     const closing = saveModules({
       '../core/core-store': {
-        showNotice: (notice) => notices.push(notice),
-        clearNotice() {},
         isBusy: () => false,
         cancelOperation: () => operation.current?.abort(),
       },
@@ -1671,6 +1951,7 @@ async function main() {
       '../dialogs/dialogs-store': { dialogsStore: { get: () => ({ dialogSpec: null }) } },
       '../../operations': { hasEngineEdits: () => false },
     });
+    recordToasts(closing, notices);
     const bindings = {
       store,
       cancelRef: operation,
@@ -1900,6 +2181,8 @@ async function main() {
     );
   process.exitCode = failures.length > 0 ? 1 : 0;
 }
+// Until every check has settled: Node ends without a word when nothing is left to wait for.
+process.exitCode = 1;
 main().catch((error) => {
   console.error(error);
   process.exitCode = 1;

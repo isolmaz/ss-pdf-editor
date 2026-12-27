@@ -11,6 +11,7 @@ import type { FormFieldInfo } from 'pdf-core';
 import { type EngineValuesDraft, type JsonValue, SessionStore, type SessionTab } from 'pdf-model';
 import { createTranslator, ToolError } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { initialOpenState, lockTab, openStore } from '../open/open-store';
 import {
   currentForms,
   formInventoryKey,
@@ -88,6 +89,7 @@ function Follower(props: {
 
 beforeEach(() => {
   formsStore.set(initialFormsState());
+  openStore.set(initialOpenState());
   for (const call of Object.values(calls)) call.mockReset();
   calls.materializeBase.mockResolvedValue(bytes);
   calls.readFormFields.mockResolvedValue(fields);
@@ -110,14 +112,25 @@ describe('useFormInventory', () => {
       emptyOverlays,
     );
     expect(calls.materializeBase.mock.calls[0]?.[3]).toBe(emptyOverlays);
-    expect(calls.readFormFields).toHaveBeenCalledWith(bytes, expect.any(AbortSignal));
-    expect(calls.inspectXfa).toHaveBeenCalledWith(bytes);
+    expect(calls.readFormFields).toHaveBeenCalledWith(bytes, expect.any(AbortSignal), undefined);
+    expect(calls.inspectXfa).toHaveBeenCalledWith(bytes, undefined);
     expect(currentForms(tab)).toEqual({
       tabId: tab.id,
       key: formInventoryKey(tab),
       fields,
       xfa: { kind: 'dynamic' },
     });
+  });
+
+  it('reads a protected document with the password it was opened with', async () => {
+    const store = new SessionStore();
+    const tab = openTab(store);
+    lockTab('another tab', 'other');
+    lockTab(tab.id, 'secret');
+    render(<Follower store={store} tab={tab} handle={handle} />);
+    await act(async () => undefined);
+    expect(calls.readFormFields).toHaveBeenCalledWith(bytes, expect.any(AbortSignal), 'secret');
+    expect(calls.inspectXfa).toHaveBeenCalledWith(bytes, 'secret');
   });
 
   it('keeps the form list when only the XFA read fails', async () => {

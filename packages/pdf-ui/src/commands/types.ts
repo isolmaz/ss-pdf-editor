@@ -1,30 +1,19 @@
 /**
  * Command registry.
  *
- * One description per user action, consumed by three surfaces — the menu bar,
- * the floating toolbar and the `Ctrl+K` palette. Every action therefore has an
+ * One description per user action, consumed by every surface that offers it — the
+ * menus, the tool row and the `Ctrl+K` tool library. Every action therefore has an
  * accessible name, a shortcut hint and a single implementation, which is what
  * "every mouse action has a keyboard equivalent" needs in practice.
  *
  * Commands are built by the app on every render (they close over live state) and
- * passed down; the components stay presentational so the palette, the menus and
- * the toolbar can never drift apart.
+ * passed down; the components stay presentational so the library, the menus and
+ * the tool row can never drift apart.
  */
 
 import type { MessageKey } from 'pdf-shared';
-import type { ReactNode } from 'react';
 
 export type MenuGroup = 'file' | 'edit' | 'view' | 'page' | 'tools' | 'settings' | 'help';
-
-export const MENU_GROUPS: readonly MenuGroup[] = [
-  'file',
-  'edit',
-  'view',
-  'page',
-  'tools',
-  'settings',
-  'help',
-];
 
 export const MENU_GROUP_KEYS: Record<MenuGroup, MessageKey> = {
   file: 'shell.menu.file',
@@ -42,18 +31,12 @@ export interface Command {
   readonly group: MenuGroup;
   /** Display-only hint (the binding itself lives in one table, `useShortcuts`). */
   readonly shortcut?: string;
-  readonly icon?: ReactNode;
   readonly disabled?: boolean;
-  /** Why the command is unavailable: shown on its menu entry while it is disabled, and only then. */
+  /** Why the command is unavailable: shown on its entry while it is disabled, and only then. */
   readonly disabledReason?: MessageKey;
-  /**
-   * The menu section the command belongs to: two neighbouring entries of one menu with different
-   * sections have a rule drawn between them.
-   */
-  readonly section?: number;
   readonly checked?: boolean;
-  /** Rendered with the danger role; reserved for irreversible operations. */
-  readonly danger?: boolean;
+  /** Running it removes something at once: a search does not offer it for Enter on part of its name. */
+  readonly removes?: boolean;
   readonly keywords?: readonly string[];
   readonly run: () => void;
 }

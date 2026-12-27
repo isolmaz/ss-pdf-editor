@@ -8,7 +8,7 @@
  */
 
 /* Presentation mode (`usePresentation`): the viewer's scroll container goes full
-   screen, which is what puts the toolbar, dock and status bar off screen. The
+   screen, which is what puts the bars and the panels off screen. The
    `:fullscreen` selector outranks the pane's `absolute inset-0` classes, so the
    page becomes the only thing on the display. */
 .pdfPresentationMode:fullscreen {
@@ -18,14 +18,14 @@
   height: 100vh;
 }
 
-/* Snapshot panel (`SnapshotMenu`): hangs under the shell's top bar, beside the
-   viewer toolbar. Fixed, because where the shell mounts it must not decide where
+/* Snapshot panel (`SnapshotMenu`): hangs under the shell's top bar, at the
+   start of the window. Fixed, because where the shell mounts it must not decide where
    it lands. */
 .pdf-tools-snapshot {
   position: fixed;
   z-index: 30;
   inset-inline-start: 0.75rem;
-  top: calc(var(--spacing-pdf-topbar) + var(--spacing-pdf-tabstrip) + 0.75rem);
+  top: calc(var(--spacing-pdf-topbar) + var(--spacing-pdf-tasks) + 0.75rem);
 }
 
 /* The capture is a tall column of pages: keep it inside the panel while it

@@ -1,7 +1,7 @@
 /**
  * Driving code shared by the `app-*.spec.ts` specs: open a document the way a user does,
  * stand in for the browser's file pickers with real (origin-private) file handles, read
- * what an export wrote, and run commands from the palette.
+ * what an export wrote, and run commands from the tool library.
  *
  * The pickers are the one thing Playwright cannot drive: `showOpenFilePicker` and
  * `showSaveFilePicker` open a native dialog. The stand-ins hand the application a real
@@ -9,14 +9,12 @@
  * a genuine file through the genuine API.
  */
 
-import { readFileSync } from 'node:fs';
 import type { Locator, Page } from 'playwright/test';
-import { useAdvancedMode } from './settings';
-import { expect, test } from './test';
+import { expect } from './test';
 import { toolFixturePdf } from './tool-fixture';
-import { runHighlightedCommand } from './ui-helpers';
+import { CANVAS, leftPanel, menuItem, openComments, runHighlightedCommand } from './ui-helpers';
 
-export const CANVAS = '.pdfViewer[data-active-viewer] .page canvas';
+export { CANVAS, exportBytes } from './ui-helpers';
 
 export const pdfFile = (name: string, bytes: Uint8Array, mimeType = 'application/pdf') => ({
   name,
@@ -24,22 +22,34 @@ export const pdfFile = (name: string, bytes: Uint8Array, mimeType = 'application
   buffer: Buffer.from(bytes),
 });
 
-/** A notice or status line carrying `text`. */
+/** Where the shell speaks: every status line, and the alert beside the one of the messages, which holds a problem. */
+const MESSAGES = '[role="status"], [role="status"] + [role="alert"]';
+
+/** A message or a status line carrying `text`. */
 export const notice = (page: Page, text: string | RegExp): Locator =>
-  page.locator('[role="status"]').filter({ hasText: text });
+  page.locator(MESSAGES).filter({ hasText: text });
+
+/** Close the message carrying `text`: a problem stays until then, or comes back after what is said meanwhile. */
+export async function dismissNotice(page: Page, text: string | RegExp): Promise<void> {
+  await notice(page, text).getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(notice(page, text)).toHaveCount(0);
+}
+
+/** The alerts that say something; the shell keeps an empty one ready for its messages. */
+export const alerts = (page: Page): Locator => page.getByRole('alert').filter({ hasText: /\S/ });
 
 /**
- * Start remembering every line the page's status regions show, and return the reader of that
+ * Start remembering every line the page's message regions show, and return the reader of that
  * record (oldest first). A notice leaves the screen on its own, so "nothing was reported" cannot
  * be read off the page after a wait: it is read off this record, after a positive signal says
  * that whatever would have reported has finished.
  */
 export async function recordNotices(page: Page): Promise<() => Promise<readonly string[]>> {
-  await page.evaluate(() => {
+  await page.evaluate((messages) => {
     const seen: string[] = [];
     Reflect.set(window, '__noticesSeen', seen);
     const take = () => {
-      for (const region of document.querySelectorAll('[role="status"]')) {
+      for (const region of document.querySelectorAll(messages)) {
         const text = (region.textContent ?? '').trim();
         if (text !== '' && !seen.includes(text)) seen.push(text);
       }
@@ -50,24 +60,31 @@ export async function recordNotices(page: Page): Promise<() => Promise<readonly 
       characterData: true,
     });
     take();
-  });
+  }, MESSAGES);
   return () => page.evaluate(() => Reflect.get(window, '__noticesSeen'));
 }
 
-/** Wait for the shell to finish opening (the source is still being stored when the page shows). */
+/**
+ * Wait for the shell to finish opening: the page is painted, the document's facts are read, which is
+ * what Download waits for, and no line says that a file is still being opened.
+ */
 export async function settled(page: Page): Promise<void> {
   await expect(page.locator(CANVAS).first()).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText('Opening the document…')).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByRole('button', { name: /^(Download|İndir)$/ })).toBeEnabled({ timeout: 30_000 });
+  // The document's own words are not the shell's.
+  const outside = page.locator(':not(.pdfViewer *)');
+  await expect(page.getByText(/^Opening | açılıyor…?$/).and(outside)).toHaveCount(0, { timeout: 30_000 });
 }
 
 /**
  * Wait until the marks the file carries are listed: a click on one selects it, and "Select all
- * marks" selects anything, only then. The strip of the select tool is unavailable until they are.
+ * marks" selects anything, only then. The comments say so: until they are read, the panel only waits.
  */
 export async function marksListed(page: Page): Promise<void> {
-  const strip = page.getByRole('group', { name: 'Tool settings', exact: true });
-  await expect(strip).toBeVisible();
-  await expect(strip).not.toHaveAttribute('disabled');
+  const comments = await openComments(page);
+  await expect(comments.getByRole('combobox', { name: 'Filter comment type' })).toBeVisible();
+  await comments.getByRole('button', { name: 'Close panel', exact: true }).click();
+  await expect(comments).toBeHidden();
 }
 
 /**
@@ -87,12 +104,12 @@ export async function openStaged(page: Page): Promise<void> {
   await settled(page);
 }
 
-/** Open bytes through the home screen's file input; `advanced` switches the interface mode afterwards. */
+/** Open bytes through the start screen's file input. */
 export async function openApp(
   page: Page,
   name = 'doc.pdf',
   bytes: Uint8Array = toolFixturePdf(),
-  options: { readonly advanced?: boolean; readonly navigate?: boolean } = {},
+  options: { readonly navigate?: boolean } = {},
 ): Promise<void> {
   if (options.navigate !== false) await page.goto('/editor/');
   await page
@@ -100,34 +117,36 @@ export async function openApp(
     .first()
     .setInputFiles(pdfFile(name, bytes));
   await settled(page);
-  if (options.advanced !== false) await useAdvancedMode(page);
 }
 
-/** Run a command by name from the command palette (Ctrl+K). */
-export async function palette(page: Page, command: string): Promise<void> {
+/** Run a command by name from the tool library (Ctrl+K). */
+export async function runTool(page: Page, command: string): Promise<void> {
   await page.keyboard.press('Control+k');
-  await page.getByRole('combobox').fill(command);
+  await page.getByRole('dialog').getByRole('combobox').fill(command);
   await runHighlightedCommand(page);
 }
 
-/** Open a menu-bar menu and click one of its items. */
-export async function menu(page: Page, name: string, item: string | RegExp): Promise<void> {
-  await page.getByRole('menuitem', { name, exact: true }).click();
-  await page
-    .getByRole('menu')
-    .getByRole('menuitem', { name: item })
-    .or(page.getByRole('menu').getByRole('menuitemcheckbox', { name: item }))
-    .first()
-    .click();
+/** The button with the name of the document in front; it opens the document menu. */
+export const documentButton = (page: Page, name: string): Locator =>
+  page.getByRole('banner').getByRole('button', { name, exact: true });
+
+/** The words beside the document's name while no download or save holds its last change. */
+export const notDownloaded = (page: Page): Locator =>
+  page.getByRole('banner').getByText('Changes not downloaded yet').filter({ visible: true });
+
+/** Ask to close an open document from the list of the document menu. */
+export async function closeDocument(page: Page, name: string): Promise<void> {
+  await menuItem(page, 'Document', `Close ${name}`);
 }
 
-/** Export through the header button and read the downloaded bytes back. */
-export async function exportBytes(page: Page, name: string): Promise<Uint8Array> {
-  const download = page.waitForEvent('download', { timeout: 120_000 });
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
-  const path = test.info().outputPath(name);
-  await (await download).saveAs(path);
-  return new Uint8Array(readFileSync(path));
+/** The heading over the recent files: it is there while the start screen is. */
+export const startScreen = (page: Page): Locator =>
+  page.getByRole('heading', { name: 'Recent files', exact: true });
+
+/** Go to the start screen; the documents stay open. */
+export async function showStartScreen(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Start screen', exact: true }).click();
+  await expect(startScreen(page)).toBeVisible();
 }
 
 /**
@@ -241,14 +260,14 @@ export async function readDraftManifests(page: Page): Promise<string[]> {
   return files.map((values) => new TextDecoder().decode(new Uint8Array(values)));
 }
 
-/** The status bar's turn button: it shares its name with the thumbnails' and the menu's, so it is found by its group. */
-export const statusRotate = (page: Page): Locator =>
-  page.getByRole('group', { name: 'Page and view controls' }).getByRole('button', { name: 'Rotate right' });
+/** The turn button over the thumbnails: it shares its name with a tool of the Pages task. */
+export const rotateButton = (page: Page): Locator =>
+  leftPanel(page).getByRole('button', { name: 'Rotate right', exact: true });
 
-/** Rotate the page on screen from the status bar (a real, journaled page action). */
+/** Rotate the page on screen from the left panel (a real, journaled page action). */
 export async function rotateCurrentPage(page: Page): Promise<void> {
-  await statusRotate(page).click();
-  await expect(notice(page, 'Applied')).toBeVisible({ timeout: 30_000 });
+  await rotateButton(page).click();
+  await expect(notice(page, 'page(s) rotated.')).toBeVisible({ timeout: 30_000 });
 }
 
 /** The first page's painted box on screen, and the scale from page points to client pixels. */
@@ -305,9 +324,4 @@ export async function clickOnPage(
   const frame = await pageFrame(page, size.width);
   const point = atPage(frame, x, y, size.height);
   await page.mouse.click(point.x, point.y);
-}
-
-/** The tools-rail button with this accessible name. */
-export function rail(page: Page, name: string): Locator {
-  return page.getByRole('button', { name, exact: true });
 }

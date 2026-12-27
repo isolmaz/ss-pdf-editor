@@ -6,6 +6,8 @@
 
 import { SessionStore } from 'pdf-model';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { openEdit } from '../selection/text-edit-fixtures';
+import { initialTextToolState, paragraphOpened, textToolStore } from '../selection/text-tool-store';
 import {
   draftStorage,
   draftWrites,
@@ -22,7 +24,10 @@ import {
 } from './persistence-store';
 import { fakeChannel, memoryStorage, openTab } from './vault.fixtures';
 
-beforeEach(resetPersistence);
+beforeEach(() => {
+  resetPersistence();
+  textToolStore.set(initialTextToolState());
+});
 
 describe('the storage', () => {
   it('is the one the store holds', () => {
@@ -117,6 +122,19 @@ describe('the work a draft protects', () => {
     session.setSensitive(tab.id, false);
     expect(holdsUnprotectedWork(session.getSnapshot())).toBe(true);
     draftWritten(current(session, tab.id));
+    expect(holdsUnprotectedWork(session.getSnapshot())).toBe(false);
+  });
+
+  it('is the words typed in a paragraph, open or waiting for its document, and nothing else about it', () => {
+    const session = new SessionStore();
+    const tab = openTab(session);
+    paragraphOpened(openEdit(tab));
+    expect(holdsUnprotectedWork(session.getSnapshot())).toBe(false);
+    paragraphOpened(openEdit(tab, 'New words'));
+    expect(holdsUnprotectedWork(session.getSnapshot())).toBe(true);
+    textToolStore.set({ ...initialTextToolState(), waiting: { [tab.id]: openEdit(tab, 'New words') } });
+    expect(holdsUnprotectedWork(session.getSnapshot())).toBe(true);
+    textToolStore.set(initialTextToolState());
     expect(holdsUnprotectedWork(session.getSnapshot())).toBe(false);
   });
 

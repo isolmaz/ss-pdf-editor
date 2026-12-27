@@ -8,7 +8,7 @@
 import { failureLine, type Translator } from 'pdf-shared';
 import { type ReactNode, Suspense } from 'react';
 import { ErrorBoundary } from '../../recovery';
-import { showNotice } from '../core/core-store';
+import { showFailure } from '../core/toast-store';
 
 export interface SurfaceBoundaryProps {
   readonly t: Translator;
@@ -16,8 +16,8 @@ export interface SurfaceBoundaryProps {
 }
 
 /**
- * Around the dock's panel. The failure is said in the panel's place, with the tabs still
- * there; the caller keys it by the tab, so another tab starts clean.
+ * Around the content of a side panel. The failure is said in its place, with the panel's title and
+ * close button still there; another panel starts clean.
  */
 export function PanelBoundary({ t, children }: SurfaceBoundaryProps) {
   return (
@@ -35,11 +35,11 @@ export function PanelBoundary({ t, children }: SurfaceBoundaryProps) {
 
 /**
  * Around a layer over the pages (the ruler, the text blocks, the reading-order boxes). It draws
- * nothing once it has failed, and the notice line says why.
+ * nothing once it has failed, and a message says why.
  */
 export function LayerBoundary({ t, children }: SurfaceBoundaryProps) {
   return (
-    <ErrorBoundary fallback={() => null} onCatch={(error) => showNotice(failureLine(error, t))}>
+    <ErrorBoundary fallback={() => null} onCatch={(error) => showFailure(error, t)}>
       {children}
     </ErrorBoundary>
   );
@@ -52,7 +52,7 @@ export interface DialogBoundaryProps extends SurfaceBoundaryProps {
 
 /**
  * Around a lazy dialog, in place of its `Suspense`. A dialog that fails is closed, so the shell
- * is not left waiting for an answer nobody can give, and the notice line says why.
+ * is not left waiting for an answer nobody can give, and a message says why.
  */
 export function DialogBoundary({ t, onClose, children }: DialogBoundaryProps) {
   return (
@@ -60,7 +60,7 @@ export function DialogBoundary({ t, onClose, children }: DialogBoundaryProps) {
       fallback={() => null}
       onCatch={(error) => {
         onClose();
-        showNotice(failureLine(error, t));
+        showFailure(error, t);
       }}
     >
       <Suspense fallback={null}>{children}</Suspense>

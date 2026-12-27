@@ -1,18 +1,18 @@
 /**
- * The PDF/A tab of the right dock: a check of a file that does not claim PDF/A, the level
+ * The PDF/A check in the right panel: a check of a file that does not claim PDF/A, the level
  * picker, the clauses and samples of broken rules, and the "and N more" tail.
  */
 
 import { expect, test } from './test';
 import { toolFixturePdf } from './tool-fixture';
-import { openDockTab, openPdf } from './ui-helpers';
+import { chooseTool, openPdf } from './ui-helpers';
 import { manyFontsPdf } from './ui-panel-fixtures';
 
 test('a file that does not claim PDF/A is checked against PDF/A-2b and its broken rules are listed with their clause', async ({
   page,
 }) => {
   await openPdf(page, 'plain.pdf', toolFixturePdf());
-  await openDockTab(page, 'PDF/A');
+  await chooseTool(page, 'Document tools', 'PDF/A check');
   await expect(page.getByText(/Press .Check. to start\.$/)).toBeVisible();
   await page.getByRole('button', { name: 'Check', exact: true }).click();
 
@@ -41,7 +41,7 @@ test('a rule broken many times lists a few samples with their page and says how 
   page,
 }) => {
   await openPdf(page, 'fonts.pdf', manyFontsPdf());
-  await openDockTab(page, 'PDF/A');
+  await chooseTool(page, 'Document tools', 'PDF/A check');
   await page.getByRole('button', { name: 'Check', exact: true }).click();
   const more = page.getByText(/^and \d+ more$/);
   await expect(more.first()).toBeVisible({ timeout: 60_000 });

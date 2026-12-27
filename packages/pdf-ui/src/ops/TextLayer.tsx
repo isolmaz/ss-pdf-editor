@@ -1,5 +1,5 @@
 /**
- * The text tool's canvas layer.
+ * The text tool's canvas layer: an outline around every paragraph of the page.
  *
  * The block model comes from **MuPDF's structured text** (`pdf-core/text-source`),
  * which is the engine that already answers block → line → character with quads and
@@ -14,33 +14,26 @@
  * copy is explicit that a subset font does not carry the glyphs for new characters.
  *
  * The layer is an overlay, not a second viewer: it shows block boxes over the pages
- * the viewer has already painted, and a click hands the selection to the app. It
- * never touches the document (state changes go through the model).
+ * the viewer has already painted, and a click, or Enter on a paragraph reached with Tab, hands
+ * the paragraph and the place of the caret to the app. It never touches the document.
  */
 
 import type { OperationContext } from 'pdf-core';
-import { loadTextFonts, readPageText } from 'pdf-core/text-source';
-import type { Translator } from 'pdf-shared';
+import type { MessageKey, Translator } from 'pdf-shared';
 import { toToolError } from 'pdf-shared';
-import type { BlockEditability, FontCatalog, FontMetrics, TextBlock, TextPage } from 'pdf-text-engine';
-import { buildTextPage, measureEditability } from 'pdf-text-engine';
-import { useCallback, useEffect, useState } from 'react';
+import type { BlockEditability } from 'pdf-text-engine';
+import { measureEditability } from 'pdf-text-engine';
+import { type MouseEvent, useEffect, useRef, useState } from 'react';
 import type { ViewerApi } from '../viewer/PdfViewerPane';
+import { caretAt, readParagraphs, type TextEditTarget } from './text-edit';
 
-/** The fonts the edit path embeds; loaded once per layer mount. */
-export interface TextFontSet {
-  readonly catalog: FontCatalog;
-  readonly metrics: Readonly<Record<string, FontMetrics>>;
-}
-
-export interface TextBlockSelection {
-  readonly pageIndex: number;
-  readonly block: TextBlock;
-  readonly model: TextPage;
-  readonly fonts: TextFontSet;
+export interface TextBlockSelection extends TextEditTarget {
   readonly editable: boolean;
   readonly substitutionRequired: boolean;
-  readonly reasonKey: string;
+  /** What an edit can do to the paragraph, or why there can be none. */
+  readonly reasonKey: MessageKey;
+  /** Where in the text the click fell; the end for the keyboard. */
+  readonly caret: number;
 }
 
 export interface TextLayerProps {
@@ -55,19 +48,17 @@ export interface TextLayerProps {
   /** The bytes of the working version: the model must describe what the user sees. */
   readonly bytes: Uint8Array;
   readonly pageIndex: number;
+  /** The paragraph being typed in: its editor lies in its place. */
+  readonly editing: string | null;
+  /** A paragraph was pointed at, also one that cannot be edited. */
   readonly onSelect: (selection: TextBlockSelection) => void;
-  readonly onClose: () => void;
 }
 
 interface PaintedBlock {
   readonly id: string;
   /** The block's box in the model's page space; placed on screen at every render. */
   readonly rect: readonly [number, number, number, number];
-  readonly text: string;
-  readonly editable: boolean;
-  readonly substitutionRequired: boolean;
-  readonly reasonKey: string;
-  readonly selection: TextBlockSelection;
+  readonly selection: Omit<TextBlockSelection, 'caret'>;
 }
 
 /**
@@ -102,7 +93,7 @@ export function displayedBox(
 }
 
 /** Where the viewer has laid one page out, as it was at one layout. */
-interface PageSurface {
+export interface PageSurface {
   readonly layout: number;
   readonly page: ReturnType<ViewerApi['pageRect']>;
   readonly view: ReturnType<ViewerApi['pageGeometry']>;
@@ -114,7 +105,7 @@ interface PageSurface {
  * of what comes back, because the React Compiler memoizes a call on its arguments: `viewer` is the
  * same object across layouts, so without it the first reading would be kept for good.
  */
-function surfaceOf(viewer: ViewerApi, pageIndex: number, layout: number): PageSurface {
+export function surfaceOf(viewer: ViewerApi, pageIndex: number, layout: number): PageSurface {
   return {
     layout,
     page: viewer.pageRect(pageIndex),
@@ -123,13 +114,11 @@ function surfaceOf(viewer: ViewerApi, pageIndex: number, layout: number): PageSu
   };
 }
 
-/** One translation of a message key without the `t()` shape, for `data-*` and titles. */
-function reasonKeyFor(reason: string): string {
-  return `textedit.reason.${reason}`;
-}
-
-export function TextLayer({ t, viewer, layout, bytes, pageIndex, onSelect, onClose }: TextLayerProps) {
+export function TextLayer({ t, viewer, layout, bytes, pageIndex, editing, onSelect }: TextLayerProps) {
+  const layerRef = useRef<HTMLDivElement>(null);
   const [painted, setPainted] = useState<readonly PaintedBlock[]>([]);
+  /** Where the paragraph stands that has the focus or is typed in, until the user goes somewhere else. */
+  const focusedRef = useRef<{ readonly page: number; readonly rect: PaintedBlock['rect'] } | null>(null);
   /** The model's page size, the space `PaintedBlock.rect` is measured in. */
   const [modelSize, setModelSize] = useState<{ readonly width: number; readonly height: number } | null>(
     null,
@@ -155,31 +144,23 @@ export function TextLayer({ t, viewer, layout, bytes, pageIndex, onSelect, onClo
     setLoading(true);
     void (async () => {
       try {
-        const [source, fonts] = await Promise.all([readPageText(bytes, pageIndex, context), loadTextFonts()]);
+        const { model, fonts } = await readParagraphs(bytes, pageIndex, context);
         if (signal.aborted) return;
-        const model = buildTextPage(source);
         const report = measureEditability(model);
         // One verdict per block, in the block order (`measureEditability` maps the blocks).
         const rows = model.blocks.map((block, index): PaintedBlock => {
           const info = report.blocks[index] as BlockEditability;
-          const editable = info.verdict !== 'not-editable';
-          const substitutionRequired = info.substitutionRequired;
-          const reasonKey = reasonKeyFor(info.reason);
           return {
             id: block.id,
-            rect: [block.rect[0], block.rect[1], block.rect[2], block.rect[3]],
-            text: block.text,
-            editable,
-            substitutionRequired,
-            reasonKey,
+            rect: block.rect,
             selection: {
               pageIndex,
               block,
               model,
               fonts,
-              editable,
-              substitutionRequired,
-              reasonKey,
+              editable: info.verdict !== 'not-editable',
+              substitutionRequired: info.substitutionRequired,
+              reasonKey: `textedit.reason.${info.reason}`,
             },
           };
         });
@@ -200,21 +181,34 @@ export function TextLayer({ t, viewer, layout, bytes, pageIndex, onSelect, onClo
     return () => controller.abort();
   }, [bytes, pageIndex]);
 
+  // An outline goes away with the focus on it when its editor opens, when the page is read again and
+  // while the viewer has no place for the page. Whatever render brings the outlines back, the paragraph
+  // that stands where the focus was gets it, so Tab goes on from there.
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+    if (editing !== null) {
+      const open = painted.find(({ id }) => id === editing);
+      if (open !== undefined) focusedRef.current = { page: pageIndex, rect: open.rect };
+      return;
+    }
+    const was = focusedRef.current;
+    const layer = layerRef.current;
+    if (was === null || layer === null) return;
+    const elsewhere = document.activeElement !== document.body && !layer.contains(document.activeElement);
+    if (elsewhere || was.page !== pageIndex) focusedRef.current = null;
+    else if (document.activeElement === document.body) {
+      const away = ({ rect }: PaintedBlock) => Math.hypot(rect[0] - was.rect[0], rect[1] - was.rect[1]);
+      const [nearest] = [...painted].sort((one, other) => away(one) - away(other));
+      layer.querySelector<HTMLElement>(`[data-text-block="${nearest?.id}"]`)?.focus({ preventScroll: true });
+    }
+  });
 
-  const select = useCallback(
-    (entry: PaintedBlock) => {
-      if (!entry.editable) return;
-      onSelect(entry.selection);
-    },
-    [onSelect],
-  );
+  const select = (event: MouseEvent<HTMLElement>, { selection }: PaintedBlock) => {
+    const { block } = selection;
+    event.currentTarget.focus({ preventScroll: true });
+    // A click made with the keyboard has no place.
+    const point = event.detail === 0 ? null : viewer.pointToPage(event.clientX, event.clientY);
+    onSelect({ ...selection, caret: point === null ? block.text.length : caretAt(block, point.x, point.y) });
+  };
 
   /**
    * The blocks are placed **at render**, against the page as it is laid out now. Placed
@@ -242,30 +236,39 @@ export function TextLayer({ t, viewer, layout, bytes, pageIndex, onSelect, onClo
   };
 
   return (
-    <div data-text-layer="true" className="pointer-events-none absolute inset-0 z-10" aria-busy={loading}>
+    <div
+      ref={layerRef}
+      data-text-layer="true"
+      className="pointer-events-none absolute inset-0 z-10 scheme-light"
+      aria-busy={loading}
+    >
       {painted.map((entry) => {
-        const box = place(entry.rect);
+        const { block, editable, substitutionRequired, reasonKey } = entry.selection;
+        const box = entry.id === editing ? null : place(entry.rect);
         if (box === null) return null;
         return (
           <button
             key={entry.id}
             type="button"
             data-text-block={entry.id}
-            data-editability={
-              entry.editable ? (entry.substitutionRequired ? 'substituted' : 'editable') : 'not-editable'
-            }
-            data-block-rect={JSON.stringify(entry.selection.block.rect)}
-            data-block-text={entry.text}
-            aria-label={`${entry.text.slice(0, 80)} — ${t(entry.reasonKey as Parameters<Translator>[0])}`}
-            title={t(entry.reasonKey as Parameters<Translator>[0])}
+            data-editability={editable ? (substitutionRequired ? 'substituted' : 'editable') : 'not-editable'}
+            data-block-rect={JSON.stringify(block.rect)}
+            data-block-text={block.text}
+            aria-label={`${block.text.slice(0, 80)} — ${t(reasonKey)}`}
+            title={t(reasonKey)}
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() => select(entry)}
-            className={`pointer-events-auto absolute cursor-text border bg-transparent text-transparent ${
-              entry.editable
-                ? entry.substitutionRequired
-                  ? 'border-kumo-warning/70 hover:bg-kumo-warning/10'
-                  : 'border-transparent hover:border-kumo-focus hover:bg-kumo-focus/10'
-                : 'border-kumo-danger cursor-not-allowed'
+            onFocus={() => {
+              focusedRef.current = { page: pageIndex, rect: entry.rect };
+            }}
+            // Not sent for an outline that React takes away: only the user moves the focus on.
+            onBlur={() => {
+              focusedRef.current = null;
+            }}
+            onClick={(event) => select(event, entry)}
+            className={`pointer-events-auto absolute rounded-xs outline-offset-3 ${
+              editable
+                ? 'cursor-text outline-1 outline-dashed outline-pdf-control-line hover:outline-pdf-accent'
+                : 'cursor-help outline-1 outline-kumo-danger'
             }`}
             style={{
               left: `${box.left}px`,

@@ -12,7 +12,7 @@ import { useMemo, useSyncExternalStore } from 'react';
 import { useCore } from '../core/core-store';
 import { documentVerdict, isEditable } from '../core/document';
 import { useDocumentHandle } from '../core/handles';
-import { currentFacts, factsStore } from '../facts/facts-store';
+import { currentFacts, currentFactsError, factsStore } from '../facts/facts-store';
 import { currentForms, formsStore } from '../forms/forms-store';
 import { useOpen } from '../open/open-store';
 import { useSave } from '../save/save-store';
@@ -32,8 +32,13 @@ export interface EditState {
   readonly locked: boolean;
   /** Editing is off in viewing mode, while the tab is protected and while an operation runs. */
   readonly canEdit: boolean;
-  /** The document's facts and form inventory are read, so a write can be verified. */
+  /**
+   * The document's facts and form inventory are read, so a write can be verified. Never for a
+   * `locked` tab: the check opens the written file, which takes the password.
+   */
   readonly canPrepareWrite: boolean;
+  /** One of the two could not be read: only reading again, which the user asks for, can change that. */
+  readonly readFailed: boolean;
   /** No editor is shown: no document, no engine handle yet, or the start screen is asked for. */
   readonly isHome: boolean;
 }
@@ -47,16 +52,17 @@ function subscribeInspections(listener: () => void): () => void {
 }
 
 /**
- * Whether the facts and the form inventory of `tab`'s current version are both read. Only the
+ * How far the facts and the form inventory of `tab`'s current version are read. Only the
  * verdict is subscribed to, not the facts or the inventory themselves: the facts arriving, or the
  * inventory starting to be read, would otherwise re-render every reader of this hook for a
  * verdict that did not change.
  */
-function useInspectionsRead(tab: SessionTab | null): boolean {
-  return useSyncExternalStore(
-    subscribeInspections,
-    () => currentFacts(tab) !== null && (currentForms(tab)?.fields ?? null) !== null,
-  );
+function useInspection(tab: SessionTab | null): 'read' | 'failed' | 'reading' {
+  return useSyncExternalStore(subscribeInspections, () => {
+    const forms = currentForms(tab);
+    if (currentFacts(tab) !== null && forms?.fields !== undefined) return 'read';
+    return currentFactsError(tab) !== null || forms?.error !== undefined ? 'failed' : 'reading';
+  });
 }
 
 export function useEditState(session: SessionStore, tier: DeviceTier): EditState {
@@ -65,11 +71,11 @@ export function useEditState(session: SessionStore, tier: DeviceTier): EditState
   const activeHandle = useDocumentHandle(activeTab?.id ?? null);
   const lockedTabs = useOpen((state) => state.lockedTabs);
   const showHomeScreen = useOpen((state) => state.showHomeScreen);
-  const busy = useCore((state) => state.busy);
+  const busy = useCore((state) => state.busy || state.formRunning);
   const viewerShowsHandle = useSave(
     (state) => activeHandle !== null && state.viewer?.document === activeHandle,
   );
-  const inspectionsRead = useInspectionsRead(activeTab);
+  const inspection = useInspection(activeTab);
   const verdict = useMemo(() => documentVerdict(activeTab, tier), [activeTab, tier]);
   const viewingOnly = verdict.kind === 'viewing-only';
   const locked = activeTab !== null && lockedTabs.has(activeTab.id);
@@ -92,7 +98,8 @@ export function useEditState(session: SessionStore, tier: DeviceTier): EditState
     viewingOnly,
     locked,
     canEdit,
-    canPrepareWrite: activeTab !== null && inspectionsRead && !busy,
+    canPrepareWrite: activeTab !== null && inspection === 'read' && !locked && !busy,
+    readFailed: inspection === 'failed',
     isHome: activeTab === null || activeHandle === null || showHomeScreen,
   };
 }

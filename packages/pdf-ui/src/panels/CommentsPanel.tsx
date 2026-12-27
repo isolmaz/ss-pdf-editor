@@ -26,10 +26,11 @@ import type {
 } from 'pdf-core/ops/annotations';
 import { annotationKindKey, REVIEW_STATES } from 'pdf-core/ops/annotations';
 import type { MessageKey, Translator } from 'pdf-shared';
-import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PanelLoading, PanelMessage } from './PanelParts';
+import { type Taken, type TypedProps, useTyped, whenTaken } from './typed';
 
-export interface CommentsPanelProps {
+export interface CommentsPanelProps extends TypedProps {
   readonly t: Translator;
   /** Marks held by the session; they reach the file on the next save. */
   readonly marks: readonly AnnotationMark[];
@@ -39,6 +40,9 @@ export interface CommentsPanelProps {
   readonly onSelect?: (id: string | null) => void;
   readonly onGoToPage: (pageIndex: number) => void;
   readonly onEdit?: (id: string, contents: string) => void;
+  /** The mark that was just placed to be written in: the field for its words opens with the caret in it. */
+  readonly writeId?: string | null;
+  readonly onWriting?: () => void;
   readonly onRemove?: (id: string) => void;
   readonly onClear?: () => void;
   /**
@@ -50,7 +54,7 @@ export interface CommentsPanelProps {
   /** Reads a marks file back into the session; the shell owns the file dialog. */
   readonly onImportData?: (file: File) => void;
   /** Answers a comment: a session mark keeps the reply, a file comment gets it written. */
-  readonly onReply?: (target: ReviewTarget, contents: string) => void;
+  readonly onReply?: (target: ReviewTarget, contents: string) => Taken;
   /** Sets a comment's review state, the same way as a reply. */
   readonly onSetState?: (target: ReviewTarget, state: ReviewState) => void;
   /** Removes a reply: one the session holds, or one the file carries (by its id). */
@@ -114,6 +118,19 @@ const FILTERS: readonly AnnotationKind[] = [
   'freetext',
 ];
 
+/** What the kept words of a row are for, in front of its id. */
+const EDIT = 'edit:';
+const REPLY = 'reply:';
+
+/** The row whose words were left unfinished: its box is open again. */
+function keptRow(words: Readonly<Record<string, string>>, purpose: string): string | null {
+  return (
+    Object.keys(words)
+      .find((id) => id.startsWith(purpose) && words[id] !== '')
+      ?.slice(purpose.length) ?? null
+  );
+}
+
 export function CommentsPanel({
   t,
   marks,
@@ -122,6 +139,8 @@ export function CommentsPanel({
   onSelect,
   onGoToPage,
   onEdit,
+  writeId,
+  onWriting,
   onRemove,
   onClear,
   onExportData,
@@ -131,14 +150,15 @@ export function CommentsPanel({
   onRemoveReply,
   disabled,
   children,
+  typed,
+  onTyped,
 }: CommentsPanelProps) {
   const [filter, setFilter] = useState<AnnotationKind | 'all'>('all');
-  const [editing, setEditing] = useState<string | null>(null);
+  const [words, setWords] = useTyped({ typed, onTyped });
+  const [editing, setEditing] = useState(() => keptRow(words, EDIT));
   /** `editing`, at once: a blur can reach the box after Cancel or Escape and before the state settles. */
-  const editingNow = useRef<string | null>(null);
-  const [draft, setDraft] = useState('');
-  const [replying, setReplying] = useState<string | null>(null);
-  const [replyDraft, setReplyDraft] = useState('');
+  const editingNow = useRef(editing);
+  const [replying, setReplying] = useState(() => keptRow(words, REPLY));
 
   const rows = useMemo((): readonly CommentRow[] => {
     const pending: CommentRow[] = marks.map((mark) => ({
@@ -194,21 +214,38 @@ export function CommentsPanel({
     return [...pending, ...saved].sort((a, b) => a.pageIndex - b.pageIndex);
   }, [existing, marks]);
 
-  const stopEditing = () => {
+  const written = writeId == null ? undefined : rows.find((row) => row.id === writeId);
+  useEffect(() => {
+    if (written === undefined) return;
+    editingNow.current = written.id;
+    setEditing(written.id);
+    setFilter('all');
+    onWriting?.();
+  }, [written, onWriting]);
+
+  const stopEditing = (id: string) => {
     editingNow.current = null;
     setEditing(null);
-    setDraft('');
+    setWords(EDIT + id, undefined);
   };
+  const stopReplying = useCallback(
+    (id: string) => {
+      setReplying((current) => (current === id ? null : current));
+      setWords(REPLY + id, undefined);
+    },
+    [setWords],
+  );
 
   const sendReply = useCallback(
     (row: CommentRow) => {
-      const contents = replyDraft.trim();
-      if (contents === '') return;
-      onReply?.({ pending: row.pending, id: row.id, pageIndex: row.pageIndex }, contents);
-      setReplying(null);
-      setReplyDraft('');
+      const contents = (words[REPLY + row.id] ?? '').trim();
+      if (contents === '' || disabled === true) return;
+      // The words stay in the box until they are in the document.
+      whenTaken(onReply?.({ pending: row.pending, id: row.id, pageIndex: row.pageIndex }, contents), () =>
+        stopReplying(row.id),
+      );
     },
-    [onReply, replyDraft],
+    [disabled, onReply, stopReplying, words],
   );
 
   const visible = filter === 'all' ? rows : rows.filter((row) => row.kind === filter);
@@ -222,7 +259,7 @@ export function CommentsPanel({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {children}
-      <div className="flex flex-wrap items-center gap-1 border-b border-kumo-line px-1.5 py-1">
+      <div className="flex flex-wrap items-center gap-1 border-b border-kumo-line px-2.5 py-2">
         <label className="sr-only" htmlFor="ann-filter">
           {t('ann.filter')}
         </label>
@@ -230,7 +267,7 @@ export function CommentsPanel({
           id="ann-filter"
           value={filter}
           onChange={(event) => setFilter(event.target.value as AnnotationKind | 'all')}
-          className="h-6 min-w-0 flex-1 rounded-sm border border-kumo-line bg-kumo-base px-1 text-[11px] text-kumo-default"
+          className="h-pdf-control min-w-0 flex-1 rounded-pdf-control border border-pdf-control-line bg-kumo-base px-2 text-sm text-kumo-default"
         >
           <option value="all">{t('ann.filter.all')}</option>
           {FILTERS.map((kind) => (
@@ -243,7 +280,7 @@ export function CommentsPanel({
           type="button"
           disabled={disabled === true || marks.length === 0}
           onClick={onClear}
-          className="h-6 rounded-sm px-1.5 text-[11px] text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default disabled:opacity-40"
+          className="min-h-7 rounded-pdf-control px-1.5 text-start text-xs pointer-coarse:min-h-11 text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default disabled:opacity-40"
         >
           {t('ann.clear')}
         </button>
@@ -255,12 +292,12 @@ export function CommentsPanel({
         in the engine's storage — so a review that has to move between machines needs
         its own export, not the PDF.
       */}
-      <div className="flex flex-wrap items-center gap-1 border-b border-kumo-line px-1.5 py-1">
+      <div className="flex flex-wrap items-center gap-1 border-b border-kumo-line px-2.5 py-2">
         <button
           type="button"
           disabled={disabled === true || marks.length === 0}
           onClick={() => onExportData?.('json')}
-          className="h-6 rounded-sm px-1.5 text-[11px] text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default disabled:opacity-40"
+          className="min-h-7 rounded-pdf-control px-1.5 text-start text-xs pointer-coarse:min-h-11 text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default disabled:opacity-40"
         >
           {t('ann.data.exportJson')}
         </button>
@@ -268,7 +305,7 @@ export function CommentsPanel({
           type="button"
           disabled={disabled === true || marks.length === 0}
           onClick={() => onExportData?.('fdf')}
-          className="h-6 rounded-sm px-1.5 text-[11px] text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default disabled:opacity-40"
+          className="min-h-7 rounded-pdf-control px-1.5 text-start text-xs pointer-coarse:min-h-11 text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default disabled:opacity-40"
         >
           {t('ann.data.exportFdf')}
         </button>
@@ -277,11 +314,11 @@ export function CommentsPanel({
           type="button"
           disabled={disabled === true || (marks.length === 0 && fileComments === 0)}
           onClick={() => onExportData?.('xfdf')}
-          className="h-6 rounded-sm px-1.5 text-[11px] text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default disabled:opacity-40"
+          className="min-h-7 rounded-pdf-control px-1.5 text-start text-xs pointer-coarse:min-h-11 text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default disabled:opacity-40"
         >
           {t('ann.data.exportXfdf')}
         </button>
-        <label className="ms-auto flex h-6 cursor-pointer items-center rounded-sm px-1.5 text-[11px] text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default">
+        <label className="flex min-h-7 cursor-pointer items-center rounded-pdf-control px-1.5 pointer-coarse:min-h-11 text-xs text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default">
           {t('ann.data.import')}
           <input
             type="file"
@@ -305,7 +342,7 @@ export function CommentsPanel({
       {visible.length === 0 ? (
         <PanelMessage text={t(marks.length === 0 ? 'ann.empty' : 'ann.emptyFilter')} />
       ) : (
-        <ul className="min-h-0 flex-1 overflow-y-auto p-1" aria-label={t('panel.comments')}>
+        <ul className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2" aria-label={t('panel.comments')}>
           {visible.map((row) => {
             const isEditing = editing === row.id;
             return (
@@ -340,22 +377,22 @@ export function CommentsPanel({
                       <span className="min-w-0 flex-1 truncate text-xs text-kumo-default">
                         {t(annotationKindKey(row.kind))}
                       </span>
-                      <span className="shrink-0 text-[10px] tabular-nums text-kumo-subtle">
+                      <span className="shrink-0 text-xs tabular-nums text-kumo-subtle">
                         {t('ann.page', { page: row.pageIndex + 1 })}
                       </span>
                     </span>
-                    <span className="mt-0.5 block truncate text-[11px] text-kumo-subtle">
+                    <span className="mt-0.5 block truncate text-xs text-kumo-subtle">
                       {row.contents.length === 0 ? t('ann.noComment') : row.contents}
                       {row.author.length === 0 ? '' : ` — ${row.author}`}
                     </span>
                   </button>
                   <span className="mt-0.5 flex flex-wrap items-center gap-1">
                     {row.pending ? (
-                      <span className="rounded-sm bg-kumo-tint px-1 text-[10px] text-kumo-subtle">
+                      <span className="rounded-sm bg-kumo-tint px-1 text-xs text-kumo-subtle">
                         {t('ann.pending')}
                       </span>
                     ) : (
-                      <span className="rounded-sm border border-kumo-line px-1 text-[10px] text-kumo-subtle">
+                      <span className="rounded-sm border border-kumo-line px-1 text-xs text-kumo-subtle">
                         {t('ann.inFile')}
                       </span>
                     )}
@@ -369,14 +406,13 @@ export function CommentsPanel({
                         }}
                         onClick={() => {
                           if (isEditing) {
-                            stopEditing();
+                            stopEditing(row.id);
                             return;
                           }
                           editingNow.current = row.id;
                           setEditing(row.id);
-                          setDraft(row.contents);
                         }}
-                        className="whitespace-nowrap rounded-sm px-1 text-[10px] text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default disabled:opacity-40"
+                        className="min-h-6 whitespace-nowrap rounded-sm px-1 text-xs pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default disabled:opacity-40"
                       >
                         {t(isEditing ? 'ann.editCancel' : 'ann.edit')}
                       </button>
@@ -386,7 +422,7 @@ export function CommentsPanel({
                         type="button"
                         disabled={disabled === true}
                         onClick={() => onRemove(row.id)}
-                        className="whitespace-nowrap rounded-sm px-1 text-[10px] text-kumo-danger hover:bg-kumo-tint disabled:opacity-40"
+                        className="min-h-6 whitespace-nowrap rounded-sm px-1 text-xs pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-kumo-danger hover:bg-kumo-tint disabled:opacity-40"
                       >
                         {t('ann.remove')}
                       </button>
@@ -396,17 +432,14 @@ export function CommentsPanel({
                         type="button"
                         disabled={disabled === true}
                         aria-expanded={replying === row.id}
-                        onClick={() => {
-                          setReplying(replying === row.id ? null : row.id);
-                          setReplyDraft('');
-                        }}
-                        className="whitespace-nowrap rounded-sm px-1 text-[10px] text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default disabled:opacity-40"
+                        onClick={() => setReplying(replying === row.id ? null : row.id)}
+                        className="min-h-6 whitespace-nowrap rounded-sm px-1 text-xs pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default disabled:opacity-40"
                       >
                         {t('ann.reply')}
                       </button>
                     ) : null}
                     {row.marked ? (
-                      <span className="rounded-sm border border-kumo-line px-1 text-[10px] text-kumo-subtle">
+                      <span className="rounded-sm border border-kumo-line px-1 text-xs text-kumo-subtle">
                         {t('ann.state.Marked')}
                       </span>
                     ) : null}
@@ -435,7 +468,7 @@ export function CommentsPanel({
                               event.target.value as ReviewState,
                             )
                           }
-                          className="ms-auto h-5 min-w-0 rounded-sm border border-kumo-line bg-kumo-base px-0.5 text-[10px] text-kumo-default disabled:opacity-40"
+                          className="ms-auto h-6 min-w-0 rounded-sm border border-pdf-control-line pointer-coarse:h-11 bg-kumo-base px-0.5 text-xs text-kumo-default disabled:opacity-40"
                         >
                           {REVIEW_STATES.map((state) => (
                             <option key={state} value={state}>
@@ -449,7 +482,7 @@ export function CommentsPanel({
                         </select>
                       </>
                     ) : row.review !== null ? (
-                      <span className="rounded-sm border border-kumo-line px-1 text-[10px] text-kumo-subtle">
+                      <span className="rounded-sm border border-kumo-line px-1 text-xs text-kumo-subtle">
                         {t(stateKey(row.review.state) ?? 'ann.state.None')}
                       </span>
                     ) : null}
@@ -462,7 +495,7 @@ export function CommentsPanel({
                       {row.replies.map((reply) => (
                         <li
                           key={reply.id}
-                          className="flex items-start gap-1 text-[11px] text-kumo-default"
+                          className="flex items-start gap-1 text-xs text-kumo-default"
                           style={{ marginLeft: `${(reply.depth - 1) * 8}px` }}
                         >
                           <span className="min-w-0 flex-1 break-words">
@@ -483,7 +516,7 @@ export function CommentsPanel({
                                   reply.id,
                                 )
                               }
-                              className="shrink-0 rounded-sm px-1 text-[10px] text-kumo-danger hover:bg-kumo-tint disabled:opacity-40"
+                              className="shrink-0 rounded-sm px-1 text-xs text-kumo-danger hover:bg-kumo-tint disabled:opacity-40"
                             >
                               ×
                             </button>
@@ -505,18 +538,19 @@ export function CommentsPanel({
                       </label>
                       <textarea
                         id={`ann-reply-${row.id}`}
-                        value={replyDraft}
+                        value={words[REPLY + row.id] ?? ''}
                         rows={2}
                         // biome-ignore lint/a11y/noAutofocus: the field opens on the user's own click.
                         autoFocus
                         placeholder={t('ann.reply.label')}
-                        onChange={(event) => setReplyDraft(event.target.value)}
+                        onChange={(event) => setWords(REPLY + row.id, event.target.value)}
                         onKeyDown={(event) => {
                           if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
                             event.preventDefault();
                             sendReply(row);
                           } else if (event.key === 'Escape') {
-                            setReplying(null);
+                            event.preventDefault();
+                            stopReplying(row.id);
                           }
                         }}
                         className="w-full rounded-sm border border-kumo-line bg-kumo-base p-1 text-xs text-kumo-default outline-none focus:ring-1 focus:ring-kumo-focus"
@@ -524,15 +558,15 @@ export function CommentsPanel({
                       <span className="flex justify-end gap-1">
                         <button
                           type="button"
-                          onClick={() => setReplying(null)}
-                          className="h-6 rounded-sm px-1.5 text-[11px] text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
+                          onClick={() => stopReplying(row.id)}
+                          className="min-h-7 rounded-pdf-control px-1.5 text-start text-xs pointer-coarse:min-h-11 text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
                         >
                           {t('ann.reply.cancel')}
                         </button>
                         <button
                           type="submit"
-                          disabled={disabled === true || replyDraft.trim() === ''}
-                          className="h-6 rounded-sm border border-kumo-line px-2 text-[11px] font-medium text-kumo-default hover:bg-kumo-tint disabled:opacity-40"
+                          disabled={disabled === true || (words[REPLY + row.id] ?? '').trim() === ''}
+                          className="h-6 rounded-sm border border-kumo-line px-2 text-xs font-medium text-kumo-default hover:bg-kumo-tint disabled:opacity-40"
                         >
                           {t('ann.reply.send')}
                         </button>
@@ -549,16 +583,21 @@ export function CommentsPanel({
                     </label>
                     <textarea
                       id={`ann-comment-${row.id}`}
-                      value={draft}
+                      // biome-ignore lint/a11y/noAutofocus: whoever opened the field writes in it next
+                      autoFocus
+                      value={words[EDIT + row.id] ?? row.contents}
                       rows={2}
-                      onChange={(event) => setDraft(event.target.value)}
+                      onChange={(event) => setWords(EDIT + row.id, event.target.value)}
                       onKeyDown={(event) => {
-                        if (event.key === 'Escape') stopEditing();
+                        if (event.key !== 'Escape') return;
+                        event.preventDefault();
+                        stopEditing(row.id);
                       }}
                       onBlur={() => {
                         if (editingNow.current !== row.id) return;
-                        onEdit?.(row.id, draft);
-                        stopEditing();
+                        const draft = words[EDIT + row.id] ?? row.contents;
+                        if (draft !== row.contents) onEdit?.(row.id, draft);
+                        stopEditing(row.id);
                       }}
                       className="w-full rounded-sm border border-kumo-line bg-kumo-base p-1 text-xs text-kumo-default outline-none focus:ring-1 focus:ring-kumo-focus"
                     />

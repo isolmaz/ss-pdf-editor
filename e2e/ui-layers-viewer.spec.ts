@@ -101,7 +101,7 @@ test('Escape hides the lens until the pointer leaves the pages; leaving the page
   // Still on the page: it stays dismissed.
   await overText(page, 200, 700);
   await expect(lens).toBeHidden();
-  // Off the pages (over the tools rail) and back: it is armed again.
+  // Off the pages (over the left panel) and back: it is armed again.
   await page.mouse.move(5, 300, { steps: 4 });
   await overText(page);
   await expect(lens).toBeVisible();

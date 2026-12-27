@@ -1,14 +1,8 @@
 export const redactPart = {
-  'redact.title': 'Permanent redaction',
-  'redact.intro': 'Text and graphics in marked areas are permanently deleted from the document.',
   'redact.mode.box': 'Draw rectangle',
-  'redact.tool.start': 'Open redaction tool',
-  'redact.tool.stop': 'Close redaction tool',
-  'redact.marks': 'Marks',
   'redact.marks.empty': 'No marks yet. Draw a box on the page.',
   'redact.markCount': '{count} mark(s)',
   'redact.removeMark': 'Remove mark',
-  'redact.clearMarks': 'Clear marks',
   'redact.cleanMetadata': 'Clean metadata and attachments as well',
   'redact.verify.done':
     'Verification: no text or image remains in the marked areas. Only the marked areas are checked; document properties and bookmarks are not.',
