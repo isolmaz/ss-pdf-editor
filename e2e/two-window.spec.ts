@@ -1,5 +1,5 @@
 import type { Page } from 'playwright/test';
-import { CANVAS, notice, openApp, readDraftManifests, rotateCurrentPage } from './app-helpers';
+import { CANVAS, notice, openApp, readDraftManifests, recordNotices, rotateCurrentPage } from './app-helpers';
 import { fixturePdf } from './fixture-pdf';
 import { expect, test } from './test';
 import { labelledPdf } from './tool-fixture';
@@ -98,7 +98,7 @@ async function liveWindows(page: Page, count: number): Promise<void> {
     .toBe(count);
 }
 
-test.describe('two windows on one vault', () => {
+test.describe('two windows on one vault', { tag: '@two-window' }, () => {
   test('two tabs that open the same document share one source blob', async ({ context }) => {
     const first = await context.newPage();
     await openFixture(first, 'shared.pdf');
@@ -318,7 +318,12 @@ test.describe('two windows on one vault', () => {
     // it: recovery waits for them and restores the draft once they are gone.
     const third = await context.newPage();
     await third.goto('/editor/');
-    await expect(notice(third, 'draft(s) restored')).toBeVisible({ timeout: 30_000 });
+    const noticesSeen = await recordNotices(third);
+    await liveWindows(third, 1);
+    // The notice leaves the screen on its own, and can do so before the second window's lock goes.
+    await expect
+      .poll(async () => (await noticesSeen()).join('\n'), { timeout: 30_000 })
+      .toContain('draft(s) restored');
     // The restored document is on screen, not behind the start screen.
     await expect(third.locator(CANVAS).first()).toBeVisible();
     await expect(third.getByRole('button', { name: 'Back to document (owned.pdf)' })).toHaveCount(0);

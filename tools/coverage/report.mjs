@@ -28,8 +28,9 @@
  *
  * - `--unit-only` runs step 1 and stops, leaving `coverage/unit/coverage-final.json`.
  * - `--e2e-shard=N/M` runs steps 2 and 3 for shard N of M: the chromium project's
- *    `playwright test --shard=N/M`, and, in shard M, the service-worker tests, which run alone
- *    and after the rest. It leaves the records in `coverage/e2e-v8/` and fails when Playwright does.
+ *    `playwright test --shard=N/M`, and, in shard M, the service-worker and then the two-window
+ *    tests, which run alone and after the rest. It leaves the records in `coverage/e2e-v8/` and
+ *    fails when Playwright does.
  * - `--merge=<dir>[,<dir>...]` runs step 4 and the report. The directories (searched at any
  *    depth) hold the unit suite's `coverage-final.json` and the shards' records. It builds the
  *    editor again with `COVERAGE_BUILD=1`, which is deterministic, so the records meet the
@@ -421,13 +422,17 @@ if (unitOnly) {
   if (unitError !== null) fail(unitError);
 } else if (shard !== null) {
   rmSync(e2eDir, { recursive: true, force: true });
-  // The service-worker tests run alone and after the chromium project (`playwright.config.ts`);
-  // the last shard takes them, since a sharded run does not order one project after another.
+  // The service-worker and two-window tests run alone and after the chromium project
+  // (`playwright.config.ts`); the last shard takes them, since a sharded run does not order one
+  // project after another.
   const shardError = await withCoverageBuild(
     true,
     () =>
       runBrowserSuite(['--project=chromium', `--shard=${shard.index}/${shard.count}`]) ??
-      (shard.index === shard.count ? runBrowserSuite(['--project=service-worker', '--no-deps']) : null),
+      (shard.index === shard.count
+        ? (runBrowserSuite(['--project=service-worker', '--no-deps']) ??
+          runBrowserSuite(['--project=two-window', '--no-deps']))
+        : null),
   );
   if (shardError !== null) fail(shardError);
 } else if (mergeDirs !== null) {
