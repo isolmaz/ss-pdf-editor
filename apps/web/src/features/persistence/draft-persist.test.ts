@@ -26,7 +26,11 @@ const outside = vi.hoisted(() => ({
   deleteRecentHandle: vi.fn(),
 }));
 vi.mock('../core/handles', () => ({ handleFor: (id: string) => outside.handles.get(id) }));
-vi.mock('../../recent-handles', () => ({ deleteRecentHandle: outside.deleteRecentHandle }));
+vi.mock('../../recent-handles', () => ({
+  deleteRecentHandle: outside.deleteRecentHandle,
+  recentHandlesOf: async () => [],
+  pruneRecentHandles: async () => undefined,
+}));
 
 const t = createTranslator('en');
 let storage: MemoryStorage;

@@ -18,7 +18,7 @@ import {
 import { coreStore, initialCoreState } from '../core/core-store';
 import { adoptHandle, dropHandle, handleFor } from '../core/handles';
 import { toastText } from '../core/toast.fixtures';
-import { clearToasts, showResult } from '../core/toast-store';
+import { clearToasts, closeToast, showResult, toastStore } from '../core/toast-store';
 import { initialOpenState, openStore, showStartScreen } from '../open/open-store';
 import { persistDraft } from './draft-persist';
 import { persistedKeysFor, persistenceStore, resetPersistence } from './persistence-store';
@@ -416,6 +416,12 @@ describe('useDraftRecovery — one draft never costs the others', () => {
     expect(notice()).toBeNull();
   });
 
+  it('keeps the handle of a draft it cannot read', async () => {
+    storage.inventory = { drafts: [], unreadable: ['newer.json'], unreadableText: { 'newer.json': '{' } };
+    await recover();
+    expect(outside.pruneRecentHandles).toHaveBeenCalledWith(new Set(['kept', 'newer']));
+  });
+
   it('leaves the drafts of documents another window has open to that window', async () => {
     stored(manifest('theirs', { name: 'theirs.pdf' }));
     stored(manifest('mine', { name: 'mine.pdf' }));
@@ -442,6 +448,63 @@ describe('useDraftRecovery — a window that closed a moment ago', () => {
       },
     };
   }
+
+  it('leaves its draft alone when the shell goes away while that draft is read', async () => {
+    const probe = Promise.withResolvers<boolean>();
+    const asked = vi.fn(() => probe.promise);
+    const lock = heldChannel(asked);
+    stored(manifest('late', { name: 'late.pdf' }));
+    const reading = Promise.withResolvers<void>();
+    const getSource = storage.getSource;
+    const read = vi.fn(async (key: string) => {
+      await reading.promise;
+      return getSource(key);
+    });
+    storage.getSource = read;
+    const view = render(<Recovery translator={{ current: en }} />);
+    await act(() => vi.waitFor(() => expect(asked).toHaveBeenCalled()));
+    lock.free();
+    await act(async () => probe.resolve(true));
+    await act(() => vi.waitFor(() => expect(read).toHaveBeenCalled()));
+    view.unmount();
+    reading.resolve();
+    await act(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 20));
+    });
+    expect(store.getSnapshot().tabs).toHaveLength(0);
+    expect(outside.pruneRecentHandles).not.toHaveBeenCalled();
+  });
+
+  it('says of a draft that failed once, and lets no later success hide it', async () => {
+    const probe = Promise.withResolvers<boolean>();
+    const lock = heldChannel(() => probe.promise);
+    stored(manifest('late', { name: 'late.pdf', updatedAt: 1 }));
+    stored(manifest('bad', { name: 'bad.pdf', updatedAt: 2 }));
+    storage.sources.delete('src-bad');
+    render(<Recovery translator={{ current: en }} />);
+    const failure = `${en('error.corrupt-document.message')} ${en('error.corrupt-document.hint')}`;
+    await act(() => vi.waitFor(() => expect(notice()).toBe(failure)));
+    lock.free();
+    await act(async () => probe.resolve(true));
+    await act(() => vi.waitFor(() => expect(outside.pruneRecentHandles).toHaveBeenCalled()));
+    expect(store.getSnapshot().tabs.map((tab) => tab.id)).toEqual(['late']);
+    expect(notice()).toBe(failure);
+    expect(toastStore.get().waiting.map(({ text }) => text)).toEqual([en('draft.restored', { count: 1 })]);
+  });
+
+  it('does not repeat the failure when no other draft comes back', async () => {
+    const probe = Promise.withResolvers<boolean>();
+    heldChannel(() => probe.promise);
+    stored(manifest('late', { name: 'late.pdf', updatedAt: 1 }));
+    stored(manifest('bad', { name: 'bad.pdf', updatedAt: 2 }));
+    storage.sources.delete('src-bad');
+    render(<Recovery translator={{ current: en }} />);
+    await act(() => vi.waitFor(() => expect(notice()).not.toBeNull()));
+    act(() => closeToast());
+    await act(async () => probe.resolve(true));
+    await act(() => vi.waitFor(() => expect(outside.pruneRecentHandles).toHaveBeenCalled()));
+    expect(notice()).toBeNull();
+  });
 
   it('restores its draft whenever the lock goes, however long that takes, and the others at once', async () => {
     const probes: { readonly promise: Promise<boolean>; readonly resolve: (complete: boolean) => void }[] =

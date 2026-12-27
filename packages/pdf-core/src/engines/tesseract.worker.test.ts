@@ -1003,7 +1003,7 @@ describe('isOcrLanguageAvailable', () => {
 
 describe('models the worker stored under their language alone', () => {
   /** IndexedDB with one `keyval` store per database, as far as deleting keys needs it. */
-  function indexedDbOf(databases: Map<string, Map<string, unknown>>) {
+  function indexedDbOf(databases: Map<string, Map<string, unknown>>, stores: readonly string[] = ['keyval']) {
     const opened: string[] = [];
     let closed = 0;
     const api = {
@@ -1013,10 +1013,12 @@ describe('models the worker stored under their language alone', () => {
         const request: { result?: unknown; onsuccess?: () => void } = {};
         queueMicrotask(() => {
           request.result = {
+            objectStoreNames: { contains: (store: string) => stores.includes(store) },
             close: () => {
               closed += 1;
             },
-            transaction: () => {
+            transaction: (store: string) => {
+              if (!stores.includes(store)) throw new DOMException('no such store', 'NotFoundError');
               const transaction: { oncomplete?: () => void; objectStore: () => unknown } = {
                 objectStore: () => ({ delete: (key: string) => databases.get(name)?.delete(key) }),
               };
@@ -1033,8 +1035,8 @@ describe('models the worker stored under their language alone', () => {
   }
 
   /** The adapter as a new session loads it. */
-  async function newSession(databases: Map<string, Map<string, unknown>>) {
-    const db = indexedDbOf(databases);
+  async function newSession(databases: Map<string, Map<string, unknown>>, stores?: readonly string[]) {
+    const db = indexedDbOf(databases, stores);
     vi.stubGlobal('indexedDB', db.api);
     vi.resetModules();
     const fresh = await import('./tesseract');
@@ -1053,6 +1055,13 @@ describe('models the worker stored under their language alone', () => {
       ['of another page', 'kept'],
     ]);
     const db = await newSession(new Map([['keyval-store', stored]]));
+    await vi.waitFor(() => expect(db.closed()).toBe(1));
+    expect([...stored.keys()]).toEqual(['of another page']);
+  });
+
+  it('leave a database of another page without their store alone, and closed', async () => {
+    const stored = new Map<string, unknown>([['of another page', 'kept']]);
+    const db = await newSession(new Map([['keyval-store', stored]]), ['notes']);
     await vi.waitFor(() => expect(db.closed()).toBe(1));
     expect([...stored.keys()]).toEqual(['of another page']);
   });

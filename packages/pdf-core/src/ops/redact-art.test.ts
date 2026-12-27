@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { type RedactOptions, redactDocument } from './redact';
 import {
   build,
+  decompressed,
   drawOnPage,
   groupForm,
   mark,
@@ -235,6 +236,11 @@ describe('redactDocument: shadings, patterns and soft masks under a mark', () =>
       (doc) => ({ Pattern: { P: doc.addObject({ PatternType: 2, Shading: mesh(doc) }) } }),
     ],
     [
+      'a mesh as a pattern written as a stream',
+      '/Pattern cs /P scn 100 100 200 100 re f',
+      (doc) => ({ Pattern: { P: doc.addStream('', { PatternType: 2, Shading: mesh(doc) }) } }),
+    ],
+    [
       'a pattern cell that shows once, as a drawing',
       '/Pattern cs /P scn 100 100 90 100 re f',
       (doc) => {
@@ -293,5 +299,299 @@ describe('redactDocument: shadings, patterns and soft masks under a mark', () =>
       ExtGState: { Mask: softMaskState(doc, groupForm(doc, '/S sh', { Shading: { S: mesh(doc) } })) },
     }));
     await expect(result).rejects.toMatchObject({ code: 'redaction-incomplete' });
+  });
+});
+
+type Resources = Record<string, Record<string, unknown>>;
+
+/** A Type 3 font whose glyph `a` is drawn with the font's own resources, or the page's when it has none. */
+const glyphFont = (doc: PDFDocument, glyph: string) =>
+  doc.addObject({
+    Type: 'Font',
+    Subtype: 'Type3',
+    FontBBox: [0, 0, 1000, 1000],
+    FontMatrix: [0.001, 0, 0, 0.001, 0, 0],
+    CharProcs: { a: doc.addStream(glyph, {}) },
+    Encoding: { Type: 'Encoding', Differences: [97, 'a'] },
+    FirstChar: 97,
+    LastChar: 97,
+    Widths: [1000],
+  });
+
+describe('redactDocument: the graphics state a form is drawn with', () => {
+  const stripes = (doc: PDFDocument, colour = '1 0 0') =>
+    tilingPattern(doc, `${colour} rg 0 0 50 10 re f`, {});
+  const box = (doc: PDFDocument, resources = {}) => groupForm(doc, '200 220 150 60 re f', resources);
+  const line = (doc: PDFDocument) => groupForm(doc, '100 120 m 300 120 l S', {});
+  const words = (doc: PDFDocument) => groupForm(doc, 'BT 200 300 Td (Hi x) Tj T* (Ho x) Tj ET', {});
+
+  it.each<readonly [string, string, (doc: PDFDocument) => Resources]>([
+    [
+      'a pattern',
+      '/Pattern cs /P scn /Fm Do',
+      (doc) => ({ Pattern: { P: stripes(doc) }, XObject: { Fm: box(doc) } }),
+    ],
+    [
+      'a pattern, where the form is moved and turned',
+      '/Pattern cs /P scn 0.9 0.1 -0.1 0.9 33 7 cm /Fm Do',
+      (doc) => ({ Pattern: { P: stripes(doc) }, XObject: { Fm: box(doc) } }),
+    ],
+    [
+      'a pattern, where the form has no area',
+      '/Pattern cs /P scn q 0 0 0 0 200 200 cm /Fm Do Q 200 220 20 20 re f',
+      (doc) => ({ Pattern: { P: stripes(doc) }, XObject: { Fm: box(doc) } }),
+    ],
+    [
+      'a colour gradient, where the form is moved',
+      '/Pattern cs /P scn 1 0 0 1 -90 0 cm /Fm Do',
+      (doc) => ({
+        Pattern: { P: doc.addObject({ PatternType: 2, Shading: AXIAL } as never) },
+        XObject: { Fm: box(doc) },
+      }),
+    ],
+    [
+      'a pattern of a name the form uses for its own',
+      '/Pattern cs /P scn /Fm Do',
+      (doc) => ({
+        Pattern: { P: stripes(doc) },
+        XObject: {
+          Fm: groupForm(doc, '200 220 150 60 re f /P scn 200 300 150 60 re f', {
+            Pattern: { P: stripes(doc, '0 0 1') },
+          }),
+        },
+      }),
+    ],
+    [
+      'a colour space',
+      '/Spot cs 0.8 scn /Fm Do',
+      (doc) => ({
+        ColorSpace: { Spot: ['Indexed', 'DeviceRGB', 1, doc.newString('\u0001\u0002\u0003 @@')] },
+        XObject: { Fm: box(doc) },
+      }),
+    ],
+    [
+      'a colour set in the space of the one before it',
+      '1 0 0 rg 0 1 0 sc 0 0 1 RG 0 0.5 0.5 SC 5 w /Fm Do',
+      (doc) => ({ XObject: { Fm: groupForm(doc, '200 220 150 60 re B', {}) } }),
+    ],
+    ['a line width', '30 w /Fm Do', (doc) => ({ XObject: { Fm: line(doc) } })],
+    [
+      'a line width, through a form in a form',
+      '30 w /Fm Do',
+      (doc) => ({ XObject: { Fm: groupForm(doc, 'q /In Do Q', { XObject: { In: line(doc) } }) } }),
+    ],
+    [
+      'the parameters of a graphics state',
+      '/GS gs /Fm Do 1 w /Fm Do',
+      (doc) => ({
+        ExtGState: { GS: { LW: 30, LC: 1, LJ: 1, ML: 2, D: [[40, 45], 5], CA: 0.5 } },
+        XObject: { Fm: groupForm(doc, '100 220 m 300 220 l 200 320 l S', {}) },
+      }),
+    ],
+    [
+      'the font of a graphics state',
+      '/GS gs 34 TL BT 200 350 Td (Hey) Tj ET /Fm Do',
+      (doc) => ({
+        ExtGState: {
+          GS: { Font: [doc.addObject({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Times-Roman' }), 30] },
+        },
+        XObject: { Fm: words(doc) },
+      }),
+    ],
+    [
+      'a different state each time',
+      '1 0 0 rg 4 w /Fm Do q 0 0 1 rg 20 w 1 0 0 1 0 40 cm /Fm Do Q /Fm Do',
+      (doc) => ({
+        XObject: { Fm: groupForm(doc, '200 220 150 60 re B /In Do', { XObject: { In: line(doc) } }) },
+      }),
+    ],
+    [
+      'a state it takes back',
+      '[20 10] 0 d 1 J 1 j 3 M 10 w 1 0 0 rg 0 1 0 RG /Fm Do 200 400 m 300 400 l S',
+      (doc) => ({
+        XObject: {
+          Fm: groupForm(doc, '[] 0 d 0 J 0 j 10 M 1 w 0 g 0 G 200 220 m 300 220 l 330 300 l b', {}),
+        },
+      }),
+    ],
+    [
+      'the state of text',
+      'BT /F1 30 Tf 5 Tc 3 Tw 80 Tz 5 Ts 1 Tr 34 TL ET /Fm Do',
+      (doc) => ({ XObject: { Fm: words(doc) } }),
+    ],
+    [
+      'the state of text that moving and showing set',
+      `BT /F1 20 Tf 200 450 Td 0 -30 TD (a) ' 3 5 (a b) " <6162> ' ET /Fm Do`,
+      (doc) => ({ XObject: { Fm: words(doc) } }),
+    ],
+    [
+      'a state of text it takes back',
+      'BT /F1 30 Tf 5 Tc 3 Tw 80 Tz 5 Ts 1 Tr 200 400 Td (Hi x) Tj ET /Fm Do BT 0 Tc 200 200 Td (Hi x) Tj ET',
+      (doc) => ({
+        XObject: { Fm: groupForm(doc, 'BT /F1 30 Tf 0 Tc 0 Tw 100 Tz 0 Ts 0 Tr 200 300 Td (Hi x) Tj ET') },
+      }),
+    ],
+  ])('stays what it is: %s', async (_label, content, resources) => {
+    const result = await redactDrawing(content, resources, 30);
+    expect(result).toMatchObject(CLEAN);
+    expect(result.keys).toContain('op.note.redact.verified');
+  });
+
+  it('reaches the glyphs of a font that draws them with the resources of the page', async () => {
+    const result = await redactDrawing('BT /Glyphs 60 Tf 200 200 Td (aa) Tj ET', (doc) => ({
+      Font: { Glyphs: glyphFont(doc, `1000 0 d0 ${drawImage('Im', 0, 0, 800)}`) },
+      XObject: { Im: imageObject(doc) },
+    }));
+    expect(result).toMatchObject(CLEAN);
+  });
+
+  it('passes over operators without their operands or resources, as readers do', async () => {
+    const content = [
+      'Q /Fm Do /Fm Do 1 0 0 1 cm 5 TD Do gs 12 Tf /Gone 12 Tf cs /Gone gs /Gone Do 1 0 0 rg',
+      'BT /Glyphs 40 Tf 200 200 Td (a) Tj /Glyphs 60 Tf (a) Tj ET 0 g /Fm Do 1 0 0 1 0 90 cm /Fm Do',
+    ].join(' ');
+    const result = await redactDrawing(content, (doc) => ({
+      Font: { Glyphs: glyphFont(doc, '1000 0 d0 0 0 700 700 re f') },
+      XObject: { Fm: box(doc) },
+    }));
+    expect(result).toMatchObject(CLEAN);
+  });
+
+  it('settles a page without resources', async () => {
+    const source = await build([{ lines: [] }], (doc) => {
+      const page = doc.findPage(0);
+      page.delete('Resources');
+      page.put('Contents', doc.addStream(`100 100 200 100 re f BT (a) ' ET`, {}));
+    });
+    const outcome = await redactDocument(source, { ...ERASE, marks: [MARK] }, run);
+    expect(await changes(source, outcome.bytes, MARK.rect)).toEqual({ outside: 0, inkUnder: 0 });
+  });
+
+  it('leaves out a form that draws itself inside itself, as readers do', async () => {
+    const result = await redactDrawing('0 0 1 rg /Fm Do', (doc) => {
+      const form = groupForm(doc, '200 220 150 60 re f /Self Do', { XObject: {} });
+      form.get('Resources').get('XObject').put('Self', form);
+      return { XObject: { Fm: form } };
+    });
+    expect(result).toMatchObject(CLEAN);
+  });
+
+  it.each<readonly [string, string, (doc: PDFDocument) => Resources]>([
+    ['the page', '30 w /Fm Do 1 2', (doc) => ({ XObject: { Fm: line(doc) } })],
+    [
+      'a form',
+      '30 w /Fm Do',
+      (doc) => ({ XObject: { Fm: groupForm(doc, '/In Do 1 2', { XObject: { In: line(doc) } }) } }),
+    ],
+  ])('refuses when the content that draws a form is cut off: %s', async (_label, content, resources) => {
+    const result = redactDrawing(content, resources);
+    await expect(result).rejects.toMatchObject({ code: 'redaction-incomplete' });
+  });
+
+  it('leaves the patterns and masks of another page that shares the resources', async () => {
+    const source = await build([TWO_LINES, TWO_LINES], (doc) => {
+      const shared = {
+        Pattern: doc.addObject({ P: stripes(doc) }),
+        ExtGState: doc.addObject({ GS: softMaskState(doc, groupForm(doc, '1 g 0 0 200 500 re f', {})) }),
+      };
+      const hidden = '/Pattern cs /P scn 125 135 10 10 re f q /GS gs 125 135 10 10 re f Q';
+      const shown = '/Pattern cs /P scn 100 100 200 100 re f q /GS gs 0 g 100 300 200 50 re f Q';
+      drawOnPage(doc, hidden, shared as never);
+      drawOnPage(doc, shown, shared as never, 1);
+    });
+    const outcome = await redactDocument(source, { ...ERASE, marks: [MARK] }, run);
+    const change = await changes(source, outcome.bytes, [0, 0, 0, 0], { pageIndex: 1 });
+    expect(change.outside).toBe(0);
+  });
+});
+
+describe('redactDocument: resource names with characters that need an escape', () => {
+  it.each<readonly [string, string, (doc: PDFDocument) => Resources]>([
+    ['a shading', 'q 100 100 200 100 re W n /My#20Shade sh Q', () => ({ Shading: { 'My Shade': AXIAL } })],
+    [
+      'a soft mask',
+      'q /G#28#23S gs 0 0 1 rg 100 100 200 100 re f Q',
+      (doc) => ({ ExtGState: { 'G(#S': softMaskState(doc, groupForm(doc, '1 g 100 100 100 80 re f', {})) } }),
+    ],
+    [
+      'a form and a font with brackets',
+      'BT /F#28 20 Tf 200 300 Td (Hi) Tj /F#28 30 Tf (Ho) Tj ET /F#25m% why\nDo /T /P#5b BDC /Gone gs EMC',
+      (doc) => ({
+        Font: { 'F(': doc.addObject({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Courier' }) },
+        Properties: { 'P[': { MCID: 0 } },
+        XObject: { 'F%m': groupForm(doc, '100 100 200 100 re f', {}) },
+      }),
+    ],
+    [
+      'a pattern a form is drawn with',
+      '/Pattern cs /#C3#96l scn 5 w /F#2Fm Do',
+      (doc) => ({
+        Pattern: { Öl: tilingPattern(doc, '1 0 0 rg 0 0 50 10 re f', {}) },
+        XObject: { 'F/m': groupForm(doc, '100 100 200 100 re B', {}) },
+      }),
+    ],
+  ])('writes them back so that they are found: %s', async (_label, content, resources) => {
+    const result = await redactDrawing(content, resources);
+    expect(result).toMatchObject({ outside: 0, inkUnder: 0 });
+    expect(await decompressed(result.outcome.bytes)).not.toMatch(/\/My Shade|\/G\(/);
+  });
+
+  it('refuses what a name it cannot read stands for', async () => {
+    const source = await build([TWO_LINES], (doc) =>
+      drawOnPage(doc, '/Pattern cs /Qz scn 100 100 200 100 re f', {
+        Pattern: { Qz: tilingPattern(doc, drawImage('Im', 0, 0, 20), { XObject: { Im: imageObject(doc) } }) },
+      }),
+    );
+    // A byte that is no UTF-8, which older producers write in names.
+    source.forEach((byte, at) => {
+      if (byte === 0x2f && source[at + 1] === 0x51 && source[at + 2] === 0x7a) source[at + 1] = 0xd6;
+    });
+    const result = redactDocument(source, { ...ERASE, marks: [MARK] }, run);
+    await expect(result).rejects.toMatchObject({ code: 'redaction-incomplete' });
+  });
+});
+
+describe('redactDocument: drawing in the cell of a pattern', () => {
+  /** A drawing in a cell of `width` × `height`, the mark's area included. */
+  const cell =
+    (width: number, height: number, step = [width, height]) =>
+    (doc: PDFDocument) => {
+      const pattern = tilingPattern(doc, '0 0 1 RG 2 w 5 5 m 60 40 l 130 150 l S', {});
+      pattern.put('BBox', [0, 0, width, height]);
+      pattern.put('XStep', step[0]);
+      pattern.put('YStep', step[1]);
+      return { Pattern: { P: pattern } };
+    };
+
+  it.each<readonly [string, string, (doc: PDFDocument) => Resources]>([
+    ['a cell almost as large as the page', '/Pattern cs /P scn 0 0 400 500 re f', cell(399, 499)],
+    ['a cell that shows whole only under the mark', '/Pattern cs /P scn 105 105 80 80 re f', cell(60, 60)],
+    [
+      'cells that show whole only in a hole of the shape',
+      '/Pattern cs /P scn 100 100 200 100 re 195 95 80 100 re f*',
+      cell(70, 90),
+    ],
+    [
+      'cells the clip hides',
+      '/Pattern cs /P scn q 100 100 m 180 100 l 100 180 l h W n 0 0 400 500 re f Q',
+      cell(60, 60),
+    ],
+    ['a cell without a size', '/Pattern cs /P scn 100 100 200 100 re f', cell(50, 50, [0, 0])],
+    ['a stroke', '/Pattern CS /P SCN 40 w 100 145 m 300 145 l S', cell(30, 30)],
+  ])('refuses when the drawing shows nowhere else: %s', async (_label, content, resources) => {
+    await expect(redactDrawing(content, resources)).rejects.toMatchObject({ code: 'redaction-incomplete' });
+  });
+
+  it.each<readonly [string, string]>([
+    ['on the page', '/Pattern cs /P scn 0 0 400 500 re f'],
+    ['in a clip', '/Pattern cs /P scn q 50 50 300 200 re W n 0 0 400 500 re f Q'],
+    ['in a form', '/Pattern cs /P scn /Fm Do'],
+  ])('cuts the shape when whole cells show outside the mark: %s', async (_label, content) => {
+    const result = await redactDrawing(content, (doc) => ({
+      ...cell(20, 20)(doc),
+      XObject: { Fm: groupForm(doc, '100 100 200 100 re f', {}) },
+    }));
+    expect(result).toMatchObject({ outside: 0, inkUnder: 0 });
+    expect(result.keys).toContain('op.note.redact.verified');
   });
 });

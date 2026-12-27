@@ -1,12 +1,10 @@
 import { type Draft, type DraftInventory, isRestorable, lacksHistory, sortDrafts } from 'pdf-model';
 import { ToolError, type Translator } from 'pdf-shared';
 import { useEffect } from 'react';
-import { loadRecentDocuments } from '../../recent';
-import { pruneRecentHandles } from '../../recent-handles';
 import { showFailure, showProblem, showResult } from '../core/toast-store';
 import { hideStartScreen } from '../open/open-store';
 import { claimWithPatience, type RestoreHost, restoreDraft } from './draft-restore';
-import { sweepVault } from './draft-vault';
+import { forgetUnneededHandles, sweepVault } from './draft-vault';
 import { draftStorage, ownsDraft } from './persistence-store';
 
 export interface RecoveryHost extends RestoreHost {
@@ -70,9 +68,10 @@ export function useDraftRecovery({ store, translator, openAndFingerprint }: Reco
               error instanceof ToolError ? error : new ToolError('corrupt-document', { engine: 'model' });
           }
         }
-        if (!disposed && failure !== null) {
+        if (disposed) return true;
+        if (failure !== null) {
           showFailure(failure, translator.current);
-        } else if (!disposed && restored > before && inventory.unreadable.length === 0) {
+        } else if (restored > before && inventory.unreadable.length === 0) {
           showResult(
             withoutHistory === 0
               ? translator.current('draft.restored', { count: restored })
@@ -90,16 +89,9 @@ export function useDraftRecovery({ store, translator, openAndFingerprint }: Reco
       const held = waiting.filter((_draft, index) => !free[index]);
       const freed = await Promise.all(held.map((draft) => claimWithPatience(draft.id, () => disposed)));
       if (!(await restoreAll(held.filter((_draft, index) => freed[index])))) return;
-      // Handles nothing needs any more are forgotten — after the restore, which reads them. A
-      // document open now and a draft the vault holds keep theirs whatever the recent list says:
-      // a restored tab without its handle could only Export.
+      // After the restore, which reads the handles.
       if (!disposed) {
-        const needed = new Set([
-          ...loadRecentDocuments().map((item) => item.id),
-          ...store.getSnapshot().tabs.map((tab) => tab.id),
-          ...drafts.map((draft) => draft.id),
-        ]);
-        await pruneRecentHandles(needed);
+        await forgetUnneededHandles(new Set(store.getSnapshot().tabs.map((tab) => tab.id)), inventory);
       }
       // Blobs nothing references any more (a document closed in another session, a draft deleted
       // by hand) are swept once the drafts that do reference blobs are back.

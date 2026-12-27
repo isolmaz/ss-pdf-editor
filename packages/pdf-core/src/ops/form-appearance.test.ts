@@ -124,6 +124,114 @@ async function seen(bytes: Uint8Array) {
   }
 }
 
+/** Buttons that leave their drawing to the reader, over the fields of `form`. */
+function withButtons(needAppearances: boolean): Uint8Array {
+  const doc = PDFDocument.openDocument(form({ needAppearances }), 'application/pdf').asPDF();
+  if (doc === null) throw new Error('not a PDF');
+  const page = doc.findPage(0);
+  const fields = doc.getTrailer().get('Root', 'AcroForm', 'Fields');
+  const annots = page.get('Annots');
+  const button = (left: number, extra: object) => {
+    const entry = doc.addObject({
+      Type: 'Annot',
+      Subtype: 'Widget',
+      F: 4,
+      P: page,
+      Rect: [left, 120, left + 60, 150],
+      ...extra,
+    });
+    annots.push(entry);
+    return entry;
+  };
+  const single = (name: string, left: number, extra: object) =>
+    fields.push(button(left, { FT: 'Btn', T: doc.newString(name), ...extra }));
+  single('isaretli', 0, { V: 'Evet', AS: 'Evet' });
+  // Ticked by its state alone, and by its value alone.
+  single('durum', 60, { AS: 'Evet' });
+  single('deger', 120, { V: 'Evet' });
+  single('bos', 180, { V: 'Off', AS: 'Off' });
+  single('gonder', 240, { Ff: 1 << 16, MK: { CA: doc.newString('Işığı gönder'), BG: [0.8] } });
+  single('ciplak', 300, { Ff: 1 << 16 });
+  const group = doc.addObject({ FT: 'Btn', Ff: 1 << 15, T: doc.newString('secim'), V: 'iki' });
+  group.put('Kids', [
+    button(0, { Parent: group, Rect: [340, 120, 360, 140] }),
+    button(0, { Parent: group, AS: 'iki', Rect: [370, 120, 390, 140] }),
+  ]);
+  fields.push(group);
+  const bytes = new Uint8Array(doc.saveToBuffer('').asUint8Array());
+  doc.destroy();
+  return bytes;
+}
+
+/** `/AS` and the states with a drawing of every button of the page. */
+function buttonsOf(bytes: Uint8Array): Record<string, unknown>[] {
+  const doc = PDFDocument.openDocument(bytes.slice(), 'application/pdf').asPDF();
+  if (doc === null) throw new Error('not a PDF');
+  const annots = doc.findPage(0).get('Annots');
+  const buttons: Record<string, unknown>[] = [];
+  for (let at = 2; at < annots.length; at += 1) {
+    const look = annots.get(at).get('AP');
+    const states: string[] = [];
+    const normal = look.isNull() ? look : look.get('N');
+    if (normal.isStream()) states.push('drawn');
+    else if (!normal.isNull()) {
+      normal.forEach((_value, key) => {
+        states.push(String(key));
+      });
+    }
+    buttons.push({ state: String(annots.get(at).get('AS')), states });
+  }
+  doc.destroy();
+  return buttons;
+}
+
+describe('buttons without a drawing', () => {
+  it('are drawn with their state when the form leaves the drawing to the reader', async () => {
+    const source = withButtons(true);
+    const { bytes } = await drawSavedValues(await saveTyped(source, 'Ada'), source);
+    const on = { state: '/Evet', states: ['Evet', 'Off'] };
+    const push = { state: 'null', states: ['drawn'] };
+    expect(buttonsOf(bytes)).toEqual([
+      on,
+      on,
+      on,
+      { state: '/Off', states: ['Yes', 'Off'] },
+      push,
+      push,
+      // Each choice of a group has a state of its own, so choosing one never lights another.
+      { state: '/Off', states: ['0', 'Off'] },
+      { state: '/iki', states: ['iki', 'Off'] },
+    ]);
+    const { mupdf, pdfjs, flagged } = await seen(bytes);
+    expect(flagged).toBe(false);
+    expect(mupdf.join(' ')).toContain('Işığı gönder');
+    expect(pdfjs).toContain('Işığı gönder');
+  });
+
+  it('keep the drawing they have, whatever states it leaves out', async () => {
+    const doc = PDFDocument.openDocument(withButtons(true), 'application/pdf').asPDF() as PDFDocument;
+    const look = doc.addStream('0 0 9 9 re f', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 9, 9] });
+    doc
+      .findPage(0)
+      .get('Annots', 2)
+      .put('AP', { N: { Evet: look } });
+    // A caption with a size of its own.
+    doc.findPage(0).get('Annots', 6).put('DA', doc.newString('/Helv 7 Tf 0 g'));
+    const source = new Uint8Array(doc.saveToBuffer('').asUint8Array());
+    doc.destroy();
+    const { bytes } = await drawSavedValues(await saveTyped(source, 'Ada'), source);
+    expect((await seen(bytes)).pdfjs).toContain('Işığı gönder');
+    expect(buttonsOf(bytes)[0]).toEqual({ state: '/Evet', states: ['Evet'] });
+  });
+
+  it('stay as they are in a form that never promised a drawing', async () => {
+    const source = withButtons(false);
+    const typed = await saveTyped(source, TURKISH);
+    const { bytes } = await drawSavedValues(typed, source);
+    expect(buttonsOf(bytes).every((entry) => (entry.states as string[]).length === 0)).toBe(true);
+  });
+});
+
 describe('drawSavedValues', () => {
   it('draws a Turkish value with its own letters and leaves the other fields as they are', async () => {
     const source = form();
@@ -143,10 +251,11 @@ describe('drawSavedValues', () => {
     expect((await seen((await drawSavedValues(typed, source)).bytes)).pdfjs).toContain(TURKISH);
   });
 
-  it('never draws a password', async () => {
-    const source = form({ password: true });
-    const typed = await saveTyped(source, TURKISH);
-    expect((await seen((await drawSavedValues(typed, source)).bytes)).mupdf).not.toContain(TURKISH);
+  it('draws a password as dots', async () => {
+    const source = form({ password: true, needAppearances: true });
+    const typed = await saveTyped(source, 'Şifre');
+    const { mupdf } = await seen((await drawSavedValues(typed, source)).bytes);
+    expect(mupdf).toEqual(['Yeni', '•••••'].sort());
   });
 
   it('hands back the same bytes when the engine drew every value', async () => {

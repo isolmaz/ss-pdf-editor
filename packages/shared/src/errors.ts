@@ -47,6 +47,7 @@ export const TOOL_ERROR_CODES = [
   'redaction-incomplete',
   'redaction-no-marks',
   'measurement-refused',
+  'typed-text-refused',
   'link-address-missing',
   'link-address-refused',
   'pending-redactions',

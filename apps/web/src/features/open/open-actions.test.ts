@@ -11,9 +11,16 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vite
 import { cancelOperation, coreStore, initialCoreState, operationRunning, setBusy } from '../core/core-store';
 import { dropHandle, handleFor } from '../core/handles';
 import { toastText } from '../core/toast.fixtures';
-import { clearToasts, showResult, toastStore } from '../core/toast-store';
+import { clearToasts, closeToast, showResult, toastStore } from '../core/toast-store';
 import { dialogsStore } from '../dialogs/dialogs-store';
-import { draftWrites, holdsUnprotectedWork, persistenceStore } from '../persistence/persistence-store';
+import { toggleSensitiveSession } from '../persistence/draft-persist';
+import { purgeActiveDocument } from '../persistence/draft-vault';
+import {
+  draftWrites,
+  holdsUnprotectedWork,
+  persistenceStore,
+  queueDraftWrite,
+} from '../persistence/persistence-store';
 import { fakeChannel, type MemoryStorage, manifest, memoryStorage } from '../persistence/vault.fixtures';
 import { createOpenActions, fileInput, openAndFingerprint } from './open-actions';
 import {
@@ -31,6 +38,7 @@ const outside = vi.hoisted(() => ({
   repairDocument: vi.fn(),
   addRecentDocument: vi.fn(),
   putRecentHandle: vi.fn(),
+  deleteRecentHandle: vi.fn(),
   getRecentHandle: vi.fn(),
   reopenFromHandle: vi.fn(),
 }));
@@ -44,9 +52,16 @@ vi.mock('../../lazy-ops', () => ({
   imagesToPdf: outside.imagesToPdf,
   repairDocument: outside.repairDocument,
 }));
-vi.mock('../../recent', () => ({ addRecentDocument: outside.addRecentDocument }));
+vi.mock('../../recent', () => ({
+  addRecentDocument: outside.addRecentDocument,
+  loadRecentDocuments: () => [],
+  removeRecentDocument: () => [],
+}));
 vi.mock('../../recent-handles', () => ({
   putRecentHandle: outside.putRecentHandle,
+  deleteRecentHandle: outside.deleteRecentHandle,
+  recentHandlesOf: async () => [],
+  pruneRecentHandles: async () => undefined,
   getRecentHandle: outside.getRecentHandle,
   reopenFromHandle: outside.reopenFromHandle,
 }));
@@ -177,6 +192,7 @@ describe('openFile', () => {
       name: 'contract.pdf',
       sizeBytes: 3,
       pageCount: 5,
+      sha256: 'sha',
     });
     expect([...storage.sources.values()]).toEqual([new Uint8Array([1, 2, 3])]);
     expect(outside.putRecentHandle).not.toHaveBeenCalled();
@@ -406,6 +422,59 @@ describe('openFile', () => {
   });
 
   it.each([
+    ['Sensitive session', () => toggleSensitiveSession(session, t), 'redact.sensitive.on'],
+    ['Delete stored copies', () => void purgeActiveDocument(session, t), 'vault.purged {"count":1}'],
+  ])('%s waits for the copy being written, then removes it and the handle', async (_, remove, line) => {
+    persistenceStore.set({ channel: fakeChannel() });
+    // The browser refuses to remove a file that is still being written.
+    let writing = false;
+    const { putSource, deleteSource } = storage;
+    let finish = (): void => undefined;
+    storage.putSource = async (key, bytes) => {
+      writing = true;
+      await putSource(key, new Uint8Array());
+      await new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      await putSource(key, bytes);
+      writing = false;
+    };
+    storage.deleteSource = async (key) => {
+      if (writing) throw new DOMException('locked', 'NoModificationAllowedError');
+      await deleteSource(key);
+    };
+    const stored = new Set<string>();
+    outside.putRecentHandle.mockImplementation(async (id: string) => void stored.add(id));
+    outside.deleteRecentHandle.mockImplementation(async (id: string) => void stored.delete(id));
+
+    const opening = actions().openFile(pdfFile(), { name: 'a.pdf' } as FileSystemFileHandle);
+    await vi.waitFor(() => expect(writing).toBe(true));
+    remove();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    finish();
+    await opening;
+    await vi.waitFor(() => expect(notice()).toBe(line));
+    await draftWrites.current;
+
+    expect(storage.sources.size).toBe(0);
+    expect([...stored]).toEqual([]);
+    expect(notice()).toBe(line);
+  });
+
+  it('writes no copy of a tab marked sensitive while an earlier write is still running', async () => {
+    const earlier = Promise.withResolvers<void>();
+    void queueDraftWrite(() => earlier.promise);
+    const put = vi.spyOn(storage, 'putSource');
+    const opening = actions().openFile(pdfFile(), { name: 'a.pdf' } as FileSystemFileHandle);
+    await vi.waitFor(() => expect(session.active).not.toBeNull());
+    session.setSensitive(session.active?.id ?? '', true);
+    earlier.resolve();
+    await opening;
+    expect(put).not.toHaveBeenCalled();
+    expect(outside.putRecentHandle).not.toHaveBeenCalled();
+  });
+
+  it.each([
     ['is marked sensitive', (id: string) => session.setSensitive(id, true)],
     ['is closed', (id: string) => session.closeTab(id)],
   ])(
@@ -490,6 +559,7 @@ describe('openProducedTab', () => {
       name: 'out.pdf',
       sizeBytes: 2,
       pageCount: 2,
+      sha256: 'sha',
     });
     expect(openStore.get().showHomeScreen).toBe(false);
     expect(setCurrentPage).toHaveBeenCalledWith(0);
@@ -821,6 +891,70 @@ describe('openFilesFromSurface', () => {
     expect(notice()).toBe(
       'start.failed {"name":"broken.pdf"}. error.page-limit.message error.page-limit.hint start.failed {"name":"old.doc"}. convert.unsupported {"kind":"DOC"}',
     );
+  });
+
+  describe('with a protected file among them', () => {
+    const protectedFile = () => new ToolError('password-required', { engine: 'pdfjs' });
+    const tooLong = () => new ToolError('page-limit', { engine: 'pdfjs' });
+    const locked = pdfFile('locked.pdf');
+    const PAGE_LIMIT = 'error.page-limit.message error.page-limit.hint';
+    const BROKEN = `start.failed {"name":"broken.pdf"}. ${PAGE_LIMIT}`;
+    const answer = async (password: string) => {
+      dismissPasswordPrompt();
+      await actions().openFile(locked, undefined, password);
+    };
+
+    it('keeps the failure listed on the start screen, and says it over the document the password opens', async () => {
+      outside.openWithPdfjs
+        .mockRejectedValueOnce(protectedFile())
+        .mockRejectedValueOnce(tooLong())
+        .mockRejectedValueOnce(new ToolError('wrong-password', { engine: 'pdfjs' }));
+      await actions().openFilesFromSurface([locked, pdfFile('broken.pdf')]);
+      expect(failed()).toEqual([PAGE_LIMIT]);
+
+      await answer('wrong');
+      expect(openStore.get().passwordPrompt?.incorrect).toBe(true);
+      expect(failed()).toEqual([PAGE_LIMIT]);
+      expect(notice()).toBeNull();
+      await answer('secret');
+      expect(session.active?.name).toBe('locked.pdf');
+      expect(toastStore.get()).toMatchObject({ toast: { kind: 'problem', text: BROKEN }, waiting: [] });
+
+      await actions().openFile(pdfFile('next.pdf'));
+      expect(notice()).toBeNull();
+    });
+
+    it('leaves the problem over a document as it is, and joins the note to the ones behind it', async () => {
+      await actions().openFile(pdfFile('front.pdf'));
+      outside.openWithPdfjs
+        .mockRejectedValueOnce(protectedFile())
+        .mockRejectedValueOnce(tooLong())
+        .mockResolvedValue(fakeHandle(1600));
+      await actions().openFilesFromSurface([locked, pdfFile('broken.pdf'), pdfFile('long.pdf')]);
+      await answer('secret');
+
+      const { toast, waiting } = toastStore.get();
+      expect(toast).toMatchObject({ kind: 'problem', text: BROKEN });
+      expect(waiting.map(({ text }) => text)).toEqual([
+        'long.pdf: limit.warn.pages locked.pdf: limit.warn.pages',
+      ]);
+    });
+
+    it('does not say a closed note again when the password brings nothing to add', async () => {
+      outside.openWithPdfjs.mockRejectedValueOnce(protectedFile()).mockResolvedValueOnce(fakeHandle(1600));
+      await actions().openFilesFromSurface([locked, pdfFile('long.pdf')]);
+      expect(notice()).toBe('long.pdf: limit.warn.pages');
+      closeToast();
+      await answer('secret');
+      expect(notice()).toBeNull();
+    });
+
+    it('names no file when it is the only one', async () => {
+      outside.openWithPdfjs.mockRejectedValueOnce(protectedFile()).mockResolvedValueOnce(fakeHandle(1600));
+      await actions().openFile(locked);
+      await answer('secret');
+      expect(notice()).toBe('limit.warn.pages');
+    });
   });
 
   it('asks for the password of each protected file, one after the other', async () => {
@@ -1250,6 +1384,21 @@ describe('a file that did not open', () => {
     expect(openStore.get().failures).toEqual([
       { name: 'locked.pdf', reason: 'error.wrong-password.message' },
     ]);
+  });
+
+  it('lists a file given up beside the ones that failed, before and after it', async () => {
+    const names = () => openStore.get().failures.map(({ name }) => name);
+    openStore.set({ failures: [{ name: 'broken.pdf', reason: 'x' }] });
+    actions().passwordGivenUp('locked.pdf');
+    expect(names()).toEqual(['broken.pdf', 'locked.pdf']);
+
+    const slow = Promise.withResolvers<FakeHandle>();
+    outside.openWithPdfjs.mockReturnValue(slow.promise);
+    const opening = actions().openFile(pdfFile('slow.pdf'));
+    actions().passwordGivenUp('locked.pdf');
+    slow.reject(new ToolError('page-limit', { engine: 'pdfjs' }));
+    await opening;
+    expect(names()).toEqual(['locked.pdf', 'slow.pdf']);
   });
 
   it('is forgotten when the next open starts', async () => {

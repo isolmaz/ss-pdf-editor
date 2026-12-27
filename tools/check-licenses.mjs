@@ -210,8 +210,10 @@ if (missing.length > 0) {
   console.log(`\nlicence texts to ship: ${texts.length}, all found`);
 }
 
-if (violations.length === 0) {
+if (violations.length === 0 && missing.length === 0) {
   console.log(`\nVERDICT: PASS — ${total} package(s), every licence free and recognised (0 violations).\n`);
+} else if (violations.length === 0) {
+  console.error(`\nVERDICT: FAIL — ${missing.length} licence text(s) to ship are missing.\n`);
 } else {
   const bad = violations.reduce((sum, entry) => sum + entry.packages.length, 0);
   console.error(`\nVERDICT: FAIL — ${bad} package(s) with a licence that is neither free nor recognised:\n`);

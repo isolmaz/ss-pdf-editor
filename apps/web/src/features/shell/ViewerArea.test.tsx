@@ -26,7 +26,7 @@ import { existingInventoryRead, formsStore, initialFormsState } from '../forms/f
 import { initialMarksState, marksStore } from '../marks/marks-store';
 import { hideStartScreen, initialOpenState, lockTab, openStore } from '../open/open-store';
 import { initialSaveState, saveStore, viewerChanged } from '../save/save-store';
-import { initialSelectionState, selectionStore } from '../selection/selection-store';
+import { initialSelectionState, selectionStore, selectMarks } from '../selection/selection-store';
 import { closeRightPanel, initialShellState, openRightPanel, shellStore } from './shell-store';
 import { ViewerArea } from './ViewerArea';
 
@@ -182,6 +182,11 @@ vi.mock('pdf-ui/ui', async (original) => {
           { type: 'button', onClick: () => picked(props.onPick(20, 20)) },
           'click a mark',
         ),
+        createElement(
+          'button',
+          { type: 'button', onClick: () => taken(props.isTaken(20, 20)) },
+          'press a mark',
+        ),
         createElement('button', { type: 'button', onClick: () => props.onRegion(region) }, 'region'),
       ),
   };
@@ -287,6 +292,8 @@ const handle = { id: 'handle-1' } as unknown as PdfDocumentHandle;
 const viewer = { document: handle } as unknown as ViewerApi;
 /** What the shell answered to a click of the drawing tool. */
 const picked = vi.fn();
+/** What the shell answered to a press of the drawing tool: whether a selected mark owns it. */
+const taken = vi.fn();
 let session: SessionStore;
 let actions: {
   openDialog: Mock;
@@ -661,34 +668,70 @@ describe('ViewerArea', () => {
     expect(attribute('text tool', 'data-page')).toBe('4');
   });
 
-  it.each([
-    ['shapes', true, 'shape'],
-    ['freetext', true, 'shape'],
-    // One gesture draws a link area; a mark under it is not asked.
-    ['link', false, null],
-  ] as const)('answers a click of the %s tool on a drawn mark: %s', async (tool, answer, key) => {
+  /** The drawn marks `kinds`, one over the other under the pointer, and a redaction area over them. */
+  async function stacked(tool: 'shapes' | 'freetext' | 'link', kinds: readonly ('shapes' | 'freetext')[]) {
     openTab();
     viewerChanged({
       ...viewer,
-      pointToPage: (x: number, y: number) => ({ pageIndex: 0, x, y }),
+      pointToPage: (x: number, y: number) => ({ pageIndex: 1, x, y }),
       pageGeometry: () => null,
       pageRect: () => null,
     } as unknown as ViewerApi);
     coreStore.set({ canvasTool: tool });
-    const box = { pageIndex: 0, boxes: [[10, 10, 40, 40]], label: '' };
-    marksStore.set({
-      targets: [
-        { ...box, key: 'shape', family: 'annotation', id: 'shape' },
-        { ...box, key: 'area', family: 'redaction', id: 'area' },
-      ] as never,
-    });
     mount();
+    for (const kind of kinds) await userEvent.click(screen.getByRole('button', { name: `create ${kind}` }));
+    const box = { pageIndex: 1, boxes: [[10, 10, 40, 40]], label: '' };
+    act(() => {
+      marksStore.set({
+        targets: [
+          ...kinds.map((kind) => ({
+            ...box,
+            key: markTargetKey('annotation', kind, 1),
+            family: 'annotation',
+            id: kind,
+          })),
+          { ...box, key: 'area', family: 'redaction', id: 'area' },
+        ] as never,
+      });
+      selectMarks([]);
+    });
     picked.mockClear();
+    taken.mockClear();
+  }
+
+  it.each([
+    ['shapes', ['shapes'], 'shapes'],
+    ['shapes', ['freetext'], 'freetext'],
+    ['freetext', ['freetext'], 'freetext'],
+    // A label is typed inside a drawn box.
+    ['freetext', ['shapes'], null],
+    ['freetext', ['freetext', 'shapes'], 'freetext'],
+    // One gesture draws a link area; a mark under it is not asked.
+    ['link', ['shapes'], null],
+  ] as const)('answers a click of the %s tool on drawn %j: %s is selected', async (tool, kinds, selected) => {
+    await stacked(tool, kinds);
     await userEvent.click(screen.getByRole('button', { name: 'click a mark' }));
-    expect(picked).toHaveBeenCalledExactlyOnceWith(answer);
-    expect(selectionStore.get().selectedKeys).toEqual(key === null ? [] : [key]);
+    expect(picked).toHaveBeenCalledExactlyOnceWith(selected !== null);
+    expect(selectionStore.get().selectedKeys).toEqual(
+      selected === null ? [] : [markTargetKey('annotation', selected, 1)],
+    );
     expect(coreStore.get().canvasTool).toBe(tool);
   });
+
+  it.each([
+    ['shapes', 'shapes', true, 'adjust'],
+    ['freetext', 'freetext', true, 'adjust'],
+    ['freetext', 'shapes', false, 'null'],
+  ] as const)(
+    'with the %s tool, a press on a selected %s mark is the mark’s: %s',
+    async (tool, kind, answer, mode) => {
+      await stacked(tool, [kind]);
+      act(() => selectMarks([markTargetKey('annotation', kind, 1)]));
+      expect(attribute('mark interaction', 'data-mode')).toBe(mode);
+      await userEvent.click(screen.getByRole('button', { name: 'press a mark' }));
+      expect(taken).toHaveBeenCalledExactlyOnceWith(answer);
+    },
+  );
 
   it('draws the reading-order boxes only while the accessibility panel is open', async () => {
     openTab();

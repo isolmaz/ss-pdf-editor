@@ -140,6 +140,57 @@ test('a shape and a redaction area are marked with two clicks', async ({ page })
   await expect(page.locator('[data-mark-family="redaction"]')).toHaveCount(1);
 });
 
+test('a drag after a stray click draws its own box, a click selects a drawn shape, and text is typed inside it', async ({
+  page,
+}) => {
+  await openPdf(page, 'label.pdf', labelledPdf('Label', 1));
+  await chooseTool(page, 'Annotate', 'Draw shape');
+  await expect(rightPanel(page, 'Shape')).toBeVisible();
+  const marks = page.locator('[data-ann]');
+  const selection = page.locator('[data-mark-selection="annotation"]');
+  const box = await sheet(page);
+  await page.mouse.click(box.x + 400, box.y + 500);
+  await page.mouse.move(box.x + 80, box.y + 220);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 300, box.y + 340, { steps: 6 });
+  await page.mouse.up();
+  await expect(marks).toHaveCount(1);
+  const drawn = await marks.locator('rect').boundingBox();
+  if (drawn === null) throw new Error('the shape is not drawn');
+  expect(Math.abs(drawn.x + drawn.width / 2 - (box.x + 190))).toBeLessThanOrEqual(2);
+  expect(Math.abs(drawn.y + drawn.height / 2 - (box.y + 280))).toBeLessThanOrEqual(2);
+
+  await page.keyboard.press('Escape');
+  await chooseTool(page, 'Annotate', 'Draw shape');
+  await expect(selection).toHaveCount(0);
+  await page.mouse.click(box.x + 190, box.y + 280);
+  await expect(selection).toHaveCount(1);
+  // No first corner waits: the next click on empty paper places one, and draws nothing.
+  await page.mouse.click(box.x + 400, box.y + 500);
+  await expect(marks).toHaveCount(1);
+  await page.keyboard.press('Escape');
+
+  await page.mouse.click(box.x + 190, box.y + 280);
+  // The shape is still selected when the text tool is armed; the click inside it is the text's.
+  await page.keyboard.press('t');
+  await expect(selection).toHaveCount(1);
+  await page.mouse.click(box.x + 120, box.y + 260);
+  const editor = page.getByRole('textbox', { name: 'Text to add to the page', exact: true });
+  await expect(editor).toBeFocused();
+  await page.keyboard.type('Label');
+  await page.keyboard.press('Control+Enter');
+  await expect(marks).toHaveCount(2);
+  // An empty box elsewhere lets go of the text; the next click on the text selects it again.
+  await page.mouse.click(box.x + 400, box.y + 600);
+  await expect(selection).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(editor).toHaveCount(0);
+  await page.mouse.click(box.x + 130, box.y + 270);
+  await expect(selection).toHaveCount(1);
+  await expect(editor).toHaveCount(0);
+  await expect(marks).toHaveCount(2);
+});
+
 test('a distance finished with a double click is in the exported file', async ({ page }) => {
   await openPdf(page, 'measure.pdf', labelledPdf('Measure', 1));
   await chooseTool(page, 'Annotate', 'Measure distance');

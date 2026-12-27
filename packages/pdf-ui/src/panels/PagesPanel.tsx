@@ -208,6 +208,8 @@ export function PagesPanel({
    * the reader's page again as soon as that changes.
    */
   const [moved, setMoved] = useState({ page: currentPage, from: currentPage });
+  // Forgotten while the reader is elsewhere, so coming back to the page does not bring it back.
+  if (moved.from !== currentPage) setMoved({ page: currentPage, from: currentPage });
   const focusPage = moved.from === currentPage ? moved.page : currentPage;
   const setFocusPage = (page: number) => setMoved({ page, from: currentPage });
   /** Anchor of a `Shift` range — the last page clicked or toggled. */

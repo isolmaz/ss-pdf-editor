@@ -105,7 +105,17 @@ export function ViewerArea({ session, tier, t, actions }: ViewerAreaProps) {
   const { color, opacity, thickness, fontSize } = useToolStyle(styledToolOf(canvasTool));
   const measureStyle = useToolStyle('measure');
   const annotationLayerTool = ANNOTATION_LAYER_TOOLS[canvasTool] ?? null;
-  const markMode = canvasTool === 'select' ? 'select' : adjustsSelection(canvasTool) ? 'adjust' : null;
+  /** Text is written inside a drawn shape, so the text tool reaches the marks that are text and no others. */
+  const isReached = (key: string) =>
+    canvasTool !== 'freetext' ||
+    visibleMarks.annotations.some(
+      (mark) => mark.kind === 'freetext' && markTargetKey('annotation', mark.id, mark.pageIndex) === key,
+    ) ||
+    existingAnnotations?.some(
+      (item) => item.subtype === 'FreeText' && markTargetKey('existing', item.id, item.pageIndex) === key,
+    ) === true;
+  const adjusts = adjustsSelection(canvasTool) && selectedKeys.every(isReached);
+  const markMode = canvasTool === 'select' ? 'select' : adjusts ? 'adjust' : null;
   const describe = useCallback((target: LinkTarget, click: LinkClick) => describeLink(t, target, click), [t]);
   if (activeHandle === null) return null;
   const isLink = (key: string) =>
@@ -177,12 +187,13 @@ export function ViewerArea({ session, tier, t, actions }: ViewerAreaProps) {
               }}
               onStart={clearMarkSelection}
               isTaken={(clientX, clientY) =>
-                adjustsSelection(canvasTool) &&
-                overSelection(viewer, currentMarkTargets(), selectedMarkKeys(), clientX, clientY)
+                adjusts && overSelection(viewer, currentMarkTargets(), selectedMarkKeys(), clientX, clientY)
               }
               onPick={(clientX, clientY) => {
                 if (!adjustsSelection(canvasTool)) return false;
-                const drawn = currentMarkTargets().filter((target) => target.family === 'annotation');
+                const drawn = currentMarkTargets().filter(
+                  (target) => target.family === 'annotation' && isReached(target.key),
+                );
                 const mark = markAt(viewer, drawn, clientX, clientY);
                 if (mark === undefined) return false;
                 selectMarks([mark.key]);

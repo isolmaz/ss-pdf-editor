@@ -82,10 +82,10 @@ export function PropertiesFacts({
             attachments={facts?.attachments ?? []}
             signatures={facts?.signatures ?? []}
             trustRoots={trustRoots}
-            onRemoveTrustRoot={(id) => void removeTrustRootById(id, t)}
+            onRemoveTrustRoot={(id) => removeTrustRootById(id, t)}
             onImportTrustRoots={(imported) => void importTrustRoots(imported, t)}
             revocationLists={revocationLists}
-            onRemoveRevocationList={(id) => void removeRevocationListById(id, t)}
+            onRemoveRevocationList={(id) => removeRevocationListById(id, t)}
             onImportRevocationLists={(imported) => void importRevocationLists(imported, t)}
             security={facts?.security ?? null}
             loading={facts === null}

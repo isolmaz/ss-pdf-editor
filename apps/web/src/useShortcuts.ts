@@ -573,8 +573,8 @@ export function useShellShortcuts(shortcuts: ShellShortcuts): void {
         const bare = binding.chords.some((chord) => chord.bare === true);
         if (composite && (binding.group === 'page' || bare)) continue;
         if (walksItself && binding.repeats === true) continue;
-        // A view that selects pages (the page list, the organize grid) answers Ctrl+A and Delete
-        // itself: the marks on the pages are not what they mean there.
+        // In a view that selects pages (the page list, the organize grid) Ctrl+A selects pages, and
+        // Delete never removes the marks on them.
         if (ownsSelection && (binding.id === 'edit.select-all-marks' || binding.id === 'edit.delete-mark')) {
           continue;
         }

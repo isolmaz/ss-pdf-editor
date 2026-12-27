@@ -541,13 +541,31 @@ function skipArray(buffer: Uint8Array, from: number, level = 0): number {
   return buffer.length;
 }
 
-/** `/Name#20With#28escapes` → `Name With(escapes)` (§7.3.5). */
+const NAME_BYTES = new TextDecoder('utf-8', { fatal: true });
+
+/**
+ * `/Name#20With#28escapes` → `Name With(escapes)` (§7.3.5). Bytes beyond ASCII are read as UTF-8, the
+ * way MuPDF spells a dictionary key, so the name finds its resource; bytes that are none stay single.
+ */
 function decodeNameEscapes(name: string): string {
-  if (!name.includes('#')) return name;
-  return name.replace(/#([0-9a-fA-F]{2})/g, (_match, hex: string) =>
+  const bytes = name.replace(/#([0-9a-fA-F]{2})/g, (_match, hex: string) =>
     String.fromCharCode(Number.parseInt(hex, 16)),
   );
+  if (!/[\x80-\xff]/.test(bytes)) return bytes;
+  try {
+    return NAME_BYTES.decode(Uint8Array.from(bytes, (char) => char.charCodeAt(0)));
+  } catch {
+    return bytes;
+  }
 }
+
+/** The operand that names `name` in a content stream: the reverse of what `readInstructions` returns. */
+export const nameToken = (name: string): string =>
+  `/${Array.from(new TextEncoder().encode(name), (byte) =>
+    byte > 0x20 && byte < 0x7f && byte !== 0x23 && isRegular(byte)
+      ? String.fromCharCode(byte)
+      : `#${byte.toString(16).padStart(2, '0')}`,
+  ).join('')}`;
 
 /**
  * The content stream as instructions. `null` means the buffer is not a content stream

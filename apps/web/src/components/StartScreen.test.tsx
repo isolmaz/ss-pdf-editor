@@ -347,6 +347,10 @@ describe('StartScreen recent list', () => {
     expect(names(container)).toEqual(['Apple invoice.pdf', 'Mango notes.pdf']);
     expect(loadRecentDocuments().map((entry) => entry.id)).toEqual(['b', 'c']);
     expect(handles.deleteRecentHandle).toHaveBeenCalledExactlyOnceWith('a');
+    // An earlier opening of the same file left a handle no entry names: it goes as well.
+    await vi.waitFor(() =>
+      expect(handles.pruneRecentHandles).toHaveBeenCalledExactlyOnceWith(new Set(['b', 'c'])),
+    );
   });
 
   it('clears the list only after the confirmation, and prunes every handle nothing else needs', async () => {
@@ -383,13 +387,26 @@ describe('StartScreen recent list', () => {
     expect(loadRecentDocuments()).toEqual([]);
   });
 
-  it.each([
-    ['an enumeration that failed', { drafts: [], unreadable: [], enumerationFailed: true }],
-    ['a manifest that could not be read', { drafts: [manifest('drafted')], unreadable: ['broken.json'] }],
-  ])('prunes no handle when the vault inventory is incomplete: %s', async (_name, inventory) => {
+  it('keeps the handle of a draft that cannot be read: its file name says whose it is', async () => {
     seed();
     const storage = memoryStorage();
-    storage.inventory = inventory;
+    storage.inventory = { drafts: [manifest('drafted')], unreadable: ['broken.json'] };
+    persistenceStore.set({ draftStorage: storage });
+    const user = userEvent.setup();
+    render(screenFor());
+
+    await user.click(screen.getByRole('button', { name: t('home.clearList') }));
+    await user.click(screen.getByRole('button', { name: t('home.clearYes') }));
+
+    await vi.waitFor(() =>
+      expect(handles.pruneRecentHandles).toHaveBeenCalledExactlyOnceWith(new Set(['drafted', 'broken'])),
+    );
+  });
+
+  it('prunes no handle when the drafts cannot be listed', async () => {
+    seed();
+    const storage = memoryStorage();
+    storage.inventory = { drafts: [], unreadable: [], enumerationFailed: true };
     persistenceStore.set({ draftStorage: storage });
     const user = userEvent.setup();
     render(screenFor());

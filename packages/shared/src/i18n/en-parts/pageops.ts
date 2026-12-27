@@ -28,8 +28,8 @@ export const pageopsPart = {
   'op.note.merge.outlineLost': 'Base document had {expected} bookmark(s), result retained {actual}.',
   'op.note.merge.sharedFields':
     '{count} form field name(s) appear in more than one merged document; fields with the same name now share one value.',
-  'op.note.merge.fieldsApart':
-    '{count} form field name(s) belong to fields of different kinds; these fields stay separate.',
+  'op.note.merge.fieldsRenamed':
+    'Form fields with the name of another field but a different value or type got a new name: {names}.',
   'op.note.merge.verified': 'Merge verified: {pages} page(s).',
   'op.note.merge.interleaved':
     'Front and back sides alternated: {fronts} front page(s) and {backs} back page(s).',

@@ -40,6 +40,7 @@ describe('the open store', () => {
       waitingPrompts: [],
       promptsAnswered: 0,
       queue: null,
+      unanswered: null,
       lockedTabs: new Map(),
       selectedPages: [],
       pendingHomeCommand: null,

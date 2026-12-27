@@ -24,6 +24,7 @@ const doc = (id: string, name: string, extra: { starred?: boolean; openedAt?: nu
   name,
   sizeBytes: 10,
   pageCount: 2,
+  sha256: `sha-${id}`,
   openedAt: extra.openedAt ?? 1,
   ...(extra.starred === undefined ? {} : { starred: extra.starred }),
 });
@@ -58,8 +59,8 @@ describe('recent documents', () => {
 
   it('stamps the opening time when none is given', () => {
     vi.spyOn(Date, 'now').mockReturnValue(4242);
-    const { id, name, sizeBytes, pageCount } = doc('a', 'one.pdf');
-    expect(addRecentDocument({ id, name, sizeBytes, pageCount })[0]?.openedAt).toBe(4242);
+    const { openedAt: _, ...item } = doc('a', 'one.pdf');
+    expect(addRecentDocument(item)[0]?.openedAt).toBe(4242);
     vi.restoreAllMocks();
   });
 

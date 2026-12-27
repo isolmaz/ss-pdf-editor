@@ -17,14 +17,14 @@
  *  - The group of a soft mask is content of its own that the engine does not edit: it is drawn on a
  *    temporary page, redacted there with the same marks, and put back as a copy.
  *  - A tiling pattern is repeated, so nothing in its cell lies in one place. A shape painted with a
- *    pattern that holds a picture and is only partly under a mark is reported (`pictureLeft`), and so
- *    is a mesh shading, whose stream is a picture too.
+ *    pattern that holds a picture and is only partly under a mark is reported (`pictureLeft`), as is one
+ *    with a drawing that shows whole nowhere else, and a mesh shading, whose stream is a picture too.
  *  - A pattern or soft mask nothing paints with any more leaves the page's resources, or the file
  *    would still hold it.
  *
  * The content is MuPDF's own output here: every operator has its operands and its resource, a paint
  * operator has a path, `q` and `Q` match, and the forms are copies made for this page and this place,
- * so they are edited in place.
+ * so they are edited in place. Each starts from the default graphics state (`redact-state.ts`).
  */
 
 import type { PDFDocument, PDFObject, Rect } from 'mupdf';
@@ -34,10 +34,12 @@ import {
   IDENTITY,
   type Instruction,
   type Matrix,
+  nameToken,
   readInstructions,
   transformPoint,
 } from './accessibility';
 import { PATH_CONSTRUCTION } from './content-scan';
+import { streamBytes } from './redact-leaks';
 import { dictionaryUnder, keysOf } from './sanitize-graph';
 
 type Point = readonly [number, number];
@@ -78,6 +80,9 @@ const PAINT: Readonly<Record<string, PathPaint>> = {
 const PAINT_WITH_COLOUR: ReadonlySet<string> = new Set(['Tj', 'TJ', "'", '"', 'BI']);
 const FILL_COLOUR: ReadonlySet<string> = new Set(['cs', 'sc', 'scn', 'g', 'rg', 'k']);
 const STROKE_COLOUR: ReadonlySet<string> = new Set(['CS', 'SC', 'SCN', 'G', 'RG', 'K']);
+
+/** The state of text a form starts with; MuPDF writes the page's next to its text, not at the form. */
+const TEXT_DEFAULTS: Readonly<Record<string, number>> = { Tc: 0, Tw: 0, Tz: 100, Ts: 0, Tr: 0 };
 
 const encoder = new TextEncoder();
 
@@ -122,22 +127,28 @@ function mapped(matrix: Matrix, x: number, y: number): Point {
 const mappedBox = (matrix: Matrix, box: Rect): Rect =>
   boxOf(corners(box).map(([x, y]) => mapped(matrix, x, y)));
 
-function inverted([a, b, c, d, e, f]: Matrix): Matrix | null {
+export function inverted([a, b, c, d, e, f]: Matrix): Matrix | null {
   const det = a * d - b * c;
   if (det === 0) return null;
   return [d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det];
 }
 
 /** A `/Matrix` entry; the identity when there is none. */
-function matrixOf(owner: PDFObject): Matrix {
+export function matrixOf(owner: PDFObject): Matrix {
   const values = readNumbers(owner.get('Matrix'));
   return values.length === 6 ? (values as unknown as Matrix) : IDENTITY;
 }
 
-/** The `/BBox` of a form placed by `place`, in user space; `null` for a form without one. */
-function boxUnder(form: PDFObject, place: Matrix): Rect | null {
+/** The corners of the `/BBox` of a form placed by `place`, in user space; none for a form without one. */
+function boxPoints(form: PDFObject, place: Matrix): Point[] {
   const box = readNumbers(form.get('BBox'));
-  return box.length === 4 ? mappedBox(place, box as unknown as Rect) : null;
+  return box.length === 4 ? corners(box as unknown as Rect).map(([x, y]) => mapped(place, x, y)) : [];
+}
+
+/** The box around them, or `null`. */
+function boxUnder(form: PDFObject, place: Matrix): Rect | null {
+  const points = boxPoints(form, place);
+  return points.length === 0 ? null : boxOf(points);
 }
 
 const numbersIn = (instruction: Instruction): number[] =>
@@ -318,13 +329,16 @@ export const digits = (value: number): string => value.toFixed(9).replace(/\.?0+
 
 interface GraphicsState {
   ctm: Matrix;
-  /** The box of the clip in force, in user space. */
+  /** The box of the clip in force, in user space, and the paths that make it up. */
   clip: Rect;
+  clipPaths: readonly Area[];
   lineWidth: number;
   /** The patterns that fill and stroke, and the graphics state whose soft mask is in force, by name. */
   fill: string | null;
   stroke: string | null;
   mask: string | null;
+  /** The operators that set the state of text to something else than its default. */
+  text: ReadonlySet<string>;
 }
 
 /** A replacement for the bytes `start`–`end` of a content stream. */
@@ -359,25 +373,22 @@ export interface ArtErasure {
   pictureLeft: boolean;
 }
 
-/** The bytes a stream decodes to. */
-function streamBytes(stream: PDFObject): Uint8Array {
-  const buffer = stream.readStream();
-  try {
-    return new Uint8Array(buffer.asUint8Array());
-  } finally {
-    buffer.destroy();
-  }
-}
-
 /** Shading types 4 to 7 are meshes: a stream of points and colours, as good as a picture. */
 function isMesh(shading: PDFObject | null): boolean {
   const type = shading?.get('ShadingType');
   return type?.isNumber() === true && type.asNumber() >= 4;
 }
 
+/** Whether a pattern is a cell that repeats, not a colour gradient. */
+const isTiling = (pattern: PDFObject): boolean => {
+  const type = pattern.get('PatternType');
+  return type.isNumber() && type.asNumber() === 1;
+};
+
 /** Whether a tiling pattern, a shading pattern or a form holds an image or a mesh, however deep. */
 function holdsPicture(entry: PDFObject, seen: Set<number>): boolean {
-  if (!entry.isStream()) return isMesh(dictionaryUnder(entry, 'Shading'));
+  if (isMesh(dictionaryUnder(entry, 'Shading'))) return true;
+  if (!entry.isStream()) return false;
   const number = entry.asIndirect();
   if (seen.has(number)) return false;
   seen.add(number);
@@ -397,74 +408,65 @@ function holdsPicture(entry: PDFObject, seen: Set<number>): boolean {
   return found;
 }
 
-/** Whether a cell of a tiling pattern is as large as `shape`, which then shows it once, as a picture. */
-function fillsOneCell(pattern: PDFObject, base: Matrix, shape: Rect): boolean {
-  if (!pattern.isStream()) return false;
-  const step = (key: string): number => pattern.get(key).asNumber();
-  const cell = mappedBox(concatMatrix(matrixOf(pattern), base), [0, 0, step('XStep'), step('YStep')]);
-  return cell[2] - cell[0] >= shape[2] - shape[0] && cell[3] - cell[1] >= shape[3] - shape[1];
+/** A filled shape or a clip, worked out only when a pattern under a mark asks for it. */
+type Area = () => readonly Line[];
+
+/** Cells looked at along each side of a shape: enough to find one that shows, few for fine hatching. */
+const CELLS_PER_SIDE = 64;
+
+/** Whether all of `box` lies in one part of `area`, clear of its outline. */
+function fullyIn(area: readonly Line[], box: Rect): boolean {
+  const outline = area.flatMap((line) => segmentsOf({ ...line, closed: true }));
+  if (outline.some(([from, to]) => stretchUnder(from, to, box) !== null)) return false;
+  // No outline runs through the box: a part covers all of it or none. In two parts at once it can be a hole.
+  return area.filter((line) => polygonUnder(line.points, box)).length === 1;
+}
+
+/**
+ * Whether a tiling pattern shows a whole cell away from the marks, in every one of `areas` (the shape
+ * and the clips it is painted through). The drawing in the cell is then on the page to be seen, and
+ * says nothing about what lay under a mark. Otherwise the mark may have covered the one place that
+ * showed it, and the cell would keep it.
+ */
+function showsElsewhere(
+  pattern: PDFObject,
+  base: Matrix,
+  areas: readonly Area[],
+  marks: readonly Rect[],
+): boolean {
+  const place = concatMatrix(matrixOf(pattern), base);
+  const back = inverted(place);
+  const cell = readNumbers(pattern.get('BBox'));
+  const steps = [pattern.get('XStep').asNumber(), pattern.get('YStep').asNumber()] as const;
+  if (back === null || cell.length !== 4 || steps[0] === 0 || steps[1] === 0) return false;
+  const outlines = areas.map((area) => area());
+  const [x0, y0, x1, y1] = boxOf(corners(cell as unknown as Rect));
+  const shape = mappedBox(back, boxOf((outlines[0] as readonly Line[]).flatMap((line) => line.points)));
+  /** The offsets along one axis at which a cell fits in the shape's box. */
+  const offsets = (from: number, to: number, step: number): number[] => {
+    const size = Math.abs(step);
+    const first = Math.ceil(from / size);
+    const count = Math.floor(to / size) - first + 1;
+    const stride = Math.max(1, Math.ceil(count / CELLS_PER_SIDE));
+    const looked = Math.max(0, Math.ceil(count / stride));
+    return Array.from({ length: looked }, (_, at) => (first + at * stride) * size);
+  };
+  const down = offsets(shape[1] - y0, shape[3] - y1, steps[1]);
+  return offsets(shape[0] - x0, shape[2] - x1, steps[0]).some((x) =>
+    down.some((y) => {
+      const box = mappedBox(place, [x0 + x, y0 + y, x1 + x, y1 + y]);
+      return !marks.some((mark) => overlaps(box, mark)) && outlines.every((outline) => fullyIn(outline, box));
+    }),
+  );
 }
 
 /** `source` as a new dictionary without the entries `keys`. */
-function copyWithout(doc: PDFDocument, source: PDFObject, ...keys: readonly string[]): PDFObject {
+export function copyWithout(doc: PDFDocument, source: PDFObject, ...keys: readonly string[]): PDFObject {
   const copy = doc.newDictionary();
   source.forEach((value, name) => {
     if (!keys.includes(String(name))) copy.put(name, value);
   });
   return copy;
-}
-
-/**
- * Give every form a page can draw resources of its own. A form without `/Resources` draws with those of
- * the page or form around it, but the engine's redaction looks nowhere else and leaves out what it
- * does not find: text, images and states far from any mark. Such a form becomes a copy that names the
- * resources around it, because another page can draw the same form with others.
- */
-export function settleResources(doc: PDFDocument, page: PDFObject): void {
-  const seen = new Set<number>();
-  const settle = (owner: PDFObject, resources: PDFObject): void => {
-    // An object of its own: the copies name it, and it lists them.
-    const own = doc.addObject(copyWithout(doc, resources, 'XObject', 'ExtGState'));
-    let copied = false;
-    const settled = (form: PDFObject): PDFObject => {
-      if (!form.isStream() || readName(form.get('Subtype')) !== 'Form') return form;
-      const inner = dictionaryUnder(form, 'Resources');
-      if (inner !== null) {
-        if (!seen.has(form.asIndirect())) {
-          seen.add(form.asIndirect());
-          settle(form, inner);
-        }
-        return form;
-      }
-      const dictionary = copyWithout(doc, form, 'Resources', 'Filter', 'DecodeParms', 'Length');
-      dictionary.put('Resources', own);
-      copied = true;
-      return doc.addStream(streamBytes(form), dictionary);
-    };
-
-    const objects = doc.newDictionary();
-    dictionaryUnder(resources, 'XObject')?.forEach((entry, name) => {
-      objects.put(name, settled(entry));
-    });
-    const states = doc.newDictionary();
-    dictionaryUnder(resources, 'ExtGState')?.forEach((entry, name) => {
-      const mask = dictionaryUnder(entry, 'SMask');
-      if (mask === null) {
-        states.put(name, entry);
-        return;
-      }
-      const ownMask = copyWithout(doc, mask, 'G');
-      ownMask.put('G', settled(mask.get('G')));
-      const state = copyWithout(doc, entry, 'SMask');
-      state.put('SMask', ownMask);
-      states.put(name, state);
-    });
-    own.put('XObject', objects);
-    own.put('ExtGState', states);
-    if (copied) owner.put('Resources', own);
-  };
-  const resources = page.getInheritable('Resources');
-  if (resources.isDictionary()) settle(page, resources);
 }
 
 /** A copy of the form `group`, drawn under `ctm`, redacted with the marks of the page. */
@@ -504,6 +506,7 @@ export function eraseArt(
     owner: PDFObject,
     base: Matrix,
     clip: Rect,
+    clipPaths: readonly Area[],
   ): Uint8Array | null => {
     const instructions = readInstructions(content);
     if (instructions === null) {
@@ -518,7 +521,16 @@ export function eraseArt(
     const usedPatterns = new Set<string>();
     const usedMasks = new Set<string>();
     const selections: { readonly pattern: string; readonly instruction: Instruction }[] = [];
-    let state: GraphicsState = { ctm: base, clip, lineWidth: 1, fill: null, stroke: null, mask: null };
+    let state: GraphicsState = {
+      ctm: base,
+      clip,
+      clipPaths,
+      lineWidth: 1,
+      fill: null,
+      stroke: null,
+      mask: null,
+      text: new Set(),
+    };
     const stack: GraphicsState[] = [];
     let pathStart = -1;
     let clipRule: string | null = null;
@@ -554,11 +566,13 @@ export function eraseArt(
           lines.map((line) => line.points),
         )
         .map((points) => ({ points, closed: true }));
-    /** A shape is painted with `pattern` and part of it lay under a mark. */
-    const checkPattern = (pattern: string | null, shape: Rect): void => {
+    /** A shape is painted with `pattern` and part of it lay under a mark; `null` is a stroke's shape. */
+    const checkPattern = (pattern: string | null, shape: Area | null): void => {
       if (pattern === null) return;
       const entry = resource('Pattern', pattern);
-      if (holdsPicture(entry, new Set()) || fillsOneCell(entry, base, shape)) result.pictureLeft = true;
+      const shown = (): boolean =>
+        shape !== null && showsElsewhere(entry, base, [shape, ...state.clipPaths], marks);
+      if (holdsPicture(entry, new Set()) || (isTiling(entry) && !shown())) result.pictureLeft = true;
     };
 
     const paintPath = (paint: PathPaint, index: number): void => {
@@ -598,8 +612,8 @@ export function eraseArt(
             : '';
           fillLeft = fill !== '';
           strokeLeft = stroke !== '';
-          if (filled && fillLeft) checkPattern(state.fill, box);
-          if (stroked && strokeLeft) checkPattern(state.stroke, box);
+          if (filled && fillLeft) checkPattern(state.fill, () => lines);
+          if (stroked && strokeLeft) checkPattern(state.stroke, null);
           // A clip that lay wholly under a mark leaves nothing to draw in.
           const clipPath =
             rule === null ? '' : pathText(outside(lines), `${rule} n`) || `0 0 0 0 re ${rule} n `;
@@ -611,7 +625,10 @@ export function eraseArt(
         }
       }
       if (fillLeft || strokeLeft) painted(fillLeft ? state.fill : null, strokeLeft ? state.stroke : null);
-      if (rule !== null) state.clip = intersection(state.clip, box);
+      if (rule !== null) {
+        state.clip = intersection(state.clip, box);
+        state.clipPaths = [...state.clipPaths, () => linesOf(run, ctm, false)];
+      }
     };
 
     const paintShading = (instruction: Instruction): void => {
@@ -621,14 +638,12 @@ export function eraseArt(
       result.touched = true;
       if (isMesh(resource('Shading', name))) result.pictureLeft = true;
       const around = pathText(outside([{ points: corners(state.clip), closed: true }]), 'W n');
-      replace(instruction, instruction, around === '' ? '' : `q ${around}/${name} sh Q`);
+      replace(instruction, instruction, around === '' ? '' : `q ${around}${nameToken(name)} sh Q`);
     };
 
     const useState = (instruction: Instruction): void => {
       const name = nameIn(instruction) as string;
       const entry = resource('ExtGState', name);
-      const width = entry.get('LW');
-      if (width.isNumber()) state.lineWidth = width.asNumber();
       if (entry.get('SMask').isNull()) return;
       const mask = dictionaryUnder(entry, 'SMask');
       state.mask = mask === null ? null : name;
@@ -637,19 +652,25 @@ export function eraseArt(
       // The same state can be set again under another matrix: each use gets a mask of its own.
       state.mask = `${name}-${instruction.start}`;
       (dictionaryUnder(resources, 'ExtGState') as PDFObject).put(state.mask, redacted);
-      replace(instruction, instruction, `/${state.mask} gs`);
+      replace(instruction, instruction, `${nameToken(state.mask)} gs`);
     };
 
     const drawObject = (instruction: Instruction): void => {
       const entry = resource('XObject', nameIn(instruction) as string);
-      // A stencil image is painted with the fill colour; a form sets the colours it paints with.
+      // A stencil image is painted with the fill colour; a form starts by setting its own (`settleForms`).
       painted(entry.get('ImageMask').isNull() ? null : state.fill);
       if (readName(entry.get('Subtype')) !== 'Form') return;
       const place = concatMatrix(matrixOf(entry), state.ctm);
       const box = boxUnder(entry, place);
       const inner = box === null ? state.clip : intersection(state.clip, box);
-      const erased = eraseStream(streamBytes(entry), entry, place, inner);
+      const edge: Area = () => [{ points: boxPoints(entry, place), closed: true }];
+      const paths = box === null ? state.clipPaths : [...state.clipPaths, edge];
+      const erased = eraseStream(streamBytes(entry), entry, place, inner, paths);
       if (erased !== null) entry.writeStream(erased);
+      if (state.text.size === 0) return;
+      const resets = [...state.text].map((operator) => `${TEXT_DEFAULTS[operator]} ${operator} `).join('');
+      const name = nameToken(nameIn(instruction) as string);
+      replace(instruction, instruction, `q ${resets}${name} Do Q`);
     };
 
     for (const [index, instruction] of instructions.entries()) {
@@ -666,7 +687,12 @@ export function eraseArt(
         state.ctm = concatMatrix(numbersIn(instruction) as unknown as Matrix, state.ctm);
       } else if (operator === 'w') state.lineWidth = numbersIn(instruction)[0] as number;
       else if (operator === 'W' || operator === 'W*') clipRule = operator;
-      else if (operator === 'gs') useState(instruction);
+      else if (operator in TEXT_DEFAULTS) {
+        const text = new Set(state.text);
+        if (numbersIn(instruction)[0] === TEXT_DEFAULTS[operator]) text.delete(operator);
+        else text.add(operator);
+        state.text = text;
+      } else if (operator === 'gs') useState(instruction);
       else if (operator === 'sh') paintShading(instruction);
       else if (operator === 'Do') drawObject(instruction);
     }
@@ -690,7 +716,9 @@ export function eraseArt(
 
   // The engine leaves a page exactly one content stream, its own.
   const contents = page.get('Contents');
-  const erased = eraseStream(streamBytes(contents), page, IDENTITY, visible);
+  const erased = eraseStream(streamBytes(contents), page, IDENTITY, visible, [
+    () => [{ points: corners(visible), closed: true }],
+  ]);
   if (erased !== null) contents.writeStream(erased);
   return result;
 }

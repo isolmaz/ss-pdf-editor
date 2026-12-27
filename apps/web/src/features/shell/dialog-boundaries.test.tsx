@@ -235,4 +235,14 @@ describe('a dialog that cannot be loaded', () => {
     expect(openStore.get().passwordPrompt).toBeNull();
     expect(onSubmit).not.toHaveBeenCalled();
   });
+
+  it('answers the question of every locked file when none can be asked', async () => {
+    await openUnloadable(<PasswordPromptHost t={t} onSubmit={unused} onGivenUp={unused} />, () => {
+      askPassword({ file: new File(['x'], 'one.pdf'), incorrect: false });
+      askPassword({ file: new File(['x'], 'two.pdf'), incorrect: false });
+    });
+    await vi.waitFor(() =>
+      expect(openStore.get()).toMatchObject({ passwordPrompt: null, waitingPrompts: [] }),
+    );
+  });
 });

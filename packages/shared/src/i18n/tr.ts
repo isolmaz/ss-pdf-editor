@@ -285,6 +285,9 @@ export const tr = {
     'Kalıcı karartma aracıyla silinecek yerin üzerine kutu çizin, sonra uygulayın.',
   'error.measurement-refused.message': '{page}. sayfadaki ölçüm kaydedilemiyor.',
   'error.measurement-refused.hint': 'Ölçümü seçip silin ve yeniden ölçün.',
+  'error.typed-text-refused.message':
+    '{page}. sayfaya yazılan metinde hiçbir yazı tipinde bulunmayan karakterler var: {chars}',
+  'error.typed-text-refused.hint': 'Bu metni seçip silin ve bu karakterler olmadan yeniden yazın.',
   'error.link-address-missing.message': 'Bağlantının açacağı adresi yazın.',
   'error.link-address-missing.hint': 'Adres https://, http:// veya mailto: ile başlamalı.',
   'error.link-address-refused.message': 'Bağlantı bu adresi açamaz.',

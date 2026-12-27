@@ -45,6 +45,8 @@ export const enginesPart = {
   'op.note.redact.attachmentsRemoved': '{count} ek kaldırıldı.',
   'op.note.redact.tagTextRemoved':
     'Karartılan sayfalardaki etiketlerin {count} alternatif ya da yerine geçen metni kaldırıldı; sayfa metnini yineliyorlardı.',
+  'op.note.redact.privateDataRemoved':
+    'Karartılan sayfalardaki {count} üst veri paketi ve uygulamaya özgü kayıt kaldırıldı; sayfa metnini yineleyebilirler.',
   'op.note.redact.fieldsRemoved': 'İşaretli alanların altındaki {count} form alanı kaldırıldı.',
   'op.note.redact.xfaDropped':
     'XFA form tanımı ve verisi atıldı: kaldırılan alanların değerlerini hâlâ taşıyorlardı. Kalan form alanları değerlerini korur.',

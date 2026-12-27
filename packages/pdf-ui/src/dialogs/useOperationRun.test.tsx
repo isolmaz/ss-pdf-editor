@@ -7,7 +7,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import type { OperationReport } from 'pdf-core';
 import { createTranslator, ToolError } from 'pdf-shared';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OperationDialogSpec, OperationRunContext, OpRunContext, OpRunResult } from './types';
 import { useOperationRun } from './useOperationRun';
 
@@ -154,6 +154,23 @@ describe('useOperationRun', () => {
       result.current.cancel();
     });
     expect(result.current.status).toBe('cancelled');
+  });
+
+  it('holds a result back for one task, so a waiting cancel is answered before anything shows it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const job = pending();
+      const { result } = renderHook(() => useOperationRun());
+      act(() => result.current.run(job.spec, {}, context));
+      // Every microtask of the run is over and React has drawn what it published.
+      await act(async () => job.resolve(produced));
+      expect(result.current.status).toBe('running');
+      act(() => result.current.cancel());
+      await act(async () => void vi.runAllTimers());
+      expect(result.current.status).toBe('cancelled');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('treats a rejection after a cancel as control flow, not as a failure', async () => {

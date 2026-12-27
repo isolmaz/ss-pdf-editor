@@ -267,6 +267,9 @@ export const en: Record<MessageKey, string> = {
   'error.redaction-no-marks.hint': 'Draw a box over the area to erase with the Redact tool, then apply.',
   'error.measurement-refused.message': 'The measurement on page {page} cannot be saved.',
   'error.measurement-refused.hint': 'Select the measurement, delete it and measure again.',
+  'error.typed-text-refused.message':
+    'The typed text on page {page} has characters that none of the available fonts contain: {chars}',
+  'error.typed-text-refused.hint': 'Select that text, delete it and type it again without these characters.',
   'error.link-address-missing.message': 'Enter the address the link opens.',
   'error.link-address-missing.hint': 'Start it with https://, http:// or mailto:.',
   'error.link-address-refused.message': 'A link cannot open this address.',

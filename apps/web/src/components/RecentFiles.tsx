@@ -8,7 +8,7 @@ import { FilePdf, Info, Star, X } from '@phosphor-icons/react';
 import { formatBytes, type Translator } from 'pdf-shared';
 import { Button } from 'pdf-ui/ui';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { readInventory } from '../features/persistence/draft-vault';
+import { forgetUnneededHandles, readInventory } from '../features/persistence/draft-vault';
 import {
   clearRecentDocuments,
   loadRecentDocuments,
@@ -16,22 +16,14 @@ import {
   removeRecentDocument,
   toggleStarRecentDocument,
 } from '../recent';
-import { deleteRecentHandle, pruneRecentHandles } from '../recent-handles';
+import { deleteRecentHandle } from '../recent-handles';
 
 /** How many files are listed until all are asked for. */
 const SHORT_LIST = 5;
 
-/**
- * After the list is cleared, forget the file handles nothing else needs. A tab open now and a
- * draft the vault still holds both reopen their file through the handle — a restored tab
- * without it could only be downloaded — so those stay. An inventory that could not be read completely
- * prunes nothing: the same refusal the vault's own cleanup makes, because not knowing what is
- * referenced is not the same as nothing being referenced.
- */
-async function forgetUnneededHandles(openIds: ReadonlySet<string>): Promise<void> {
-  const inventory = await readInventory();
-  if (inventory.enumerationFailed === true || inventory.unreadable.length > 0) return;
-  await pruneRecentHandles(new Set([...openIds, ...inventory.drafts.map((draft) => draft.id)]));
+/** After entries left the list, forget the file handles nothing else needs. */
+async function forgetHandlesLeft(openIds: ReadonlySet<string>): Promise<void> {
+  await forgetUnneededHandles(openIds, await readInventory());
 }
 
 export interface RecentFilesProps {
@@ -120,6 +112,7 @@ export function RecentFiles({ t, onSelect, openIds, busy }: RecentFilesProps) {
     const at = shown.indexOf(item);
     setItems(removeRecentDocument(item.id));
     void deleteRecentHandle(item.id);
+    void forgetHandlesLeft(openIds);
     // The row and its button are gone: the next one takes the focus, or the list's own name.
     requestAnimationFrame(() => {
       const next = listRef.current?.querySelectorAll<HTMLElement>('[data-remove]');
@@ -284,7 +277,7 @@ export function RecentFiles({ t, onSelect, openIds, busy }: RecentFilesProps) {
                 size="base"
                 onClick={() => {
                   setItems(clearRecentDocuments());
-                  void forgetUnneededHandles(openIds);
+                  void forgetHandlesLeft(openIds);
                   setConfirmClear(false);
                   heading.current?.focus();
                 }}

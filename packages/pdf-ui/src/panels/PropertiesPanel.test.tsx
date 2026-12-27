@@ -909,6 +909,53 @@ describe('PropertiesPanel revocation lists', () => {
     fireEvent.change(crlPicker(), { target: { files: [] } });
     expect(onImportRevocationLists).not.toHaveBeenCalled();
   });
+
+  it('still says which files were refused after the facts were read again for the imported ones', async () => {
+    const lists = { onImportTrustRoots: vi.fn(), onImportRevocationLists: vi.fn() };
+    const { container, rerender } = show(lists);
+    const bad = new File(['nothing'], 'notes.pem');
+    const user = userEvent.setup();
+    const roots = container.querySelector('input[accept*=".crt"]') as HTMLInputElement;
+    await user.upload(roots, [new File([await crlFile('x')], 'x.crl'), bad]);
+    const noRoot = await screen.findByText(t('props.sig.roots.none'));
+    expect(noRoot).toBeTruthy();
+    await user.upload(crlPicker(), [
+      new File([await crlFile('Good CA')], 'good.crl'),
+      new File(['no'], 'bad.crl'),
+    ]);
+    const refused = t('props.sig.crls.addedRefused', { count: 1, refused: 1 });
+    expect(await screen.findByText(refused)).toBeTruthy();
+
+    rerender(<PropertiesPanel {...baseProps} {...lists} loading />);
+    rerender(<PropertiesPanel {...baseProps} {...lists} />);
+    expect(screen.getByText(refused)).toBeTruthy();
+    expect(screen.getByText(t('props.sig.roots.none'))).toBeTruthy();
+  });
+
+  it.each([
+    ['certificate', 'Remove'],
+    ['CRL', 'Remove CRL Test CA'],
+  ])('takes one %s back per press: its button waits until that is stored', async (_kind, name) => {
+    const stored = Promise.withResolvers<void>();
+    const remove = vi.fn(() => stored.promise);
+    show(
+      name === 'Remove'
+        ? { trustRoots: [{ id: 'root-a', label: 'Root A' }], onRemoveTrustRoot: remove }
+        : { revocationLists: [list()], onRemoveRevocationList: remove },
+    );
+    const button = screen.getByRole('button', { name });
+    const user = userEvent.setup();
+    await user.click(button);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    await user.click(button);
+    expect(remove).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(button);
+    // The browser refused to store it: the entry is still there and can be tried again.
+    stored.resolve();
+    await waitFor(() => expect(button.getAttribute('aria-disabled')).not.toBe('true'));
+    await user.click(button);
+    expect(remove).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('PropertiesPanel announcements', () => {

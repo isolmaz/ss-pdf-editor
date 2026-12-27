@@ -7,7 +7,7 @@ export const homePart = {
   'home.starredTab': 'Starred',
   'home.recent.about': 'What does this list keep?',
   'home.recent.stores':
-    'This list keeps only the file name, size, page count, when it was last opened and whether it is starred.',
+    'This list keeps only the file name, size, page count, when it was last opened, whether it is starred, and a fingerprint of the content.',
   'home.recent.search': 'Search recent documents…',
   'home.recent.sort': 'Sort',
   'home.recent.sort.date': 'Last opened',

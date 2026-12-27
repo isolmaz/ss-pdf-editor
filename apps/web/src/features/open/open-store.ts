@@ -67,6 +67,8 @@ export interface OpenState {
   readonly promptsAnswered: number;
   /** The open in progress, or `null` while no file is being opened. */
   readonly queue: OpenQueue | null;
+  /** What the last open said when it ended with a password question: the answer's own note joins it. */
+  readonly unanswered: Pick<OpenQueue, 'fileCount' | 'notes'> | null;
   /**
    * Tabs opened with a password, and that password — **in memory only**, never in a draft.
    * Such a tab is read-only: a protected file cannot be rewritten without dropping or
@@ -93,6 +95,7 @@ export const initialOpenState = (): OpenState => ({
   waitingPrompts: [],
   promptsAnswered: 0,
   queue: null,
+  unanswered: null,
   lockedTabs: new Map(),
   selectedPages: NO_PAGES,
   pendingHomeCommand: null,

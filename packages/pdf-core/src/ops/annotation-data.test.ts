@@ -1190,7 +1190,7 @@ describe('every field of a mark survives the records it was written as', () => {
 
   it.each([
     ['JSON', () => parseAnnotationsJson(decode(serializeAnnotationsJson([full()], 5)))],
-    ['the FDF records this app used to write', () => parseAnnotationsFdf(legacyFdf([full()], 5))],
+    ['FDF records with comment-shaped keys', () => parseAnnotationsFdf(legacyFdf([full()], 5))],
     ['the same, found by the dispatcher', () => parseAnnotationData(legacyFdf([full()], 5))],
   ])('through %s', (_name, read) => {
     const parsed = read();

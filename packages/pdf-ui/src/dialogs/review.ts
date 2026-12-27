@@ -40,6 +40,7 @@ export const REVIEW_CHANGES: ReadonlySet<MessageKey> = new Set<MessageKey>([
   'op.note.findReplace.standardFace',
   'op.note.textEdit.justified',
   'op.note.merge.sharedFields',
+  'op.note.merge.fieldsRenamed',
   'op.note.compose.sharedFields',
   'op.note.convert.docxApproximate',
   'op.note.convert.pptxApproximate',

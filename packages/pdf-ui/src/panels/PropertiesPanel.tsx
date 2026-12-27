@@ -77,7 +77,8 @@ export interface PropertiesPanelProps {
    * puts the entry chunk ~90 KiB gzip over budget).
    */
   readonly onImportTrustRoots?: (roots: readonly TrustRoot[]) => void;
-  readonly onRemoveTrustRoot?: (id: string) => void;
+  /** Settles once the change is stored or refused; until then the entry cannot be removed again. */
+  readonly onRemoveTrustRoot?: (id: string) => Promise<void>;
   /**
    * The CRLs the user imported (`pdf-model/revocation-lists`). Shown with their dates, because a
    * list is only as good as its `nextUpdate`; the parsed lists come back through
@@ -85,7 +86,8 @@ export interface PropertiesPanelProps {
    */
   readonly revocationLists?: readonly RevocationList[];
   readonly onImportRevocationLists?: (lists: readonly RevocationList[]) => void;
-  readonly onRemoveRevocationList?: (id: string) => void;
+  /** Settles like `onRemoveTrustRoot`. */
+  readonly onRemoveRevocationList?: (id: string) => Promise<void>;
 }
 
 const INTEGRITY_LABEL: Record<SignatureIntegrity, MessageKey> = {
@@ -585,8 +587,31 @@ function SignatureRow({
   );
 }
 
+/** What the panel remembers while `Facts` is away: an imported or removed entry has everything read again. */
+interface FactsProps extends PropertiesPanelProps {
+  readonly rootError: string | null;
+  readonly onRootError: (message: string | null) => void;
+  readonly crlError: string | null;
+  readonly onCrlError: (message: string | null) => void;
+  /** The imported entries being taken back. */
+  readonly removing: readonly string[];
+  readonly onRemove: (id: string, remove: ((id: string) => Promise<void>) | undefined) => Promise<void>;
+}
+
 export function PropertiesPanel(props: PropertiesPanelProps): ReactElement {
   const { t, fonts, attachments, signatures, loading } = props;
+  const [rootError, setRootError] = useState<string | null>(null);
+  const [crlError, setCrlError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<readonly string[]>([]);
+  const remove: FactsProps['onRemove'] = async (id, take) => {
+    if (take === undefined || removing.includes(id)) return;
+    setRemoving((ids) => [...ids, id]);
+    try {
+      await take(id);
+    } finally {
+      setRemoving((ids) => ids.filter((item) => item !== id));
+    }
+  };
   const announcement = useListAnnouncement(
     loading === true
       ? null
@@ -599,7 +624,19 @@ export function PropertiesPanel(props: PropertiesPanelProps): ReactElement {
       <p aria-live="polite" className="sr-only">
         {announcement}
       </p>
-      {loading === true ? <PanelLoading /> : <Facts {...props} />}
+      {loading === true ? (
+        <PanelLoading />
+      ) : (
+        <Facts
+          {...props}
+          rootError={rootError}
+          onRootError={setRootError}
+          crlError={crlError}
+          onCrlError={setCrlError}
+          removing={removing}
+          onRemove={remove}
+        />
+      )}
     </section>
   );
 }
@@ -621,13 +658,17 @@ function Facts({
   revocationLists = [],
   onImportRevocationLists,
   onRemoveRevocationList,
-}: PropertiesPanelProps): ReactElement {
+  rootError,
+  onRootError,
+  crlError,
+  onCrlError,
+  removing,
+  onRemove,
+}: FactsProps): ReactElement {
   const ids = useId();
   const fileInput = useRef<HTMLInputElement>(null);
   const rootInput = useRef<HTMLInputElement>(null);
-  const [rootError, setRootError] = useState<string | null>(null);
   const crlInput = useRef<HTMLInputElement>(null);
-  const [crlError, setCrlError] = useState<string | null>(null);
 
   return (
     <>
@@ -805,7 +846,11 @@ function Facts({
                   <span className="min-w-0 flex-1 truncate text-kumo-default" title={root.label}>
                     {root.label}
                   </span>
-                  <Button variant="outline" onClick={() => onRemoveTrustRoot?.(root.id)}>
+                  <Button
+                    variant="outline"
+                    aria-disabled={removing.includes(root.id)}
+                    onClick={() => void onRemove(root.id, onRemoveTrustRoot)}
+                  >
                     {t('props.sig.roots.remove')}
                   </Button>
                 </li>
@@ -827,7 +872,7 @@ function Facts({
             onChange={(event) => {
               const files = [...(event.target.files as FileList)];
               event.target.value = '';
-              if (files.length > 0) void importTrustRoots(files, t, onImportTrustRoots, setRootError);
+              if (files.length > 0) void importTrustRoots(files, t, onImportTrustRoots, onRootError);
             }}
           />
         </div>
@@ -858,7 +903,8 @@ function Facts({
                   <Button
                     variant="outline"
                     aria-label={t('props.sig.crls.removeNamed', { name: list.label })}
-                    onClick={() => onRemoveRevocationList?.(list.id)}
+                    aria-disabled={removing.includes(list.id)}
+                    onClick={() => void onRemove(list.id, onRemoveRevocationList)}
                   >
                     {t('props.sig.crls.remove')}
                   </Button>
@@ -883,8 +929,7 @@ function Facts({
             onChange={(event) => {
               const files = [...(event.target.files as FileList)];
               event.target.value = '';
-              if (files.length > 0)
-                void importRevocationLists(files, t, onImportRevocationLists, setCrlError);
+              if (files.length > 0) void importRevocationLists(files, t, onImportRevocationLists, onCrlError);
             }}
           />
         </div>

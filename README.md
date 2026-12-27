@@ -40,8 +40,8 @@ your device and are never uploaded. The interface is in Turkish and English.
 The browser keeps these on your device:
 
 - drafts, and copies of the documents you open, so that unsaved work survives a closed tab;
-- the recent files list (name, size, page count, time, star) and, in Chromium-based browsers, a link
-  that reopens the file after asking you;
+- the recent files list (name, size, page count, time, star, and a SHA-256 fingerprint of the content)
+  and, in Chromium-based browsers, a link that reopens the file after asking you;
 - signature pictures you choose to remember, and certificates and revocation lists you import;
 - preferences, including the author name of new marks;
 - the editor's own files, for offline use.

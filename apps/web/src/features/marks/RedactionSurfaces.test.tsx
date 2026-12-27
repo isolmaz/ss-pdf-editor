@@ -8,7 +8,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { SessionStore } from 'pdf-model';
 import type { ViewerApi } from 'pdf-ui/viewer';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pendingOverlays } from '../../operations';
 import { coreStore, initialCoreState, selectTool } from '../core/core-store';
 import { existingTarget, redactionTarget, t } from './marks-fixtures';
@@ -16,7 +16,17 @@ import { initialMarksState, marksStore } from './marks-store';
 import { RedactionMarkLayer, RedactionSettings } from './RedactionSurfaces';
 import { writeRedactions } from './redaction';
 
-const viewer = { pointToPage: vi.fn<ViewerApi['pointToPage']>(() => null) } as unknown as ViewerApi;
+const viewer = {
+  pointToPage: vi.fn<ViewerApi['pointToPage']>(() => null),
+  pageGeometry: () => ({ x: 0, y: 0, width: 600, height: 800, rotation: 0 }),
+  pageRect: () => ({ x: 0, y: 0, width: 600, height: 800 }),
+  containerRect: () => ({ x: 0, y: 0, width: 600, height: 800 }),
+} as unknown as ViewerApi;
+
+// The panel is lazy: its module is loaded up front, so the first test does not pay for a cold import.
+beforeAll(async () => {
+  await import('pdf-ui/panels');
+}, 120_000);
 
 beforeEach(() => {
   coreStore.set(initialCoreState());
@@ -74,7 +84,7 @@ describe('RedactionSettings', () => {
     marksStore.set({ targets: [redactionTarget('r1'), existingTarget('e1'), redactionTarget('r2')] });
     const actions = { removeTargets: vi.fn(() => true), openDialog: vi.fn() };
     render(<RedactionSettings t={t} session={session} canEdit={over.canEdit ?? true} actions={actions} />);
-    await screen.findByRole('list', { name: t('redact.count', { count: 2 }) }, { timeout: 20_000 });
+    await screen.findByRole('list', { name: t('redact.count', { count: 2 }) });
     return actions;
   }
 

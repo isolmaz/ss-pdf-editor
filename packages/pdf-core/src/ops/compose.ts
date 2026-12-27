@@ -52,14 +52,8 @@ import { ToolError } from 'pdf-shared';
 import { loadMupdf, mapMupdfError, openPdf } from '../engines/mupdf';
 import { annotsOf, openForWrite, pageObjects, readName, resolved, saveRewrite } from '../engines/mupdf-write';
 import { openWithPdfjs, type PdfDocumentHandle } from '../engines/pdfjs-handle';
-import {
-  joinFields,
-  type RestoredSettings,
-  relinkTags,
-  restoreLayers,
-  restoreSettings,
-} from './compose-restore';
-import { fieldNamesOf, redrawFields } from './forms';
+import { type JoinedFields, joinFields } from './compose-fields';
+import { type RestoredSettings, relinkTags, restoreLayers, restoreSettings } from './compose-restore';
 import {
   composeLabelRanges,
   type LabelPlacement,
@@ -129,6 +123,17 @@ interface ComposedEntry {
   readonly document: Uint8Array | null;
   readonly includePages: number[];
   readonly pageIndices: number[];
+}
+
+/** Renamed fields a report names before it cuts the list short. */
+const NAMED_FIELDS = 10;
+
+/** What the report says of the fields that got a new name. */
+function renamedNotes(renamed: readonly string[]): OperationNote[] {
+  if (renamed.length === 0) return [];
+  const names = renamed.slice(0, NAMED_FIELDS);
+  if (renamed.length > names.length) names.push('…');
+  return [note('changed', 'op.note.merge.fieldsRenamed', { names: names.join(', ') })];
 }
 
 /** What the base document contributed, read before its handle goes away. */
@@ -212,11 +217,8 @@ export async function composeDocument(
   let rewrite = rotated.length > 0 || plan.copies.length > 0;
   let unresolved = false;
   let settings: RestoredSettings = { changed: false, lost: false, droppedAttachments: 0 };
-  let sharedFields = 0;
-  let apart = 0;
-  let drawingNotes: readonly OperationNote[] = [];
-  const opened = await openForWrite(produced);
-  const { doc } = opened;
+  let fields: JoinedFields = { joined: 0, shared: 0, renamed: [] };
+  const { doc } = await openForWrite(produced);
   try {
     assertPageCount(countPages(doc), options.pageCount);
     const pages = pageObjects(doc);
@@ -237,11 +239,8 @@ export async function composeDocument(
       }
     }
     if (plan.copies.length > 0 || options.sources.length > 1) {
-      const fields = joinFields(doc);
-      drawingNotes = (await redrawFields(opened, (widget) => fields.stale.has(widget.asIndirect()))).notes;
-      sharedFields = fields.joined;
-      apart = fields.apart;
-      rewrite ||= fields.joined > 0;
+      fields = await joinFields(doc, pages, planned, context);
+      rewrite ||= fields.joined > 0 || fields.renamed.length > 0;
     }
     unresolved = restoreCopies(doc, pages, plan);
     rewrite = (await relinkTags(doc, context)) || rewrite;
@@ -260,9 +259,10 @@ export async function composeDocument(
   if (settings.droppedAttachments > 0) {
     notes.push(note('lost', 'op.note.compose.attachments', { count: settings.droppedAttachments }));
   }
-  if (sharedFields > 0) notes.push(note('changed', 'op.note.compose.sharedFields', { count: sharedFields }));
-  if (apart > 0) notes.push(note('warning', 'op.note.merge.fieldsApart', { count: apart }));
-  notes.push(...drawingNotes);
+  if (fields.joined > 0) {
+    notes.push(note('changed', 'op.note.compose.sharedFields', { count: fields.joined }));
+  }
+  notes.push(...renamedNotes(fields.renamed));
   if (rotated.length > 0) {
     notes.push(note('changed', 'op.note.compose.rotation', { count: rotated.length }));
   }
@@ -386,14 +386,12 @@ async function mergeWithLayout(
     }
 
     const baseMetadata = await readBaseMetadata(handle);
-    const opened = await openForWrite(produced);
-    const { mupdf, doc: document } = opened;
+    const { mupdf, doc: document } = await openForWrite(produced);
     let bytes: Uint8Array;
     let structure: StructureMeasure;
     let inputs: MergeInputs;
     let labels: readonly PageLabelRange[];
-    let apart: number;
-    let drawingNotes: readonly OperationNote[];
+    let fields: JoinedFields;
     try {
       const actual = document.countPages();
       if (actual !== pageCount) {
@@ -416,9 +414,7 @@ async function mergeWithLayout(
       );
       labels = composeLabelRanges(inputs.labelRanges, layout.placements);
       applyBaseMetadata(document, baseMetadata);
-      const fields = joinFields(document);
-      drawingNotes = (await redrawFields(opened, (widget) => fields.stale.has(widget.asIndirect()))).notes;
-      apart = fields.apart;
+      fields = await joinFields(document, pages, layout.placements, context);
       await relinkTags(document, context);
       if (labels.length > 0) replaceLabelRanges(mupdf, document, labels);
       // Measured on the document the caller receives, so the numbers describe the
@@ -458,11 +454,10 @@ async function mergeWithLayout(
         }),
       );
     }
-    if (inputs.sharedFieldNames > 0) {
-      notes.push(note('changed', 'op.note.merge.sharedFields', { count: inputs.sharedFieldNames }));
+    if (fields.shared > 0) {
+      notes.push(note('changed', 'op.note.merge.sharedFields', { count: fields.shared }));
     }
-    if (apart > 0) notes.push(note('warning', 'op.note.merge.fieldsApart', { count: apart }));
-    notes.push(...drawingNotes);
+    notes.push(...renamedNotes(fields.renamed));
     notes.push(note('preserved', 'op.note.merge.verified', { pages: pageCount }));
 
     return {
@@ -556,11 +551,6 @@ interface MergeInputs {
    * without a password, the engine merges it, and the output has no encryption at all.
    */
   readonly encrypted: boolean;
-  /**
-   * How many fully qualified field names occur in more than one input. The merge keeps every
-   * field, and fields with one name share one value, so typing in one changes the other.
-   */
-  readonly sharedFieldNames: number;
   /** Whether the base document had a setting the merged file cannot keep. */
   readonly lost: boolean;
 }
@@ -577,7 +567,6 @@ async function readMergeInputs(
 ): Promise<MergeInputs> {
   const mupdf = await loadMupdf();
   const labelRanges: (readonly PageLabelRange[])[] = [];
-  const documentsOf = new Map<string, number>();
   let encrypted = false;
   let lost = false;
   for (const [index, bytes] of inputs.entries()) {
@@ -586,7 +575,6 @@ async function readMergeInputs(
     try {
       labelRanges.push(readLabelRanges(doc));
       encrypted = isEncrypted(mupdf, doc) || encrypted;
-      for (const name of new Set(fieldNamesOf(doc))) documentsOf.set(name, (documentsOf.get(name) ?? 0) + 1);
       lost = (await restore(doc, index)) || lost;
     } catch (error) {
       if (error instanceof Error && error.name === 'AbortError') throw error;
@@ -598,7 +586,6 @@ async function readMergeInputs(
   return {
     labelRanges,
     encrypted,
-    sharedFieldNames: [...documentsOf.values()].filter((count) => count > 1).length,
     lost,
   };
 }

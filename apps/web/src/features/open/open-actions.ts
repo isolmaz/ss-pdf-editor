@@ -29,7 +29,7 @@ import { clearToasts, showFailure, showProblem, showResult } from '../core/toast
 import { reportOpened } from '../dialogs/dialogs-store';
 import { restoreDraft } from '../persistence/draft-restore';
 import { forgetDraft } from '../persistence/draft-vault';
-import { draftStorage, queueDraftWrite, sourceStored } from '../persistence/persistence-store';
+import { draftStorage, keepsCopies, queueDraftWrite, sourceStored } from '../persistence/persistence-store';
 import {
   askPassword,
   beginOpening,
@@ -147,21 +147,25 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
    * settles. `open` resolves with what came of its file. When it fails
    * unexpectedly the user is told so like of any other failure, and the next file still gets its
    * turn: most surfaces that open a file have no promise to await. What there is to say about the
-   * files is said once, when the last one is done.
+   * files is said once, when the last one is done. A file opened again with its password
+   * (`answered`) is one of the files already counted: what was said of the others stays, and its
+   * own line joins theirs. A message on screen follows the rules of `toast-store.ts`; the list on the
+   * start screen goes with that screen, so it is taken along and said over the document.
    */
-  function inTurn(file: File, open: () => Promise<OpenOutcome>): Promise<void> {
-    const { queue } = openStore.get();
-    if (queue === null) {
+  function inTurn(file: File, open: () => Promise<OpenOutcome>, answered = false): Promise<void> {
+    const { queue, unanswered, failures: listed } = openStore.get();
+    const before = queue ?? (answered && unanswered !== null ? { ...unanswered, failures: listed } : null);
+    if (before === null) {
       clearToasts();
       openingFailed([]);
     }
-    const fileCount = (queue?.fileCount ?? 0) + 1;
+    const fileCount = before === null ? 1 : before.fileCount + (answered ? 0 : 1);
     let settle = (): void => undefined;
     const tail = new Promise<void>((resolve) => {
       settle = resolve;
     });
     openStore.set({
-      queue: { tail, fileCount, notes: queue?.notes ?? [], failures: queue?.failures ?? [] },
+      queue: { tail, fileCount, notes: before?.notes ?? [], failures: before?.failures ?? [] },
     });
     const run = async (): Promise<void> => {
       let outcome: OpenOutcome;
@@ -180,10 +184,16 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
       const notes = note === undefined ? now.notes : [...now.notes, { name, ...note }];
       const failures = failure === undefined ? now.failures : [...now.failures, { name, ...failure }];
       const last = now.tail === tail;
-      openStore.set({ queue: last ? null : { ...now, notes, failures } });
+      const { passwordPrompt, unanswered: said } = openStore.get();
+      openStore.set(
+        last
+          ? { queue: null, unanswered: passwordPrompt === null ? null : { fileCount: now.fileCount, notes } }
+          : { queue: { ...now, notes, failures } },
+      );
       if (last) {
         reportFailures(failures);
-        reportNotes(now.fileCount, notes);
+        // Notes with nothing added to them are on screen already, or closed.
+        if (notes !== said?.notes) reportNotes(now.fileCount, notes);
       }
       settle();
     };
@@ -212,8 +222,9 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
   /**
    * Keep a recovery copy of a tab that just opened, and the handle that reopens its file. A write
    * that fails (storage full, OPFS unavailable) costs the copy, never the document: the resolved
-   * value is the sentence that says so. The tab can be closed or marked sensitive while the copy
-   * is written, and then nothing of it stays.
+   * value is the sentence that says so. The tab can be closed, marked sensitive or purged before or
+   * while the copy is written, and then nothing of it stays. It is written on the queue a removal
+   * goes through, so a removal finds the copy finished: the browser removes no file being written.
    */
   async function keepRecoveryCopy(
     tabId: string,
@@ -221,14 +232,18 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
     bytes: Uint8Array,
     fileHandle?: FileSystemFileHandle,
   ): Promise<string | null> {
+    const isKept = (): boolean =>
+      session.getSnapshot().tabs.some((item) => item.id === tabId && keepsCopies(item));
     try {
-      const sourceKey = sourceKeyFor(tabId, sha256);
-      await draftStorage().putSource(sourceKey, bytes);
-      sourceStored(tabId, sourceKey);
-      const tab = session.getSnapshot().tabs.find((item) => item.id === tabId);
-      if (tab === undefined || tab.sensitive) await queueDraftWrite(() => forgetDraft(session, tabId));
-      // A reference to the file, never its bytes.
-      else if (fileHandle !== undefined) await putRecentHandle(tabId, fileHandle);
+      await queueDraftWrite(async () => {
+        if (!isKept()) return;
+        const sourceKey = sourceKeyFor(tabId, sha256);
+        await draftStorage().putSource(sourceKey, bytes);
+        sourceStored(tabId, sourceKey);
+        if (!isKept()) await forgetDraft(session, tabId);
+        // A reference to the file, never its bytes.
+        else if (fileHandle !== undefined) await putRecentHandle(tabId, fileHandle);
+      });
       return null;
     } catch (error) {
       return storedCopyWarning(error, t);
@@ -331,6 +346,7 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
           name: file.name,
           sizeBytes: file.size,
           pageCount: handle.pageCount,
+          sha256,
         });
         lines.push(await keepRecoveryCopy(tab.id, sha256, bytes, fileHandle));
       }
@@ -409,6 +425,7 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
         name,
         sizeBytes: bytes.byteLength,
         pageCount: handle.pageCount,
+        sha256,
       });
     }
     setCurrentPage(0);
@@ -526,11 +543,15 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
   }
 
   const openFile = (file: File, fileHandle?: FileSystemFileHandle, password?: string): Promise<void> =>
-    inTurn(file, () => openPdf(file, fileHandle, password));
+    inTurn(file, () => openPdf(file, fileHandle, password), password !== undefined);
   const convertAndOpen = (file: File): Promise<void> => inTurn(file, () => convertFile(file));
   const repairAndOpen = (file: File): Promise<void> => inTurn(file, () => repairFile(file));
-  const passwordGivenUp = (name: string): void =>
-    reportFailures([{ name, reason: t('error.wrong-password.message') }]);
+  const passwordGivenUp = (name: string): void => {
+    const failure = { name, reason: t('error.wrong-password.message') };
+    const { queue, failures } = openStore.get();
+    if (queue === null) reportFailures([...failures, failure]);
+    else openStore.set({ queue: { ...queue, failures: [...queue.failures, failure] } });
+  };
   const openFromSurface = (file: File, handle?: FileSystemFileHandle): Promise<void> =>
     inTurn(file, () => openAny(file, handle));
 

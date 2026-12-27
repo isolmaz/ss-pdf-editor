@@ -314,14 +314,14 @@ export function visibleMiddle(
   const frame = markPageFrameOf(viewer, pageIndex);
   if (frame === null) return null;
   // The layers are mounted in the overlay host, whose parent is the pane that scrolls the pages
-  // (`PdfViewerPane`).
+  // (`PdfViewerPane`). The frame is measured from the scrolled content's origin, so the part that
+  // shows is the pane's scroll offset and its client box, which leaves the scrollbars out.
   const host = layer.closest('[data-viewer-overlay]') as HTMLElement;
-  const pane = (host.parentElement as HTMLElement).getBoundingClientRect();
-  const content = viewer.containerRect();
-  const left = Math.max(frame.left, pane.left - content.x);
-  const right = Math.min(frame.left + frame.width, pane.right - content.x);
-  const top = Math.max(frame.top, pane.top - content.y);
-  const bottom = Math.min(frame.top + frame.height, pane.bottom - content.y);
+  const pane = host.parentElement as HTMLElement;
+  const left = Math.max(frame.left, pane.scrollLeft);
+  const right = Math.min(frame.left + frame.width, pane.scrollLeft + pane.clientWidth);
+  const top = Math.max(frame.top, pane.scrollTop);
+  const bottom = Math.min(frame.top + frame.height, pane.scrollTop + pane.clientHeight);
   if (right <= left || bottom <= top) return null;
   const x = (left + right) / 2;
   const y = (top + bottom) / 2;
@@ -409,6 +409,9 @@ export function holdsKeyboard(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest(FOCUS_HOLDERS) !== null;
 }
 
+/** A dialog on screen, as the app's own shortcuts recognise one (`useShortcuts.ts`). */
+const OPEN_DIALOG = '[role="dialog"][data-open],[role="alertdialog"][data-open]';
+
 /**
  * Is this key the armed tool's "place it here"? A plain Enter, with the keyboard on the page or
  * on nothing at all: a control, a field and a link on the page keep their own Enter.
@@ -420,7 +423,8 @@ export function placesMark(event: KeyboardEvent, layer: Element): boolean {
   const target = event.target;
   if (!(target instanceof Element)) return false;
   // The page body and the scrolling pane hold the layer; a focused page surface sits beside it.
-  if (target.contains(layer)) return true;
+  // While a dialog is open, an Enter with nothing focused belongs to it.
+  if (target.contains(layer)) return document.querySelector(OPEN_DIALOG) === null;
   return (
     target.closest(PAGE_SURFACES) !== null && target.closest(`${PROTECTED_TARGETS}, ${LINK_TARGETS}`) === null
   );

@@ -38,11 +38,13 @@ export function RedactionMarkLayer({
 }) {
   const armed = useCore((state) => state.canvasTool === 'redact');
   const currentPage = useSave((state) => state.currentPage);
+  const layout = useSave((state) => state.layoutRevision);
   if (!armed || !enabled) return null;
   return (
     <RedactionLayer
       t={t}
       viewer={viewer}
+      layout={layout}
       currentPage={currentPage}
       onMark={(mark, words) => {
         const id = crypto.randomUUID();
