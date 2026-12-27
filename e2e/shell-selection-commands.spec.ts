@@ -1,4 +1,4 @@
-import { menu, notice, openApp } from './app-helpers';
+import { marksListed, menu, notice, openApp } from './app-helpers';
 import { expect, test } from './test';
 import { labelledPdf, readProducedPdf, toolFixturePdf } from './tool-fixture';
 import { exportBytes } from './ui-helpers';
@@ -30,12 +30,10 @@ test('Select all marks takes every mark of the page, and Delete then removes the
   const marks = before.annotations.filter((item) => ['Highlight', 'Ink', 'FreeText'].includes(item.subtype));
   expect(marks.length).toBeGreaterThan(0);
 
-  // The command is offered once the file's own marks are listed; it answers false before.
-  await expect(async () => {
-    await menu(page, 'Edit', 'Select all marks');
-    await menu(page, 'Edit', /^Delete(?! page)/);
-    await expect(notice(page, /mark\(s\) removed\./)).toBeVisible({ timeout: 3_000 });
-  }).toPass({ timeout: 60_000 });
+  await marksListed(page);
+  await menu(page, 'Edit', 'Select all marks');
+  await menu(page, 'Edit', /^Delete(?! page)/);
+  await expect(notice(page, /mark\(s\) removed\./)).toBeVisible();
 
   const after = await readProducedPdf(await exportBytes(page, 'after.pdf'));
   // Every mark the file carried is gone — links included, they are the link tool's marks — and

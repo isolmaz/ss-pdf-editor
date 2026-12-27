@@ -1,5 +1,5 @@
 import type { Locator, Page } from 'playwright/test';
-import { installPickers, menu, notice, openApp } from './app-helpers';
+import { installPickers, marksListed, menu, notice, openApp } from './app-helpers';
 import { holdSavePicker } from './shell-flow-helpers';
 import { expect, test } from './test';
 import { labelledPdf, readProducedPdf, toolFixturePdf } from './tool-fixture';
@@ -70,13 +70,9 @@ test('deleting the selected marks while a save waits on its picker is refused, a
   await holdSavePicker(page);
   await openApp(page, 'marks.pdf', toolFixturePdf());
 
-  await expect(async () => {
-    await menu(page, 'Edit', 'Select all marks');
-    await expect(page.getByRole('menuitem', { name: 'Edit', exact: true })).toBeVisible();
-    await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
-    await expect(page.getByRole('menuitem', { name: /^Delete(?! page)/ })).toBeEnabled({ timeout: 1_500 });
-    await page.keyboard.press('Escape');
-  }).toPass({ timeout: 60_000 });
+  await marksListed(page);
+  await menu(page, 'Edit', 'Select all marks');
+  await expect(page.getByRole('status', { name: 'Selection' })).toHaveText(/^[1-9]\d* mark\(s\) selected$/);
 
   await page.keyboard.press('Control+s');
   await expect.poll(() => page.evaluate(() => Reflect.get(window, '__saveCalls'))).toBe(1);
