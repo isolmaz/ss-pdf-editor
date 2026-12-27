@@ -22,6 +22,7 @@ import {
   type AnnotationTool,
   markVisual,
   type OpenText,
+  type OpenTextBox,
 } from './AnnotationLayer';
 import { clientOf, type FakePage, fakeViewer } from './layer-viewer.fixtures';
 import { markPageFrameOf } from './mark-interaction';
@@ -1770,5 +1771,125 @@ describe('typed text the font cannot write', () => {
     await click(at(100, 100));
     await user().keyboard('10 → 20{Control>}{Enter}{/Control}');
     expect(onCreate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a text box whose layer goes and comes back', () => {
+  beforeEach(useFontOrigin);
+
+  const editor = () => screen.getByRole<HTMLTextAreaElement>('textbox');
+
+  /** What the shell keeps for one document. */
+  function keeper() {
+    let kept: OpenTextBox | null = null;
+    return {
+      read: () => kept,
+      keep: (box: OpenTextBox | null) => {
+        kept = box;
+      },
+    };
+  }
+
+  /** Type into a box, take the layer away and show it again with `next`. */
+  async function typedAndBack(text: string, next: Partial<AnnotationLayerProps> = {}) {
+    const openTextKeeper = keeper();
+    const openText = createRef<OpenText>();
+    const first = show({ tool: 'freetext', openTextKeeper });
+    await act(async () => void (await loadFreeTextCheck()));
+    await click(at(100, 100));
+    await user().keyboard(text);
+    first.view.rerender(null);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    const props = { ...first.props, tool: null, openText, ...next };
+    const back = () => first.view.rerender(<AnnotationLayer {...props} />);
+    back();
+    return { ...first, back, openTextKeeper, openText };
+  }
+
+  it('shows refused text again with its message, leaves the focus alone, and refuses it at once', async () => {
+    const { onCreate, openText, openTextKeeper } = await typedAndBack('10 → 20{Control>}{Enter}{/Control}');
+    expect(editor().value).toBe('10 → 20');
+    expect(document.activeElement).toBe(document.body);
+    expect(screen.getByRole('alert').textContent).toBe(t('error.glyph-missing.message', { chars: '→' }));
+    act(() => expect(openText.current?.commit()).toBe(false));
+
+    await user().clear(editor());
+    expect(openTextKeeper.read()).toBeNull();
+    await user().keyboard('10 to 20');
+    act(() => expect(openText.current?.commit()).toBe(true));
+    expect(onCreate.mock.calls.map(([mark]) => mark.contents)).toEqual(['10 to 20']);
+    expect(openTextKeeper.read()).toBeNull();
+  });
+
+  it('puts the message under the text at the zoom the document comes back in', async () => {
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(40);
+    // A quarter pixel per point, where the text was typed at half a pixel.
+    const small: FakePage = {
+      rect: { x: 100, y: 50, width: 150, height: 200 },
+      box: { x: 0, y: 0, width: 600, height: 800 },
+      rotation: 0,
+    };
+    await typedAndBack('10 → 20{Control>}{Enter}{/Control}', { viewer: fakeViewer({ pages: [small] }) });
+    const top = Number.parseFloat(editor().style.top);
+    expect(Number.parseFloat(screen.getByRole('alert').style.top)).toBe(top + 20 + 4);
+    height.mockRestore();
+  });
+
+  it('shows text that was still being typed, in all its lines, and checks it without the tool', async () => {
+    const lines = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(42);
+    const { onCreate, openText } = await typedAndBack('10 → 20');
+    expect(editor().value).toBe('10 → 20');
+    expect(editor().style.height).toBe('42px');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await act(async () => void (await loadFreeTextCheck()));
+    act(() => expect(openText.current?.commit()).toBe(false));
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(onCreate).not.toHaveBeenCalled();
+    lines.mockRestore();
+  });
+
+  it('is gone for good after Escape', async () => {
+    const { view, back, openTextKeeper } = await typedAndBack('10 → 20{Control>}{Enter}{/Control}');
+    fireEvent.keyDown(editor(), { key: 'Escape' });
+    expect(openTextKeeper.read()).toBeNull();
+    view.rerender(null);
+    back();
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it.each([
+    ['keeps the words', 'typed', 1],
+    ['drops an empty box', ' ', 0],
+  ])('%s that wait for an operation when another tool is armed', async (_what, text, left) => {
+    const { rerender } = show({ tool: 'freetext' });
+    await click(at(100, 100));
+    await user().keyboard(text);
+    rerender({ tool: 'freetext', suspended: true });
+    act(() => editor().blur());
+    rerender({ tool: 'ink', suspended: true });
+    expect(screen.queryAllByRole('textbox')).toHaveLength(left);
+  });
+
+  it('keeps the words while their page is not laid out, and says they are not on it', async () => {
+    const { viewer, state } = switchable();
+    const openText = createRef<OpenText>();
+    const { onCreate, rerender } = show({ tool: 'freetext', viewer, openText });
+    await click(at(100, 100));
+    state.hidden = true;
+    rerender({ tool: 'freetext', viewer, openText, layout: 1 });
+    expect(openText.current?.commit()).toBe(true);
+    state.hidden = false;
+    rerender({ tool: 'freetext', viewer, openText, layout: 2 });
+    await user().keyboard('words');
+    state.hidden = true;
+    act(() => expect(openText.current?.commit()).toBe(false));
+    rerender({ tool: 'freetext', viewer, openText, layout: 3 });
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(openText.current?.commit()).toBe(false);
+    state.hidden = false;
+    rerender({ tool: 'freetext', viewer, openText, layout: 4 });
+    expect(editor().value).toBe('words');
+    act(() => expect(openText.current?.commit()).toBe(true));
+    expect(onCreate.mock.calls.map(([mark]) => mark.contents)).toEqual(['words']);
   });
 });

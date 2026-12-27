@@ -1,6 +1,7 @@
 /**
  * A text box that is still being typed when a command writes the document: its words are in the
- * file, and text the page cannot take stops the command instead of being left out.
+ * file, and text the page cannot take stops the command instead of being left out. The box belongs
+ * to the document it is typed on: it is there again when that document is, and on no other one.
  */
 
 import { readFileSync } from 'node:fs';
@@ -8,6 +9,8 @@ import type { Page } from 'playwright/test';
 import { installPickers, notice, openApp, openStaged, readFile, stageFile } from './app-helpers';
 import { expect, test } from './test';
 import { labelledPdf } from './tool-fixture';
+import { layerTreePdf } from './ui-form-panel-helpers';
+import { openDockTab } from './ui-helpers';
 import { clickAt, ofSubtype, readAnnotations } from './ui-layers-helpers';
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -22,6 +25,73 @@ async function type(page: Page, text: string): Promise<void> {
   await clickAt(page, 100, 450);
   await expect(editor(page)).toBeFocused();
   await page.keyboard.type(text);
+}
+
+const refusal = (page: Page) => page.getByRole('alert').filter({ hasText: '→' });
+const marks = (page: Page) => page.locator('[data-ann]');
+
+/**
+ * Type a text the page cannot take, and leave the caret in its box with the message under it. The
+ * font that says so is read once the tool is armed: text that is committed before becomes a mark,
+ * which is taken off the page again.
+ */
+async function typeRefused(page: Page): Promise<void> {
+  await expect(async () => {
+    await type(page, '10 → 20');
+    await page.keyboard.press('Control+Enter');
+    await expect(refusal(page).or(marks(page)).first()).toBeVisible();
+    if ((await marks(page).count()) > 0) {
+      await clickAt(page, 110, 455);
+      await page.keyboard.press('Delete');
+      await expect(marks(page)).toHaveCount(0);
+    }
+    await expect(refusal(page)).toBeVisible({ timeout: 1 });
+  }).toPass({ timeout: 60_000 });
+  await expect(editor(page)).toBeFocused();
+}
+
+/** A document's button in the header, or in the list of the open ones; it says when it has unsaved changes. */
+const documentButton = (page: Page, name: string) =>
+  page.getByRole('button', { name: new RegExp(`^${name.replace('.', '\\.')}`) });
+
+/** The button of the document in front opens the list of the open ones. */
+async function switchTo(page: Page, from: string, to: string): Promise<void> {
+  await documentButton(page, from).first().click();
+  await documentButton(page, to).click();
+  await inFront(page, to);
+}
+
+/** Wait until the document `name` is in front, and its pages are the ones on screen. */
+async function inFront(page: Page, name: string): Promise<void> {
+  await expect(documentButton(page, name)).toHaveCount(1, { timeout: 30_000 });
+  await expect(
+    page
+      .locator('.textLayer')
+      .getByText(`${name.replace('.pdf', '')} 1`)
+      .first(),
+  ).toBeVisible({
+    timeout: 30_000,
+  });
+}
+
+/** Two documents, `Second.pdf` behind `First.pdf`, both with a page 1. */
+async function twoDocuments(page: Page): Promise<void> {
+  await openApp(page, 'Second.pdf', labelledPdf('Second', 1));
+  await page.locator('input[type="file"][accept*="application/pdf"]').first().setInputFiles(pdf('First'));
+  await inFront(page, 'First.pdf');
+}
+
+const pdf = (label: string) => ({
+  name: `${label}.pdf`,
+  mimeType: 'application/pdf',
+  buffer: Buffer.from(labelledPdf(label, 1)),
+});
+
+/** The refused text is on the page it was typed on, with its message and without the caret. */
+async function backInItsBox(page: Page): Promise<void> {
+  await expect(editor(page)).toHaveValue('10 → 20', { timeout: 30_000 });
+  await expect(refusal(page)).toBeVisible();
+  await expect(editor(page)).not.toBeFocused();
 }
 
 const texts = async (bytes: Uint8Array) =>
@@ -79,12 +149,7 @@ test('Ctrl+S writes nothing while the typed text is refused, and says why', asyn
   const original = labelledPdf('Refused', 1);
   await stageFile(page, 'open', 'refused.pdf', original);
   await openStaged(page);
-  await type(page, '10 → 20');
-  // The check needs the font, which is read once the tool is armed.
-  await page.waitForFunction(() =>
-    performance.getEntriesByType('resource').some((entry) => /NotoSans.*\.ttf/i.test(entry.name)),
-  );
-  await page.waitForTimeout(1_000);
+  await typeRefused(page);
   await page.keyboard.press('Control+s');
   await expect(notice(page, /The text you are typing is not on the page yet/)).toBeVisible();
   await expect(editor(page)).toBeFocused();
@@ -96,3 +161,103 @@ test('Ctrl+S writes nothing while the typed text is refused, and says why', asyn
   await expect(notice(page, 'Saved: refused.pdf')).toBeVisible({ timeout: 60_000 });
   expect(await texts(await readFile(page, 'refused.pdf'))).toEqual(['10 to 20']);
 });
+
+test('refused text stays with its document while another one is in front, and holds nothing up there', async ({
+  page,
+}) => {
+  await twoDocuments(page);
+  await typeRefused(page);
+  await switchTo(page, 'First.pdf', 'Second.pdf');
+  await expect(editor(page)).toHaveCount(0);
+  await expect(refusal(page)).toHaveCount(0);
+
+  // A command on the other document runs, and its file has nothing of the text.
+  const download = page.waitForEvent('download', { timeout: 60_000 });
+  await page.keyboard.press('Control+Shift+s');
+  const path = test.info().outputPath('second.pdf');
+  await (await download).saveAs(path);
+  expect(await texts(new Uint8Array(readFileSync(path)))).toEqual([]);
+
+  await switchTo(page, 'Second.pdf', 'First.pdf');
+  await backInItsBox(page);
+  await editor(page).fill('10 to 20');
+  await editor(page).press('Control+Enter');
+  await expect(marks(page)).toContainText('10 to 20');
+  await switchTo(page, 'First.pdf', 'Second.pdf');
+  await expect(marks(page)).toHaveCount(0);
+  await expect(editor(page)).toHaveCount(0);
+});
+
+test('refused text is there again after the start screen, and gone after Escape', async ({ page }) => {
+  await twoDocuments(page);
+  await typeRefused(page);
+  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await expect(page.locator('.textLayer')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Back to document (First.pdf)' }).click();
+  await inFront(page, 'First.pdf');
+  await backInItsBox(page);
+  await editor(page).press('Escape');
+  await switchTo(page, 'First.pdf', 'Second.pdf');
+  await switchTo(page, 'Second.pdf', 'First.pdf');
+  await expect(editor(page)).toHaveCount(0);
+});
+
+for (const [way, open] of [
+  ['Ctrl+O', (page: Page) => page.keyboard.press('Control+o')],
+  ['a drop', (page: Page) => drop(page, 'Other')],
+] as const) {
+  for (const [kind, text] of [
+    ['refused', '10 → 20'],
+    ['accepted', 'plain words'],
+  ] as const) {
+    test(`${kind} text stays with its document when ${way} opens another file`, async ({ page }) => {
+      await installPickers(page);
+      await page.goto('/editor/');
+      await stageFile(page, 'open', 'First.pdf', labelledPdf('First', 1));
+      await openStaged(page);
+      if (kind === 'refused') await typeRefused(page);
+      else await type(page, text);
+      await stageFile(page, 'open', 'Other.pdf', labelledPdf('Other', 1));
+      await open(page);
+      await inFront(page, 'Other.pdf');
+      await expect(editor(page)).toHaveCount(0);
+      await expect(marks(page)).toHaveCount(0);
+
+      await switchTo(page, 'Other.pdf', 'First.pdf');
+      await expect(editor(page)).toHaveValue(text, { timeout: 30_000 });
+      await expect(refusal(page)).toHaveCount(kind === 'refused' ? 1 : 0);
+      if (kind === 'accepted') {
+        const download = page.waitForEvent('download', { timeout: 60_000 });
+        await page.keyboard.press('Control+Shift+s');
+        const path = test.info().outputPath('first.pdf');
+        await (await download).saveAs(path);
+        expect(await texts(new Uint8Array(readFileSync(path)))).toEqual(['plain words']);
+      }
+    });
+  }
+}
+
+test('refused text stays on its page when a side panel rewrites the document', async ({ page }) => {
+  await openApp(page, 'layers.pdf', layerTreePdf());
+  await typeRefused(page);
+  await openDockTab(page, 'Layers');
+  const layers = page.getByRole('group', { name: 'Layers' });
+  await layers.getByRole('checkbox', { name: 'Gamma' }).uncheck();
+  await layers.getByRole('button', { name: 'Write layer state to the document' }).click();
+  // The step back out of the rewrite is there once the rewritten document is.
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeEnabled({ timeout: 60_000 });
+  await backInItsBox(page);
+});
+
+/** Drop a PDF on the shell. */
+async function drop(page: Page, label: string): Promise<void> {
+  await page.evaluate(
+    ({ name, bytes }) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File([new Uint8Array(bytes)], name, { type: 'application/pdf' }));
+      const target = document.querySelector('#root > div') as Element;
+      target.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }));
+    },
+    { name: `${label}.pdf`, bytes: [...labelledPdf(label, 1)] },
+  );
+}

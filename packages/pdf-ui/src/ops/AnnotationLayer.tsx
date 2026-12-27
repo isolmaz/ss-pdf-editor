@@ -135,6 +135,33 @@ export interface OpenText {
   readonly commit: () => boolean;
 }
 
+/** A text box being typed: its words, and where its top-left corner is, in page points. */
+export interface OpenTextBox {
+  readonly text: string;
+  readonly pageIndex: number;
+  /** The clicked point, in page points: the box's top-left corner **as the reader sees it**. */
+  readonly x: number;
+  readonly y: number;
+  /**
+   * The box's width in points along the screen's horizontal: to the page's visible right
+   * edge, at most {@link TEXT_BOX_WIDTH}. On a turned page that is not the page's own x.
+   */
+  readonly width: number;
+  /**
+   * Why the text could not be committed: the characters the writer cannot draw, and how far under
+   * the box's top edge (in points) the message goes. `null` while nothing is wrong with it.
+   */
+  readonly refused: { readonly chars: string; readonly below: number } | null;
+}
+
+/** Holds the open text box of the document on screen while the layer that shows it is gone. */
+export interface OpenTextKeeper {
+  /** The box a layer that is mounted shows again. */
+  readonly read: () => OpenTextBox | null;
+  /** The box as it is now; `null` once it holds no words, is on the page or is cancelled. */
+  readonly keep: (box: OpenTextBox | null) => void;
+}
+
 export interface AnnotationLayerProps {
   readonly t: Translator;
   /** The armed tool; `null` renders only the marks the session already holds. */
@@ -146,6 +173,8 @@ export interface AnnotationLayerProps {
   readonly suspended?: boolean;
   /** The text box being typed, for a command that writes the document while the caret is in it. */
   readonly openText?: Ref<OpenText>;
+  /** Where the words of that box outlive the layer, which another document or a reload takes away. */
+  readonly openTextKeeper?: OpenTextKeeper;
   readonly viewer: ViewerApi;
   /** The page a mark placed from the keyboard goes on (0-based). */
   readonly currentPage: number;
@@ -176,24 +205,6 @@ export interface AnnotationLayerProps {
   /** Typed text: its colour and its size in points. */
   readonly textColor?: string;
   readonly fontSize?: number;
-}
-
-/** A text box being typed: where its top-left corner is, in page points. */
-interface TextDraft {
-  readonly pageIndex: number;
-  /** The clicked point, in page points: the box's top-left corner **as the reader sees it**. */
-  readonly x: number;
-  readonly y: number;
-  /**
-   * The box's width in points along the screen's horizontal: to the page's visible right
-   * edge, at most {@link TEXT_BOX_WIDTH}. On a turned page that is not the page's own x.
-   */
-  readonly width: number;
-  /**
-   * Why the text could not be committed: the characters the writer cannot draw, and how far under
-   * the box's top edge (in pixels) the message goes. `null` while nothing is wrong with it.
-   */
-  readonly refused: { readonly chars: string; readonly below: number } | null;
 }
 
 /** The width a new text box starts with, in points; it wraps inside it. */
@@ -269,11 +280,18 @@ function cssOpacity(value: number): number {
   return Math.min(1, Math.max(0, value));
 }
 
+/** Give the text box's field the height of its lines. */
+function fitToText(field: HTMLTextAreaElement): void {
+  field.style.height = 'auto';
+  field.style.height = `${field.scrollHeight}px`;
+}
+
 export function AnnotationLayer({
   t,
   tool: armed,
   suspended = false,
   openText,
+  openTextKeeper,
   viewer,
   currentPage,
   layout,
@@ -292,8 +310,13 @@ export function AnnotationLayer({
   const tool = suspended ? null : armed;
   const layerRef = useRef<HTMLDivElement | null>(null);
   /** The text box being typed, and its field: one at a time, committed on blur. */
-  const [draft, setDraft] = useState<TextDraft | null>(null);
+  const [draft, setDraft] = useState<OpenTextBox | null>(() => openTextKeeper?.read() ?? null);
   const draftRef = useRef<HTMLTextAreaElement | null>(null);
+  const attachField = useCallback((field: HTMLTextAreaElement | null) => {
+    draftRef.current = field;
+    // A box that is shown again has its lines already.
+    if (field !== null && field.value !== '') fitToText(field);
+  }, []);
   /** Commits the open box, if there is one; whether nothing stands in the way of writing the document. */
   const commitRef = useRef<() => boolean>(() => true);
   const refusalId = useId();
@@ -314,10 +337,16 @@ export function AnnotationLayer({
   // Parent renders (including scroll/history completion) may replace callbacks,
   // but must not cancel an in-flight stroke. Only tool/geometry changes do that.
   // The page being read changes while the reader scrolls, so it is read the same way.
-  const callbacks = useRef({ onCreate, onDone, onRegion, currentPage });
+  const callbacks = useRef({ onCreate, onDone, onRegion, currentPage, openTextKeeper });
   useEffect(() => {
-    callbacks.current = { onCreate, onDone, onRegion, currentPage };
+    callbacks.current = { onCreate, onDone, onRegion, currentPage, openTextKeeper };
   });
+
+  // Only a change of the box is told: the document on screen changes before the layer goes, and the
+  // box still belongs to the one it was typed in.
+  useEffect(() => {
+    callbacks.current.openTextKeeper?.keep(draft === null || draft.text.trim() === '' ? null : draft);
+  }, [draft]);
 
   // Mount lifetime, not armed-session lifetime: see `click` above.
   useEffect(() => {
@@ -391,6 +420,7 @@ export function AnnotationLayer({
       const room =
         frame === null ? TEXT_BOX_WIDTH : (frame.left + frame.width - frame.toScreen(corner).x) / frame.scale;
       setDraft({
+        text: '',
         pageIndex,
         x: corner.x,
         y: corner.y,
@@ -676,16 +706,23 @@ export function AnnotationLayer({
     };
   }, [click, finishMark, fontSize, shape, tool, viewer]);
 
-  // Putting the tool away drops a box nobody committed, but not a text that was refused: the
-  // press on another tool is what tried to commit it, and the words are still the user's.
+  // Putting the tool away drops the box the caret is in, but not a text that was refused: the
+  // press on another tool is what tried to commit it, and the words are still the user's. So are
+  // those of a box without the caret, which waits for an operation or is back with its document.
   useEffect(() => {
-    if (armed !== 'freetext') setDraft((open) => (open !== null && open.refused !== null ? open : null));
+    if (armed === 'freetext') return;
+    const typing = document.activeElement === draftRef.current;
+    setDraft((open) =>
+      open !== null && (open.refused !== null || (!typing && open.text.trim() !== '')) ? open : null,
+    );
   }, [armed]);
 
   /** Names the characters of a text the writer cannot draw; `null` until its font is read. */
   const checkRef = useRef<((text: string) => string) | null>(null);
+  // A box that is back with its document is there without the tool.
+  const checks = tool === 'freetext' || draft !== null;
   useEffect(() => {
-    if (tool !== 'freetext' || checkRef.current !== null) return;
+    if (!checks || checkRef.current !== null) return;
     loadFreeTextCheck().then(
       (check) => {
         checkRef.current = check;
@@ -693,7 +730,7 @@ export function AnnotationLayer({
       // Without the font nothing can be checked here; the writer needs it too and says so.
       () => undefined,
     );
-  }, [tool]);
+  }, [checks]);
 
   /**
    * Text selected **before** a text-markup tool was armed — from the context menu, the
@@ -725,20 +762,25 @@ export function AnnotationLayer({
    * text is left unwritten for a reason the user has to deal with.
    */
   const commitDraft = useCallback(
-    (current: TextDraft, field: HTMLTextAreaElement, focusMoved: boolean): boolean => {
+    (current: OpenTextBox, field: HTMLTextAreaElement, focusMoved: boolean): boolean => {
       if (suspended) return current.refused === null;
-      const text = field.value.replace(/\s+$/u, '');
-      const chars = checkRef.current?.(text) ?? '';
+      const text = current.text.replace(/\s+$/u, '');
+      if (text.trim() === '') {
+        setDraft(null);
+        return true;
+      }
+      const frame = markPageFrameOf(viewer, current.pageIndex);
+      // A page that is not laid out takes no mark: the words stay in the box.
+      if (frame === null) return false;
+      // Text that was refused and is unchanged stays refused, also before the font is read again.
+      const chars = current.refused?.chars ?? checkRef.current?.(text) ?? '';
       if (chars !== '') {
-        setDraft({ ...current, refused: { chars, below: field.offsetHeight } });
+        setDraft({ ...current, refused: { chars, below: field.offsetHeight / frame.scale } });
         // Ctrl+Enter and a press on the page leave the focus nowhere: it goes back to the text.
         if (!focusMoved) field.focus();
         return false;
       }
       setDraft(null);
-      if (text.trim() === '') return true;
-      const frame = markPageFrameOf(viewer, current.pageIndex);
-      if (frame === null) return true;
       const size = Math.min(Math.max(fontSize, 1), 200);
       const lines = Math.max(
         1,
@@ -774,8 +816,12 @@ export function AnnotationLayer({
     [finishMark, fontSize, suspended, textColor, viewer],
   );
   useEffect(() => {
-    commitRef.current = () =>
-      draft === null || draftRef.current === null || commitDraft(draft, draftRef.current, false);
+    commitRef.current = () => {
+      if (draft === null) return true;
+      // A box whose page is not laid out has no field, and its words are not on the page.
+      if (draftRef.current === null) return draft.text.trim() === '';
+      return commitDraft(draft, draftRef.current, false);
+    };
   });
   useImperativeHandle(openText, () => ({ commit: () => commitRef.current() }), []);
 
@@ -892,21 +938,21 @@ export function AnnotationLayer({
               return (
                 <>
                   <textarea
-                    ref={draftRef}
-                    // The box exists to be typed into: focusing it on open is the point.
+                    ref={attachField}
+                    // The box exists to be typed into: focusing it on open is the point. One that is
+                    // shown again leaves the focus where the user is.
                     // biome-ignore lint/a11y/noAutofocus: the field was opened by this click
-                    autoFocus
+                    autoFocus={draft.text === ''}
+                    value={draft.text}
                     aria-label={t('ann.freetext.editor')}
                     aria-invalid={refused === null ? undefined : true}
                     aria-describedby={refused === null ? undefined : refusalId}
                     placeholder={t('ann.freetext.placeholder')}
                     readOnly={suspended}
                     rows={1}
-                    onInput={(event) => {
-                      const field = event.currentTarget;
-                      field.style.height = 'auto';
-                      field.style.height = `${field.scrollHeight}px`;
-                      if (refused !== null) setDraft({ ...draft, refused: null });
+                    onChange={(event) => {
+                      fitToText(event.currentTarget);
+                      setDraft({ ...draft, text: event.currentTarget.value, refused: null });
                     }}
                     onBlur={(event) => commitDraft(draft, event.currentTarget, event.relatedTarget !== null)}
                     onKeyDown={(event) => {
@@ -937,7 +983,7 @@ export function AnnotationLayer({
                       id={refusalId}
                       role="alert"
                       className="pdf-floating-shadow absolute w-max max-w-72 rounded-sm bg-kumo-base px-2 py-1 text-xs text-kumo-danger"
-                      style={{ left: placed.left, top: placed.top + refused.below + 4 }}
+                      style={{ left: placed.left, top: placed.top + refused.below * frame.scale + 4 }}
                     >
                       {t('error.glyph-missing.message', { chars: refused.chars })}
                     </p>

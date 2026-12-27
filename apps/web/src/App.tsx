@@ -157,24 +157,24 @@ export function App({ store }: AppProps) {
   const openPrint = useMemo(
     () =>
       afterOpenText(
-        t,
+        { session: store, t },
         () => {
           if (!refuseUnappliedRedactions()) openPrintDialog();
         },
         undefined,
       ),
-    [refuseUnappliedRedactions, t],
+    [refuseUnappliedRedactions, store, t],
   );
   const openSnapshotMenu = useMemo(
     () =>
       afterOpenText(
-        t,
+        { session: store, t },
         () => {
           if (!refuseUnappliedRedactions()) openSnapshot();
         },
         undefined,
       ),
-    [refuseUnappliedRedactions, t],
+    [refuseUnappliedRedactions, store, t],
   );
 
   /** The persistence callbacks: the work is in `features/persistence`, and these bind it to the shell's session and device tier. */
@@ -223,6 +223,17 @@ export function App({ store }: AppProps) {
   const annotationActions = useAnnotationActions({ session: store, t, viewer: viewerRef });
   const { takeEngineAnnotations, settleNativeEditors, sweepOrphanAnnotations } = annotationActions;
   useSettleNativeEditors(markMode, annotationActions);
+  const annotationData = useMemo(
+    () => ({
+      ...annotationActions,
+      exportAnnotationData: afterOpenText(
+        { session: store, t },
+        annotationActions.exportAnnotationData,
+        Promise.resolve(),
+      ),
+    }),
+    [annotationActions, store, t],
+  );
 
   const prepareOutput = useCallback(
     (tabId: string, controller: AbortController, executedSteps: SaveStepDescription[] = []) =>
@@ -232,7 +243,7 @@ export function App({ store }: AppProps) {
   const saveActive = useMemo(
     () =>
       afterOpenText(
-        t,
+        { session: store, t },
         (tabId?: string, options?: SaveOptions): Promise<boolean> =>
           saveDocument({ session: store, t, prepareOutput }, tabId ?? store.active?.id, options),
         Promise.resolve(false),
@@ -251,13 +262,19 @@ export function App({ store }: AppProps) {
     markActiveDirty,
     handleViewerReady,
   } = useSaveActions({ session: store, t, prepareOutput, discardTab, takeEngineAnnotations });
-  const closeTab = useMemo(() => afterOpenText(t, closeNow, undefined), [closeNow, t]);
-  const exportActive = useMemo(() => afterOpenText(t, exportNow, Promise.resolve()), [exportNow, t]);
+  const closeTab = useMemo(
+    () => afterOpenText({ session: store, t }, closeNow, undefined),
+    [closeNow, store, t],
+  );
+  const exportActive = useMemo(
+    () => afterOpenText({ session: store, t }, exportNow, Promise.resolve()),
+    [exportNow, store, t],
+  );
 
   const { openStart, openDialog, showShortcuts, closeShortcuts } = useMemo(() => {
     const openers = createDialogOpeners({ session: store, t, setImages });
     // A dialog works on the document's bytes as they are when it opens.
-    return { ...openers, openDialog: afterOpenText(t, openers.openDialog, undefined) };
+    return { ...openers, openDialog: afterOpenText({ session: store, t }, openers.openDialog, undefined) };
   }, [store, t]);
   const exportChoice = useMemo(
     () => createExportChoice({ exportActive, openDialog }),
@@ -378,12 +395,12 @@ export function App({ store }: AppProps) {
   });
   // The page or the version they leave has no place for a box that is still open.
   const runPageAction = useMemo(
-    () => afterOpenText(t, pageActions.runPageAction, undefined),
-    [pageActions.runPageAction, t],
+    () => afterOpenText({ session: store, t }, pageActions.runPageAction, undefined),
+    [pageActions.runPageAction, store, t],
   );
   const stepHistoryNow = useMemo(
-    () => afterOpenText(t, pageActions.stepHistoryNow, true),
-    [pageActions.stepHistoryNow, t],
+    () => afterOpenText({ session: store, t }, pageActions.stepHistoryNow, true),
+    [pageActions.stepHistoryNow, store, t],
   );
 
   const actions: ShellActions = {
@@ -481,7 +498,7 @@ export function App({ store }: AppProps) {
           startFormDetect,
           dialogResult,
           removeTargets,
-          annotationData: annotationActions,
+          annotationData,
           commentReview,
           attachments: attachmentActions,
           results: resultsActions,

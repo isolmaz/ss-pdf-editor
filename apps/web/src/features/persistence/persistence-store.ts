@@ -12,6 +12,7 @@
 import type { DraftStorage, SessionSnapshot, SessionTab } from 'pdf-model';
 import { createOpfsDraftStorage } from '../../drafts';
 import type { VaultChannel } from '../../vault-channel';
+import { openTextOf } from '../annotations/open-text-boxes';
 import { createStore } from '../store';
 
 export interface PersistenceState {
@@ -117,10 +118,13 @@ export function draftWritten(tab: SessionTab): void {
 /**
  * Whether the window holds work that closing it now would lose: a document with unsaved changes
  * that no draft protects, because its session keeps none (sensitive) or the draft does not
- * have its current state (the autosave is still waiting or writing, or the write failed).
+ * have its current state (the autosave is still waiting or writing, or the write failed), or one
+ * with words in an open text box, which no draft has.
  */
 export function holdsUnprotectedWork(snapshot: SessionSnapshot): boolean {
-  return snapshot.tabs.some((tab) => tab.dirty && (tab.sensitive || !draftedTabs.has(tab)));
+  return snapshot.tabs.some(
+    (tab) => openTextOf(tab.id) !== null || (tab.dirty && (tab.sensitive || !draftedTabs.has(tab))),
+  );
 }
 
 /**

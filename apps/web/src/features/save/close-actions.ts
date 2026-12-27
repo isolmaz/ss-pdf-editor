@@ -7,6 +7,7 @@ import type { SessionStore } from 'pdf-model';
 import type { Translator } from 'pdf-shared';
 import { hasEngineEdits } from '../../operations';
 import { releaseEngineValues } from '../annotations/annotations-store';
+import { keepOpenText, openTextOf } from '../annotations/open-text-boxes';
 import {
   cancelOperation,
   clearNotice,
@@ -44,6 +45,7 @@ export function discardDocument(host: CloseHost, id: string): void {
   }
   session.closeTab(id);
   releaseEngineValues(id);
+  keepOpenText(id, null);
   redactedWordsForgotten(id);
   // The open password is kept in memory for the tab's sake only: it does not outlive the tab.
   lockedTabForgotten(id);
@@ -78,7 +80,7 @@ export function closeTab(
   const tab = session.getSnapshot().tabs.find((item) => item.id === id);
   if (tab === undefined) return;
   const handle = handleFor(id);
-  if (tab.dirty || (handle !== undefined && hasEngineEdits(handle))) {
+  if (tab.dirty || openTextOf(id) !== null || (handle !== undefined && hasEngineEdits(handle))) {
     const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     session.setActive(id);
     clearNotice();

@@ -8,6 +8,7 @@
 import { cleanup, renderHook } from '@testing-library/react';
 import { SessionStore } from 'pdf-model';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { keepOpenText } from '../annotations/open-text-boxes';
 import { coreStore, initialCoreState } from '../core/core-store';
 import { draftWritten, resetPersistence } from './persistence-store';
 import { useUnsavedGuard } from './use-unsaved-guard';
@@ -64,6 +65,16 @@ describe('useUnsavedGuard', () => {
     openTab(session);
     expect(closeWindow().asked).toBe(false);
     expect(reloadHeld()).toBe(false);
+  });
+
+  it('asks while an open document has words in a text box, which are in no draft', () => {
+    renderHook(() => useUnsavedGuard(session));
+    const tab = openTab(session);
+    keepOpenText(tab.id, { text: '10 → 20', pageIndex: 0, x: 1, y: 1, width: 220, refused: null });
+    expect(closeWindow().asked).toBe(true);
+    expect(reloadHeld()).toBe(true);
+    keepOpenText(tab.id, null);
+    expect(closeWindow().asked).toBe(false);
   });
 
   it('asks before a sensitive session with unsaved changes closes, and holds the reload', () => {

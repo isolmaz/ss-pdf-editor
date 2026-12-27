@@ -13,6 +13,7 @@ import { useAnnotationMarks } from '../annotations/annotation-marks';
 import { styledToolOf } from '../annotations/annotation-style';
 import { useAnnotationAuthor, useToolStyle } from '../annotations/annotations-store';
 import { openText } from '../annotations/open-text';
+import { keepOpenText, openTextOf } from '../annotations/open-text-boxes';
 import { selectTool, showLeftDock, showRightDock, useCore } from '../core/core-store';
 import { FieldCandidateHost } from '../forms/FormsSurface';
 import { useExistingAnnotations } from '../forms/forms-store';
@@ -165,6 +166,10 @@ export function ViewerArea({ session, tier, t, actions }: ViewerAreaProps) {
                 tool={annotationLayerTool}
                 suspended={!canEdit}
                 openText={openText}
+                openTextKeeper={{
+                  read: () => openTextOf(activeTab.id),
+                  keep: (box) => keepOpenText(activeTab.id, box),
+                }}
                 marks={visibleMarks.annotations}
                 color={color}
                 opacity={opacity}

@@ -14,6 +14,7 @@ import type { ViewerApi } from 'pdf-ui/viewer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { openText } from './features/annotations/open-text';
+import { keepOpenText } from './features/annotations/open-text-boxes';
 import { coreStore, initialCoreState } from './features/core/core-store';
 import { persistenceStore } from './features/persistence/persistence-store';
 import { memoryStorage } from './features/persistence/vault.fixtures';
@@ -197,6 +198,31 @@ describe('a text box that is still being typed', () => {
     openText.current = null;
   });
 
+  it('is asked for only on its own document while the pages are not on screen', async () => {
+    const picker = vi.fn(async () => {
+      throw new DOMException('dismissed', 'AbortError');
+    });
+    vi.stubGlobal('showSaveFilePicker', picker);
+    render(<App store={store} />);
+    act(() => void press('s'));
+    expect(coreStore.get().notice).not.toBe(t('ann.freetext.unfinished'));
+    let id = '';
+    act(() => {
+      id = openDocument();
+    });
+    keepOpenText(id, { text: '10 → 20', pageIndex: 0, x: 1, y: 1, width: 220, refused: null });
+    act(() => void press('s'));
+    expect(coreStore.get().notice).toBe(t('ann.freetext.unfinished'));
+    expect(picker).not.toHaveBeenCalled();
+
+    act(() => {
+      store.openDocument({ name: 'b.pdf', bytes: new Uint8Array([2]), sha256: 'b', pageCount: 1 });
+    });
+    act(() => void press('s'));
+    await waitFor(() => expect(picker).toHaveBeenCalledTimes(1));
+    keepOpenText(id, null);
+  });
+
   it.each<[string, (id: string) => void]>([
     ['Ctrl+S', () => press('s')],
     ['Ctrl+Shift+S', () => press('s', true)],
@@ -207,6 +233,13 @@ describe('a text box that is still being typed', () => {
     ['an operation dialog', () => actionsOf().openDialog?.('compress')],
     ['a page action', () => (propsOf('body').dock as Actions).runPageAction?.({ kind: 'rotate' })],
     ['Undo', () => press('z')],
+    [
+      'the comments as a file',
+      () =>
+        void (propsOf('body').right as { annotationData: Actions }).annotationData.exportAnnotationData?.(
+          'json',
+        ),
+    ],
   ])('stops %s while its text is refused, and says why', (_name, run) => {
     const picker = vi.fn();
     vi.stubGlobal('showSaveFilePicker', picker);
