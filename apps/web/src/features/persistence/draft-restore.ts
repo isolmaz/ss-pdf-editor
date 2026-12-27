@@ -156,6 +156,7 @@ export async function restoreDraft(
       id: tab.id,
       name: tab.name,
       sizeBytes: (working?.bytes ?? bytes).byteLength,
+      sha256: draft.lastWrittenSha256 ?? sha256,
       openedAt: Date.now(),
     });
     return { kind: 'restored', tab };

@@ -16,8 +16,9 @@ import type { SessionStore } from 'pdf-model';
 import type { MessageKey, Translator } from 'pdf-shared';
 import { removeAppFiles } from '../../drafts';
 import { annotationsStore } from '../annotations/annotations-store';
-import { showNotice } from '../core/core-store';
+import { coreStore, selectTool, showNotice } from '../core/core-store';
 import { trustStore } from '../facts/trust-store';
+import { stampsStore } from '../stamps/stamps-store';
 import { copiesPurged, persistedKeysForgotten, persistenceStore, queueVaultWrite } from './persistence-store';
 
 /**
@@ -64,6 +65,9 @@ async function deleteFiles(): Promise<void> {
 async function deleteSettings(): Promise<void> {
   for (const key of Object.keys(localStorage)) if (/^pdf[-_]editor/.test(key)) localStorage.removeItem(key);
   annotationsStore.set({ author: '' });
+  stampsStore.set({ savedSignatures: [] });
+  // A kept signature already picked would still go on the next page that is clicked.
+  if (coreStore.get().pendingStamp !== null) selectTool('select');
   // The browser tells only the other windows that the storage changed.
   window.dispatchEvent(new StorageEvent('storage', { key: null }));
 }

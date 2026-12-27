@@ -9,8 +9,9 @@ import { SessionStore } from 'pdf-model';
 import { createTranslator } from 'pdf-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { annotationsStore, initialAnnotationsState } from '../annotations/annotations-store';
-import { coreStore, initialCoreState } from '../core/core-store';
+import { armStampTool, coreStore, initialCoreState, selectTool } from '../core/core-store';
 import { trustStore } from '../facts/trust-store';
+import { stampsStore } from '../stamps/stamps-store';
 import { deleteLocalData } from './delete-local-data';
 import {
   copiesPurged,
@@ -126,6 +127,10 @@ afterEach(() => {
 
 describe('deleteLocalData', () => {
   it('empties every store of the editor and touches nothing else on the origin', async () => {
+    stampsStore.set({
+      savedSignatures: [{ id: 's', role: 'signature', dataUrl: 'data:,', width: 1, height: 1 }],
+    });
+    armStampTool({ role: 'signature' } as never);
     const recentListRead = vi.fn();
     window.addEventListener('storage', recentListRead);
     await deleteLocalData(new SessionStore(), t);
@@ -141,6 +146,8 @@ describe('deleteLocalData', () => {
     // What is on screen or in use follows the stores.
     expect(recentListRead).toHaveBeenCalledOnce();
     expect(annotationsStore.get().author).toBe('');
+    expect(stampsStore.get().savedSignatures).toEqual([]);
+    expect(coreStore.get()).toMatchObject({ canvasTool: 'select', pendingStamp: null });
     expect(trustStore.get()).toEqual({ roots: [], rootBytes: [], lists: [], listBytes: [] });
   });
 
@@ -180,6 +187,12 @@ describe('deleteLocalData', () => {
     expect(notice()).toBe(t('vault.allOtherWindows'));
     expect(removeEntry).not.toHaveBeenCalled();
     expect(localStorage.getItem('pdf_editor_author_v1')).toBe('x');
+  });
+
+  it('leaves a tool that holds nothing stored armed', async () => {
+    selectTool('ink');
+    await deleteLocalData(new SessionStore(), t);
+    expect(coreStore.get().canvasTool).toBe('ink');
   });
 
   it('creates no store for the language models where none was left', async () => {

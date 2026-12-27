@@ -19,8 +19,8 @@ import {
   sourceKeyFor,
 } from 'pdf-model';
 import { failureLine, type Translator } from 'pdf-shared';
-import { loadRecentDocuments, removeRecentDocument } from '../../recent';
-import { deleteRecentHandle } from '../../recent-handles';
+import { loadRecentDocuments, type RecentDocumentItem, removeRecentDocument } from '../../recent';
+import { deleteRecentHandle, pruneRecentHandles, recentHandlesOf } from '../../recent-handles';
 import { showNotice } from '../core/core-store';
 import {
   copiesPurged,
@@ -119,6 +119,30 @@ export async function forgetDraft(session: SessionStore, tabId: string): Promise
   return removeStored(session, tabId, owned, inventory);
 }
 
+/** The id of the draft stored in the file `name`. */
+const draftIdOf = (name: string): string => name.replace(/\.json$/, '');
+
+/**
+ * Forget the file handles nothing needs: no recent entry, no document in `openIds` and no stored
+ * draft, readable or not. An entry that is replaced by a later opening of its file leaves one. A
+ * document open now and a draft reopen their file through the handle — a restored tab without it
+ * could only Export. When the drafts cannot be listed nobody knows which those are, and all stay.
+ */
+export async function forgetUnneededHandles(
+  openIds: ReadonlySet<string>,
+  inventory: DraftInventory,
+): Promise<void> {
+  if (inventory.enumerationFailed === true) return;
+  await pruneRecentHandles(
+    new Set([
+      ...loadRecentDocuments().map((item) => item.id),
+      ...openIds,
+      ...inventory.drafts.map((draft) => draft.id),
+      ...inventory.unreadable.map(draftIdOf),
+    ]),
+  );
+}
+
 /** What a removal the user asked for did to everything the device keeps of one document. */
 export interface DocumentRemoval {
   /** The blobs that were deleted. */
@@ -132,10 +156,12 @@ export interface DocumentRemoval {
 /**
  * Removes everything this origin keeps of the document `tab` shows, not only what the tab itself
  * stored: the drafts windows that have closed left of the same file, an unreadable draft file that
- * names it, the recent entries that carry its name and the handles that reopen it. What another
- * open tab or window holds is that one's own and stays, and the answer says so. Where nobody can say
- * which windows are open, every other draft and recent entry of the file may be an open window's:
- * they stay too, and the copy counts as unchecked.
+ * names it, its recent entries and the handles that reopen it. An entry is the document's when it
+ * holds the same content, as opened or as last saved, or reopens the same file; one stored without
+ * a fingerprint goes by its name and size. What another open tab or window holds is that one's own
+ * and stays, and the answer says so. Where nobody can say which windows are open, every other draft
+ * and recent entry of the file may be an open window's: they stay too, and the copy counts as
+ * unchecked.
  *
  * An unreadable draft file protects nothing here, unlike in the sweep: no draft comes back from it,
  * and a document the user wants off the device must not stay for its sake.
@@ -166,14 +192,25 @@ export async function forgetDocument(session: SessionStore, tab: SessionTab): Pr
     if (draft.sourceKey === source && (await abandoned(draft.id))) closed.push(draft);
   }
   const ids = new Set([tab.id, ...closed.map((draft) => draft.id)]);
-  for (const item of loadRecentDocuments()) {
-    const sameFile = item.name === tab.source.name && item.sizeBytes === tab.source.size;
-    if (sameFile && (await abandoned(item.id))) ids.add(item.id);
+  const contents: readonly (string | undefined)[] = [tab.source.sha256, tab.lastWrittenSha256];
+  const isDocument = (item: RecentDocumentItem): boolean =>
+    item.sha256 === undefined
+      ? item.name === tab.source.name && item.sizeBytes === tab.source.size
+      : contents.includes(item.sha256);
+  const file = tab.source.handle;
+  for (const id of [
+    ...loadRecentDocuments()
+      .filter(isDocument)
+      .map((item) => item.id),
+    ...(file === undefined ? [] : await recentHandlesOf(file)),
+  ]) {
+    if (!ids.has(id) && (await abandoned(id))) ids.add(id);
   }
   for (const id of ids) {
     removeRecentDocument(id);
     await deleteRecentHandle(id);
   }
+  await forgetUnneededHandles(open, inventory);
 
   const own = inventory.drafts.find((draft) => draft.id === tab.id);
   const stored: string[] = [];
@@ -186,14 +223,19 @@ export async function forgetDocument(session: SessionStore, tab: SessionTab): Pr
   }
   // The manifests go before the blobs they name: one left without its blob reads as a damaged draft.
   for (const draft of closed) await storage.deleteDraft(draft.id);
+  /** The unreadable drafts of the document that an open tab or window goes on using. */
+  const inUse: Record<string, string> = {};
   for (const [name, text] of Object.entries(inventory.unreadableText ?? {})) {
-    if (text.includes(source)) await storage.deleteDraft(name.replace(/\.json$/, ''));
+    const id = draftIdOf(name);
+    if (id === tab.id || !text.includes(source)) continue;
+    if (await abandoned(id)) await storage.deleteDraft(id);
+    else inUse[name] = text;
   }
   const removed = await removeStored(session, tab.id, stored, {
     ...inventory,
     drafts: inventory.drafts.filter((draft) => !closed.includes(draft)),
-    unreadable: [],
-    unreadableText: {},
+    unreadable: Object.keys(inUse),
+    unreadableText: inUse,
   });
   return {
     deleted: removed?.length ?? 0,

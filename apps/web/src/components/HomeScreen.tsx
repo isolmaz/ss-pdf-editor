@@ -27,7 +27,7 @@ import {
 import { formatBytes, type Translator } from 'pdf-shared';
 import type { Command } from 'pdf-ui';
 import { lazy, type ReactNode, Suspense, useEffect, useId, useMemo, useState } from 'react';
-import { readInventory } from '../features/persistence/draft-vault';
+import { forgetUnneededHandles, readInventory } from '../features/persistence/draft-vault';
 import { PanelBoundary } from '../features/shell/SurfaceBoundaries';
 import {
   clearRecentDocuments,
@@ -36,7 +36,7 @@ import {
   removeRecentDocument,
   toggleStarRecentDocument,
 } from '../recent';
-import { deleteRecentHandle, pruneRecentHandles } from '../recent-handles';
+import { deleteRecentHandle } from '../recent-handles';
 
 /** The grid is a chunk of its own; the tab asks for it on hover and focus, before the click needs it. */
 let toolGrid: Promise<typeof import('./HomeToolGrid')> | undefined;
@@ -46,17 +46,9 @@ const loadToolGrid = () => {
 };
 const HomeToolGrid = lazy(loadToolGrid);
 
-/**
- * After the list is cleared, forget the file handles nothing else needs. A tab open now and a
- * draft the vault still holds both reopen their file through the handle — a restored tab
- * without it could only Export — so those stay. An inventory that could not be read completely
- * prunes nothing: the same refusal the vault's own cleanup makes, because not knowing what is
- * referenced is not the same as nothing being referenced.
- */
-async function forgetUnneededHandles(openIds: ReadonlySet<string>): Promise<void> {
-  const inventory = await readInventory();
-  if (inventory.enumerationFailed === true || inventory.unreadable.length > 0) return;
-  await pruneRecentHandles(new Set([...openIds, ...inventory.drafts.map((draft) => draft.id)]));
+/** After entries left the list, forget the file handles nothing else needs. */
+async function forgetHandlesLeft(openIds: ReadonlySet<string>): Promise<void> {
+  await forgetUnneededHandles(openIds, await readInventory());
 }
 
 export type HomeStartAction = 'blank' | 'images' | 'merge' | 'batch' | 'convert' | 'scan';
@@ -390,7 +382,7 @@ export function HomeScreen({
                         className="rounded-md bg-kumo-danger px-2 py-0.5 font-medium text-white hover:opacity-90"
                         onClick={() => {
                           setRecentItems(clearRecentDocuments());
-                          void forgetUnneededHandles(openIds);
+                          void forgetHandlesLeft(openIds);
                           setConfirmClear(false);
                         }}
                       >
@@ -517,6 +509,7 @@ export function HomeScreen({
                               onClick={() => {
                                 setRecentItems(removeRecentDocument(item.id));
                                 void deleteRecentHandle(item.id);
+                                void forgetHandlesLeft(openIds);
                               }}
                               className="rounded p-1 text-kumo-subtle transition-opacity hover:bg-kumo-recessed hover:text-kumo-danger focus-visible:opacity-100 pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100"
                             >

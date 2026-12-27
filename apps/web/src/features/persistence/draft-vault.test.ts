@@ -6,8 +6,8 @@
 
 import { type DraftSnapshot, SessionStore } from 'pdf-model';
 import { createTranslator } from 'pdf-shared';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { loadRecentDocuments, saveRecentDocuments } from '../../recent';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { addRecentDocument, loadRecentDocuments, saveRecentDocuments } from '../../recent';
 import { coreStore, initialCoreState } from '../core/core-store';
 import {
   announceOpenKeys,
@@ -27,7 +27,19 @@ import {
 } from './persistence-store';
 import { fakeChannel, type MemoryStorage, manifest, memoryStorage, openTab } from './vault.fixtures';
 
-const handles = vi.hoisted(() => ({ deleteRecentHandle: vi.fn() }));
+/** The stored handles by entry id: a handle is the path of its file here. */
+const handles = vi.hoisted(() => {
+  const stored = new Map<string, unknown>();
+  return {
+    stored,
+    deleteRecentHandle: vi.fn(),
+    recentHandlesOf: async (file: unknown) =>
+      [...stored].filter(([, path]) => path === file).map(([id]) => id),
+    pruneRecentHandles: async (keep: ReadonlySet<string>) => {
+      for (const id of [...stored.keys()]) if (!keep.has(id)) stored.delete(id);
+    },
+  };
+});
 vi.mock('../../recent-handles', () => handles);
 
 const t = createTranslator('en');
@@ -41,7 +53,10 @@ beforeEach(() => {
   coreStore.set(initialCoreState());
   resetPersistence();
   handles.deleteRecentHandle.mockReset();
-  handles.deleteRecentHandle.mockResolvedValue(undefined);
+  handles.stored.clear();
+  handles.deleteRecentHandle.mockImplementation(async (id: string) => {
+    handles.stored.delete(id);
+  });
   storage = memoryStorage();
   persistenceStore.set({ draftStorage: storage, channel: fakeChannel() });
 });
@@ -383,6 +398,109 @@ describe('forgetDocument', () => {
     saveRecentDocuments([]);
     expect(await forgetDocument(session, tab)).toEqual({ deleted: 1, closedDrafts: 0, copy: 'gone' });
     vi.unstubAllGlobals();
+  });
+
+  describe('with the recent list', () => {
+    const entries = new Map<string, string>();
+    const file = (path: string) => path as unknown as FileSystemFileHandle;
+    const entry = (id: string, over: { name?: string; sizeBytes?: number; sha256?: string } = {}) => ({
+      id,
+      name: 'a.pdf',
+      sizeBytes: 3,
+      openedAt: 1,
+      ...over,
+    });
+    beforeEach(() => {
+      entries.clear();
+      vi.stubGlobal('localStorage', {
+        getItem: (key: string) => entries.get(key) ?? null,
+        setItem: (key: string, value: string) => entries.set(key, value),
+      });
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('takes the handle of an earlier opening whose entry this one replaced', async () => {
+      const session = new SessionStore();
+      const first = openTab(session, 'one');
+      addRecentDocument({ ...entry(first.id), sha256: 'one' });
+      handles.stored.set(first.id, '/a.pdf');
+      session.closeTab(first.id);
+      // Opened again, once with its handle and once through a picker that gives none.
+      const tab = openTab(session, 'one');
+      addRecentDocument({ ...entry(tab.id), sha256: 'one' });
+      expect(loadRecentDocuments().map((item) => item.id)).toEqual([tab.id]);
+      await forgetDocument(session, tab);
+      expect([...handles.stored]).toEqual([]);
+      expect(loadRecentDocuments()).toEqual([]);
+    });
+
+    it('keeps the handles of documents that are listed, open or named by a draft, readable or not', async () => {
+      const session = new SessionStore();
+      const other = openTab(session, 'two', 'b.pdf');
+      const tab = openTab(session, 'one');
+      storage.drafts.set('drafted', manifest('drafted'));
+      storage.inventory = {
+        drafts: [manifest('drafted')],
+        unreadable: ['broken.json'],
+        unreadableText: { 'broken.json': '{' },
+      };
+      saveRecentDocuments([entry('listed', { name: 'c.pdf' })]);
+      for (const id of [other.id, 'drafted', 'broken', 'listed']) handles.stored.set(id, `/${id}`);
+      handles.stored.set('replaced', '/a.pdf');
+      await forgetDocument(session, tab);
+      expect([...handles.stored.keys()]).toEqual([other.id, 'drafted', 'broken', 'listed']);
+    });
+
+    it('forgets the entries of this content and this file, not a namesake of the same size', async () => {
+      persistenceStore.set({ channel: fakeChannel({ claimDraft: async (id) => id !== 'live' }) });
+      const session = new SessionStore();
+      const opened = openTab(session, 'one');
+      session.setHandle(opened.id, file('/a.pdf'));
+      const writtenTo = { fileName: 'a.pdf', savedAt: 1, sha256: 'saved' };
+      session.addOutput(opened.id, { writtenTo } as never);
+      const tab = session.active;
+      if (tab === null) throw new Error('no tab');
+      expect(tab.lastWrittenSha256).toBe('saved');
+      saveRecentDocuments([
+        entry('same-content', { name: 'copy.pdf', sha256: 'one' }),
+        entry('as-saved', { sizeBytes: 9, sha256: 'saved' }),
+        entry('older-version', { sizeBytes: 8, sha256: 'older' }),
+        entry('namesake', { sha256: 'different' }),
+        entry('live', { sha256: 'one' }),
+      ]);
+      handles.stored.set('older-version', '/a.pdf').set('namesake', '/elsewhere/a.pdf').set('live', '/a.pdf');
+      await forgetDocument(session, tab);
+      expect(loadRecentDocuments().map((item) => item.id)).toEqual(['namesake', 'live']);
+      expect([...handles.stored.keys()]).toEqual(['namesake', 'live']);
+    });
+
+    it('leaves every handle nobody can place when the drafts cannot be listed', async () => {
+      const session = new SessionStore();
+      const tab = openTab(session, 'one');
+      storage.failInventory = true;
+      handles.stored.set('unplaced', '/b.pdf');
+      await forgetDocument(session, tab);
+      expect([...handles.stored.keys()]).toEqual(['unplaced']);
+    });
+  });
+
+  it('leaves an unreadable draft of the document, and its copy, to the window that has it open', async () => {
+    persistenceStore.set({ channel: fakeChannel({ claimDraft: async (id) => id !== 'newer' }) });
+    const session = new SessionStore();
+    const tab = openTab(session, 'one');
+    storage.sources.set('src-one', bytes);
+    storage.inventory = {
+      drafts: [],
+      unreadable: ['newer.json', `${tab.id}.json`],
+      unreadableText: {
+        'newer.json': '{"sourceKey":"src-one"}',
+        [`${tab.id}.json`]: '{"sourceKey":"src-one"}',
+      },
+    };
+    const deleteDraft = vi.spyOn(storage, 'deleteDraft');
+    expect(await forgetDocument(session, tab)).toEqual({ deleted: 0, closedDrafts: 0, copy: 'used' });
+    expect(storage.sources.has('src-one')).toBe(true);
+    expect(new Set(deleteDraft.mock.calls.map(([id]) => id))).toEqual(new Set([tab.id]));
   });
 
   it('says that nobody could say who uses the copy, without a channel or a listing', async () => {

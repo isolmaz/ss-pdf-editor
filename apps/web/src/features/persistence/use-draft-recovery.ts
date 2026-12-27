@@ -1,12 +1,10 @@
 import { type Draft, type DraftInventory, isRestorable, lacksHistory, sortDrafts } from 'pdf-model';
 import { failureLine, ToolError, type Translator } from 'pdf-shared';
 import { useEffect } from 'react';
-import { loadRecentDocuments } from '../../recent';
-import { pruneRecentHandles } from '../../recent-handles';
 import { showNotice } from '../core/core-store';
 import { hideStartScreen } from '../open/open-store';
 import { claimWithPatience, type RestoreHost, restoreDraft } from './draft-restore';
-import { sweepVault } from './draft-vault';
+import { forgetUnneededHandles, sweepVault } from './draft-vault';
 import { draftStorage, ownsDraft } from './persistence-store';
 
 export interface RecoveryHost extends RestoreHost {
@@ -43,10 +41,11 @@ export function useDraftRecovery({ store, translator, openAndFingerprint }: Reco
       const isOpen = (id: string): boolean => store.getSnapshot().tabs.some((tab) => tab.id === id);
       let restored = 0;
       let withoutHistory = 0;
+      /** The last draft that did not come back: no later success may hide it. */
+      let failure: ToolError | null = null;
       /** Bring `batch` back and say what came of it; `false` when the shell went away meanwhile. */
       const restoreAll = async (batch: readonly Draft[]): Promise<boolean> => {
-        const before = restored;
-        let failure: ToolError | null = null;
+        const before = { restored, failure };
         for (const draft of batch) {
           // Each draft is read inside its own guard: the source of one that cannot be read is
           // reported and skipped, and the others still come back.
@@ -70,9 +69,10 @@ export function useDraftRecovery({ store, translator, openAndFingerprint }: Reco
               error instanceof ToolError ? error : new ToolError('corrupt-document', { engine: 'model' });
           }
         }
-        if (!disposed && failure !== null) {
+        if (disposed || (restored === before.restored && failure === before.failure)) return true;
+        if (failure !== null) {
           showNotice(failureLine(failure, translator.current));
-        } else if (!disposed && restored > before && inventory.unreadable.length === 0) {
+        } else if (inventory.unreadable.length === 0) {
           showNotice(
             withoutHistory === 0
               ? translator.current('draft.restored', { count: restored })
@@ -90,16 +90,9 @@ export function useDraftRecovery({ store, translator, openAndFingerprint }: Reco
       const held = waiting.filter((_draft, index) => !free[index]);
       const freed = await Promise.all(held.map((draft) => claimWithPatience(draft.id, () => disposed)));
       if (!(await restoreAll(held.filter((_draft, index) => freed[index])))) return;
-      // Handles nothing needs any more are forgotten — after the restore, which reads them. A
-      // document open now and a draft the vault holds keep theirs whatever the recent list says:
-      // a restored tab without its handle could only Export.
+      // After the restore, which reads the handles.
       if (!disposed) {
-        const needed = new Set([
-          ...loadRecentDocuments().map((item) => item.id),
-          ...store.getSnapshot().tabs.map((tab) => tab.id),
-          ...drafts.map((draft) => draft.id),
-        ]);
-        await pruneRecentHandles(needed);
+        await forgetUnneededHandles(new Set(store.getSnapshot().tabs.map((tab) => tab.id)), inventory);
       }
       // Blobs nothing references any more (a document closed in another session, a draft deleted
       // by hand) are swept once the drafts that do reference blobs are back.

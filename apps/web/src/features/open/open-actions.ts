@@ -35,7 +35,7 @@ import {
 import { adoptHandle } from '../core/handles';
 import { restoreDraft } from '../persistence/draft-restore';
 import { forgetDraft } from '../persistence/draft-vault';
-import { draftStorage, queueDraftWrite, sourceStored } from '../persistence/persistence-store';
+import { draftStorage, keepsCopies, queueDraftWrite, sourceStored } from '../persistence/persistence-store';
 import {
   askPassword,
   beginOpening,
@@ -137,17 +137,19 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
    * unexpectedly the user is told so like of any other failure, and the next file still gets its
    * turn: most surfaces that open a file have no promise to await. The lines of every file in the
    * queue share the one notice, by name as soon as there is more than one file, so the next file
-   * cannot erase what an earlier one had to say.
+   * cannot erase what an earlier one had to say. A file opened again with its password
+   * (`answered`) is one of the files already counted, and what was said of the others stays.
    */
-  function inTurn(file: File, open: () => Promise<string | null>): Promise<void> {
-    const { queue } = openStore.get();
-    if (queue === null) clearNotice();
-    const fileCount = (queue?.fileCount ?? 0) + 1;
+  function inTurn(file: File, open: () => Promise<string | null>, answered = false): Promise<void> {
+    const { queue, unanswered } = openStore.get();
+    const before = queue ?? (answered ? unanswered : null);
+    if (queue === null && (before === null || before.lines.length === 0)) clearNotice();
+    const fileCount = answered && before !== null ? before.fileCount : (before?.fileCount ?? 0) + 1;
     let settle = (): void => undefined;
     const tail = new Promise<void>((resolve) => {
       settle = resolve;
     });
-    openStore.set({ queue: { tail, fileCount, lines: queue?.lines ?? [] } });
+    openStore.set({ queue: { tail, fileCount, lines: before?.lines ?? [] } });
     const run = async (): Promise<void> => {
       let line: string | null;
       try {
@@ -160,7 +162,11 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
       const now = openStore.get().queue as OpenQueue;
       const lines = line === null ? now.lines : [...now.lines, { name: file.name, line }];
       if (line !== null) showNotice(openNotice(now.fileCount, lines));
-      openStore.set({ queue: now.tail === tail ? null : { ...now, lines } });
+      openStore.set(({ passwordPrompt }) =>
+        now.tail === tail
+          ? { queue: null, unanswered: passwordPrompt === null ? null : { fileCount: now.fileCount, lines } }
+          : { queue: { ...now, lines } },
+      );
       settle();
     };
     return queue === null ? run() : queue.tail.then(run);
@@ -177,8 +183,9 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
   /**
    * Keep a recovery copy of a tab that just opened, and the handle that reopens its file. A write
    * that fails (storage full, OPFS unavailable) costs the copy, never the document: the resolved
-   * value is the sentence that says so. The tab can be closed or marked sensitive while the copy
-   * is written, and then nothing of it stays.
+   * value is the sentence that says so. The tab can be closed, marked sensitive or purged before or
+   * while the copy is written, and then nothing of it stays. It is written on the queue a removal
+   * goes through, so a removal finds the copy finished: the browser removes no file being written.
    */
   async function keepRecoveryCopy(
     tabId: string,
@@ -186,14 +193,18 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
     bytes: Uint8Array,
     fileHandle?: FileSystemFileHandle,
   ): Promise<string | null> {
+    const isKept = (): boolean =>
+      session.getSnapshot().tabs.some((item) => item.id === tabId && keepsCopies(item));
     try {
-      const sourceKey = sourceKeyFor(tabId, sha256);
-      await draftStorage().putSource(sourceKey, bytes);
-      sourceStored(tabId, sourceKey);
-      const tab = session.getSnapshot().tabs.find((item) => item.id === tabId);
-      if (tab === undefined || tab.sensitive) await queueDraftWrite(() => forgetDraft(session, tabId));
-      // A reference to the file, never its bytes.
-      else if (fileHandle !== undefined) await putRecentHandle(tabId, fileHandle);
+      await queueDraftWrite(async () => {
+        if (!isKept()) return;
+        const sourceKey = sourceKeyFor(tabId, sha256);
+        await draftStorage().putSource(sourceKey, bytes);
+        sourceStored(tabId, sourceKey);
+        if (!isKept()) await forgetDraft(session, tabId);
+        // A reference to the file, never its bytes.
+        else if (fileHandle !== undefined) await putRecentHandle(tabId, fileHandle);
+      });
       return null;
     } catch (error) {
       return storedCopyWarning(error, t);
@@ -284,6 +295,7 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
           name: file.name,
           sizeBytes: file.size,
           pageCount: handle.pageCount,
+          sha256,
         });
         lines.push(await keepRecoveryCopy(tab.id, sha256, bytes, fileHandle));
       }
@@ -360,6 +372,7 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
         name,
         sizeBytes: bytes.byteLength,
         pageCount: handle.pageCount,
+        sha256,
       });
     }
     setCurrentPage(0);
@@ -446,7 +459,7 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
   }
 
   const openFile = (file: File, fileHandle?: FileSystemFileHandle, password?: string): Promise<void> =>
-    inTurn(file, () => openPdf(file, fileHandle, password));
+    inTurn(file, () => openPdf(file, fileHandle, password), password !== undefined);
   const convertAndOpen = (file: File): Promise<void> => inTurn(file, () => convertFile(file));
   const openFromSurface = (file: File, handle?: FileSystemFileHandle): Promise<void> =>
     inTurn(file, () => openAny(file, handle));

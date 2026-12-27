@@ -24,6 +24,7 @@ const doc = (id: string, name: string, extra: { starred?: boolean; openedAt?: nu
   name,
   sizeBytes: 10,
   pageCount: 2,
+  sha256: `sha-${id}`,
   openedAt: extra.openedAt ?? 1,
   ...(extra.starred === undefined ? {} : { starred: extra.starred }),
 });

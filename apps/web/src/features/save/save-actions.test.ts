@@ -14,6 +14,7 @@ import {
   initialCoreState,
   operationRunning,
 } from '../core/core-store';
+import { copiesPurged, persistedKeysForgotten } from '../persistence/persistence-store';
 import { exportDocument, type SaveHost, saveDocument } from './save-actions';
 import { initialSaveState, isSaveLocked, saveLocked, saveStore } from './save-store';
 
@@ -451,6 +452,29 @@ describe('saveDocument', () => {
     expect(mocks.addRecentDocument).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['marked sensitive', (id: string) => session.setSensitive(id, true)],
+    ['purged', () => copiesPurged(session.active as SessionTab)],
+  ])('keeps no trace of a document %s while its file is being written', async (_, change) => {
+    const tab = await open('a.pdf');
+    const chosen = fakeFile([]);
+    vi.stubGlobal('window', { showSaveFilePicker: vi.fn(async () => chosen.file) });
+    const createWritable = chosen.file.createWritable.bind(chosen.file);
+    chosen.file.createWritable = async (options) => {
+      change(tab.id);
+      return createWritable(options);
+    };
+    prepareOutput.mockImplementation(async () => prepared(tab));
+    mocks.addRecentDocument.mockClear();
+    mocks.putRecentHandle.mockClear();
+
+    expect(await saveDocument(host, tab.id)).toBe(true);
+
+    expect(mocks.putRecentHandle).not.toHaveBeenCalled();
+    expect(mocks.addRecentDocument).not.toHaveBeenCalled();
+    persistedKeysForgotten(tab.id);
+  });
+
   it('records the size and page count of the file it wrote on the recent entry, so reopening it finds the same document', async () => {
     const target = fakeFile();
     const tab = await open('a.pdf', target.file);
@@ -463,6 +487,7 @@ describe('saveDocument', () => {
       name: 'a.pdf',
       sizeBytes: output.byteLength,
       pageCount: 1,
+      sha256: 'output-hash',
     });
   });
 

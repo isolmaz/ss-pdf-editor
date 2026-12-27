@@ -24,6 +24,7 @@ import {
   setBusy,
   showNotice,
 } from '../core/core-store';
+import { keepsCopies } from '../persistence/persistence-store';
 import type { PreparedOutput } from './prepare-output';
 import { conflictFound, isSaveLocked, saveLocked, saveReleased } from './save-store';
 
@@ -216,6 +217,9 @@ export async function saveDocument(
 
     const { tab: preparedTab, bytes, verification } = prepared;
     let { name } = preparedTab;
+    /** Asked at each store: the user can mark the document sensitive or purge it during the write. */
+    const leavesTraces = (): boolean =>
+      session.getSnapshot().tabs.some((item) => item.id === preparedTab.id && keepsCopies(item));
 
     if (destination !== undefined) {
       // A changed file is a question, not a failure: the dialog offers overwriting *this* file
@@ -245,7 +249,7 @@ export async function saveDocument(
         name = destination.file.name;
         session.renameTab(preparedTab.id, name);
         // The recent entry reopens, and a draft restored later saves over, the file written last.
-        if (!preparedTab.sensitive) await putRecentHandle(preparedTab.id, destination.file);
+        if (leavesTraces()) await putRecentHandle(preparedTab.id, destination.file);
       }
     } else {
       // Direct download fallback when File System Access is not available
@@ -256,12 +260,13 @@ export async function saveDocument(
     // The entry describes the file as it is now, so opening it again finds the same document.
     // A sensitive session leaves no trace on the device; its file is written because the user
     // asked for it, but the start screen must not remember its name, size and page count.
-    if (!preparedTab.sensitive) {
+    if (leavesTraces()) {
       addRecentDocument({
         id: preparedTab.id,
         name,
         sizeBytes: bytes.byteLength,
         pageCount: workingPageCount(preparedTab),
+        sha256: prepared.outputHash,
       });
     }
     showNotice(

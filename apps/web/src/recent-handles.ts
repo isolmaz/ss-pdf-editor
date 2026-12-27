@@ -70,6 +70,16 @@ export async function getRecentHandle(id: string): Promise<FileSystemFileHandle 
   return typeof FileSystemFileHandle !== 'undefined' && value instanceof FileSystemFileHandle ? value : null;
 }
 
+/** The ids `file` is stored under: every entry, listed or replaced since, that reopens this very file. */
+export async function recentHandlesOf(file: FileSystemFileHandle): Promise<readonly string[]> {
+  const ids: string[] = [];
+  for (const key of (await withStore('readonly', (store) => store.getAllKeys())) ?? []) {
+    const id = String(key);
+    if ((await (await getRecentHandle(id))?.isSameEntry(file)) === true) ids.push(id);
+  }
+  return ids;
+}
+
 /** Forget one entry's handle: its document turned sensitive or was purged from this device. */
 export async function deleteRecentHandle(id: string): Promise<void> {
   await withStore('readwrite', (store) => store.delete(id));
