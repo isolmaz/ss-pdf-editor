@@ -920,7 +920,7 @@ export function AnnotationLayer({
               if (placed.width <= 4 && placed.height <= 4) return null;
               // A shape is drawn as the mark its release makes, stroke and all.
               if (tool === 'shapes') {
-                return markVisual(
+                const visual = markVisual(
                   {
                     id: 'preview',
                     kind: 'shapes',
@@ -937,6 +937,11 @@ export function AnnotationLayer({
                   },
                   frame,
                   false,
+                );
+                return (
+                  <div className="contents" data-shape-preview="">
+                    {visual}
+                  </div>
                 );
               }
               return (

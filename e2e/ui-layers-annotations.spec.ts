@@ -120,14 +120,21 @@ test('rectangle, circle and line are drawn by a drag; a click, a tiny drag or a 
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 6 });
-  const preview = page.locator('span.pointer-events-none.border-kumo-focus');
+  const preview = page.locator('[data-shape-preview] rect');
   await expect(preview).toBeVisible();
   const live = await preview.boundingBox();
-  expectNear(live?.width, end.x - start.x, 2);
-  expectNear(live?.height, end.y - start.y, 2);
+  // Without its stroke, which lies half outside the dragged area.
+  const size = await preview.evaluate((node) => {
+    const { width, height } = (node as unknown as SVGRectElement).getBBox();
+    return { width, height };
+  });
+  expectNear(size.width, end.x - start.x, 2);
+  expectNear(size.height, end.y - start.y, 2);
   await page.mouse.up();
   await expect(page.locator('[data-ann]')).toHaveCount(1);
   await expect(preview).toHaveCount(0);
+  // What the drag showed is what stands.
+  expect(await page.locator('[data-ann] rect').boundingBox()).toEqual(live);
 
   await rail(page, SHAPE_TOOL).click();
   await shapeKind.selectOption('circle');

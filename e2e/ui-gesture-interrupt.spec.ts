@@ -26,7 +26,7 @@ test('a pointercancel in the middle of a shape drag discards the shape; the next
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await page.mouse.move(start.x + 90, start.y + 60, { steps: 5 });
-  const preview = page.locator('span.pointer-events-none.border-kumo-focus');
+  const preview = page.locator('[data-shape-preview] svg');
   await expect(preview).toBeVisible();
   await page.evaluate(() => {
     const id: unknown = Reflect.get(window, 'lastPointerId');
