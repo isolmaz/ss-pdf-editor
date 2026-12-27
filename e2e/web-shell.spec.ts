@@ -39,10 +39,9 @@ const checkForUpdate = (page: Page) =>
     await (await navigator.serviceWorker.getRegistration('/editor/'))?.update();
   });
 
-test('a new release raises the update banner, which can be dismissed while the new worker keeps waiting', async ({
-  page,
-  baseURL,
-}) => {
+test('a new release raises the update banner, which can be dismissed while the new worker keeps waiting', {
+  tag: '@service-worker',
+}, async ({ page, baseURL }) => {
   const site = await deployableOrigin(baseURL ?? 'http://localhost:4178');
   try {
     await controlledPage(page, site.origin);
@@ -68,10 +67,9 @@ test('a new release raises the update banner, which can be dismissed while the n
   }
 });
 
-test('Refresh on the update banner hands over to the waiting worker and reloads onto it', async ({
-  page,
-  baseURL,
-}) => {
+test('Refresh on the update banner hands over to the waiting worker and reloads onto it', {
+  tag: '@service-worker',
+}, async ({ page, baseURL }) => {
   const site = await deployableOrigin(baseURL ?? 'http://localhost:4178');
   try {
     await controlledPage(page, site.origin);
