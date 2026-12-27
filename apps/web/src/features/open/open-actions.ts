@@ -141,8 +141,9 @@ export function createOpenActions(deps: OpenDeps): OpenActions {
    * (`answered`) is one of the files already counted, and what was said of the others stays.
    */
   function inTurn(file: File, open: () => Promise<string | null>, answered = false): Promise<void> {
-    const { queue, unanswered } = openStore.get();
-    const before = queue ?? (answered ? unanswered : null);
+    const { queue, unanswered, passwordPrompt } = openStore.get();
+    // A file dropped while a password is asked for joins the files that question came with.
+    const before = queue ?? (answered || passwordPrompt !== null ? unanswered : null);
     if (queue === null && (before === null || before.lines.length === 0)) clearNotice();
     const fileCount = answered && before !== null ? before.fileCount : (before?.fileCount ?? 0) + 1;
     const { promise: tail, resolve: settle } = Promise.withResolvers<void>();

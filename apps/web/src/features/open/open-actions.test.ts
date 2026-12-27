@@ -907,6 +907,34 @@ describe('openFilesFromSurface', () => {
     expect(notice()).toBeNull();
   });
 
+  it('names each file when another one is opened while a password is asked for', async () => {
+    outside.openWithPdfjs
+      .mockRejectedValueOnce(new ToolError('password-required', { engine: 'pdfjs' }))
+      .mockRejectedValueOnce(new ToolError('page-limit', { engine: 'pdfjs' }))
+      .mockRejectedValueOnce(new ToolError('page-limit', { engine: 'pdfjs' }));
+    const locked = pdfFile('locked.pdf');
+    const failed = (name: string) => `${name}: error.page-limit.message error.page-limit.hint`;
+    await actions().openFilesFromSurface([locked, pdfFile('broken.pdf')]);
+    await actions().openFile(pdfFile('dropped.pdf'));
+    expect(notice()).toBe(`${failed('broken.pdf')} ${failed('dropped.pdf')}`);
+    dismissPasswordPrompt();
+    await actions().openFile(locked, undefined, 'secret');
+    expect(notice()).toBe(`${failed('broken.pdf')} ${failed('dropped.pdf')} locked.pdf: locked.banner`);
+  });
+
+  it('says nothing of an earlier open once its question was cancelled', async () => {
+    outside.openWithPdfjs
+      .mockRejectedValueOnce(new ToolError('password-required', { engine: 'pdfjs' }))
+      .mockRejectedValueOnce(new ToolError('page-limit', { engine: 'pdfjs' }))
+      .mockRejectedValueOnce(new ToolError('password-required', { engine: 'pdfjs' }));
+    await actions().openFilesFromSurface([pdfFile('first.pdf'), pdfFile('broken.pdf')]);
+    dismissPasswordPrompt();
+    await actions().openFile(pdfFile('second.pdf'));
+    dismissPasswordPrompt();
+    await actions().openFile(pdfFile('second.pdf'), undefined, 'secret');
+    expect(notice()).toBe('locked.banner');
+  });
+
   it('names no file when the only one opened asked for its password', async () => {
     outside.openWithPdfjs.mockRejectedValueOnce(new ToolError('password-required', { engine: 'pdfjs' }));
     await actions().openFile(pdfFile('locked.pdf'));
