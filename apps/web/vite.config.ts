@@ -29,6 +29,9 @@ export default defineConfig({
     target: 'es2022',
     cssTarget: ['chrome123', 'firefox120', 'safari17.5'],
     sourcemap: true,
+    // Which chunk loads which: `tools/assemble-dist.mjs` finds the offline capabilities of the
+    // editor's own files in it.
+    manifest: true,
     // `pnpm coverage` builds unminified, so the e2e run's coverage maps onto the same
     // statements and branches the unit suite counts (`tools/coverage/report.mjs`).
     minify: !coverageBuild,

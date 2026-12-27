@@ -37,6 +37,14 @@
  *    new cache without touching the old one, so an interrupted preparation (a closed tab, a
  *    dropped connection) leaves the working version exactly as it was.
  *
+ * ## What fills the cache
+ *
+ *  - `install`: the shell, its fonts and the interface catalogues.
+ *  - `FILL_CACHE`, which every page start sends once the browser is idle: what the named
+ *    capabilities still lack (`fillCache`). It gives way to pages, to Prepare and to an update.
+ *  - `PREPARE_PACKAGE`, which the user asks for in the settings.
+ *  - Whatever a page loads through this worker.
+ *
  * The `__CACHE_VERSION__` placeholder is replaced at build time; a worker served straight
  * from `public/` in development keeps the literal, which is a valid — if unversioned —
  * name.
@@ -89,8 +97,8 @@ async function readManifest() {
  * offline without one paints raw message keys. Only `/editor/assets/` paths are taken.
  *
  * This is the part of the editor's code that install itself must hold. Every other chunk of
- * the build — each tool's code, the dialogs, the engines' adapters — is the `app` capability,
- * which Prepare fetches and readiness requires (`capabilities.app` in the manifest).
+ * the build belongs to a capability: `app` holds the editing tools, `convert` what only the
+ * file conversions load.
  */
 function shellPathsOf(manifest) {
   const list = manifest?.shell;
@@ -118,13 +126,12 @@ function pathsOf(manifest, names) {
  * Drops the editor chunks this build no longer ships. The cache name carries the whole release
  * (a code-only deploy changes it), so a release starts from an empty cache; this removes what a
  * run-time load of an unlisted chunk left in it. What stays is exactly what the
- * manifest names — the `app` chunks and the interface catalogues. A manifest that lists no
- * `app` chunk (a build that did not write them) prunes nothing rather than everything.
+ * manifest names — every capability's chunks and the interface catalogues. A manifest that lists
+ * no `app` chunk (a build that did not write them) prunes nothing rather than everything.
  */
 async function pruneSupersededChunks(cache, manifest) {
-  const app = pathsOf(manifest, ['app']);
-  if (app.length === 0) return;
-  const current = new Set([...app, ...shellPathsOf(manifest)]);
+  if (pathsOf(manifest, ['app']).length === 0) return;
+  const current = new Set([...pathsOf(manifest), ...shellPathsOf(manifest)]);
   for (const key of await cache.keys()) {
     const path = new URL(key.url).pathname;
     if (path.startsWith('/editor/assets/') && !current.has(path)) await cache.delete(key);
@@ -253,8 +260,8 @@ function withIsolationHeaders(response, isNavigate = false) {
 }
 
 const OFFLINE_MISSING_TEXT = {
-  tr: 'Çevrimdışı: Bu paket henüz hazırlanmadı.',
-  en: 'Offline: this package has not been prepared yet.',
+  tr: 'Çevrimdışı: Bu parça henüz bu cihazda yok. Bir kez internete bağlanın ya da Ayarlar > Çevrimdışı paketler > Hazırla yolunu kullanın.',
+  en: 'Offline: this part is not on this device yet. Connect to the internet once, or use Settings > Offline packages > Prepare.',
 };
 
 /**
@@ -292,6 +299,35 @@ function remember(request, response) {
     .catch(() => undefined);
 }
 
+/** The answers to pages that are still arriving; the automatic preparation lets them pass. */
+const pageTransfers = new Set();
+
+/** How long no page may have asked for anything before the automatic preparation goes on. */
+const PAGE_QUIET_MS = 1000;
+let pageServedAt = -PAGE_QUIET_MS;
+
+/**
+ * The network's answer to a page, which is also stored under `key`. The files of the shell are not:
+ * install stored this release's, and while an update waits the network already answers with the
+ * next release's page, which names chunks this cache does not hold.
+ */
+function fromNetwork(event, request, key) {
+  const answer = fetch(request);
+  const transfer = answer
+    .then((response) => {
+      if (!response.ok || CORE_SHELL_URLS.includes(new URL(request.url).pathname)) return undefined;
+      return remember(key, response.clone());
+    })
+    .catch(() => undefined)
+    .finally(() => {
+      pageTransfers.delete(transfer);
+      pageServedAt = performance.now();
+    });
+  pageTransfers.add(transfer);
+  event.waitUntil(transfer);
+  return answer;
+}
+
 /**
  * The search parameter `loadMupdf` adds to import a module again after a failed attempt
  * (`engines/mupdf.ts`: the browser remembers a failed import under its URL). It names the
@@ -326,13 +362,8 @@ self.addEventListener('fetch', (event) => {
   // User performed a force refresh (Ctrl+F5 / Ctrl+Shift+R): bypass cache completely.
   if (request.cache === 'reload') {
     event.respondWith(
-      fetch(request)
-        .then((response) => {
-          // The network response is returned whether or not the cache commit succeeds: a
-          // failed write must not turn a successful load into an error.
-          if (response.ok) event.waitUntil(remember(key, response.clone()));
-          return withIsolationHeaders(response, isNavigate);
-        })
+      fromNetwork(event, request, key)
+        .then((response) => withIsolationHeaders(response, isNavigate))
         .catch(async () => {
           const cached = await cachedMatch(key);
           // Offline: the cached answer, else the offline page.
@@ -351,15 +382,10 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       caches.match(key, { cacheName: CACHE_NAME }).then((cached) => {
         if (cached) return withIsolationHeaders(cached);
-        return fetch(request)
-          .then((response) => {
-            if (response.ok) event.waitUntil(remember(key, response.clone()));
-            return response;
-          })
-          .catch(async () => {
-            const previous = await cachedMatch(key);
-            return previous ? withIsolationHeaders(previous) : offlineMissing();
-          });
+        return fromNetwork(event, request, key).catch(async () => {
+          const previous = await cachedMatch(key);
+          return previous ? withIsolationHeaders(previous) : offlineMissing();
+        });
       }),
     );
     return;
@@ -371,12 +397,9 @@ self.addEventListener('fetch', (event) => {
   // not beat the copy, or a page that is still running would lose a lazy chunk it already
   // fetched once and show a white screen where the cached one would have loaded.
   event.respondWith(
-    fetch(request)
+    fromNetwork(event, request, request)
       .then(async (response) => {
-        if (response.ok) {
-          event.waitUntil(remember(request, response.clone()));
-          return response;
-        }
+        if (response.ok) return response;
         const cached = await cachedMatch(request);
         return cached ? withIsolationHeaders(cached, isNavigate) : response;
       })
@@ -391,6 +414,49 @@ self.addEventListener('fetch', (event) => {
       }),
   );
 });
+
+/**
+ * Waits until the pages are served. Opening a document asks for one file after another, so a
+ * moment without a request is not the end of it yet.
+ */
+async function pagesQuiet(signal) {
+  for (;;) {
+    signal.throwIfAborted();
+    const rest = pageServedAt + PAGE_QUIET_MS - performance.now();
+    if (pageTransfers.size > 0) await Promise.all(pageTransfers);
+    else if (rest > 0) await new Promise((resolve) => setTimeout(resolve, rest));
+    else return;
+  }
+}
+
+/**
+ * Fetches what the named capabilities still lack, one file at a time. A cache that is complete costs
+ * the manifest and nothing else, and one that an interruption left half filled is completed.
+ *
+ * Only this very release's files are taken: during an update the origin already serves the next
+ * release's. A page's own requests go first, and the priority is the lowest there is, so a file
+ * that is on its way when the user opens a document does not compete with it either.
+ */
+async function fillCache(names, signal) {
+  const manifest = await readManifest();
+  if (manifest?.version !== CACHE_VERSION) return;
+  const cache = await caches.open(CACHE_NAME);
+  for (const path of pathsOf(manifest, names)) {
+    if (await cache.match(path)) continue;
+    await pagesQuiet(signal);
+    const response = await fetch(path, { priority: 'low', signal });
+    if (response.ok) await cache.put(path, response);
+  }
+}
+
+/** The automatic preparation in progress, or `null`: several windows ask for the same one. */
+let filling = null;
+
+const stopFilling = () => filling?.stop.abort();
+
+// The browser activates an update only when the running worker has no work left, so the
+// preparation of a release that is about to be replaced must not go on.
+self.registration.addEventListener('updatefound', stopFilling);
 
 /** Reads back what this build's cache actually holds, as pathnames. */
 async function cachedPaths() {
@@ -408,7 +474,25 @@ self.addEventListener('message', (event) => {
     return;
   }
 
+  if (data.type === 'FILL_CACHE') {
+    if (filling === null) {
+      const stop = new AbortController();
+      const names = Array.isArray(data.capabilities) ? data.capabilities : [];
+      // A lost connection, a full disk or an update ends it early: the next start goes on from there.
+      const done = fillCache(names, stop.signal)
+        .catch(() => undefined)
+        .finally(() => {
+          filling = null;
+        });
+      filling = { stop, done };
+    }
+    event.waitUntil(filling.done);
+    return;
+  }
+
   if (data.type === 'PREPARE_PACKAGE') {
+    // It fetches all of the automatic preparation's files itself.
+    stopFilling();
     // Registered synchronously: work started in a message handler without `waitUntil`
     // can be terminated with the event.
     event.waitUntil(

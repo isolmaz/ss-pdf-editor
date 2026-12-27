@@ -1,11 +1,20 @@
 import { readdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Locator, Page } from 'playwright/test';
 import { exportBytes, notice, openApp, rotateCurrentPage, runTool, startScreen } from './app-helpers';
 import { openSettings } from './settings';
 import { expect, test } from './test';
-import { readProducedEntry, readProducedPageTexts, scannedPdf, toolFixturePdf } from './tool-fixture';
-import { detailsButton, finishRun } from './ui-helpers';
+import {
+  labelledPdf,
+  readProducedEntry,
+  readProducedPageTexts,
+  scannedPdf,
+  toolFixturePdf,
+} from './tool-fixture';
+import { finishRun, openLastReport } from './ui-helpers';
+import { clickAt } from './ui-layers-helpers';
 
 /** Every script and style the build put under `/editor/assets/` — what the editor can load. */
 const BUILT_CHUNKS = readdirSync(fileURLToPath(new URL('../dist/editor/assets/', import.meta.url)))
@@ -56,6 +65,25 @@ interface Readiness {
   readonly capabilities: Record<string, { readonly ready: boolean; readonly missing: string[] }>;
 }
 
+/** What the editor stores by itself after the first load. */
+const AUTOMATIC = ['core', 'app', 'pdfjs', 'mupdf', 'fonts'];
+
+/** Wait until the worker's cache holds all of the automatic copy. The user is told nothing about it. */
+async function automaticCopy(page: Page): Promise<void> {
+  await page.waitForFunction(() => navigator.serviceWorker?.controller !== null, undefined, {
+    timeout: 120_000,
+  });
+  await expect
+    .poll(
+      async () => {
+        const { capabilities } = await askWorker<Readiness>(page, { type: 'CHECK_READINESS' });
+        return AUTOMATIC.filter((name) => capabilities[name]?.ready !== true);
+      },
+      { timeout: 180_000 },
+    )
+    .toEqual([]);
+}
+
 /** The lines of the scanned page OCR has to read back with the network off. */
 const SCAN_LINES = ['Invoice 2041', 'Total 318.40', 'Payment due Friday'] as const;
 
@@ -73,6 +101,96 @@ async function openOcrForm(page: Page): Promise<void> {
   await page.keyboard.press('Enter');
   await expect(ocrForm(page)).toBeVisible({ timeout: 15_000 });
 }
+
+/**
+ * An origin of its own in front of the preview server, which a test can stop, break and deploy to.
+ * A worker's own requests never pass through Playwright's routing.
+ */
+async function ownOrigin(upstream: string) {
+  const requested: string[] = [];
+  let release: { readonly from: string; readonly to: string } | null = null;
+  let stuck: RegExp | null = null;
+  let broken: RegExp | null = null;
+  const server = createServer((request, response) => {
+    void (async () => {
+      const { pathname } = new URL(request.url ?? '/', upstream);
+      requested.push(pathname);
+      if (stuck?.test(pathname)) return;
+      if (broken?.test(pathname)) {
+        response.destroy();
+        return;
+      }
+      const answer = await fetch(new URL(request.url ?? '/', upstream));
+      let body = Buffer.from(await answer.arrayBuffer());
+      if (release !== null && ['/sw.js', '/offline-manifest.json'].includes(pathname))
+        body = Buffer.from(body.toString('utf8').replaceAll(release.from, release.to));
+      const headers = [...answer.headers].filter(
+        ([name]) => !['content-length', 'content-encoding', 'transfer-encoding'].includes(name),
+      );
+      response.writeHead(answer.status, Object.fromEntries(headers));
+      response.end(body);
+    })();
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const address = server.address();
+  if (address === null || typeof address === 'string') throw new Error('the origin has no port');
+  return {
+    url: `http://localhost:${address.port}/editor/`,
+    requested,
+    /** Requests for these files never get an answer. */
+    hang: (files: RegExp | null) => {
+      stuck = files;
+    },
+    /** The connection is lost during requests for these files. */
+    cut: (files: RegExp | null) => {
+      broken = files;
+    },
+    /** Serve the same build as another release. */
+    deploy: (from: string, to: string) => {
+      release = { from, to };
+    },
+    stop: async () => {
+      const closed = new Promise<void>((done) => server.close(() => done()));
+      server.closeAllConnections();
+      await closed;
+    },
+  };
+}
+
+/**
+ * What each page of a produced file shows: its own words, then those drawn by its marks. A text the
+ * user adds is a mark, and its words are read from its appearance, not from the note beside it.
+ */
+async function drawnWords(bytes: Uint8Array): Promise<string[]> {
+  const core = createRequire(new URL('../packages/pdf-core/package.json', import.meta.url));
+  const pdfjs = (await import(pathToFileURL(core.resolve('pdfjs-dist/legacy/build/pdf.mjs')).href)) as {
+    getDocument(source: object): {
+      readonly promise: Promise<{
+        readonly numPages: number;
+        getPage(number: number): Promise<{
+          getAnnotations(): Promise<{ readonly textContent?: string[] }[]>;
+        }>;
+      }>;
+      destroy(): Promise<void>;
+    };
+  };
+  const own = await readProducedPageTexts(bytes);
+  const task = pdfjs.getDocument({ data: new Uint8Array(bytes), verbosity: 0 });
+  try {
+    const document = await task.promise;
+    const pages: string[] = [];
+    for (let number = 1; number <= document.numPages; number += 1) {
+      const marks = await (await document.getPage(number)).getAnnotations();
+      const words = [own[number - 1] ?? '', ...marks.flatMap((mark) => mark.textContent ?? [])];
+      pages.push(words.join(' ').normalize('NFC').replace(/\s+/g, ' ').trim());
+    }
+    return pages;
+  } finally {
+    await task.destroy();
+  }
+}
+
+const cacheNames = (page: Page): Promise<string[]> => page.evaluate(() => caches.keys());
 
 /** The pathnames the worker's cache holds. */
 const cachedPaths = (page: Page): Promise<string[]> =>
@@ -222,7 +340,7 @@ test.describe('offline shell', { tag: '@service-worker' }, () => {
 
       // The run read the page: a refusal ("the language pack is missing") ends in no result at all.
       await finishRun(page, 300_000);
-      await detailsButton(page).click();
+      await openLastReport(page);
       const report = page.getByRole('region', { name: /İşlem raporu|Operation report/ });
       await expect(report).toBeVisible();
       const layer = report.getByText(/Invisible text layer of \d+ word\(s\) added to \d+ page\(s\)/);
@@ -254,6 +372,10 @@ test.describe('offline shell', { tag: '@service-worker' }, () => {
     page,
     context,
   }) => {
+    // Where the user saves data nothing is fetched by itself.
+    await page.addInitScript(() =>
+      Object.defineProperty(navigator, 'connection', { value: { saveData: true } }),
+    );
     await page.goto('/editor/');
     const settings = await openOfflineSettings(page);
     await context.setOffline(true);
@@ -315,7 +437,7 @@ test.describe('offline shell', { tag: '@service-worker' }, () => {
       notice(page, /^Not on this device yet \(3\): editor tools, text recognition, PDF\/A conversion\.$/),
     ).toBeVisible({ timeout: 60_000 });
 
-    // And Prepare puts it back.
+    // And Prepare puts it back, and says so in the place of the status.
     await prepare(page, settings);
     await settings.getByRole('button', { name: 'Check status', exact: true }).click();
     await expect(notice(page, READY)).toBeVisible({ timeout: 60_000 });
@@ -351,5 +473,167 @@ test.describe('offline shell', { tag: '@service-worker' }, () => {
     const held = new Set(await cachedPaths(page));
     expect(BUILT_CHUNKS.filter((path) => !held.has(path))).toEqual([]);
     expect(held.has('/editor/index.html')).toBe(true);
+  });
+});
+
+test.describe('the offline copy the editor makes by itself', { tag: '@service-worker' }, () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+  test.describe.configure({ timeout: 300_000 });
+
+  test('after the first load alone, a PDF is opened, edited and downloaded with the server gone', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const text = 'ğüşiöç ĞÜŞİÖÇ ı';
+    const site = await ownOrigin(baseURL ?? 'http://localhost:4178');
+    await page.goto(site.url);
+    await automaticCopy(page);
+    // The large packages wait for Prepare.
+    const { capabilities } = await askWorker<Readiness>(page, { type: 'CHECK_READINESS' });
+    expect(['convert', 'tesseract', 'pdfa'].filter((name) => capabilities[name]?.ready !== false)).toEqual(
+      [],
+    );
+
+    await site.stop();
+    await context.setOffline(true);
+    await page.reload();
+    await expect(startScreen(page)).toBeVisible({ timeout: 30_000 });
+    await openApp(page, 'three.pdf', labelledPdf('Doc', 3), { navigate: false });
+
+    await page.keyboard.press('t');
+    await clickAt(page, 72, 450);
+    const editor = page.getByRole('textbox', { name: 'Text to add to the page', exact: true });
+    await expect(editor).toBeFocused();
+    await page.keyboard.type(text);
+    await page.keyboard.press('Control+Enter');
+    await expect(editor).toBeHidden();
+
+    /** The words of each page of the file the user downloads, in the file's page order. */
+    const pages = async (name: string) => drawnWords(await exportBytes(page, name));
+    const written = `Doc 1 ${text}`;
+    expect(await pages('text.pdf')).toEqual([written, 'Doc 2', 'Doc 3']);
+
+    await runTool(page, 'Organize pages');
+    const card = (number: number) =>
+      page
+        .getByRole('listbox', { name: 'Organize pages' })
+        .getByRole('option', { name: `Page ${number}`, exact: true });
+    const box = await card(3).boundingBox();
+    if (box === null) throw new Error('the organiser shows no third page');
+    await card(1).dragTo(card(3), { targetPosition: { x: box.width - 6, y: box.height / 2 } });
+    await expect(notice(page, '1 page(s) moved')).toBeVisible();
+    const banner = page.getByRole('banner');
+    await banner.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(notice(page, 'Undone:')).toBeVisible({ timeout: 30_000 });
+    expect(await pages('undone.pdf')).toEqual([written, 'Doc 2', 'Doc 3']);
+    await banner.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(notice(page, 'Redone:')).toBeVisible({ timeout: 30_000 });
+    expect(await pages('redone.pdf')).toEqual(['Doc 2', 'Doc 3', written]);
+  });
+
+  test.describe('without a tool that waits for Prepare', () => {
+    test.use({ allowedErrors: [/503 \(Service Unavailable \(Offline Missing\)\)/] });
+
+    test('a tool that is not on the device says how to get it', async ({ page, context }) => {
+      await page.goto('/editor/');
+      await automaticCopy(page);
+      await context.setOffline(true);
+      await page.reload();
+      await openApp(page, 'one.pdf', labelledPdf('Doc', 1), { navigate: false });
+      await runTool(page, 'Word, Excel or CSV');
+      await expect(
+        page
+          .getByText(
+            'Connect to the internet once and reload the page, or use Settings > Offline packages > Prepare.',
+          )
+          .first(),
+      ).toBeVisible({ timeout: 30_000 });
+    });
+  });
+
+  test('a copy that a lost connection left half filled is completed at the next start', async ({
+    page,
+    baseURL,
+  }) => {
+    const site = await ownOrigin(baseURL ?? 'http://localhost:4178');
+    try {
+      site.cut(/mupdf-wasm\.wasm$/);
+      await page.goto(site.url);
+      await expect
+        .poll(() => site.requested.some((path) => path.endsWith('mupdf-wasm.wasm')), { timeout: 120_000 })
+        .toBe(true);
+      const partly = await askWorker<Readiness>(page, { type: 'CHECK_READINESS' });
+      expect(partly.capabilities.app?.ready).toBe(true);
+      expect(partly.capabilities.mupdf?.ready).toBe(false);
+
+      site.cut(null);
+      await page.reload();
+      await automaticCopy(page);
+    } finally {
+      await page.close();
+      await site.stop();
+    }
+  });
+
+  test('an update is stored whole while it waits, is not held back by an unfinished copy, and replaces it', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const site = await ownOrigin(baseURL ?? 'http://localhost:4178');
+    // The running release never gets past the largest file of its copy.
+    site.hang(/mupdf-wasm\.wasm$/);
+    await page.goto(site.url);
+    const { version } = await page.evaluate(async () => {
+      const response = await fetch('/offline-manifest.json', { cache: 'no-store' });
+      return (await response.json()) as { version: string };
+    });
+    const next = `${version}-next`;
+    await expect
+      .poll(() => site.requested.some((path) => path.endsWith('mupdf-wasm.wasm')), { timeout: 120_000 })
+      .toBe(true);
+    site.hang(null);
+    site.deploy(version, next);
+    await page.evaluate(async () => {
+      Reflect.set(window, 'loadedBeforeUpdate', true);
+      await (await navigator.serviceWorker.getRegistration('/editor/'))?.update();
+    });
+    const banner = page.getByRole('status').filter({ hasText: 'A new update is available' });
+    await expect(banner).toBeVisible({ timeout: 60_000 });
+
+    const wanted = await page.evaluate(async (names) => {
+      const response = await fetch('/offline-manifest.json', { cache: 'no-store' });
+      const { capabilities } = (await response.json()) as { capabilities: Record<string, string[]> };
+      return names.flatMap((name) => capabilities[name] ?? []);
+    }, AUTOMATIC);
+    await expect
+      .poll(
+        () =>
+          page.evaluate(
+            async ([name, paths]) => {
+              const cache = await caches.open(name);
+              const held = await Promise.all(
+                paths.map(async (path) => (await cache.match(path)) !== undefined),
+              );
+              return held.filter((there) => !there).length;
+            },
+            [`pdf-editor-static-${next}`, wanted] as const,
+          ),
+        { timeout: 180_000 },
+      )
+      .toBe(0);
+    expect(await page.evaluate(() => Reflect.get(window, 'loadedBeforeUpdate'))).toBe(true);
+
+    await banner.getByRole('button', { name: 'Refresh' }).click();
+    await page.waitForFunction(() => !('loadedBeforeUpdate' in window), undefined, { timeout: 30_000 });
+    await automaticCopy(page);
+
+    await site.stop();
+    await context.setOffline(true);
+    await page.goto('about:blank');
+    await page.goto(site.url);
+    await openApp(page, 'one.pdf', labelledPdf('Doc', 1), { navigate: false });
+    await expect.poll(() => cacheNames(page)).toEqual([`pdf-editor-static-${next}`]);
   });
 });

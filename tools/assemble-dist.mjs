@@ -23,11 +23,12 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { basename, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { catalogueChunks } from './catalogue-chunks.mjs';
 import { engineVersions, printReport, verifyAssets } from './fetch-engines.mjs';
 import { bundledPackages, licenceTexts, unlistedPackages } from './licence-texts.mjs';
+import { splitChunks } from './offline-chunks.mjs';
 import { releaseVersion } from './release-version.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -65,7 +66,10 @@ if (verification.problems.length > 0) {
 }
 
 rmSync(out, { recursive: true, force: true });
-copyInto(join(root, 'apps/web/dist'), join(out, 'editor'));
+// `.vite` holds the build's own record, which no page asks for.
+copyInto(join(root, 'apps/web/dist'), join(out, 'editor'), {
+  filter: (source) => basename(source) !== '.vite',
+});
 const publicDir = join(root, 'public');
 copyInto(publicDir, out, { filter: (source) => relative(publicDir, source) !== 'engines' });
 
@@ -121,8 +125,9 @@ const served = Object.fromEntries(
 const shell = catalogueChunks(join(root, 'apps/web/dist/assets')).map((name) => `/editor/assets/${name}`);
 
 /**
- * The editor's own code — the `app` capability: every file of the editor build the browser
- * can be asked for, so a prepared device needs the network for none of it. The page loads
+ * The editor's own code: every file of the editor build the browser can be asked for, so a
+ * prepared device needs the network for none of it. What only the file conversions load is the
+ * `convert` capability, and the rest is `app` (`offline-chunks.mjs`). The page loads
  * its entry before the worker controls it, imports each tool's chunk only when the tool is
  * opened, and the install crawl names neither — so without this list a first-visit user
  * is told "ready" and then cannot open a PDF offline. The names are hashed, which is why
@@ -136,17 +141,27 @@ function editorFiles(dir) {
     for (const entry of readdirSync(current, { withFileTypes: true })) {
       const path = join(current, entry.name);
       if (entry.isDirectory()) walk(path);
-      else if (!entry.name.endsWith('.map'))
-        found.push(`/editor/${relative(dir, path).split(sep).join('/')}`);
+      else if (!entry.name.endsWith('.map')) found.push(relative(dir, path).split(sep).join('/'));
     }
   };
   walk(dir);
-  return found.filter((path) => path !== '/editor/index.html').sort();
+  return found.filter((path) => path !== 'index.html').sort();
 }
-const app = editorFiles(join(root, 'apps/web/dist'));
-if (packages.capabilities.app.length > 0 || app.length === 0) {
+const editor = editorFiles(join(out, 'editor'));
+const own = Object.fromEntries(
+  Object.entries(
+    splitChunks({
+      graph: JSON.parse(readFileSync(join(root, 'apps/web/dist/.vite/manifest.json'), 'utf8')),
+      root: 'apps/web',
+      files: editor,
+      onRequest: packages.onRequest,
+    }),
+  ).map(([name, files]) => [name, files.map((file) => `/editor/${file}`)]),
+);
+for (const [name, files] of Object.entries(own)) {
+  if (packages.capabilities[name]?.length === 0 && files.length > 0) continue;
   console.error(
-    'assemble-dist: the `app` capability is the editor build itself — empty in offline-packages.json, never empty in the build',
+    `assemble-dist: the \`${name}\` capability is part of the editor build itself — empty in offline-packages.json, never empty in the build`,
   );
   process.exit(1);
 }
@@ -155,7 +170,7 @@ if (packages.capabilities.app.length > 0 || app.length === 0) {
  * hashed name of every file in the manifest — so a deploy that changed only code changes the
  * worker's stamp too, and the browser installs it and offers the update.
  */
-const manifestBody = { capabilities: { ...served, app }, shell };
+const manifestBody = { capabilities: { ...served, ...own }, shell };
 const version = releaseVersion({
   stamp,
   pins: pinned,
@@ -230,7 +245,7 @@ if (!worker.includes('__CACHE_VERSION__')) {
 }
 writeFileSync(workerPath, worker.replaceAll('__CACHE_VERSION__', version));
 console.log(
-  `assemble-dist: offline manifest ${version} (${pinned.length} pinned asset(s), ${app.length} editor file(s))`,
+  `assemble-dist: offline manifest ${version} (${pinned.length} pinned asset(s), ${editor.length} editor file(s))`,
 );
 
 const rows = [

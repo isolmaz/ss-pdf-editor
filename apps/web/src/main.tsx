@@ -54,14 +54,24 @@ loadLocale(getStoredLocale()).then(render, render);
 // the first-paint JavaScript stays inside its budget, and prefetching them
 // on idle keeps the first `Ctrl+P` or `Ctrl+K` from being a visible wait.
 //
+// Once they are in, the service worker is asked to complete the offline copy (`fillOfflineCopy`).
+// Not before: the first of these requests bypass the worker, which could not let them pass.
+//
 // Not while offline: a chunk the cache does not hold fails then, and Chromium keeps a
 // failed dynamic import for the page's lifetime, so a warm-up run offline would leave the
 // first open failing after the network is back. It runs when the network returns instead.
 const warmChunks = () => {
   warmPdfjs();
-  void loadEditor().catch(() => undefined);
-  void import('pdf-ui/printing').catch(() => undefined);
-  void import('./features/shell/LibrarySurface').catch(() => undefined);
+  const offline = import('./features/persistence/offline-actions');
+  void Promise.allSettled([
+    loadEditor(),
+    import('pdf-ui/printing'),
+    import('./features/shell/LibrarySurface'),
+    offline,
+  ])
+    .then(() => offline)
+    .then(({ fillOfflineCopy }) => fillOfflineCopy())
+    .catch(() => undefined);
 };
 const warm = () => {
   if (navigator.onLine) warmChunks();

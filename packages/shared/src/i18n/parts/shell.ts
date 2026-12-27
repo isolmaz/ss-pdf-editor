@@ -55,6 +55,7 @@ export const shellPart = {
   'offline.leftOut': 'İndirilmeyenler: {facts}.',
   'offline.part.core': 'başlangıç sayfası',
   'offline.part.app': 'düzenleyici araçları',
+  'offline.part.convert': 'dosya dönüştürme',
   'offline.part.pdfjs': 'sayfa görüntüleme',
   'offline.part.mupdf': 'düzenleme ve kaydetme',
   'offline.part.fonts': 'belge yazı tipleri',
@@ -99,7 +100,7 @@ export const shellPart = {
   'settings.deleteAll.confirm': 'Her şeyi sil',
   'settings.offline': 'Çevrimdışı paketler',
   'settings.offline.hint':
-    'Düzenleyicinin araçlarını ve yazı tiplerini bu cihaza indirir; sonrasında internet yokken de çalışırlar.',
+    'Düzenleme araçları kendiliğinden iner. Hazırla, onları dosya dönüştürmeyle birlikte hemen indirir.',
   'settings.offline.check': 'Durumu denetle',
   'settings.offline.prepare': 'Hazırla',
   'settings.offline.ocr': 'Çevrimdışı metin tanıma',

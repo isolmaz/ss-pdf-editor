@@ -326,9 +326,18 @@ function swHarness({
   networkStatus = 200,
   languages = ['tr-TR'],
   windows = [],
+  capabilities = {
+    core: ['/engines/core.js'],
+    app: ['/editor/assets/index-1.js', '/editor/assets/pdf-1.js'],
+  },
 } = {}) {
   const handlers = new Map();
   const cached = new Map();
+  /** Per URL, the promise its answer waits for: a file that is still on its way. */
+  const held = new Map();
+  /** The options of each request the worker made with any, by URL. */
+  const options = new Map();
+  const registrationHandlers = new Map();
   /** What the cache of the previous release (`pdf-editor-static-old`) holds, which answers before this one in creation order. */
   const stale = new Map();
   /** Another application's cache on the same origin (`another-app-v1`), created before both. */
@@ -347,6 +356,10 @@ function swHarness({
     async keys() {
       return [...cached.keys()].map((url) => ({ url: new URL(url, 'https://local.test').href }));
     },
+    async delete(request) {
+      const key = [...cached.keys()].find((url) => new URL(url, 'https://local.test').href === request.url);
+      return cached.delete(key);
+    },
     async addAll(urls) {
       for (const url of urls) await cache.put(url, await context.fetch(url));
     },
@@ -356,12 +369,18 @@ function swHarness({
     Request,
     Response,
     Headers,
+    AbortController,
+    performance,
+    setTimeout,
     console,
     self: {
       location: { origin: 'https://local.test' },
       navigator: { languages },
       addEventListener: (kind, fn) => handlers.set(kind, fn),
-      registration: { scope: 'https://local.test/editor/' },
+      registration: {
+        scope: 'https://local.test/editor/',
+        addEventListener: (kind, fn) => registrationHandlers.set(kind, fn),
+      },
       clients: {
         claim: async () => {
           claims += 1;
@@ -387,20 +406,24 @@ function swHarness({
         return true;
       },
     },
-    fetch: async (request) => {
+    fetch: async (request, init) => {
       const url = typeof request === 'string' ? request : request.url;
       requests.push(url);
+      if (init !== undefined) options.set(url, init);
       if (!online) throw new Error('offline');
+      if (held.has(url)) {
+        const stopped = new Promise((_, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal.reason));
+        });
+        await Promise.race([held.get(url), stopped]);
+      }
       // The build's manifest is what the worker reads before it is willing to cache
       // anything: only paths listed there may enter the static cache.
       if (String(url).includes('/offline-manifest.json')) {
         return new Response(
           JSON.stringify({
             version: swManifestVersion,
-            capabilities: {
-              core: ['/engines/core.js'],
-              app: ['/editor/assets/index-1.js', '/editor/assets/pdf-1.js'],
-            },
+            capabilities,
             shell: ['/editor/assets/en-1.js', 'https://remote.test/x.js', '/elsewhere/tr.js'],
           }),
           {
@@ -432,7 +455,23 @@ function swHarness({
   const goOffline = () => {
     online = false;
   };
-  return { dispatch, cached, stale, foreign, deleted, requests, goOffline, claims: () => claims };
+  const goOnline = () => {
+    online = true;
+  };
+  return {
+    dispatch,
+    cached,
+    stale,
+    foreign,
+    deleted,
+    requests,
+    held,
+    options,
+    goOffline,
+    goOnline,
+    claims: () => claims,
+    updateFound: () => registrationHandlers.get('updatefound')(),
+  };
 }
 
 async function main() {
@@ -698,8 +737,11 @@ async function main() {
       assert.equal(response.headers.get('X-Offline-Missing'), 'true');
       return response.text();
     };
-    const turkish = 'Çevrimdışı: Bu paket henüz hazırlanmadı.';
-    const english = 'Offline: this package has not been prepared yet.';
+    // What is missing, and the two ways to get it.
+    const turkish =
+      'Çevrimdışı: Bu parça henüz bu cihazda yok. Bir kez internete bağlanın ya da Ayarlar > Çevrimdışı paketler > Hazırla yolunu kullanın.';
+    const english =
+      'Offline: this part is not on this device yet. Connect to the internet once, or use Settings > Offline packages > Prepare.';
     assert.equal(await answer(['en-GB', 'tr']), english);
     assert.equal(await answer(['de-DE', 'EN-us', 'tr']), english);
     assert.equal(await answer(['tr-TR', 'en']), turkish);
@@ -715,7 +757,8 @@ async function main() {
     const response = await event.response();
     // Only `pdf-editor-static-*` may answer: the landing pages' cache is not an editor build.
     assert.equal(response.status, 503);
-    assert.equal(await response.text(), 'Çevrimdışı: Bu paket henüz hazırlanmadı.');
+    assert.equal(response.headers.get('X-Offline-Missing'), 'true');
+    assert.notEqual(await response.text(), 'another application shell');
   });
   await check('offline hard refresh preserves cached content and isolation', async () => {
     const h = swHarness({ online: false });
@@ -835,6 +878,113 @@ async function main() {
       '/editor/assets/pdf-1.js',
     ]);
     assert.equal(reply.count, 3);
+  });
+  const PARTS = {
+    core: ['/engines/core.js'],
+    app: ['/editor/assets/index-1.js', '/editor/assets/pdf-1.js'],
+    convert: ['/editor/assets/office-1.js'],
+  };
+  const pathsHeld = (h) =>
+    [...h.cached.keys()]
+      .map((url) => new URL(url, 'https://local.test').pathname)
+      .filter((path) => path !== '/offline-manifest.json')
+      .sort();
+  const fill = (h) => h.dispatch('message', { data: { type: 'FILL_CACHE', capabilities: ['core', 'app'] } });
+  await check(
+    'the automatic preparation fetches only what the named capabilities lack, behind everything else',
+    async () => {
+      const h = swHarness({ capabilities: PARTS });
+      h.cached.set('/editor/assets/index-1.js', new Response('held'));
+      await Promise.all(fill(h).lifetimes);
+      assert.deepEqual(fetchedBeyondManifest(h), ['/engines/core.js', '/editor/assets/pdf-1.js']);
+      assert.equal(h.options.get('/editor/assets/pdf-1.js').priority, 'low');
+      assert.deepEqual(pathsHeld(h), [...PARTS.app, ...PARTS.core].sort());
+      // A complete copy costs no file at the next start.
+      await Promise.all(fill(h).lifetimes);
+      assert.equal(fetchedBeyondManifest(h).length, 2);
+    },
+  );
+  await check('the automatic preparation of two windows fetches each file once', async () => {
+    const h = swHarness({ capabilities: PARTS });
+    await Promise.all([...fill(h).lifetimes, ...fill(h).lifetimes]);
+    assert.deepEqual(fetchedBeyondManifest(h), [...PARTS.core, ...PARTS.app]);
+  });
+  await check('the automatic preparation that lost its connection goes on at the next start', async () => {
+    const h = swHarness({ capabilities: PARTS });
+    const answer = Promise.withResolvers();
+    h.held.set('/editor/assets/index-1.js', answer.promise);
+    const first = fill(h);
+    await tick();
+    h.goOffline();
+    answer.reject(new TypeError('network error'));
+    await Promise.all(first.lifetimes);
+    assert.deepEqual(pathsHeld(h), ['/engines/core.js']);
+    h.held.clear();
+    h.goOnline();
+    await Promise.all(fill(h).lifetimes);
+    assert.deepEqual(pathsHeld(h), [...PARTS.app, ...PARTS.core].sort());
+  });
+  await check(
+    'the automatic preparation takes no file from an origin that serves another release',
+    async () => {
+      const h = swHarness({ capabilities: PARTS });
+      swManifestVersion = 'v2';
+      try {
+        await Promise.all(fill(h).lifetimes);
+      } finally {
+        swManifestVersion = 'v1';
+      }
+      assert.deepEqual(fetchedBeyondManifest(h), []);
+      assert.deepEqual(pathsHeld(h), []);
+    },
+  );
+  await check('the automatic preparation lets a page finish its own request first', async () => {
+    const h = swHarness({ capabilities: PARTS });
+    const url = 'https://local.test/engines/viewer.js';
+    const answer = Promise.withResolvers();
+    h.held.set(url, answer.promise);
+    const page = h.dispatch('fetch', { request: { method: 'GET', url, cache: 'default', mode: 'cors' } });
+    await tick();
+    const filling = fill(h);
+    await tick();
+    assert.deepEqual(fetchedBeyondManifest(h), [url]);
+    answer.resolve();
+    assert.equal(await (await page.response()).text(), 'network');
+    await Promise.all(page.lifetimes);
+    // The page asks for its next file only once it has read this one: that one goes first too.
+    const next = 'https://local.test/engines/worker.js';
+    await tick();
+    h.dispatch('fetch', { request: { method: 'GET', url: next, cache: 'default', mode: 'cors' } });
+    await Promise.all(filling.lifetimes);
+    assert.deepEqual(fetchedBeyondManifest(h), [url, next, ...PARTS.core, ...PARTS.app]);
+  });
+  await check('an update ends the automatic preparation, so that it holds nothing back', async () => {
+    const h = swHarness({ capabilities: PARTS });
+    h.held.set('/editor/assets/index-1.js', new Promise(() => {}));
+    const filling = fill(h);
+    await tick();
+    h.updateFound();
+    // Settles only because the file on its way was given up: its answer never comes.
+    await Promise.all(filling.lifetimes);
+    assert.deepEqual(pathsHeld(h), ['/engines/core.js']);
+  });
+  await check("a page of the next release is not stored over this release's own", async () => {
+    const h = swHarness();
+    const url = 'https://local.test/editor/';
+    h.cached.set(url, new Response('this release'));
+    for (const cache of ['default', 'reload']) {
+      const event = h.dispatch('fetch', { request: { method: 'GET', url, cache, mode: 'navigate' } });
+      assert.equal(await (await event.response()).text(), 'network');
+      await Promise.all(event.lifetimes);
+      assert.equal(await h.cached.get(url).clone().text(), 'this release', cache);
+    }
+  });
+  await check('Prepare keeps the chunks of every capability and drops those of no capability', async () => {
+    const h = swHarness({ capabilities: PARTS });
+    await askWorker(h, { type: 'PREPARE_PACKAGE' });
+    h.cached.set('/editor/assets/gone-1.js', new Response('of another build'));
+    await askWorker(h, { type: 'PREPARE_PACKAGE', capabilities: ['app'] });
+    assert.deepEqual(pathsHeld(h), Object.values(PARTS).flat().sort());
   });
   await check(
     'readiness requires every chunk of the editor build until preparation has cached it',

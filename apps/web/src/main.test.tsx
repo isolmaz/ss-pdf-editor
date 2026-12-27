@@ -13,6 +13,7 @@ const outside = vi.hoisted(() => ({
   warmPdfjs: vi.fn(),
   loadEditor: vi.fn(),
   initServiceWorkerUpdates: vi.fn(),
+  fillOfflineCopy: vi.fn(),
   flushDrafts: vi.fn(),
   unsavedDocuments: vi.fn(),
 }));
@@ -38,6 +39,7 @@ vi.mock('./features/persistence/flush-drafts', () => ({ flushDrafts: outside.flu
 vi.mock('./features/save/crash-save', () => ({ unsavedDocuments: outside.unsavedDocuments }));
 vi.mock('./features/shell/editor-store', () => ({ loadEditor: outside.loadEditor }));
 vi.mock('./serviceWorkerUpdate', () => ({ initServiceWorkerUpdates: outside.initServiceWorkerUpdates }));
+vi.mock('./features/persistence/offline-actions', () => ({ fillOfflineCopy: outside.fillOfflineCopy }));
 // Chunks the cache does not hold: their dynamic import rejects.
 vi.mock('pdf-ui/printing', () => {
   throw new Error('the printing chunk is not available');
@@ -141,5 +143,19 @@ describe('the entry point', () => {
     expect(outside.warmPdfjs).toHaveBeenCalledTimes(1);
     expect(outside.loadEditor).toHaveBeenCalledTimes(1);
     expect(outside.initServiceWorkerUpdates).toHaveBeenCalledTimes(1);
+    expect(outside.fillOfflineCopy).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the offline copy alone while offline and completes it when the network is back', async () => {
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    try {
+      await runMain();
+      expect(outside.initServiceWorkerUpdates).toHaveBeenCalledTimes(1);
+      expect(outside.fillOfflineCopy).not.toHaveBeenCalled();
+      window.dispatchEvent(new Event('online'));
+      await vi.waitFor(() => expect(outside.fillOfflineCopy).toHaveBeenCalledTimes(1));
+    } finally {
+      onLine.mockRestore();
+    }
   });
 });

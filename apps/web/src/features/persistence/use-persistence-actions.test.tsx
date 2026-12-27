@@ -8,6 +8,7 @@ import { cleanup, render } from '@testing-library/react';
 import { SessionStore } from 'pdf-model';
 import { createTranslator } from 'pdf-shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { toastText } from '../core/toast.fixtures';
 import { type PersistenceActions, usePersistenceActions } from './use-persistence-actions';
 
 const commands = vi.hoisted(() => ({
@@ -43,7 +44,7 @@ afterEach(() => {
 });
 
 describe('usePersistenceActions', () => {
-  it('runs each command against the session and the translator', () => {
+  it('runs each command against the session and the translator', async () => {
     const session = new SessionStore();
     const out: PersistenceActions[] = [];
     render(<Probe session={session} t={en} out={out} />);
@@ -53,8 +54,8 @@ describe('usePersistenceActions', () => {
     actions.toggleSensitiveSession();
     actions.purgeActiveDocument();
     actions.deleteLocalData();
-    actions.checkOffline();
-    actions.prepareOfflinePackages('pdfa');
+    await actions.checkOffline();
+    await actions.prepareOfflinePackages('pdfa');
 
     expect(commands.toggleSensitiveSession).toHaveBeenCalledWith(session, en);
     expect(commands.purgeActiveDocument).toHaveBeenCalledWith(session, en);
@@ -63,7 +64,7 @@ describe('usePersistenceActions', () => {
     expect(commands.prepareOfflinePackages).toHaveBeenCalledWith(en, 'pdfa');
   });
 
-  it('keeps the same commands until the translator changes', () => {
+  it('keeps the same commands until the translator changes', async () => {
     const session = new SessionStore();
     const out: PersistenceActions[] = [];
     const { rerender } = render(<Probe session={session} t={en} out={out} />);
@@ -71,7 +72,22 @@ describe('usePersistenceActions', () => {
     expect(out[1]).toBe(out[0]);
     rerender(<Probe session={session} t={tr} out={out} />);
     expect(out[2]).not.toBe(out[0]);
-    out[2]?.checkOffline();
+    await out[2]?.checkOffline();
     expect(commands.checkOffline).toHaveBeenCalledWith(tr);
   });
+
+  it.each(['checkOffline', 'prepareOfflinePackages'] as const)(
+    'says how to get the offline commands when %s finds their chunk missing offline',
+    async (name) => {
+      const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      commands[name].mockRejectedValue(
+        new TypeError('Failed to fetch dynamically imported module: /editor/assets/x-1.js'),
+      );
+      const out: PersistenceActions[] = [];
+      render(<Probe session={new SessionStore()} t={en} out={out} />);
+      await out[0]?.[name]();
+      expect(toastText()).toContain('Settings > Offline packages > Prepare');
+      onLine.mockRestore();
+    },
+  );
 });

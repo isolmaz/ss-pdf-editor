@@ -49,6 +49,7 @@ export const shellPart = {
   'offline.leftOut': 'Not downloaded: {facts}.',
   'offline.part.core': 'start page',
   'offline.part.app': 'editor tools',
+  'offline.part.convert': 'file conversion',
   'offline.part.pdfjs': 'page display',
   'offline.part.mupdf': 'editing and saving',
   'offline.part.fonts': 'document fonts',
@@ -94,7 +95,7 @@ export const shellPart = {
   'settings.deleteAll.confirm': 'Delete everything',
   'settings.offline': 'Offline packages',
   'settings.offline.hint':
-    "Downloads the editor's tools and fonts to this device; they then work without internet.",
+    'The editing tools download by themselves. Prepare downloads them now, with file conversion.',
   'settings.offline.check': 'Check status',
   'settings.offline.prepare': 'Prepare',
   'settings.offline.ocr': 'Text recognition offline',

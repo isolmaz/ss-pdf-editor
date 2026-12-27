@@ -281,11 +281,12 @@ export const en: Record<MessageKey, string> = {
     'Choose Overwrite to replace the file with your version, Save as to write a new file, or Cancel.',
   'error.asset-missing.message': 'A required package is not downloaded.',
   'error.asset-missing.hint':
-    'Connect to the internet and try again, or prepare it under Settings, Offline use.',
+    'Connect to the internet once and try again, or use Settings > Offline packages > Prepare.',
   'error.asset-hash-mismatch.message': 'A package failed verification.',
   'error.asset-hash-mismatch.hint': 'Download the package again.',
   'error.asset-offline.message': 'This part of the editor is not on this device yet.',
-  'error.asset-offline.hint': 'Connect to the internet and reload the page.',
+  'error.asset-offline.hint':
+    'Connect to the internet once and reload the page, or use Settings > Offline packages > Prepare.',
   'error.asset-stale.message':
     'This part of the editor could not be loaded; the app has probably been updated since this page was opened.',
   'error.asset-stale.hint':

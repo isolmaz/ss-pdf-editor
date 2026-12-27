@@ -8,16 +8,18 @@ import {
   type OfflineCapability,
   OPTIONAL_CAPABILITIES,
   type OptionalCapability,
+  PREPARED_CAPABILITIES,
   prepareOffline,
   requestOfflineReadiness,
   type WorkerReadiness,
 } from '../../offline';
-import { showProblem, showResult } from '../core/toast-store';
+import { closeToast, showProblem, showResult, toastStore } from '../core/toast-store';
 
 /** What each package lets the user do, in their words. */
 const CAPABILITY_NAMES: Readonly<Record<OfflineCapability, MessageKey>> = {
   core: 'offline.part.core',
   app: 'offline.part.app',
+  convert: 'offline.part.convert',
   pdfjs: 'offline.part.pdfjs',
   mupdf: 'offline.part.mupdf',
   fonts: 'offline.part.fonts',
@@ -25,10 +27,23 @@ const CAPABILITY_NAMES: Readonly<Record<OfflineCapability, MessageKey>> = {
   pdfa: 'offline.part.pdfa',
 };
 
+/** What the last of these commands said. */
+let said: string | null = null;
+
+function say(show: (text: string) => void, text: string): void {
+  said = text;
+  show(text);
+}
+
+/** A command that starts takes back what the last one said: it no longer holds, and it could hide the answer. */
+function takeBack(): void {
+  if (said !== null && toastStore.get().toast?.text === said) closeToast();
+}
+
 /** Every package `readiness` says is not all there; `null` when it does not say. */
 function missingFrom(readiness: WorkerReadiness | null): readonly OfflineCapability[] | null {
   if (readiness === null) return null;
-  return incompleteCapabilities(readiness, [...EDITING_CAPABILITIES, ...OPTIONAL_CAPABILITIES]);
+  return incompleteCapabilities(readiness, [...PREPARED_CAPABILITIES, ...OPTIONAL_CAPABILITIES]);
 }
 
 /** Names what is missing: as an unfinished package when `needed` has any of it, else as left out. */
@@ -51,26 +66,26 @@ function missingLine(
  * are three different answers, because each has a different way out.
  */
 export async function checkOffline(t: Translator): Promise<void> {
+  takeBack();
   const readiness = await requestOfflineReadiness();
   if (readiness === null) {
-    showProblem(t('offline.unavailable'));
+    say(showProblem, t('offline.unavailable'));
     return;
   }
   const missing = missingFrom(readiness);
   if (missing === null) {
-    showProblem(t('offline.unknown'));
+    say(showProblem, t('offline.unknown'));
     return;
   }
   const line = missingLine(missing, EDITING_CAPABILITIES, t);
   const ready = line === null || missing.every((name) => !EDITING_CAPABILITIES.includes(name));
-  // "Ready" alone would promise the optional tools too.
-  if (ready) showResult(appendWarning(t('offline.ready'), line));
-  else showProblem(line);
+  // "Ready" alone would promise the conversions and the optional tools too.
+  say(showResult, ready ? appendWarning(t('offline.ready'), line) : line);
 }
 
 /**
- * Fill the cache for what editing needs, and for the optional tool `extra` when the user asked for
- * one.
+ * Fill the cache for what editing and the file conversions need, and for the optional tool `extra`
+ * when the user asked for one.
  *
  * A preparation that was interrupted is not rounded up to success: `failed` is the
  * paths that did not arrive, and it is reported with the count that did — the failure
@@ -79,17 +94,50 @@ export async function checkOffline(t: Translator): Promise<void> {
  * describes the cache as it now is rather than as the pass intended it.
  */
 export async function prepareOfflinePackages(t: Translator, extra?: OptionalCapability): Promise<void> {
-  const needed = extra === undefined ? EDITING_CAPABILITIES : [...EDITING_CAPABILITIES, extra];
+  takeBack();
+  const needed = extra === undefined ? PREPARED_CAPABILITIES : [...PREPARED_CAPABILITIES, extra];
   const result = await prepareOffline(needed);
   if (result === null) {
-    showProblem(t('offline.unavailable'));
+    say(showProblem, t('offline.unavailable'));
     return;
   }
   if (result.failed.length > 0) {
-    showProblem(t('offline.prepareFailed', { count: result.prepared, failed: result.failed.length }));
+    say(showProblem, t('offline.prepareFailed', { count: result.prepared, failed: result.failed.length }));
     return;
   }
   const done = t('offline.prepared', { count: result.prepared });
   const missing = missingFrom(await requestOfflineReadiness());
-  showResult(appendWarning(done, missing === null ? t('offline.unknown') : missingLine(missing, needed, t)));
+  say(
+    showResult,
+    appendWarning(done, missing === null ? t('offline.unknown') : missingLine(missing, needed, t)),
+  );
+}
+
+/**
+ * Has the service worker complete the offline copy of everything editing needs, without a word to
+ * the user: a part that is already there costs nothing, and a copy that stayed half filled is
+ * completed at the next start.
+ *
+ * A release that is installed and waits is asked instead of the one it replaces, so that the first
+ * start on it can already be offline. Not where the user asks the browser to save data: there the
+ * settings' Prepare button is the only way.
+ */
+export async function fillOfflineCopy(): Promise<void> {
+  const { connection, serviceWorker } = navigator as Navigator & {
+    readonly connection?: { readonly saveData?: boolean };
+    readonly serviceWorker?: ServiceWorkerContainer;
+  };
+  if (serviceWorker === undefined || connection?.saveData === true) return;
+
+  const ask = (worker: ServiceWorker | null) =>
+    worker?.postMessage({ type: 'FILL_CACHE', capabilities: EDITING_CAPABILITIES });
+  const askOnceInstalled = (worker: ServiceWorker | null) =>
+    worker?.addEventListener('statechange', () => {
+      if (worker.state === 'installed') ask(worker);
+    });
+
+  const registration = await serviceWorker.ready;
+  ask(registration.waiting ?? registration.active);
+  askOnceInstalled(registration.installing);
+  registration.addEventListener('updatefound', () => askOnceInstalled(registration.installing));
 }

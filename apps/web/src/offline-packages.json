@@ -1,6 +1,13 @@
 {
   "generatedBy": "apps/web/src/offline.ts (canonical) — read by tools/assemble-dist.mjs",
-  "note": "Every path here is a same-origin static asset the engine adapters fetch. An engine file is written as /engines/<engine>/<file>; the URL the browser requests and the manifest lists puts the engine's pinned version before the file (/engines/<engine>/<version>/<file>, see pdf-core assets.ts), which offline.ts and tools/assemble-dist.mjs both add from packages/pdf-core/src/engine-versions.json. A capability is ready only when the cache holds every URL in its list; see offline.ts for why a substring check is not a check. `app` stays empty here: it is the editor's own hashed scripts and styles, which only the build knows, and tools/assemble-dist.mjs writes them into dist/offline-manifest.json.",
+  "note": "Every path here is a same-origin static asset the engine adapters fetch. An engine file is written as /engines/<engine>/<file>; the URL the browser requests and the manifest lists puts the engine's pinned version before the file (/engines/<engine>/<version>/<file>, see pdf-core assets.ts), which offline.ts and tools/assemble-dist.mjs both add from packages/pdf-core/src/engine-versions.json. A capability is ready only when the cache holds every URL in its list; see offline.ts for why a substring check is not a check. `app` and `convert` stay empty here: they are the editor's own hashed scripts and styles, which only the build knows, and tools/assemble-dist.mjs writes them into dist/offline-manifest.json. `onRequest` names the modules, each loaded with a dynamic import, behind which the build finds the files of `convert`: what nothing else needs. Every other file of the build is `app`.",
+  "onRequest": {
+    "convert": [
+      "packages/pdf-core/src/ops/convert.ts",
+      "packages/pdf-ui/src/ops/convert.ts",
+      "packages/pdf-ui/src/ops/office.ts"
+    ]
+  },
   "capabilities": {
     "core": [
       "/editor/",
@@ -18,11 +25,15 @@
       "/fonts/dm-sans/dm-sans-latin-ext-700-normal.woff2"
     ],
     "app": [],
+    "convert": [],
     "pdfjs": [
       "/engines/pdfjs/pdf.worker.mjs",
       "/engines/pdfjs/wasm/openjpeg.wasm",
       "/engines/pdfjs/wasm/qcms_bg.wasm",
+      "/engines/pdfjs/wasm/jbig2.wasm",
       "/engines/pdfjs/standard_fonts/FoxitSerif.pfb",
+      "/engines/pdfjs/standard_fonts/FoxitSymbol.pfb",
+      "/engines/pdfjs/standard_fonts/FoxitDingbats.pfb",
       "/engines/pdfjs/cmaps/Adobe-Japan1-UCS2.bcmap"
     ],
     "mupdf": ["/engines/mupdf/mupdf-wasm.wasm", "/engines/mupdf/mupdf-wasm.js", "/engines/mupdf/mupdf.js"],

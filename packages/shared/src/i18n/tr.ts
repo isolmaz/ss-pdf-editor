@@ -299,11 +299,12 @@ export const tr = {
     'Dosyayı sizin sürümünüzle değiştirmek için Üzerine yaz’ı, yeni bir dosyaya yazmak için Farklı kaydet’i seçin ya da Vazgeç’e basın.',
   'error.asset-missing.message': 'Gerekli paket indirilmemiş.',
   'error.asset-missing.hint':
-    'İnternete bağlanıp yeniden deneyin ya da Ayarlar, Çevrimdışı kullanım bölümünden indirin.',
+    'Bir kez internete bağlanıp yeniden deneyin ya da Ayarlar > Çevrimdışı paketler > Hazırla yolunu kullanın.',
   'error.asset-hash-mismatch.message': 'Paket doğrulanamadı.',
   'error.asset-hash-mismatch.hint': 'Paketi yeniden indirin.',
   'error.asset-offline.message': 'Düzenleyicinin bu parçası henüz bu cihazda yok.',
-  'error.asset-offline.hint': 'İnternete bağlanıp sayfayı yenileyin.',
+  'error.asset-offline.hint':
+    'Bir kez internete bağlanıp sayfayı yenileyin ya da Ayarlar > Çevrimdışı paketler > Hazırla yolunu kullanın.',
   'error.asset-stale.message':
     'Düzenleyicinin bu parçası yüklenemedi; bu sayfa açıldığından beri uygulama güncellenmiş olabilir.',
   'error.asset-stale.hint': 'Yeni sürümü almak için sayfayı yenileyin; sürerse bağlantınızı denetleyin.',
