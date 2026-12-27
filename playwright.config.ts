@@ -23,7 +23,7 @@ const distEntry = fileURLToPath(new URL('./dist/editor/index.html', import.meta.
 // without one testing the other's build (a running server on the port is reused locally).
 const PORT = Number(process.env.E2E_PORT ?? 4178);
 
-// Both projects run the same browser. No extra launch flags. Cross-origin isolation comes from the
+// Every project runs the same browser. No extra launch flags. Cross-origin isolation comes from the
 // response headers (`Cross-Origin-Opener-Policy: same-origin` + `Cross-Origin-Embedder-Policy:
 // require-corp` on `/editor/*` in `public/_headers`), which the preview server sends — a flag such
 // as `--disable-web-security` would test a different, more permissive browser than the one users
