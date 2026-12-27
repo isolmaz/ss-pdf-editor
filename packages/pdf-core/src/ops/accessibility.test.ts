@@ -23,6 +23,7 @@ import {
   figureClaims,
   intOf,
   matchBlocks,
+  nameToken,
   nestingOf,
   numbersOf,
   type PagePlan,
@@ -291,6 +292,16 @@ describe('readInstructions', () => {
       { kind: 'name', name: 'A#zz' },
       { kind: 'name', name: 'BA' },
     ]);
+  });
+
+  it('reads a name beyond ASCII as its dictionary key is spelled, and writes every name back', () => {
+    const names = readInstructions(bytesOf('/#C3#96l#20#28a#29 /\xd6l op'))?.[0]?.operands;
+    expect(names).toEqual([
+      { kind: 'name', name: 'Öl (a)' },
+      { kind: 'name', name: 'Öl' },
+    ]);
+    expect(nameToken('Öl (a)')).toBe('/#c3#96l#20#28a#29');
+    expect(nameToken('F1#/x')).toBe('/F1#23#2fx');
   });
 
   it('skips comments up to the end of a line or of the stream', () => {

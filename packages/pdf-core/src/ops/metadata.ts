@@ -128,7 +128,7 @@ function codePointText(codePoint: number, fallback: string): string {
 }
 
 /** `&amp;` / `&#252;` / `&#xFC;`; an unknown entity is kept verbatim, never invented. */
-function decodeEntities(text: string): string {
+export function decodeEntities(text: string): string {
   if (!text.includes('&')) return text;
   return text.replace(/&(#x?[0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);/g, (match, body: string) => {
     // XML allows only the lower-case `x` in a character reference, and the pattern admits no other.

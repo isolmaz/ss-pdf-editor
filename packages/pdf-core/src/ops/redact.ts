@@ -47,16 +47,18 @@ import {
   newTally,
   sweepPage,
 } from './redact-annots';
-import { digits, eraseArt, settleResources } from './redact-art';
+import { digits, eraseArt } from './redact-art';
 import {
   COPY_PLACES,
   copiesOf,
   drawnObjects,
   dropErasedOriginals,
+  EMBEDDED_METADATA_KEYS,
   paintResourcesShowText,
   purgeAttachments,
   scrubRedactedPages,
 } from './redact-leaks';
+import { settleForms } from './redact-state';
 import { dictionaryUnder, forEachDictionary, keysOf } from './sanitize-graph';
 import { note, type OperationContext, type OperationOutcome, throwIfAborted } from './types';
 
@@ -99,9 +101,6 @@ export interface RedactVerification {
   readonly imagesLeft: readonly number[];
 }
 
-/** The entries that hold an XMP packet or an application's private data, in any dictionary. */
-const EMBEDDED_METADATA_KEYS = ['Metadata', 'PieceInfo'] as const;
-
 /**
  * The engine leaves line art alone (`REDACT_LINE_ART_NONE`): it can only keep or drop a whole path,
  * and a table's grid or the page's background is often one. `eraseArt` cuts the paths afterwards.
@@ -140,7 +139,7 @@ export async function redactDocument(
   /** Per page: which of that page's marks covered nothing drawable. */
   const emptyMarks: number[] = [];
   let cleanedAttachments = 0;
-  let scrubbedTagText = 0;
+  let scrubbed = { tagText: 0, privateData: 0 };
   let cleanedMetadata = false;
   let xfaDropped = false;
   let copies: ReturnType<typeof copiesOf>;
@@ -187,8 +186,9 @@ export async function redactDocument(
     }
     throwIfAborted(context.signal);
 
-    // The marked pages' thumbnails and tag text — `applyRedactions` leaves both (`redact-leaks.ts`).
-    scrubbedTagText = scrubRedactedPages(doc, [...byPage.keys()]);
+    // The marked pages' thumbnails, private data and tag text: `applyRedactions` leaves them there
+    // (`redact-leaks.ts`).
+    scrubbed = scrubRedactedPages(doc, [...byPage.keys()]);
 
     if (options.cleanMetadata) {
       cleanedMetadata = cleanInfoAndXmp(doc);
@@ -258,8 +258,11 @@ export async function redactDocument(
         ...(removed.annotations > 0
           ? [note('lost', 'op.note.redact.annotationsRemoved', { count: removed.annotations })]
           : []),
-        ...(scrubbedTagText > 0
-          ? [note('lost', 'op.note.redact.tagTextRemoved', { count: scrubbedTagText })]
+        ...(scrubbed.tagText > 0
+          ? [note('lost', 'op.note.redact.tagTextRemoved', { count: scrubbed.tagText })]
+          : []),
+        ...(scrubbed.privateData > 0
+          ? [note('lost', 'op.note.redact.privateDataRemoved', { count: scrubbed.privateData })]
           : []),
         // An empty mark erases nothing while the count still claims a redaction:
         // state it instead of letting a clean verification speak for it.
@@ -489,7 +492,13 @@ function applyMarks(run: RedactionRun, pageIndex: number, rects: readonly Rect[]
     // `applyRedactions` deletes some of the annotations it touches (links, free text) without a
     // word and leaves the rest: they go first, so the report counts every one.
     const swept = sweepPage(page.getObject(), userRects, rotation, run.removed);
-    settleResources(doc, page.getObject());
+    if (!settleForms(doc, page.getObject())) {
+      throw new ToolError('redaction-incomplete', {
+        engine: 'mupdf',
+        pageIndex,
+        engineMessage: `the content of page ${pageIndex} cannot be read as far as the forms it draws`,
+      });
+    }
     page.destroy();
     page = doc.loadPage(pageIndex);
     const pageRects = rects.map((rect) => rectToPageSpace(box, rotation, rect));

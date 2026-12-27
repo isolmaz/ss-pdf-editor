@@ -7,7 +7,7 @@
  * produced bytes back.
  */
 
-import type { PDFObject } from 'mupdf';
+import type { PDFDocument, PDFObject } from 'mupdf';
 import { describe, expect, it } from 'vitest';
 import { listPdfAttachments } from '../attachments';
 import { loadMupdf, openPdf } from '../engines/mupdf';
@@ -20,6 +20,7 @@ import {
   build,
   decompressed,
   drawOnPage,
+  groupForm,
   inProduced,
   mark,
   pageTexts,
@@ -154,6 +155,24 @@ describe('redactDocument: attachments', () => {
     expect(after).toContain('/Dests');
     // The first leaf is listed twice: its file counts once.
     expect(outcome.report.notes).toContainEqual(removedFiles(2));
+  });
+
+  it('removes the portfolio view, which names the files a second time', async () => {
+    const source = await build([TWO_LINES], (doc) => {
+      const name = doc.newString('salary-review-2024.xlsx');
+      const spec = doc.addObject({
+        Type: 'Filespec',
+        F: name,
+        EF: { F: doc.addStream('PORTFOLIOPAYLOAD', { Type: 'EmbeddedFile' }) },
+      });
+      const root = doc.getTrailer().get('Root');
+      root.put('Collection', { D: name, Schema: { Title: { N: doc.newString('Salaries') } } });
+      root.put('Names', { EmbeddedFiles: { Names: [name, spec] } });
+    });
+    const outcome = await redactDocument(source, ALL_ATTACHMENTS, run);
+    const left = await decompressed(outcome.bytes);
+    expect(left).not.toMatch(/salary-review|PORTFOLIOPAYLOAD|Salaries|Collection/);
+    expect(outcome.report.notes).toContainEqual(removedFiles(1));
   });
 
   it('removes an inline file specification and counts a reference to nothing as no file', async () => {
@@ -480,6 +499,40 @@ describe('redactDocument: what a redacted page keeps of itself', () => {
   });
 });
 
+describe('redactDocument: private data and metadata of a marked page', () => {
+  /** A page with an XMP packet and an application's own copy of its text, and the same on a form it draws. */
+  const withPrivateCopies = (doc: PDFDocument, pageIndex: number): void => {
+    const copies = () => ({
+      PieceInfo: { Illustrator: { Private: doc.addStream('Secret 4711 as drawn', {}) } },
+      Metadata: doc.addStream('<x:xmpmeta>Secret 4711</x:xmpmeta>', { Type: 'Metadata', Subtype: 'XML' }),
+    });
+    const inner = groupForm(doc, '250 100 20 20 re f', {});
+    const form = groupForm(doc, '200 100 20 20 re f /In Do', { XObject: { In: inner } });
+    for (const owner of [doc.findPage(pageIndex), form, inner]) {
+      for (const [key, value] of Object.entries(copies())) owner.put(key, value as never);
+    }
+    drawOnPage(doc, '/Fm Do', { XObject: { Fm: form } }, pageIndex);
+  };
+
+  it('goes with the erased text, on the page and on the forms it draws', async () => {
+    const source = await build([TWO_LINES], (doc) => withPrivateCopies(doc, 0));
+    const outcome = await redactDocument(source, { ...BASE, marks: [SECRET_MARK] }, run);
+    expect(await decompressed(outcome.bytes)).not.toMatch(/4711|PieceInfo|xmpmeta/);
+    expect(outcome.report.notes).toContainEqual({
+      kind: 'lost',
+      key: 'op.note.redact.privateDataRemoved',
+      params: { count: 6 },
+    });
+  });
+
+  it('stays on a page without a mark, and is not named when there is none', async () => {
+    const source = await build([TWO_LINES, TWO_LINES], (doc) => withPrivateCopies(doc, 1));
+    const outcome = await redactDocument(source, { ...BASE, marks: [SECRET_MARK] }, run);
+    expect((await decompressed(outcome.bytes)).match(/Secret 4711 as drawn/g)).toHaveLength(3);
+    expect(outcome.report.notes.map((entry) => entry.key)).not.toContain('op.note.redact.privateDataRemoved');
+  });
+});
+
 describe('redactDocument: copies of the erased words outside the pages', () => {
   const copies = (outcome: { report: { notes: readonly { key: string; params?: unknown }[] } }) =>
     outcome.report.notes.filter((entry) => entry.key.startsWith('op.note.redact.copies.'));
@@ -525,6 +578,21 @@ describe('redactDocument: copies of the erased words outside the pages', () => {
       note('properties', 1),
       note('comments', 1),
     ]);
+  });
+
+  it('counts the metadata packet of the document as a property', async () => {
+    const packet = (text: string) =>
+      build([TWO_LINES], (doc) => {
+        const root = doc.getTrailer().get('Root');
+        root.put('Metadata', doc.addStream(text, { Type: 'Metadata', Subtype: 'XML' }));
+      });
+    const redacted = async (text: string) =>
+      copies(await redactDocument(await packet(text), { ...BASE, marks: [SECRET_MARK] }, run));
+    expect(await redacted('<dc:title>Secret plans</dc:title>')).toEqual([
+      { kind: 'warning', key: 'op.note.redact.copies.properties', params: { count: 1 } },
+    ]);
+    expect(await redacted('<dc:title>&#83;ecret plans</dc:title>')).toHaveLength(1);
+    expect(await redacted('<dc:title>Public plans &#x110000;</dc:title>')).toEqual([]);
   });
 
   it('names the tags of pages without a mark that repeat an erased word, each once', async () => {
@@ -598,7 +666,7 @@ describe('scrubRedactedPages: forms', () => {
       }
     }
     // Content, property and nested form of `Fm1`, and the form no content draws: each once, not once per page.
-    expect(removed).toBe(4);
+    expect(removed).toEqual({ tagText: 4, privateData: 0 });
     expect(two.objects.Fm1).toBe(one.objects.Fm1);
     expect(two.objects.Fm6).toBe(one.objects.Fm6);
     // What had no text, or is no form, is the object it was: the plain form, the image, the form that draws itself.
@@ -610,7 +678,7 @@ describe('scrubRedactedPages: forms', () => {
   it('leaves a page that has no content and no resources as it is', async () => {
     const { removed, bytes } = await scrubbed(await bareDocument(), [1]);
 
-    expect(removed).toBe(0);
+    expect(removed).toEqual({ tagText: 0, privateData: 0 });
     const bare = await inProduced(bytes, (doc) => {
       const page = doc.findPage(1);
       return [page.get('Contents').isNull(), page.get('Resources').isNull()];

@@ -329,14 +329,10 @@ describe('redactDocument', () => {
     expect(outcome.report.notes).toContainEqual({ kind: 'lost', key: 'op.note.redact.metadataCleared' });
   });
 
-  it('clears the XMP packets and private data that pages and objects carry, and only when asked to', async () => {
-    const SECRETS = [
-      'PAGEXMPSECRET',
-      'FORMXMPSECRET',
-      'IMAGEXMPSECRET',
-      'PAGEPIECESECRET',
-      'CATALOGPIECESECRET',
-    ];
+  it('clears the metadata of the marked page and its forms, and all other when asked to', async () => {
+    const OF_THE_PAGE = ['PAGEXMPSECRET', 'FORMXMPSECRET', 'PAGEPIECESECRET'];
+    const OTHERS = ['IMAGEXMPSECRET', 'CATALOGPIECESECRET'];
+    const SECRETS = [...OF_THE_PAGE, ...OTHERS];
     const packet = (doc: PDFDocument, secret: string): PDFObject =>
       doc.addStream(`<x:xmpmeta>${secret}</x:xmpmeta>`, { Type: 'Metadata', Subtype: 'XML' });
     const source = await build([TWO_LINES], (doc) => {
@@ -369,7 +365,8 @@ describe('redactDocument', () => {
     for (const secret of SECRETS) expect(await decompressed(source), secret).toContain(secret);
 
     const kept = await redactDocument(source, { ...BASE, marks: [SECRET_MARK] }, run);
-    for (const secret of SECRETS) expect(await decompressed(kept.bytes), secret).toContain(secret);
+    for (const secret of OTHERS) expect(await decompressed(kept.bytes), secret).toContain(secret);
+    for (const secret of OF_THE_PAGE) expect(await decompressed(kept.bytes), secret).not.toContain(secret);
 
     const cleared = await redactDocument(source, { ...BASE, cleanMetadata: true, marks: [SECRET_MARK] }, run);
     for (const secret of SECRETS) expect(await decompressed(cleared.bytes), secret).not.toContain(secret);

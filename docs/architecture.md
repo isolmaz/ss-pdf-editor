@@ -182,8 +182,13 @@ Drafts and document copies live in the origin's private file system, which all w
 - The output is a full rewrite with a single revision. An incremental save would keep the erased content.
 - The output is opened again and the marked areas are searched. Text left there, or text in a tiling pattern
   or soft mask, stops the operation.
-- MuPDF drops what a form without its own `/Resources` draws. Such a form is replaced by a copy that names
-  the resources around it before the marks are applied.
+- MuPDF filters a form as if it stood alone: it drops what the form inherits from the page around it. Before
+  the marks are applied, each form is replaced by a copy that sets the colours, line style, text state and
+  resources it inherits.
+- `/PieceInfo` and the `/Metadata` of marked pages and their forms are always removed: applications keep whole
+  copies of a page there.
+- A tiling pattern under a mark is accepted only if a whole cell of it also shows outside the marks. Otherwise
+  its drawing would stay in the file, and the operation stops.
 - Erased words that also stand in bookmarks, properties, other comments or the accessibility tags of
   unmarked pages are counted and reported, not removed.
 - The separate audit reads the file without decompressing it. It cannot prove that compressed content is
